@@ -1,8 +1,8 @@
 # awf
 
-A Go server and CLI for an agentic workflow board. The first increment supports
-creating and permanently deleting tickets. The server owns SQLite; every CLI
-ticket operation goes through HTTP.
+A Go server and CLI for an agentic workflow board. Define project workflows in
+YAML, create tickets, and move them between stages. The server owns SQLite;
+every CLI operation goes through HTTP.
 
 ## Run
 
@@ -34,6 +34,79 @@ Flags go before positional arguments. Use `awf --help` or append `--help` to a
 command for its options. Errors go to stderr and produce a nonzero exit code;
 creation prints JSON to stdout, including the assigned ID.
 
+## Project workflows
+
+Apply the runnable [example configuration](examples/awf-workflow.yaml) while the
+server is running:
+
+```sh
+./bin/awf apply -f examples/awf-workflow.yaml
+./bin/awf project show example-project
+./bin/awf ticket create --project example-project --workflow feature --title "Add dark mode"
+# The returned ticket starts in the feature workflow's design stage.
+./bin/awf ticket transition --to implement 2
+./bin/awf ticket show 2
+./bin/awf ticket transition --to done 2
+```
+
+Use the ID returned by create in place of `2`. All commands accept `--server URL`
+or use `AWF_SERVER`. A minimal definition looks like:
+
+```yaml
+apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata:
+  project: my-project
+spec:
+  workflows:
+    feature:
+      initialStage: design
+      stages:
+        design:
+          prompt: Write the design and acceptance criteria.
+        implement:
+          prompt: Implement the design and tests.
+        done:
+          terminal: true
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: done
+```
+
+Each project may define multiple named workflows with independent stage maps.
+Project, workflow, and stage names contain letters, digits, underscores, or
+hyphens and start with a letter or digit. `initialStage` must name a declared
+stage. Stage `prompt` and `terminal` fields and the `transitions` list are optional.
+Prompts and declared transitions can be inspected through `project show`.
+
+Transitions are immediate: any stage declared in the ticket's workflow is a
+valid destination, including backwards moves and moves out of terminal stages.
+Declared edges, terminal markers, artifacts, checks, and approvals do not gate
+transitions yet. Setting the current stage again is a no-op. Successful stage
+changes update `updated_at` and record the previous stage, destination, and time
+in SQLite atomically. Deleting a ticket also deletes its transition records.
+
+Apply validates the whole definition and replaces the project's complete
+configuration atomically, without restarting the server. Reapplying an unchanged
+definition is a no-op, including changes only to YAML formatting or comments.
+Existing tickets use the latest configuration but retain their current stage;
+changing `initialStage` affects only new tickets. Removing a workflow or stage
+occupied by tickets is rejected with `409`, leaving the configuration unchanged.
+Unoccupied stages and workflows may be removed.
+
+Supply both `--project` and `--workflow` to create a workflow ticket. Creation
+without either flag remains supported for unassigned tickets; those cannot
+transition. Existing databases migrate automatically on startup, preserving
+their tickets as unassigned. Assigning existing tickets or switching their
+workflow is not implemented yet.
+
+This version supports the stage definitions shown above. Unknown YAML fields
+are rejected, including the future artifact, verification, and acceptance-action
+fields in the archived research sketch. The runnable example is in `examples/`;
+`docs/research/examples/` remains illustrative research.
+
 Use `awf serve --addr 0.0.0.0:8080` to listen on all interfaces. This initial API
 has no authentication or TLS; use it on a trusted network. Ctrl-C or SIGTERM
 gracefully stops the server. The database file is created automatically in an
@@ -45,11 +118,17 @@ existing directory and persists across restarts.
 | --- | --- | --- | --- |
 | POST | `/api/tickets` | `{"title":"Required","description":"Optional"}` | `201`, ticket JSON |
 | DELETE | `/api/tickets/{id}` | No body | `204`, no body |
+| GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
+| POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/projects/apply` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
+| GET | `/api/projects/{project}` | No body | `200`, applied workflow definition |
 
 Tickets have a positive integer ID, title, description, and UTC `created_at` and
-`updated_at` timestamps. Deleted IDs are never reused. Titles are trimmed and
+`updated_at` timestamps. Workflow tickets also have `project`, `workflow`, and
+`stage` fields; creation accepts `project` and `workflow` together. Deleted IDs
+are never reused. Titles are trimmed and
 must contain non-whitespace characters. Creation accepts at most 1 MiB of JSON.
-Invalid input returns `400`; deleting an unknown ticket returns `404`. API errors
+Invalid input returns `400`; unknown tickets or projects return `404`. API errors
 use `{"error":"message"}`. Deletion permanently removes the row.
 
 ## Development
@@ -63,8 +142,9 @@ go vet ./...
 ```
 
 Tests exercise CLI requests against an HTTP server with a real temporary SQLite
-database, including persistence across restarts, deletion, and failure cases.
+database, including persistence across restarts, migration from the original
+schema, workflow replacement, transitions, deletion, and failure cases.
 
 The original design notes and illustrative examples are in [docs/research](docs/research).
-Projects, configurable workflows, worker ownership, history, and a web board are
-future increments.
+Transition rules, artifacts and checks, worker ownership, full history APIs, and
+a web board are future increments.

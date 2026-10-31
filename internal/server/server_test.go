@@ -31,6 +31,16 @@ func TestInvalidRequests(t *testing.T) {
 		{"invalid ID", "DELETE", "/api/tickets/abc", "", 400},
 		{"negative ID", "DELETE", "/api/tickets/-1", "", 400},
 		{"missing ticket", "DELETE", "/api/tickets/1", "", 404},
+		{"show invalid ID", "GET", "/api/tickets/abc", "", 400},
+		{"show missing", "GET", "/api/tickets/1", "", 404},
+		{"transition invalid ID", "POST", "/api/tickets/0/transitions", `{"to":"done"}`, 400},
+		{"transition missing ticket", "POST", "/api/tickets/1/transitions", `{"to":"done"}`, 404},
+		{"transition malformed body", "POST", "/api/tickets/1/transitions", `{`, 400},
+		{"apply invalid config", "POST", "/api/projects/apply", `{}`, 400},
+		{"apply unknown fields", "POST", "/api/projects/apply", `{"unknown":true}`, 400},
+		{"missing project", "GET", "/api/projects/missing", "", 404},
+		{"create unknown project", "POST", "/api/tickets", `{"title":"test","project":"missing","workflow":"feature"}`, 404},
+		{"create partial assignment", "POST", "/api/tickets", `{"title":"test","project":"test"}`, 400},
 		{"unsupported method", "PUT", "/api/tickets", `{}`, 405},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

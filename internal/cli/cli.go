@@ -18,11 +18,16 @@ import (
 
 	"awf/internal/server"
 	"awf/internal/tickets"
+	"awf/internal/workflow"
 )
 
 const usage = `Usage:
   awf serve [--addr 127.0.0.1:8080] [--db awf.db]
-  awf ticket create --title TITLE [--description TEXT] [--server URL]
+  awf apply -f FILE [--server URL]
+  awf project show [--server URL] PROJECT
+  awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
+  awf ticket show [--server URL] ID
+  awf ticket transition --to STAGE [--server URL] ID
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
@@ -38,6 +43,10 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	switch args[0] {
 	case "serve":
 		err = serve(ctx, args[1:], stderr)
+	case "apply":
+		err = apply(ctx, args[1:], out, stderr)
+	case "project":
+		err = project(ctx, args[1:], out, stderr)
 	case "ticket":
 		err = ticket(ctx, args[1:], out, stderr)
 	default:
@@ -102,64 +111,32 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	return err
 }
 
-func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
-	if len(args) == 0 {
-		return errors.New("expected ticket create or ticket delete; run awf --help")
-	}
-	action := args[0]
-	if action != "create" && action != "delete" {
-		return fmt.Errorf("unknown ticket command %q", action)
-	}
-	fs := flags("ticket "+action, stderr)
+func serverFlag(fs *flag.FlagSet) *string {
 	defaultServer := os.Getenv("AWF_SERVER")
 	if defaultServer == "" {
 		defaultServer = "http://127.0.0.1:8080"
 	}
-	baseURL := fs.String("server", defaultServer, "awf server URL")
-	var in tickets.CreateInput
-	if action == "create" {
-		fs.StringVar(&in.Title, "title", "", "ticket title (required)")
-		fs.StringVar(&in.Description, "description", "", "ticket description")
-	}
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	u, err := url.Parse(*baseURL)
+	return fs.String("server", defaultServer, "awf server URL")
+}
+
+func request(ctx context.Context, baseURL, method, path string, input any, expectedStatus int, output any) error {
+	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("server must be an http or https URL without a query or fragment")
 	}
-	endpoint := strings.TrimRight(*baseURL, "/") + "/api/tickets"
-	method := http.MethodPost
 	var body io.Reader
-	var id int64
-	if action == "create" {
-		if fs.NArg() != 0 {
-			return errors.New("create takes no positional arguments")
-		}
-		if err := in.Validate(); err != nil {
-			return err
-		}
-		data, err := json.Marshal(in)
+	if input != nil {
+		data, err := json.Marshal(input)
 		if err != nil {
 			return err
 		}
 		body = bytes.NewReader(data)
-	} else {
-		if fs.NArg() != 1 {
-			return errors.New("usage: awf ticket delete [--server URL] ID")
-		}
-		id, err = strconv.ParseInt(fs.Arg(0), 10, 64)
-		if err != nil || id <= 0 {
-			return errors.New("ticket ID must be a positive integer")
-		}
-		endpoint += "/" + strconv.FormatInt(id, 10)
-		method = http.MethodDelete
 	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+path, body)
 	if err != nil {
 		return err
 	}
-	if body != nil {
+	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -168,10 +145,6 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return fmt.Errorf("contact awf server: %w", err)
 	}
 	defer resp.Body.Close()
-	expectedStatus := http.StatusCreated
-	if action == "delete" {
-		expectedStatus = http.StatusNoContent
-	}
 	if resp.StatusCode != expectedStatus {
 		var failure struct {
 			Error string `json:"error"`
@@ -181,13 +154,132 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		return fmt.Errorf("server returned %s", resp.Status)
 	}
-	if action == "delete" {
-		_, err = fmt.Fprintf(out, "Deleted ticket %d\n", id)
-		return err
+	if output == nil {
+		return nil
 	}
-	var created tickets.Ticket
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&created); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(output); err != nil {
 		return fmt.Errorf("decode server response: %w", err)
 	}
-	return json.NewEncoder(out).Encode(created)
+	return nil
+}
+
+func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
+	fs := flags("apply", stderr)
+	file := fs.String("f", "", "project workflow YAML file (required)")
+	baseURL := serverFlag(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *file == "" || fs.NArg() != 0 {
+		return errors.New("usage: awf apply -f FILE [--server URL]")
+	}
+	f, err := os.Open(*file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	config, err := workflow.Parse(io.LimitReader(f, (1<<20)+1))
+	if err != nil {
+		return err
+	}
+	var result tickets.ApplyResult
+	if err := request(ctx, *baseURL, http.MethodPost, "/api/projects/apply", config, http.StatusOK, &result); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(result)
+}
+
+func project(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "show" {
+		return errors.New("expected project show; run awf --help")
+	}
+	fs := flags("project show", stderr)
+	baseURL := serverFlag(fs)
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("usage: awf project show [--server URL] PROJECT")
+	}
+	var config workflow.Config
+	if err := request(ctx, *baseURL, http.MethodGet, "/api/projects/"+url.PathEscape(fs.Arg(0)), nil, http.StatusOK, &config); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(config)
+}
+
+func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("expected ticket create, delete, show or transition; run awf --help")
+	}
+	action := args[0]
+	if action != "create" && action != "delete" && action != "show" && action != "transition" {
+		return fmt.Errorf("unknown ticket command %q", action)
+	}
+	fs := flags("ticket "+action, stderr)
+	baseURL := serverFlag(fs)
+	var in tickets.CreateInput
+	var target string
+	if action == "create" {
+		fs.StringVar(&in.Title, "title", "", "ticket title (required)")
+		fs.StringVar(&in.Description, "description", "", "ticket description")
+		fs.StringVar(&in.Project, "project", "", "project name (requires --workflow)")
+		fs.StringVar(&in.Workflow, "workflow", "", "workflow name (requires --project)")
+	}
+	if action == "transition" {
+		fs.StringVar(&target, "to", "", "target stage (required)")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	path := "/api/tickets"
+	method, status := http.MethodPost, http.StatusCreated
+	var input any
+	var id int64
+	if action == "create" {
+		if fs.NArg() != 0 {
+			return errors.New("create takes no positional arguments")
+		}
+		if err := in.Validate(); err != nil {
+			return err
+		}
+		input = in
+	} else {
+		if fs.NArg() != 1 {
+			return fmt.Errorf("usage: awf ticket %s [flags] ID", action)
+		}
+		var err error
+		id, err = strconv.ParseInt(fs.Arg(0), 10, 64)
+		if err != nil || id <= 0 {
+			return errors.New("ticket ID must be a positive integer")
+		}
+		path += "/" + strconv.FormatInt(id, 10)
+		switch action {
+		case "delete":
+			method, status = http.MethodDelete, http.StatusNoContent
+		case "show":
+			method, status = http.MethodGet, http.StatusOK
+		case "transition":
+			if strings.TrimSpace(target) == "" {
+				return errors.New("--to stage is required")
+			}
+			path += "/transitions"
+			input = struct {
+				To string `json:"to"`
+			}{To: target}
+			status = http.StatusOK
+		}
+	}
+	if action == "delete" {
+		if err := request(ctx, *baseURL, method, path, input, status, nil); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(out, "Deleted ticket %d\n", id)
+		return err
+	}
+	var result tickets.Ticket
+	if err := request(ctx, *baseURL, method, path, input, status, &result); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(result)
 }

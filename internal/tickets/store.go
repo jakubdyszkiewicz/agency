@@ -17,6 +17,9 @@ type Ticket struct {
 	ID          int64     `json:"id"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
+	Project     string    `json:"project,omitempty"`
+	Workflow    string    `json:"workflow,omitempty"`
+	Stage       string    `json:"stage,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -24,11 +27,16 @@ type Ticket struct {
 type CreateInput struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
+	Project     string `json:"project,omitempty"`
+	Workflow    string `json:"workflow,omitempty"`
 }
 
 func (in CreateInput) Validate() error {
 	if strings.TrimSpace(in.Title) == "" {
-		return errors.New("title is required")
+		return invalid("title is required")
+	}
+	if (in.Project == "") != (in.Workflow == "") {
+		return invalid("project and workflow must be supplied together")
 	}
 	return nil
 }
@@ -57,6 +65,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate database: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
@@ -66,20 +78,48 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	if err := in.Validate(); err != nil {
 		return Ticket{}, err
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Ticket{}, err
+	}
+	defer tx.Rollback()
+	stage := ""
+	if in.Project != "" {
+		config, err := projectConfig(ctx, tx, in.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		w, ok := config.Spec.Workflows[in.Workflow]
+		if !ok {
+			return Ticket{}, invalid("workflow %q does not exist in project %q", in.Workflow, in.Project)
+		}
+		stage = w.InitialStage
+	}
 	now := time.Now().UTC()
-	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, CreatedAt: now, UpdatedAt: now}
-	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO tickets (title, description, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		t.Title, t.Description, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, CreatedAt: now, UpdatedAt: now}
+	result, err := tx.ExecContext(ctx,
+		`INSERT INTO tickets (title, description, project, workflow, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		t.Title, t.Description, t.Project, t.Workflow, t.Stage, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
 		return Ticket{}, err
 	}
 	t.ID, err = result.LastInsertId()
-	return t, err
+	if err != nil {
+		return Ticket{}, err
+	}
+	return t, tx.Commit()
 }
 
 func (s *Store) Delete(ctx context.Context, id int64) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_transitions WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
@@ -90,5 +130,43 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
+}
+
+// Version 0 is the original tickets-only schema. Existing tickets remain unassigned.
+func migrate(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > 1 {
+		return fmt.Errorf("unsupported database version %d", version)
+	}
+	if version == 0 {
+		_, err = tx.Exec(`
+			ALTER TABLE tickets ADD COLUMN project TEXT NOT NULL DEFAULT '';
+			ALTER TABLE tickets ADD COLUMN workflow TEXT NOT NULL DEFAULT '';
+			ALTER TABLE tickets ADD COLUMN stage TEXT NOT NULL DEFAULT '';
+			CREATE INDEX tickets_project_workflow_stage ON tickets(project, workflow, stage);
+			CREATE TABLE projects (name TEXT PRIMARY KEY, config TEXT NOT NULL);
+			CREATE TABLE ticket_transitions (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				ticket_id INTEGER NOT NULL,
+				from_stage TEXT NOT NULL,
+				to_stage TEXT NOT NULL,
+				created_at TEXT NOT NULL
+			);
+			CREATE INDEX ticket_transitions_ticket ON ticket_transitions(ticket_id);
+			PRAGMA user_version = 1;
+		`)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

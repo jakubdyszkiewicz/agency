@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -110,6 +111,13 @@ func TestInvalidCommands(t *testing.T) {
 		{"ticket", "create"},
 		{"ticket", "create", "--title", " \n "},
 		{"ticket", "create", "--title", "test", "extra"},
+		{"ticket", "create", "--title", "test", "--project", "test"},
+		{"ticket", "create", "--title", "test", "--workflow", "feature"},
+		{"ticket", "transition", "1"},
+		{"ticket", "transition", "--to", "done"},
+		{"ticket", "show", "abc"},
+		{"apply"},
+		{"project", "show"},
 		{"ticket", "delete"},
 		{"ticket", "delete", "0"},
 		{"ticket", "delete", "abc"},
@@ -124,6 +132,66 @@ func TestInvalidCommands(t *testing.T) {
 				t.Fatalf("expected local validation error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestWorkflowCLI(t *testing.T) {
+	store, err := tickets.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	srv := httptest.NewServer(server.New(store))
+	defer srv.Close()
+	t.Setenv("AWF_SERVER", srv.URL)
+	run := func(args ...string) string {
+		t.Helper()
+		var output bytes.Buffer
+		if err := cli.Run(context.Background(), args, &output, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		return output.String()
+	}
+	if output := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.Contains(output, `"changed":true`) {
+		t.Fatal(output)
+	}
+	// Comments and whitespace do not change the applied definition.
+	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "same.yaml")
+	if err := os.WriteFile(file, append([]byte("# unchanged\n\n"), data...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output := run("apply", "-f", file); !strings.Contains(output, `"changed":false`) {
+		t.Fatal(output)
+	}
+	if output := run("project", "show", "example-project"); !strings.Contains(output, "Write the design") {
+		t.Fatal(output)
+	}
+	var ticket tickets.Ticket
+	if err := json.Unmarshal([]byte(run("ticket", "create", "--project", "example-project", "--workflow", "bugfix", "--title", "Bug")), &ticket); err != nil {
+		t.Fatal(err)
+	}
+	if ticket.Stage != "triage" || ticket.Workflow != "bugfix" {
+		t.Fatalf("ticket: %+v", ticket)
+	}
+	id := strconv.FormatInt(ticket.ID, 10)
+	if err := json.Unmarshal([]byte(run("ticket", "transition", "--to", "done", id)), &ticket); err != nil {
+		t.Fatal(err)
+	}
+	if ticket.Stage != "done" {
+		t.Fatalf("transition: %+v", ticket)
+	}
+	if err := json.Unmarshal([]byte(run("ticket", "show", id)), &ticket); err != nil {
+		t.Fatal(err)
+	}
+	if ticket.Stage != "done" {
+		t.Fatalf("show: %+v", ticket)
+	}
+	if output := run("ticket", "delete", id); !strings.Contains(output, "Deleted ticket") {
+		t.Fatal(output)
 	}
 }
 

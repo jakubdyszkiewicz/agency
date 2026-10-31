@@ -9,21 +9,14 @@ import (
 	"strconv"
 
 	"awf/internal/tickets"
+	"awf/internal/workflow"
 )
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/tickets", func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
 		var in tickets.CreateInput
-		if err := decoder.Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid ticket JSON")
-			return
-		}
-		if err := decoder.Decode(new(any)); err != io.EOF {
-			writeError(w, http.StatusBadRequest, "expected one JSON object")
+		if !decodeJSON(w, r, &in) {
 			return
 		}
 		if err := in.Validate(); err != nil {
@@ -32,29 +25,111 @@ func New(store *tickets.Store) http.Handler {
 		}
 		ticket, err := store.Create(r.Context(), in)
 		if err != nil {
-			slog.Error("create ticket", "error", err)
-			writeError(w, http.StatusInternalServerError, "could not create ticket")
+			storeError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, ticket)
 	})
 	mux.HandleFunc("DELETE /api/tickets/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "ticket ID must be a positive integer")
+		id, ok := ticketID(w, r)
+		if !ok {
 			return
 		}
-		if err := store.Delete(r.Context(), id); errors.Is(err, tickets.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err.Error())
-			return
-		} else if err != nil {
-			slog.Error("delete ticket", "error", err)
-			writeError(w, http.StatusInternalServerError, "could not delete ticket")
+		if err := store.Delete(r.Context(), id); err != nil {
+			storeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /api/projects/apply", func(w http.ResponseWriter, r *http.Request) {
+		var config workflow.Config
+		if !decodeJSON(w, r, &config) {
+			return
+		}
+		result, err := store.Apply(r.Context(), config)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
+	mux.HandleFunc("GET /api/projects/{project}", func(w http.ResponseWriter, r *http.Request) {
+		config, err := store.Project(r.Context(), r.PathValue("project"))
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, config)
+	})
+	mux.HandleFunc("GET /api/tickets/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		ticket, err := store.Get(r.Context(), id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, ticket)
+	})
+	mux.HandleFunc("POST /api/tickets/{id}/transitions", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			To string `json:"to"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		ticket, err := store.Transition(r.Context(), id, in.To)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, ticket)
+	})
 	return mux
+}
+
+func ticketID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "ticket ID must be a positive integer")
+		return 0, false
+	}
+	return id, true
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(value); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return false
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "expected one JSON object")
+		return false
+	}
+	return true
+}
+
+func storeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, tickets.ErrInvalid):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, tickets.ErrConflict):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		slog.Error("database operation", "error", err)
+		writeError(w, http.StatusInternalServerError, "database operation failed")
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

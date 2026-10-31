@@ -1,0 +1,30 @@
+apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata:
+  project: example-project
+spec:
+  workflows:
+    feature:
+      initialStage: design
+      stages:
+        design:
+          prompt: Write the design and acceptance criteria.
+        implement:
+          prompt: Implement the design and tests.
+        done:
+          terminal: true
+      # Stored for future enforcement. Any declared stage is reachable for now.
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: done
+    bugfix:
+      initialStage: triage
+      stages:
+        triage:
+          prompt: Reproduce the bug and identify its cause.
+        fix:
+          prompt: Fix the bug and add a regression test.
+        done:
+          terminal: true

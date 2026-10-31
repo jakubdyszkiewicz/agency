@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"awf/internal/workflow"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -24,7 +26,10 @@ type Ticket struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	// Prompt is current stage guidance from the applied workflow, not stored ticket data.
-	Prompt string `json:"prompt,omitempty"`
+	Prompt        string   `json:"prompt,omitempty"`
+	PreviousStage string   `json:"previous_stage,omitempty"`
+	NextStages    []string `json:"next_stages,omitempty"`
+	Terminal      bool     `json:"terminal,omitempty"`
 }
 
 type CreateInput struct {
@@ -87,7 +92,7 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	}
 	defer tx.Rollback()
 	stage := ""
-	prompt := ""
+	var definition workflow.Workflow
 	if in.Project != "" {
 		config, err := projectConfig(ctx, tx, in.Project)
 		if err != nil {
@@ -98,10 +103,13 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 			return Ticket{}, invalid("workflow %q does not exist in project %q", in.Workflow, in.Project)
 		}
 		stage = w.InitialStage
-		prompt = w.Stages[stage].Prompt
+		definition = w
 	}
 	now := time.Now().UTC()
-	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, Prompt: prompt, CreatedAt: now, UpdatedAt: now}
+	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, CreatedAt: now, UpdatedAt: now}
+	if in.Project != "" {
+		addGuidance(&t, definition)
+	}
 	result, err := tx.ExecContext(ctx,
 		`INSERT INTO tickets (title, description, project, workflow, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		t.Title, t.Description, t.Project, t.Workflow, t.Stage, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))

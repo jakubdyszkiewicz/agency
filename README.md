@@ -15,7 +15,7 @@ In another terminal:
 
 ```sh
 ./bin/awf ticket create --title "Build the first workflow" --description "Start small."
-# {"id":1,"title":"Build the first workflow","description":"Start small.",...}
+# Ticket 1 successfully created.
 ./bin/awf ticket delete 1
 # Deleted ticket 1
 ```
@@ -30,9 +30,23 @@ export AWF_SERVER=http://server-host:8080
 ./bin/awf ticket delete --server http://server-host:8080 2
 ```
 
-Flags go before positional arguments. Use `awf --help` or append `--help` to a
-command for its options. Errors go to stderr and produce a nonzero exit code;
-creation prints JSON to stdout, including the assigned ID.
+Output defaults to readable text. Use `awf --help` or append `--help` to a
+command for its options. Flags may appear before or after positional arguments.
+Errors go to stderr and produce a nonzero exit code; successful output goes to
+stdout. All data commands support `-o json` (or `--output json`) for scripts:
+
+```sh
+./bin/awf ticket create --title "Scripted ticket" -o json
+./bin/awf ticket show 1 -o json
+./bin/awf ticket transition --to implement 1 -o json
+./bin/awf ticket delete 1 -o json
+./bin/awf apply -f examples/awf-workflow.yaml -o json
+./bin/awf project show example-project -o json
+```
+
+`-o text` explicitly selects the default. Unsupported output formats are rejected
+before making any server request. `project show` uses readable YAML by default;
+apply and delete print a short confirmation.
 
 ## Project workflows
 
@@ -82,20 +96,43 @@ stage. Stage `prompt` and `terminal` fields and the `transitions` list are optio
 Prompts and declared transitions can be inspected through `project show`.
 
 Define instructions under each stage's `prompt` (use YAML `|` for multiline text).
-After a transition, the API and CLI return the destination stage's instructions
-in the ticket JSON's `prompt` field, alongside its ID, stage, and other context:
+After creation and each transition, the CLI prints a confirmation, ticket context,
+the stage's instructions, and complete next-transition commands. For example:
 
-```json
-{"id":2,"title":"Add dark mode","project":"example-project","workflow":"feature","stage":"implement","prompt":"Implement the design and tests.\nRun the tests and record the results before moving to done.\n","description":"","created_at":"2026-10-31T09:00:00Z","updated_at":"2026-10-31T10:00:00Z"}
+```text
+Ticket 2 successfully transitioned from design to implement.
+Title: Add dark mode
+Project: example-project
+Workflow: feature
+Stage: implement
+
+Follow these instructions for this stage:
+
+Implement the design and tests.
+Run the tests and record the results before moving to done.
+
+When the stage work is complete, execute:
+awf ticket transition --to done 2
 ```
 
-An agent invoking the CLI receives these instructions in the command's output.
-Creation also returns the initial stage's prompt, and `ticket show` returns the
-current stage's prompt when resuming work. Prompts come from the latest applied
-workflow; edit the YAML and reapply it to update guidance. They are returned as
-literal text, with JSON escaping preserving newlines. A stage without a prompt
-omits the field. Setting the current stage again returns its current guidance
-without recording another transition. Failed transitions return only an error.
+`ticket show` displays the current stage's instructions and next commands when
+resuming work. Commands include the ticket ID and preserve a nondefault server
+URL. Next steps use declared outgoing transitions, preserving their order. If
+there are several, the output lists a command for each choice. If none are
+declared for a nonterminal stage, it offers the other workflow stages sorted by
+name, without assuming stage order. A terminal stage says no next transition is
+required. These are suggestions; transitions remain unrestricted.
+
+Prompts come from the latest applied workflow; edit the YAML and reapply it to
+update guidance. Text output preserves multiline prompts. Stages without prompts
+still show next-step guidance. Setting the current stage again says no transition
+was made and returns the current guidance. Failed transitions return only an error.
+
+The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
+include `prompt` when defined, `next_stages` when there are next-stage choices,
+and `terminal: true` for terminal stages. Transition responses also include
+`previous_stage`. Creation returns the initial stage's guidance. JSON delete
+output is `{"id":2,"deleted":true}`; the HTTP DELETE endpoint still returns `204`.
 
 Transitions are immediate: any stage declared in the ticket's workflow is a
 valid destination, including backwards moves and moves out of terminal stages.

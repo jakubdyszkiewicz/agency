@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"awf/internal/workflow"
@@ -128,7 +129,7 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 		if err != nil {
 			return Ticket{}, err
 		}
-		t.Prompt = config.Spec.Workflows[t.Workflow].Stages[t.Stage].Prompt
+		addGuidance(&t, config.Spec.Workflows[t.Workflow])
 	}
 	return t, nil
 }
@@ -150,13 +151,14 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	if err != nil {
 		return Ticket{}, err
 	}
-	stage, ok := config.Spec.Workflows[t.Workflow].Stages[target]
+	_, ok := config.Spec.Workflows[t.Workflow].Stages[target]
 	if !ok {
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
 	}
-	t.Prompt = stage.Prompt
+	t.PreviousStage = t.Stage
 	// Only membership is checked: edges, terminal markers and prerequisites are not enforced yet.
 	if t.Stage == target {
+		addGuidance(&t, config.Spec.Workflows[t.Workflow])
 		return t, nil
 	}
 	now := time.Now().UTC()
@@ -169,5 +171,32 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 		return Ticket{}, err
 	}
 	t.Stage, t.UpdatedAt = target, now
+	addGuidance(&t, config.Spec.Workflows[t.Workflow])
 	return t, tx.Commit()
+}
+
+// Declared outgoing edges guide the worker but do not restrict transitions.
+func addGuidance(t *Ticket, w workflow.Workflow) {
+	stage := w.Stages[t.Stage]
+	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
+	t.NextStages = nil
+	if stage.Terminal {
+		return
+	}
+	seen := map[string]bool{}
+	for _, edge := range w.Transitions {
+		if edge.From == t.Stage && edge.To != t.Stage && !seen[edge.To] {
+			t.NextStages = append(t.NextStages, edge.To)
+			seen[edge.To] = true
+		}
+	}
+	if len(t.NextStages) == 0 {
+		// Without a declared next step, offer choices rather than inventing an order.
+		for name := range w.Stages {
+			if name != t.Stage {
+				t.NextStages = append(t.NextStages, name)
+			}
+		}
+		sort.Strings(t.NextStages)
+	}
 }

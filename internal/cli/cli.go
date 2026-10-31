@@ -31,8 +31,9 @@ const usage = `Usage:
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
-Create, show and transition print ticket JSON with the current stage prompt when defined.
-Delete prints the deleted ID.
+Output defaults to text with stage instructions and next-transition commands.
+Use -o json or --output json on any data command for structured output.
+Options may appear before or after positional arguments.
 `
 
 func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -69,7 +70,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flags("serve", stderr)
 	addr := fs.String("addr", "127.0.0.1:8080", "HTTP listen address")
 	dbPath := fs.String("db", "awf.db", "SQLite database file")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -168,7 +169,8 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 	fs := flags("apply", stderr)
 	file := fs.String("f", "", "project workflow YAML file (required)")
 	baseURL := serverFlag(fs)
-	if err := fs.Parse(args); err != nil {
+	format := outputFlag(fs)
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *file == "" || fs.NArg() != 0 {
@@ -187,7 +189,7 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := request(ctx, *baseURL, http.MethodPost, "/api/projects/apply", config, http.StatusOK, &result); err != nil {
 		return err
 	}
-	return json.NewEncoder(out).Encode(result)
+	return printApply(out, *format, result)
 }
 
 func project(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -196,7 +198,8 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	fs := flags("project show", stderr)
 	baseURL := serverFlag(fs)
-	if err := fs.Parse(args[1:]); err != nil {
+	format := outputFlag(fs)
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -206,7 +209,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := request(ctx, *baseURL, http.MethodGet, "/api/projects/"+url.PathEscape(fs.Arg(0)), nil, http.StatusOK, &config); err != nil {
 		return err
 	}
-	return json.NewEncoder(out).Encode(config)
+	return printProject(out, *format, config)
 }
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -219,6 +222,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	fs := flags("ticket "+action, stderr)
 	baseURL := serverFlag(fs)
+	format := outputFlag(fs)
 	var in tickets.CreateInput
 	var target string
 	if action == "create" {
@@ -230,7 +234,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if action == "transition" {
 		fs.StringVar(&target, "to", "", "target stage (required)")
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
 	path := "/api/tickets"
@@ -275,6 +279,12 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if err := request(ctx, *baseURL, method, path, input, status, nil); err != nil {
 			return err
 		}
+		if *format == "json" {
+			return json.NewEncoder(out).Encode(struct {
+				ID      int64 `json:"id"`
+				Deleted bool  `json:"deleted"`
+			}{id, true})
+		}
 		_, err := fmt.Fprintf(out, "Deleted ticket %d\n", id)
 		return err
 	}
@@ -282,5 +292,5 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := request(ctx, *baseURL, method, path, input, status, &result); err != nil {
 		return err
 	}
-	return json.NewEncoder(out).Encode(result)
+	return printTicket(out, *format, action, *baseURL, result)
 }

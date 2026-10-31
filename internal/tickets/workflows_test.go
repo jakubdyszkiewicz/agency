@@ -214,3 +214,44 @@ func TestProjectIsolationAndCompleteReplacement(t *testing.T) {
 		t.Fatalf("invalid apply changed definition: %+v %v", saved, err)
 	}
 }
+
+func TestNextStageGuidance(t *testing.T) {
+	ctx := context.Background()
+	s, err := tickets.Open(filepath.Join(t.TempDir(), "awf.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := definition(t)
+	w := c.Spec.Workflows["feature"]
+	w.Transitions = append(w.Transitions, workflow.Transition{From: "design", To: "done"}, workflow.Transition{From: "design", To: "implement"})
+	c.Spec.Workflows["feature"] = w
+	if _, err := s.Apply(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	feature, err := s.Create(ctx, tickets.CreateInput{Title: "Branching", Project: c.Metadata.Project, Workflow: "feature"})
+	if err != nil || strings.Join(feature.NextStages, ",") != "implement,done" {
+		t.Fatalf("branch choices: %+v %v", feature, err)
+	}
+	bug, err := s.Create(ctx, tickets.CreateInput{Title: "No edges", Project: c.Metadata.Project, Workflow: "bugfix"})
+	if err != nil || strings.Join(bug.NextStages, ",") != "done,fix" {
+		t.Fatalf("undeclared order choices: %+v %v", bug, err)
+	}
+	moved, err := s.Transition(ctx, feature.ID, "done")
+	if err != nil || moved.PreviousStage != "design" || !moved.Terminal || len(moved.NextStages) != 0 {
+		t.Fatalf("terminal guidance: %+v %v", moved, err)
+	}
+	back, err := s.Transition(ctx, feature.ID, "design")
+	if err != nil || back.PreviousStage != "done" || back.Terminal || strings.Join(back.NextStages, ",") != "implement,done" {
+		t.Fatalf("backwards guidance: %+v %v", back, err)
+	}
+	// Reapplying removes the branch immediately from guidance without moving the ticket.
+	c = definition(t)
+	if _, err := s.Apply(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	shown, err := s.Get(ctx, feature.ID)
+	if err != nil || shown.PreviousStage != "" || strings.Join(shown.NextStages, ",") != "implement" {
+		t.Fatalf("updated guidance: %+v %v", shown, err)
+	}
+}

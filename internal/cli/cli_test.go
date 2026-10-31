@@ -38,7 +38,7 @@ func TestTicketLifecycle(t *testing.T) {
 	var output bytes.Buffer
 	srv, stop := start()
 	err := cli.Run(context.Background(), []string{
-		"ticket", "create", "--server", srv.URL,
+		"ticket", "create", "-o", "json", "--server", srv.URL,
 		"--title", "  First ticket  ", "--description", "Persist this description",
 	}, &output, io.Discard)
 	stop()
@@ -93,7 +93,7 @@ func TestTicketLifecycle(t *testing.T) {
 	}
 	// A deleted ID must never identify a new ticket.
 	output.Reset()
-	if err := cli.Run(context.Background(), []string{"ticket", "create", "--title", "Second"}, &output, io.Discard); err != nil {
+	if err := cli.Run(context.Background(), []string{"ticket", "create", "--title", "Second", "-o", "json"}, &output, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	var second tickets.Ticket
@@ -124,6 +124,10 @@ func TestInvalidCommands(t *testing.T) {
 		{"ticket", "delete", "1", "extra"},
 		{"ticket", "create", "--title", "test", "--server", "bad-url"},
 		{"serve", "extra"},
+		{"ticket", "create", "--title", "test", "-o", "yaml"},
+		{"ticket", "delete", "1", "--output", "invalid"},
+		{"apply", "-f", "../../examples/awf-workflow.yaml", "-o", "invalid"},
+		{"project", "show", "example-project", "-o", "invalid"},
 		{"unknown"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -147,6 +151,9 @@ func TestWorkflowCLI(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
 		var output bytes.Buffer
+		if !(len(args) > 1 && args[0] == "ticket" && args[1] == "delete") {
+			args = append(args, "-o", "json")
+		}
 		if err := cli.Run(context.Background(), args, &output, io.Discard); err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +223,7 @@ func TestStagePrompts(t *testing.T) {
 	run := func(args ...string) map[string]any {
 		t.Helper()
 		var out bytes.Buffer
-		if err := cli.Run(context.Background(), args, &out, io.Discard); err != nil {
+		if err := cli.Run(context.Background(), append(args, "-o", "json"), &out, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 		var result map[string]any

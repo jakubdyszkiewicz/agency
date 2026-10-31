@@ -145,9 +145,9 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
       const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id });
       queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
       setSelectedId(null);
-      const agent = receipt.agent_archive;
-      setNotice(`Ticket #${ticket.id} archived. ${agent.status === "archived" ? "Its Paseo agent thread was archived." : agent.status === "already_archived" ? "Its Paseo agent thread was already archived." : agent.status === "missing" ? "The agent thread was not found; the ticket is archived." : ""}`);
-      if (agent.error) setArchiveError(agent.error);
+      const workspace = receipt.workspace_archive;
+      setNotice(`Ticket #${ticket.id} archived. ${workspace.status === "archived" ? "Its Paseo workspace was archived." : workspace.status === "not_active" ? "The workspace is already archived or was not found; the ticket is archived." : ""}`);
+      if (workspace.error) setArchiveError(workspace.error);
     } catch (error) { setArchiveError(`Could not confirm archive for ticket #${ticket.id}. ${errorMessage(error)}`); }
     finally { await board.refetch(); archiveGuard.current = false; }
   }

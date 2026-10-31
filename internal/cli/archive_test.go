@@ -30,10 +30,10 @@ case "$1/$2" in
 status/--json)
   case "$ARCHIVE_CASE" in unavailable) echo 'daemon unavailable' >&2; exit 1 ;; wrong-host) printf '{"serverId":"another-host"}'; exit 0 ;; esac
   printf '{"serverId":"local-host"}' ;;
-inspect/*)
-  if [ "$ARCHIVE_CASE" = missing ]; then printf '{"error":{"code":"AGENT_NOT_FOUND","message":"Agent not found"}}'; exit 0; fi
-  if [ -f "$CHECK_FIXTURE/archived" ]; then printf '{"Id":"worker-agent","Archived":true}'; else printf '{"Id":"worker-agent","Archived":false}'; fi ;;
-archive/*) printf '%s\n' "$@" >> "$CHECK_FIXTURE/archive-calls"; touch "$CHECK_FIXTURE/archived"; printf '{"archived":true}' ;;
+workspace/ls)
+  if [ "$ARCHIVE_CASE" = missing ] || [ -f "$CHECK_FIXTURE/archived" ]; then printf '[]'; else printf '[{"workspaceId":"workspace"}]'; fi ;;
+workspace/archive) printf '%s\n' "$@" >> "$CHECK_FIXTURE/archive-calls"; touch "$CHECK_FIXTURE/archived"; printf '{"workspaceId":"workspace","archivedAt":"now","error":null}' ;;
+inspect/*) echo 'Agent thread not found; workspace still exists' >&2; exit 1 ;;
 *) exit 9 ;;
 esac
 `
@@ -54,11 +54,11 @@ func archiveCLI(f verificationFixture) (tickets.ArchiveResult, string, error) {
 	return result, out.String(), err
 }
 
-func TestArchiveCompletedTicketAndPaseoThread(t *testing.T) {
+func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 	f := archiveFixture(t, true)
 	ctx := context.Background()
 	result, output, err := archiveCLI(f)
-	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.Ticket.Stage != "done" || result.AgentArchive.Status != "archived" {
+	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.Ticket.Stage != "done" || result.WorkspaceArchive.Status != "archived" {
 		t.Fatalf("archive: %s %v", output, err)
 	}
 	board, err := f.store.Board(ctx)
@@ -79,14 +79,14 @@ func TestArchiveCompletedTicketAndPaseoThread(t *testing.T) {
 		t.Fatalf("lost ticket history: %+v %v", saved, err)
 	}
 	again, _, err := archiveCLI(f)
-	if err != nil || again.Changed || !again.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) || again.AgentArchive.Status != "already_archived" {
+	if err != nil || again.Changed || !again.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) || again.WorkspaceArchive.Status != "not_active" {
 		t.Fatalf("repeated archive: %+v %v", again, err)
 	}
 	calls, err := os.ReadFile(filepath.Join(f.directory, "archive-calls"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(calls), "archive\n") != 1 || !strings.Contains(string(calls), "worker-agent\n--force\n--json") {
+	if strings.Count(string(calls), "archive\n") != 1 || !strings.Contains(string(calls), "workspace\narchive\nworkspace\n--json") {
 		t.Fatalf("wrong or duplicated runtime archive: %s", calls)
 	}
 	if _, err := f.store.Transition(ctx, f.id, "done"); !errors.Is(err, tickets.ErrConflict) {
@@ -106,7 +106,7 @@ func TestArchiveCompletedTicketAndPaseoThread(t *testing.T) {
 	}
 }
 
-func TestArchiveMissingAndAlreadyArchivedThreads(t *testing.T) {
+func TestArchiveMissingAndAlreadyArchivedWorkspaces(t *testing.T) {
 	for _, mode := range []string{"missing", "already_archived"} {
 		t.Run(mode, func(t *testing.T) {
 			f := archiveFixture(t, true)
@@ -118,13 +118,29 @@ func TestArchiveMissingAndAlreadyArchivedThreads(t *testing.T) {
 				}
 			}
 			result, output, err := archiveCLI(f)
-			if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.AgentArchive.Status != mode {
+			if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.WorkspaceArchive.Status != "not_active" {
 				t.Fatalf("fallback: %s %v", output, err)
 			}
 			if _, err := os.Stat(filepath.Join(f.directory, "archive-calls")); !os.IsNotExist(err) {
 				t.Fatal("runtime archive called unnecessarily")
 			}
 		})
+	}
+}
+
+func TestArchivePreviouslyArchivedTicketStillArchivesActiveWorkspace(t *testing.T) {
+	f := archiveFixture(t, true)
+	// Simulate a previous AWF version that saved the ticket archive but left its
+	// workspace active. Agent inspection fails in this fixture and is unnecessary.
+	t.Setenv("ARCHIVE_CASE", "unavailable")
+	old, _, err := archiveCLI(f)
+	if err != nil || old.Ticket.ArchivedAt == nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARCHIVE_CASE", "")
+	result, output, err := archiveCLI(f)
+	if err != nil || result.Changed || result.WorkspaceArchive.Status != "archived" || !result.Ticket.ArchivedAt.Equal(*old.Ticket.ArchivedAt) {
+		t.Fatalf("legacy archive cleanup: %s %v", output, err)
 	}
 }
 
@@ -139,7 +155,7 @@ func TestArchiveCompletedTicketWithoutAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := f.store.Archive(ctx, manual.ID)
-	if err != nil || result.AgentArchive.Status != "not_linked" || result.Ticket.ArchivedAt == nil {
+	if err != nil || result.WorkspaceArchive.Status != "not_linked" || result.Ticket.ArchivedAt == nil {
 		t.Fatalf("unlinked archive: %+v %v", result, err)
 	}
 }
@@ -167,12 +183,12 @@ func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
 	}
 	t.Setenv("ARCHIVE_CASE", "unavailable")
 	result, output, err := archiveCLI(f)
-	if err != nil || result.Ticket.ArchivedAt == nil || result.AgentArchive.Status != "unavailable" || result.AgentArchive.Error == "" {
+	if err != nil || result.Ticket.ArchivedAt == nil || result.WorkspaceArchive.Status != "unavailable" || result.WorkspaceArchive.Error == "" {
 		t.Fatalf("runtime failure blocked ticket archive: %s %v", output, err)
 	}
 	t.Setenv("ARCHIVE_CASE", "wrong-host")
 	wrong, _, err := archiveCLI(f)
-	if err != nil || wrong.AgentArchive.Status != "unavailable" {
+	if err != nil || wrong.WorkspaceArchive.Status != "unavailable" {
 		t.Fatalf("host mismatch: %+v %v", wrong, err)
 	}
 	if _, err := os.Stat(filepath.Join(f.directory, "archive-calls")); !os.IsNotExist(err) {
@@ -180,7 +196,7 @@ func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
 	}
 	t.Setenv("ARCHIVE_CASE", "")
 	retry, output, err := archiveCLI(f)
-	if err != nil || retry.Changed || retry.AgentArchive.Status != "archived" || !retry.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) {
+	if err != nil || retry.Changed || retry.WorkspaceArchive.Status != "archived" || !retry.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) {
 		t.Fatalf("retry cleanup: %s %v", output, err)
 	}
 }

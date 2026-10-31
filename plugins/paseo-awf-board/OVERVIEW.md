@@ -55,11 +55,12 @@ retried by the server; Retry wake-up retries delivery without another decision.
 Stale stage visits, workflow changes, and worker handoffs invalidate old gates.
 
 Completed tickets have Archive ticket actions on their cards and in details.
-The server first archives the ticket, then archives the linked Paseo agent thread
-unless it is already archived. A missing thread does not block ticket archiving.
-Other runtime failures are reported while the ticket remains archived; retry
-`awf ticket archive ID` to retry thread cleanup. Archiving a thread interrupts any
-remaining active turn. Workspace files are preserved.
+The server first archives the ticket, then archives its saved Paseo workspace
+and all owned sessions, removing it from the active sidebar. Workspace cleanup
+works even if the agent is already archived or missing. A missing or already
+archived workspace does not block ticket archiving. Other runtime failures are
+reported while the ticket remains archived; retry `awf ticket archive ID` to
+retry workspace cleanup, including for tickets archived by earlier AWF versions.
 
 Archived tickets are hidden by default. Show archived includes them with archive
 timestamps while keeping active/done counts separate. Archived records remain

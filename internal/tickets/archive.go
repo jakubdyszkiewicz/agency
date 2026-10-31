@@ -8,15 +8,15 @@ import (
 	"awf/internal/agentruntime"
 )
 
-type AgentArchiveResult struct {
+type WorkspaceArchiveResult struct {
 	Status string `json:"status" yaml:"status"`
 	Error  string `json:"error,omitempty" yaml:"error,omitempty"`
 }
 
 type ArchiveResult struct {
-	Ticket       Ticket             `json:"ticket" yaml:"ticket"`
-	Changed      bool               `json:"changed" yaml:"changed"`
-	AgentArchive AgentArchiveResult `json:"agent_archive" yaml:"agent_archive"`
+	Ticket           Ticket                 `json:"ticket" yaml:"ticket"`
+	Changed          bool                   `json:"changed" yaml:"changed"`
+	WorkspaceArchive WorkspaceArchiveResult `json:"workspace_archive" yaml:"workspace_archive"`
 }
 
 func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
@@ -54,23 +54,23 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		return ArchiveResult{}, err
 	}
 	addGuidance(&t, c.Spec.Workflows[t.Workflow])
-	result := ArchiveResult{Ticket: t, Changed: changed, AgentArchive: AgentArchiveResult{Status: "not_linked"}}
-	if t.Agent == nil {
+	result := ArchiveResult{Ticket: t, Changed: changed, WorkspaceArchive: WorkspaceArchiveResult{Status: "not_linked"}}
+	if t.Agent == nil || t.Agent.WorkspaceID == "" {
 		return result, nil
 	}
 	// Runtime cleanup is best effort after the durable ticket archive. A retry can
 	// finish a previous unavailable archive without changing the original stamp.
 	if t.Agent.Runtime != "paseo" {
-		result.AgentArchive = AgentArchiveResult{Status: "unavailable", Error: "unsupported linked agent runtime"}
+		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: "unsupported linked agent runtime"}
 		return result, nil
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	status, err := (agentruntime.Paseo{}).ArchiveAgent(cleanup, t.Agent.HostID, t.Agent.AgentID)
+	status, err := (agentruntime.Paseo{}).ArchiveWorkspace(cleanup, t.Agent.HostID, t.Agent.WorkspaceID)
 	if err != nil {
-		result.AgentArchive = AgentArchiveResult{Status: "unavailable", Error: fmt.Sprintf("Ticket archived; Paseo thread archive could not be confirmed: %v. Retry ticket archive to try again.", err)}
+		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: fmt.Sprintf("Ticket archived; Paseo workspace archive could not be confirmed: %v. Retry ticket archive to try again.", err)}
 	} else {
-		result.AgentArchive.Status = status
+		result.WorkspaceArchive.Status = status
 	}
 	return result, nil
 }

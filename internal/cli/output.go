@@ -202,18 +202,16 @@ func printArchive(out io.Writer, format outputFormat, result tickets.ArchiveResu
 	if format == "json" {
 		return json.NewEncoder(out).Encode(result)
 	}
-	message := "No agent thread is linked."
-	switch result.AgentArchive.Status {
+	message := "No Paseo workspace is linked."
+	switch result.WorkspaceArchive.Status {
 	case "archived":
-		message = "The linked Paseo agent thread was archived."
-	case "already_archived":
-		message = "The linked Paseo agent thread was already archived."
-	case "missing":
-		message = "The linked Paseo agent thread was not found. The ticket is archived."
+		message = "The linked Paseo workspace and its owned sessions were archived."
+	case "not_active":
+		message = "The linked Paseo workspace is already archived or was not found. The ticket is archived."
 	case "unavailable":
-		message = result.AgentArchive.Error
+		message = result.WorkspaceArchive.Error
 	}
-	return printMarkdown(out, map[string]any{"kind": "ticket", "action": "archive", "id": result.Ticket.ID, "stage": result.Ticket.Stage, "archived_at": result.Ticket.ArchivedAt, "changed": result.Changed, "agent_archive": result.AgentArchive}, fmt.Sprintf("# Ticket %d archived\n\nThe ticket is hidden from the default board; its history remains available.\n\n%s\n", result.Ticket.ID, message))
+	return printMarkdown(out, map[string]any{"kind": "ticket", "action": "archive", "id": result.Ticket.ID, "stage": result.Ticket.Stage, "archived_at": result.Ticket.ArchivedAt, "changed": result.Changed, "workspace_archive": result.WorkspaceArchive}, fmt.Sprintf("# Ticket %d archived\n\nThe ticket is hidden from the default board; its history remains available.\n\n%s\n", result.Ticket.ID, message))
 }
 
 func writeVerificationChecks(text *strings.Builder, result tickets.VerificationResult) {

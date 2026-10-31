@@ -20,7 +20,12 @@ type PaseoError struct{ Code, Message string }
 
 func (e *PaseoError) Error() string { return e.Code + ": " + e.Message }
 
-func (Paseo) ArchiveAgent(ctx context.Context, hostID, agentID string) (string, error) {
+// ArchiveWorkspace targets the saved workspace ID even when its agent is already
+// archived or missing. The active list includes background workspaces.
+func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (string, error) {
+	if workspaceID == "" {
+		return "not_linked", nil
+	}
 	var status struct {
 		ID string `json:"serverId"`
 	}
@@ -28,29 +33,28 @@ func (Paseo) ArchiveAgent(ctx context.Context, hostID, agentID string) (string, 
 		return "", err
 	}
 	if status.ID == "" || status.ID != hostID {
-		return "", errors.New("the linked agent is not on the local Paseo host")
+		return "", errors.New("the linked workspace is not on the local Paseo host")
 	}
-	var agent struct {
-		ID       string `json:"Id"`
-		Archived bool   `json:"Archived"`
+	var workspaces []struct {
+		ID string `json:"workspaceId"`
 	}
-	if err := paseoCommand(ctx, &agent, "inspect", agentID, "--json"); err != nil {
-		var failure *PaseoError
-		if errors.As(err, &failure) && failure.Code == "AGENT_NOT_FOUND" {
-			return "missing", nil
-		}
+	if err := paseoCommand(ctx, &workspaces, "workspace", "ls", "--background", "--json"); err != nil {
 		return "", err
 	}
-	if agent.ID != agentID {
-		return "", errors.New("Paseo returned a different agent identity; no thread was archived")
+	found := false
+	for _, workspace := range workspaces {
+		if workspace.ID == workspaceID {
+			found = true
+			break
+		}
 	}
-	if agent.Archived {
-		return "already_archived", nil
+	if !found {
+		return "not_active", nil
 	}
-	if err := paseoCommand(ctx, nil, "archive", agentID, "--force", "--json"); err != nil {
+	if err := paseoCommand(ctx, nil, "workspace", "archive", workspaceID, "--json"); err != nil {
 		var failure *PaseoError
-		if errors.As(err, &failure) && failure.Code == "AGENT_NOT_FOUND" {
-			return "missing", nil
+		if errors.As(err, &failure) && failure.Code == "WORKSPACE_ARCHIVE_FAILED" && strings.HasPrefix(failure.Message, "Workspace not found:") {
+			return "not_active", nil
 		}
 		return "", err
 	}

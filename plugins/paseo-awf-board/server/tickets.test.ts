@@ -88,19 +88,19 @@ test("acceptance sends the exact displayed approval ID to the selected server an
   await assert.rejects(acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" }), /HTTP 409: this approval no longer matches/);
 });
 
-test("archiving uses the selected AWF server and accepts a missing Paseo thread", async t => {
+test("archiving uses the selected AWF server and accepts a missing Paseo workspace", async t => {
   const paths: string[] = [];
   const ticket = { id: 9, title: "Done", description: "", stage: "done", terminal: true, created_at: "now", updated_at: "now", archived_at: "now" };
   const server = createServer((req, res) => {
     assert.equal(req.method, "POST"); paths.push(req.url!);
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ ticket, changed: true, agent_archive: { status: "missing" } }));
+    res.end(JSON.stringify({ ticket, changed: true, workspace_archive: { status: "not_active" } }));
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
   const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
   const result = await archiveBoardTicket({ serverUrl, ticketId: 9 });
   assert.equal(result.ticket.archived_at, "now");
-  assert.equal(result.agent_archive.status, "missing");
+  assert.equal(result.workspace_archive.status, "not_active");
   assert.deepEqual(paths, ["/awf/api/tickets/9/archive"]);
 });

@@ -77,7 +77,7 @@ func TestTicketLifecycle(t *testing.T) {
 	if err := cli.Run(context.Background(), []string{"ticket", "delete", id}, &output, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if output.String() != "Deleted ticket "+id+"\n" {
+	if !strings.HasPrefix(output.String(), "---\n") || !strings.Contains(output.String(), "Deleted ticket "+id+".") {
 		t.Fatalf("unexpected delete output: %q", output.String())
 	}
 	var count int

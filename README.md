@@ -30,8 +30,8 @@ export AWF_SERVER=http://server-host:8080
 ./bin/awf ticket delete --server http://server-host:8080 2
 ```
 
-Output defaults to readable text. Use `awf --help` or append `--help` to a
-command for its options. Flags may appear before or after positional arguments.
+Output defaults to Markdown with YAML frontmatter. Use `awf --help` or append
+`--help` to a command for its options. Flags may appear before or after positional arguments.
 Errors go to stderr and produce a nonzero exit code; successful output goes to
 stdout. All data commands support `-o json` (or `--output json`) for scripts:
 
@@ -44,9 +44,11 @@ stdout. All data commands support `-o json` (or `--output json`) for scripts:
 ./bin/awf project show example-project -o json
 ```
 
-`-o text` explicitly selects the default. Unsupported output formats are rejected
-before making any server request. `project show` uses readable YAML by default;
-apply and delete print a short confirmation.
+`-o markdown` explicitly selects the default (`-o text` is a compatibility alias).
+Unsupported output formats are rejected before making any server request.
+Every successful data command uses frontmatter
+for metadata and a Markdown body. `project show` includes the workflow definition
+in a fenced YAML block; apply and delete include a short confirmation.
 
 ## Project workflows
 
@@ -99,21 +101,45 @@ Define instructions under each stage's `prompt` (use YAML `|` for multiline text
 After creation and each transition, the CLI prints a confirmation, ticket context,
 the stage's instructions, and complete next-transition commands. For example:
 
-```text
-Ticket 2 successfully transitioned from design to implement.
-Title: Add dark mode
-Project: example-project
-Workflow: feature
-Stage: implement
+````markdown
+---
+action: transition
+created_at: 2026-10-31T09:00:00Z
+id: 2
+kind: ticket
+next_stages:
+  - done
+previous_stage: design
+project: example-project
+stage: implement
+terminal: false
+title: Add dark mode
+updated_at: 2026-10-31T10:00:00Z
+workflow: feature
+---
 
-Follow these instructions for this stage:
+# Ticket 2
+
+Ticket 2 successfully transitioned from design to implement.
+
+## Stage instructions
 
 Implement the design and tests.
 Run the tests and record the results before moving to done.
 
+## Next steps
+
 When the stage work is complete, execute:
+
+```sh
 awf ticket transition --to done 2
 ```
+````
+
+Frontmatter holds metadata such as the ticket ID, title, project, workflow,
+stage, timestamps, and next-stage choices. The body separates the confirmation,
+optional `Description`, `Stage instructions`, and `Next steps` sections. Prompts
+and descriptions keep their Markdown formatting; commands use shell code blocks.
 
 `ticket show` displays the current stage's instructions and next commands when
 resuming work. Commands include the ticket ID and preserve a nondefault server
@@ -124,7 +150,7 @@ name, without assuming stage order. A terminal stage says no next transition is
 required. These are suggestions; transitions remain unrestricted.
 
 Prompts come from the latest applied workflow; edit the YAML and reapply it to
-update guidance. Text output preserves multiline prompts. Stages without prompts
+update guidance. Markdown output preserves multiline prompts. Stages without prompts
 still show next-step guidance. Setting the current stage again says no transition
 was made and returns the current guidance. Failed transitions return only an error.
 

@@ -31,7 +31,7 @@ const usage = `Usage:
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
-Output defaults to text with stage instructions and next-transition commands.
+Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
 Options may appear before or after positional arguments.
 `
@@ -279,14 +279,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if err := request(ctx, *baseURL, method, path, input, status, nil); err != nil {
 			return err
 		}
-		if *format == "json" {
-			return json.NewEncoder(out).Encode(struct {
-				ID      int64 `json:"id"`
-				Deleted bool  `json:"deleted"`
-			}{id, true})
-		}
-		_, err := fmt.Fprintf(out, "Deleted ticket %d\n", id)
-		return err
+		return printDelete(out, *format, id)
 	}
 	var result tickets.Ticket
 	if err := request(ctx, *baseURL, method, path, input, status, &result); err != nil {

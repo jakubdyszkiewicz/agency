@@ -14,9 +14,10 @@ import (
 	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
+	"go.yaml.in/yaml/v3"
 )
 
-func TestTextOutputAndNextCommands(t *testing.T) {
+func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	store, err := tickets.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -33,18 +34,45 @@ func TestTextOutputAndNextCommands(t *testing.T) {
 		}
 		return out.String()
 	}
-	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); text != "Project example-project applied.\n" {
+	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.HasPrefix(text, "---\n") || !strings.Contains(text, "Project example-project applied.") {
 		t.Fatal(text)
 	}
-	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); text != "Project example-project unchanged.\n" {
+	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.Contains(text, "changed: false") || !strings.Contains(text, "Project example-project unchanged.") {
 		t.Fatal(text)
 	}
-	if _, err := workflow.Parse(strings.NewReader(run("project", "show", "example-project"))); err != nil {
-		t.Fatalf("default project output is not readable workflow YAML: %v", err)
+	projectOutput := run("project", "show", "example-project")
+	_, definition, found := strings.Cut(projectOutput, "```yaml\n")
+	definition, _, closed := strings.Cut(definition, "\n```\n")
+	if !found || !closed {
+		t.Fatal(projectOutput)
 	}
-	created := run("ticket", "create", "--title", "Task", "--project", "example-project", "--workflow", "feature")
+	if _, err := workflow.Parse(strings.NewReader(definition)); err != nil {
+		t.Fatalf("project workflow code block: %v", err)
+	}
+	title := "Task: \"quoted\"\n---\nnext_stages: wrong"
+	created := run("ticket", "create", "--title", title, "--project", "example-project", "--workflow", "feature")
+	if !strings.HasPrefix(created, "---\n") {
+		t.Fatal(created)
+	}
+	frontmatter, body, found := strings.Cut(strings.TrimPrefix(created, "---\n"), "\n---\n")
+	var metadata struct {
+		ID         int64    `yaml:"id"`
+		Action     string   `yaml:"action"`
+		Title      string   `yaml:"title"`
+		Stage      string   `yaml:"stage"`
+		NextStages []string `yaml:"next_stages"`
+	}
+	if err := yaml.Unmarshal([]byte(frontmatter), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if !found || metadata.ID != 1 || metadata.Action != "create" || metadata.Title != title || metadata.Stage != "design" || strings.Join(metadata.NextStages, ",") != "implement" || !strings.HasPrefix(body, "\n# Ticket 1\n") {
+		t.Fatalf("invalid frontmatter/body separation: %+v\n%s", metadata, created)
+	}
+	if explicit := run("ticket", "show", "1", "-o", "markdown"); explicit != run("ticket", "show", "1", "-o", "text") {
+		t.Fatal("text alias differs from markdown output")
+	}
 	command := "awf ticket transition --to implement --server '" + srv.URL + "' 1"
-	for _, want := range []string{"Ticket 1 successfully created in stage design.", "Title: Task", "Write the design and acceptance criteria.", command} {
+	for _, want := range []string{"Ticket 1 successfully created in stage design.", "## Stage instructions\n\n", "## Next steps\n\n", "```sh\n", "Write the design and acceptance criteria.", command} {
 		if !strings.Contains(created, want) {
 			t.Fatalf("create missing %q:\n%s", want, created)
 		}
@@ -56,7 +84,7 @@ func TestTextOutputAndNextCommands(t *testing.T) {
 		}
 	}
 	shown := run("ticket", "show", "1")
-	if !strings.Contains(shown, "Stage: implement") || !strings.Contains(shown, "--to done") {
+	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "--to done") {
 		t.Fatal(shown)
 	}
 	if repeated := run("ticket", "transition", "--to", "implement", "1"); !strings.Contains(repeated, "already in stage implement") || strings.Contains(repeated, "successfully transitioned") {

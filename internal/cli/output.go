@@ -17,17 +17,20 @@ type outputFormat string
 
 func (f *outputFormat) String() string { return string(*f) }
 func (f *outputFormat) Set(value string) error {
-	if value != "text" && value != "json" {
-		return fmt.Errorf("output must be text or json")
+	if value == "text" {
+		value = "markdown"
+	}
+	if value != "markdown" && value != "json" {
+		return fmt.Errorf("output must be markdown or json (text is an alias for markdown)")
 	}
 	*f = outputFormat(value)
 	return nil
 }
 
 func outputFlag(fs *flag.FlagSet) *outputFormat {
-	f := outputFormat("text")
-	fs.Var(&f, "o", "output format: text or json")
-	fs.Var(&f, "output", "output format: text or json")
+	f := outputFormat("markdown")
+	fs.Var(&f, "o", "output format: markdown or json (text is an alias for markdown)")
+	fs.Var(&f, "output", "output format: markdown or json (text is an alias for markdown)")
 	return &f
 }
 
@@ -67,6 +70,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		return json.NewEncoder(out).Encode(t)
 	}
 	var text strings.Builder
+	fmt.Fprintf(&text, "# Ticket %d\n\n", t.ID)
 	switch action {
 	case "create":
 		if t.Stage == "" {
@@ -81,44 +85,59 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 			fmt.Fprintf(&text, "Ticket %d successfully transitioned from %s to %s.\n", t.ID, t.PreviousStage, t.Stage)
 		}
 	default:
-		fmt.Fprintf(&text, "Ticket %d\n", t.ID)
+		if t.Stage != "" {
+			fmt.Fprintf(&text, "Current stage: %s.\n", t.Stage)
+		}
 	}
-	fmt.Fprintf(&text, "Title: %s\n", t.Title)
 	if t.Description != "" {
-		fmt.Fprintf(&text, "Description: %s\n", t.Description)
+		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
 	if t.Project == "" {
-		text.WriteString("\nThis ticket has no project workflow. Stage transitions are unavailable.\n")
+		text.WriteString("\n## Next steps\n\nThis ticket has no project workflow. Stage transitions are unavailable.\n")
 	} else {
-		fmt.Fprintf(&text, "Project: %s\nWorkflow: %s\nStage: %s\n", t.Project, t.Workflow, t.Stage)
 		if t.Prompt != "" {
-			text.WriteString("\nFollow these instructions for this stage:\n\n")
+			text.WriteString("\n## Stage instructions\n\n")
 			text.WriteString(t.Prompt)
 			if !strings.HasSuffix(t.Prompt, "\n") {
 				text.WriteByte('\n')
 			}
 		}
+		text.WriteString("\n## Next steps\n\n")
 		if t.Terminal {
-			text.WriteString("\nThis is a terminal stage. No next transition is required.\n")
+			text.WriteString("This is a terminal stage. No next transition is required.\n")
 		} else if len(t.NextStages) > 0 {
 			if len(t.NextStages) == 1 {
-				text.WriteString("\nWhen the stage work is complete, execute:\n")
+				text.WriteString("When the stage work is complete, execute:\n")
 			} else {
-				text.WriteString("\nWhen the stage work is complete, choose a next stage and execute its command:\n")
+				text.WriteString("When the stage work is complete, choose a next stage and execute its command:\n")
 			}
 			for _, stage := range t.NextStages {
+				text.WriteString("\n```sh\n")
 				fmt.Fprintf(&text, "awf ticket transition --to %s", stage)
 				if baseURL != "http://127.0.0.1:8080" {
 					fmt.Fprintf(&text, " --server '%s'", strings.ReplaceAll(baseURL, "'", "'\"'\"'"))
 				}
-				fmt.Fprintf(&text, " %d\n", t.ID)
+				fmt.Fprintf(&text, " %d\n```\n", t.ID)
 			}
 		} else {
-			text.WriteString("\nNo other stage is defined in this workflow.\n")
+			text.WriteString("No other stage is defined in this workflow.\n")
 		}
 	}
-	_, err := io.WriteString(out, text.String())
-	return err
+	metadata := map[string]any{
+		"kind": "ticket", "action": action, "id": t.ID, "title": t.Title,
+		"created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
+	}
+	if t.Project != "" {
+		metadata["project"], metadata["workflow"], metadata["stage"] = t.Project, t.Workflow, t.Stage
+		metadata["terminal"] = t.Terminal
+		if len(t.NextStages) > 0 {
+			metadata["next_stages"] = t.NextStages
+		}
+	}
+	if t.PreviousStage != "" {
+		metadata["previous_stage"] = t.PreviousStage
+	}
+	return printMarkdown(out, metadata, text.String())
 }
 
 func printApply(out io.Writer, format outputFormat, result tickets.ApplyResult) error {
@@ -129,16 +148,49 @@ func printApply(out io.Writer, format outputFormat, result tickets.ApplyResult) 
 	if result.Changed {
 		status = "applied"
 	}
-	_, err := fmt.Fprintf(out, "Project %s %s.\n", result.Project, status)
-	return err
+	return printMarkdown(out, map[string]any{
+		"kind": "project", "action": "apply", "project": result.Project, "changed": result.Changed,
+	}, fmt.Sprintf("# Project %s\n\nProject %s %s.\n", result.Project, result.Project, status))
 }
 
 func printProject(out io.Writer, format outputFormat, config workflow.Config) error {
 	if format == "json" {
 		return json.NewEncoder(out).Encode(config)
 	}
-	encoder := yaml.NewEncoder(out)
+	var definition strings.Builder
+	encoder := yaml.NewEncoder(&definition)
 	encoder.SetIndent(2)
-	defer encoder.Close()
-	return encoder.Encode(config)
+	if err := encoder.Encode(config); err != nil {
+		return err
+	}
+	if err := encoder.Close(); err != nil {
+		return err
+	}
+	return printMarkdown(out, map[string]any{
+		"kind": "project", "action": "show", "project": config.Metadata.Project,
+	}, fmt.Sprintf("# Project %s\n\n## Workflow definition\n\n```yaml\n%s```\n", config.Metadata.Project, definition.String()))
+}
+
+func printMarkdown(out io.Writer, metadata map[string]any, body string) error {
+	var frontmatter strings.Builder
+	encoder := yaml.NewEncoder(&frontmatter)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(metadata); err != nil {
+		return err
+	}
+	if err := encoder.Close(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(out, "---\n%s---\n\n%s", frontmatter.String(), body)
+	return err
+}
+
+func printDelete(out io.Writer, format outputFormat, id int64) error {
+	if format == "json" {
+		return json.NewEncoder(out).Encode(struct {
+			ID      int64 `json:"id"`
+			Deleted bool  `json:"deleted"`
+		}{id, true})
+	}
+	return printMarkdown(out, map[string]any{"kind": "ticket", "action": "delete", "id": id, "deleted": true}, fmt.Sprintf("# Ticket %d\n\nDeleted ticket %d.\n", id, id))
 }

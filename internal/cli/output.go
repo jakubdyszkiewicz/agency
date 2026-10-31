@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"awf/internal/tickets"
 	"awf/internal/workflow"
@@ -315,10 +316,24 @@ func printProject(out io.Writer, format outputFormat, config workflow.Config) er
 }
 
 func printMarkdown(out io.Writer, metadata map[string]any, body string) error {
+	// yaml/v3's interface handling panics for *time.Time values in map metadata.
+	// Use time values consistently for optional archive/acceptance timestamps.
+	normalized := make(map[string]any, len(metadata))
+	for key, value := range metadata {
+		if stamp, ok := value.(*time.Time); ok {
+			if stamp == nil {
+				normalized[key] = nil
+			} else {
+				normalized[key] = *stamp
+			}
+		} else {
+			normalized[key] = value
+		}
+	}
 	var frontmatter strings.Builder
 	encoder := yaml.NewEncoder(&frontmatter)
 	encoder.SetIndent(2)
-	if err := encoder.Encode(metadata); err != nil {
+	if err := encoder.Encode(normalized); err != nil {
 		return err
 	}
 	if err := encoder.Close(); err != nil {

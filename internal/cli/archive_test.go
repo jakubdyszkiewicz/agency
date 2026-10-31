@@ -95,6 +95,15 @@ func TestArchiveCompletedTicketAndPaseoThread(t *testing.T) {
 	if _, err := f.store.Claim(ctx, f.id, tickets.ClaimInput{Runtime: "paseo", HostID: "local-host", AgentID: "replacement", Handoff: true}); !errors.Is(err, tickets.ErrConflict) {
 		t.Fatalf("archived handoff: %v", err)
 	}
+	for _, action := range []string{"archive", "show"} {
+		var markdown bytes.Buffer
+		if err := cli.Run(ctx, []string{"ticket", action, strconv.FormatInt(f.id, 10)}, &markdown, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(markdown.String(), "archived_at:") {
+			t.Fatalf("missing archive timestamp: %s", markdown.String())
+		}
+	}
 }
 
 func TestArchiveMissingAndAlreadyArchivedThreads(t *testing.T) {

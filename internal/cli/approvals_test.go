@@ -90,6 +90,13 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 	if still.Stage != "implement" {
 		t.Fatal("acceptance moved the ticket")
 	}
+	var acceptedMarkdown bytes.Buffer
+	if err := cli.Run(ctx, []string{"ticket", "accept", strconv.FormatInt(f.id, 10)}, &acceptedMarkdown, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(acceptedMarkdown.String(), "accepted_at:") {
+		t.Fatalf("missing acceptance timestamp: %s", acceptedMarkdown.String())
+	}
 
 	// The callback must observe an already committed acceptance and no held DB lock.
 	calls := 0

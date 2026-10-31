@@ -44,7 +44,7 @@ func (s *Store) Board(ctx context.Context) (Board, error) {
 	if err != nil {
 		return board, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT id, title, description, project, workflow, stage, created_at, updated_at FROM tickets ORDER BY id DESC`)
+	rows, err = tx.QueryContext(ctx, `SELECT `+ticketColumns+` FROM `+ticketTables+` ORDER BY t.id DESC`)
 	if err != nil {
 		return board, err
 	}

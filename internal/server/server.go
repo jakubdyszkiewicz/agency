@@ -14,6 +14,22 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/tickets/{id}/claim", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		var in tickets.ClaimInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		ticket, err := store.Claim(r.Context(), id, in)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, ticket)
+	})
 	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
 		board, err := store.Board(r.Context())
 		if err != nil {
@@ -132,7 +148,7 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, tickets.ErrConflict):
+	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("database operation", "error", err)

@@ -1,0 +1,89 @@
+package tickets
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var ErrAgentConflict = errors.New("ticket agent association conflicts")
+
+type Agent struct {
+	Runtime     string    `json:"runtime" yaml:"runtime"`
+	HostID      string    `json:"host_id" yaml:"host_id"`
+	WorkspaceID string    `json:"workspace_id,omitempty" yaml:"workspace_id,omitempty"`
+	AgentID     string    `json:"agent_id" yaml:"agent_id"`
+	ClaimedAt   time.Time `json:"claimed_at" yaml:"claimed_at"`
+}
+
+type ClaimInput struct {
+	Runtime     string `json:"runtime"`
+	HostID      string `json:"host_id"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	AgentID     string `json:"agent_id"`
+	Handoff     bool   `json:"handoff,omitempty"`
+}
+
+func (in ClaimInput) Validate() error {
+	if in.Runtime != "paseo" {
+		return invalid("runtime must be paseo")
+	}
+	for name, value := range map[string]string{"host_id": in.HostID, "agent_id": in.AgentID} {
+		if strings.TrimSpace(value) == "" || strings.TrimSpace(value) != value || len(value) > 256 {
+			return invalid("%s must be a nonempty ID of at most 256 characters without surrounding whitespace", name)
+		}
+	}
+	if strings.TrimSpace(in.WorkspaceID) != in.WorkspaceID || len(in.WorkspaceID) > 256 {
+		return invalid("invalid workspace_id")
+	}
+	return nil
+}
+
+func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, error) {
+	if err := in.Validate(); err != nil {
+		return Ticket{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Ticket{}, err
+	}
+	defer tx.Rollback()
+	t, err := readTicket(ctx, tx, id)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if t.Project != "" {
+		config, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		addGuidance(&t, config.Spec.Workflows[t.Workflow])
+	}
+	if t.Agent != nil {
+		if t.Agent.Runtime == in.Runtime && t.Agent.HostID == in.HostID && t.Agent.AgentID == in.AgentID && (in.WorkspaceID == "" || t.Agent.WorkspaceID == in.WorkspaceID) {
+			return t, nil
+		}
+		if !in.Handoff {
+			return Ticket{}, fmt.Errorf("%w: ticket %d is already linked to %s on %s; use an explicit handoff to replace it", ErrAgentConflict, id, t.Agent.AgentID, t.Agent.HostID)
+		}
+	}
+	now := time.Now().UTC()
+	if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at = ? WHERE ticket_id = ? AND released_at IS NULL`, now.Format(time.RFC3339Nano), id); err != nil {
+		return Ticket{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano)); err != nil {
+		return Ticket{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tickets SET updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), id); err != nil {
+		return Ticket{}, err
+	}
+	t.Agent = &Agent{Runtime: in.Runtime, HostID: in.HostID, WorkspaceID: in.WorkspaceID, AgentID: in.AgentID, ClaimedAt: now}
+	t.UpdatedAt = now
+	return t, tx.Commit()
+}
+
+const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at,
+ a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
+const ticketTables = `tickets t LEFT JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL`

@@ -66,12 +66,17 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 }
 
 func printTicket(out io.Writer, format outputFormat, action, baseURL string, t tickets.Ticket) error {
+	if action == "claim" && t.Agent == nil {
+		return fmt.Errorf("server did not return a ticket agent association")
+	}
 	if format == "json" && action != "dispatch" {
 		return json.NewEncoder(out).Encode(t)
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "# Ticket %d\n\n", t.ID)
 	switch action {
+	case "claim":
+		fmt.Fprintf(&text, "Ticket %d is linked to Paseo agent %s on host %s.\n", t.ID, t.Agent.AgentID, t.Agent.HostID)
 	case "dispatch":
 		fmt.Fprintf(&text, "You have been assigned ticket %d.\n", t.ID)
 	case "create":
@@ -95,6 +100,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
 	if action == "dispatch" {
+		text.WriteString("\n## Claim this ticket\n\n")
+		text.WriteString("Before starting work, register your Paseo agent so the board can open this conversation. If the claim conflicts with another agent, stop and report the conflict; do not hand off the ticket yourself.\n")
+		fmt.Fprintf(&text, "\n```sh\nawf ticket claim%s %d\n```\n", serverArgument(baseURL), t.ID)
 		text.WriteString("\n## Working with awf\n\n")
 		text.WriteString("1. Read the ticket title, description, and current stage instructions.\n")
 		if t.Project != "" {
@@ -139,6 +147,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	metadata := map[string]any{
 		"kind": "ticket", "action": action, "id": t.ID, "title": t.Title,
 		"created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
+	}
+	if t.Agent != nil {
+		metadata["agent"] = t.Agent
 	}
 	if t.Project != "" {
 		metadata["project"], metadata["workflow"], metadata["stage"] = t.Project, t.Workflow, t.Stage

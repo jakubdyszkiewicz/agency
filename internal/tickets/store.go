@@ -24,6 +24,7 @@ type Ticket struct {
 	Stage       string    `json:"stage,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	Agent       *Agent    `json:"agent,omitempty"`
 
 	// Prompt is current stage guidance from the applied workflow, not stored ticket data.
 	Prompt        string   `json:"prompt,omitempty"`
@@ -129,6 +130,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_agents WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_transitions WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
@@ -157,7 +161,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -176,6 +180,27 @@ func migrate(db *sql.DB) error {
 			);
 			CREATE INDEX ticket_transitions_ticket ON ticket_transitions(ticket_id);
 			PRAGMA user_version = 1;
+		`)
+		if err != nil {
+			return err
+		}
+		version = 1
+	}
+	if version == 1 {
+		_, err = tx.Exec(`
+			CREATE TABLE ticket_agents (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				ticket_id INTEGER NOT NULL,
+				runtime TEXT NOT NULL,
+				host_id TEXT NOT NULL,
+				workspace_id TEXT NOT NULL DEFAULT '',
+				agent_id TEXT NOT NULL,
+				claimed_at TEXT NOT NULL,
+				released_at TEXT
+			);
+			CREATE UNIQUE INDEX ticket_agents_current ON ticket_agents(ticket_id) WHERE released_at IS NULL;
+			CREATE INDEX ticket_agents_ticket ON ticket_agents(ticket_id);
+			PRAGMA user_version = 2;
 		`)
 		if err != nil {
 			return err

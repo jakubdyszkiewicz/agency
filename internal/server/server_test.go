@@ -41,6 +41,9 @@ func TestInvalidRequests(t *testing.T) {
 		{"missing project", "GET", "/api/projects/missing", "", 404},
 		{"create unknown project", "POST", "/api/tickets", `{"title":"test","project":"missing","workflow":"feature"}`, 404},
 		{"create partial assignment", "POST", "/api/tickets", `{"title":"test","project":"test"}`, 400},
+		{"empty claim", "POST", "/api/tickets/1/claim", `{}`, 400},
+		{"unsupported runtime", "POST", "/api/tickets/1/claim", `{"runtime":"other","host_id":"host","agent_id":"agent"}`, 400},
+		{"missing claimed ticket", "POST", "/api/tickets/1/claim", `{"runtime":"paseo","host_id":"host","agent_id":"agent"}`, 404},
 		{"unsupported method", "PUT", "/api/tickets", `{}`, 405},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -3,6 +3,11 @@ and stage. Open it from the Paseo sidebar or as a workspace tab with the
 Open AWF Board command. Search tickets, filter projects and workflows, and open
 a ticket to read its description and current stage instructions.
 
+Tickets claimed by a Paseo agent include an Open agent thread action. It opens
+the conversation on the recorded Paseo host, including for completed tickets.
+Offline or unconfigured hosts show an unavailable action. Agents register their
+association with `awf ticket claim` as instructed by the AWF dispatch handoff.
+
 Enter the AWF server URL in the board and press Connect. The Paseo daemon makes
 the HTTP request, so the address must be reachable from the daemon machine.
 The chosen URL is saved per Paseo host and shared between the board's surfaces

@@ -1,12 +1,12 @@
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
-import { useRpc, useSettings } from "@getpaseo/plugin/client";
+import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { boardGroups, getBoard, preferences } from "../shared/board";
+import { agentLinkState, boardGroups, getBoard, preferences, type Ticket } from "../shared/board";
 
-type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host">;
+type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation">;
 type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status: "ready" }>;
 
 function errorMessage(error: unknown): string {
@@ -30,15 +30,18 @@ function Board(props: BoardProps) {
   return <ConnectedBoard key={props.host.id} {...props} settings={settings} />;
 }
 
-function ConnectedBoard({ theme, layout, host, settings }: BoardProps & { settings: ReadySettings }) {
+function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProps & { settings: ReadySettings }) {
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
+  const hosts = useHosts();
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<number | null>(null);
   const [draftUrl, setDraftUrl] = useState(serverUrl);
   const [project, setProject] = useState("");
   const [workflow, setWorkflow] = useState("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); }, [serverUrl]);
+  useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
   const board = useQuery({
     queryKey: ["awf-board", host.id, serverUrl], queryFn: () => readBoard({ serverUrl }),
     refetchInterval: 5000, staleTime: 2000, retry: false,
@@ -63,6 +66,32 @@ function ConnectedBoard({ theme, layout, host, settings }: BoardProps & { settin
     void settings.save({ serverUrl: next }, settings.revision);
   }
 
+  async function openAgent(ticket: Ticket) {
+    if (!ticket.agent || !navigation?.openAgent || openingId !== null) return;
+    setOpeningId(ticket.id); setAgentError(null);
+    try {
+      // Resolve the saved agent on its exact host before asking Paseo to navigate.
+      const result = await getPaseoClient(ticket.agent.host_id).agents.ref(ticket.agent.agent_id).refresh();
+      if (!result) throw new Error("The saved agent is no longer available on its Paseo host.");
+      navigation.openAgent({ agentId: ticket.agent.agent_id, serverId: ticket.agent.host_id });
+      setSelectedId(null);
+    } catch (error) {
+      setAgentError(`Could not open the agent thread for ticket #${ticket.id}. ${errorMessage(error)}`);
+    } finally { setOpeningId(null); }
+  }
+
+  function agentControl(ticket: Ticket) {
+    const link = agentLinkState(ticket.agent, hosts, !!navigation?.openAgent);
+    return <View style={{ gap: 6 }}>
+      {ticket.agent && <Text selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>Paseo · {ticket.agent.agent_id.slice(0, 8)}</Text>}
+      {ticket.agent ? <Pressable accessibilityRole="button" accessibilityLabel={`Open agent thread for ticket ${ticket.id}`} accessibilityState={{ disabled: !link.canOpen || openingId !== null }}
+        disabled={!link.canOpen || openingId !== null} onPress={event => { event.stopPropagation(); void openAgent(ticket); }}
+        style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: link.canOpen ? 1 : 0.6 }]}>
+        <Text style={{ color: link.canOpen ? c.accent : c.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{openingId === ticket.id ? "Opening…" : link.label}</Text>
+      </Pressable> : <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{link.label}</Text>}
+    </View>;
+  }
+
   return <View style={[s.root, { backgroundColor: c.surface0 }]}>
     <View style={[s.header, { padding: layout.compact ? 16 : 24, borderBottomColor: c.border }]}>
       <View style={[s.row, { justifyContent: "space-between" }]}>
@@ -81,9 +110,9 @@ function ConnectedBoard({ theme, layout, host, settings }: BoardProps & { settin
           {button("Refresh", () => void board.refetch(), false, board.isFetching)}
         </View>
       </View>
-      {(settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusDanger }}>{settings.saveError ?? errorMessage(board.error)}</Text>
-        {board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
+      {(agentError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.statusDanger }}>{agentError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+        {board.error && board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
       </View>}
       <View style={[s.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
         <View style={s.row}>
@@ -133,6 +162,7 @@ function ConnectedBoard({ theme, layout, host, settings }: BoardProps & { settin
                     <Text style={{ color: c.foreground, fontSize: 15, fontWeight: "600", lineHeight: 21 }}>{ticket.title}</Text>
                     {!!ticket.description && <Text numberOfLines={3} style={{ color: c.foregroundMuted, lineHeight: 19, fontSize: 13 }}>{ticket.description}</Text>}
                     <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Updated {new Date(ticket.updated_at).toLocaleString()}</Text>
+                    {agentControl(ticket)}
                   </Pressable>)}
                 </View>
               </View>;
@@ -144,6 +174,7 @@ function ConnectedBoard({ theme, layout, host, settings }: BoardProps & { settin
       <Modal.Content>
         {selected && <View style={{ gap: 18 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
+          {agentControl(selected)}
           <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
           {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
           <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>

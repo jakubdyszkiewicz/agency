@@ -96,13 +96,14 @@ func (s *Store) Project(ctx context.Context, name string) (workflow.Config, erro
 }
 
 func readTicket(ctx context.Context, db querier, id int64) (Ticket, error) {
-	return scanTicket(db.QueryRowContext(ctx, `SELECT id, title, description, project, workflow, stage, created_at, updated_at FROM tickets WHERE id = ?`, id))
+	return scanTicket(db.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM `+ticketTables+` WHERE t.id = ?`, id))
 }
 
 func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var created, updated string
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated)
+	var runtime, hostID, workspaceID, agentID, claimedAt sql.NullString
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -114,6 +115,16 @@ func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 		return t, err
 	}
 	t.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
+	if err != nil {
+		return t, err
+	}
+	if agentID.Valid {
+		claimed, err := time.Parse(time.RFC3339Nano, claimedAt.String)
+		if err != nil {
+			return t, err
+		}
+		t.Agent = &Agent{Runtime: runtime.String, HostID: hostID.String, WorkspaceID: workspaceID.String, AgentID: agentID.String, ClaimedAt: claimed}
+	}
 	return t, err
 }
 

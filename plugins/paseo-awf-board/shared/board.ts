@@ -6,6 +6,7 @@ export const ticketSchema = z.object({
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
   created_at: z.string(), updated_at: z.string(), prompt: z.string().optional(),
   terminal: z.boolean().optional(), next_stages: z.array(z.string()).optional(),
+  agent: z.object({ runtime: z.literal("paseo"), host_id: z.string().min(1), workspace_id: z.string().optional(), agent_id: z.string().min(1), claimed_at: z.string() }).optional(),
 });
 export const workflowSchema = z.object({
   initialStage: z.string(),
@@ -30,6 +31,15 @@ export const preferences = defineSettings({
 export type Ticket = z.infer<typeof ticketSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
+
+export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverId: string; status: string }[], navigationAvailable: boolean) {
+  if (!agent) return { canOpen: false, label: "No agent linked" };
+  if (!navigationAvailable) return { canOpen: false, label: "Agent navigation unavailable" };
+  const host = hosts.find(h => h.serverId === agent.host_id);
+  if (!host) return { canOpen: false, label: "Paseo host is not connected" };
+  if (host.status !== "online") return { canOpen: false, label: "Paseo host is offline" };
+  return { canOpen: true, label: "Open agent thread" };
+}
 
 // Layout order is guidance only; it does not grant permission to transition.
 export function stageOrder(workflow: Workflow): string[] {

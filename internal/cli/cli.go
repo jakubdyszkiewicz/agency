@@ -28,6 +28,7 @@ const usage = `Usage:
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
   awf ticket show [--server URL] ID
   awf ticket dispatch [--server URL] ID
+  awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
   awf ticket transition --to STAGE [--server URL] ID
   awf ticket delete [--server URL] ID
 
@@ -215,10 +216,10 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show, dispatch or transition; run awf --help")
+		return errors.New("expected ticket create, delete, show, dispatch, claim or transition; run awf --help")
 	}
 	action := args[0]
-	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "transition" {
+	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "claim" && action != "transition" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}
 	fs := flags("ticket "+action, stderr)
@@ -226,6 +227,14 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	format := outputFlag(fs)
 	var in tickets.CreateInput
 	var target string
+	var claim tickets.ClaimInput
+	if action == "claim" {
+		fs.StringVar(&claim.Runtime, "runtime", "paseo", "agent runtime")
+		fs.StringVar(&claim.AgentID, "agent-id", os.Getenv("PASEO_AGENT_ID"), "Paseo agent ID (defaults to PASEO_AGENT_ID)")
+		fs.StringVar(&claim.HostID, "host-id", os.Getenv("AWF_PASEO_HOST_ID"), "Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)")
+		fs.StringVar(&claim.WorkspaceID, "workspace-id", os.Getenv("AWF_PASEO_WORKSPACE_ID"), "optional Paseo workspace ID")
+		fs.BoolVar(&claim.Handoff, "handoff", false, "explicitly replace the ticket's current agent association")
+	}
 	if action == "create" {
 		fs.StringVar(&in.Title, "title", "", "ticket title (required)")
 		fs.StringVar(&in.Description, "description", "", "ticket description")
@@ -261,6 +270,13 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		path += "/" + strconv.FormatInt(id, 10)
 		switch action {
+		case "claim":
+			claim, err = resolveClaim(ctx, claim)
+			if err != nil {
+				return err
+			}
+			path += "/claim"
+			input, status = claim, http.StatusOK
 		case "delete":
 			method, status = http.MethodDelete, http.StatusNoContent
 		case "show", "dispatch":

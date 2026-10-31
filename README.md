@@ -70,6 +70,32 @@ This command reads the ticket through the server. It does not launch an agent,
 claim ownership, or modify the ticket. `-o json` returns a `ticket` object and an
 `instructions` string containing the Markdown handoff body.
 
+Dispatch tells the agent to claim the ticket before beginning work:
+
+```sh
+awf ticket claim 1
+```
+
+Inside Paseo, the CLI defaults the agent ID to `PASEO_AGENT_ID` and discovers
+the stable host ID with `paseo status --json`. Launchers can provide
+`AWF_PASEO_HOST_ID` and `AWF_PASEO_WORKSPACE_ID`; the workspace reference is
+optional and is never guessed from directory names. Explicit identifiers work
+without requiring the Paseo CLI:
+
+```sh
+awf ticket claim 1 --host-id srv_example --workspace-id wks_example --agent-id AGENT_ID
+# Replace an existing association only as an explicit handoff:
+awf ticket claim 1 --host-id srv_example --workspace-id wks_example --agent-id NEW_AGENT_ID --handoff
+```
+
+AWF persists one current agent association per ticket, returning it as `agent`
+in ticket responses and Markdown frontmatter. An identical claim is a no-op;
+another association returns `409` unless `--handoff` is supplied. Previous
+associations retain their claim/release timestamps in SQLite. Associations
+survive server restarts and ticket completion; deleting a ticket deletes their
+history too. Claims record associations rather than authenticate clients or
+restrict ticket mutations.
+
 ## Paseo board plugin
 
 The [AWF Board plugin](plugins/paseo-awf-board) displays live tickets in Paseo.
@@ -97,6 +123,13 @@ to read its description and current stage prompt. The board refreshes every five
 seconds, with a manual **Refresh** button and explicit connection errors. Changing
 servers clears the selected ticket and filters. The board views data only;
 creation, deletion, and transitions remain CLI operations.
+
+Linked tickets have **Open agent thread** actions on their cards and in their
+details. The plugin resolves the saved agent on its exact Paseo host before
+opening the conversation, including after completion. Unknown or offline hosts
+show an unavailable action; missing agent threads show a readable error. Ticket
+IDs on different AWF servers do not determine the target thread: each card uses
+the association returned by its selected AWF server.
 
 After editing the plugin:
 
@@ -259,6 +292,7 @@ existing directory and persists across restarts.
 | DELETE | `/api/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
 | POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |
 | POST | `/api/projects/apply` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
 | GET | `/api/projects/{project}` | No body | `200`, applied workflow definition |
 

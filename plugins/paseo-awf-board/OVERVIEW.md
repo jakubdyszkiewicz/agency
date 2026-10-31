@@ -24,6 +24,7 @@ Unclaimed backlog tickets include a Dispatch agent action on their cards and in
 their details. This runs the existing AWF dispatch CLI on the plugin's Paseo
 host, creates a new independent worktree agent, and links its thread to the
 ticket. Provider, model, thinking, and mode come from the applied workflow.
+Codex workers use Auto-review (`auto-review`) when no mode override is configured.
 The button changes to Open agent thread once the association is recorded.
 
 Open Dispatch settings to set the base branch (main by default) and AWF

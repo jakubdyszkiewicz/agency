@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"awf/internal/tickets"
 	"awf/internal/workflow"
@@ -128,6 +129,8 @@ func New(store *tickets.Store) http.Handler {
 		writeJSON(w, http.StatusOK, ticket)
 	})
 	mux.HandleFunc("POST /api/tickets/{id}/transitions", func(w http.ResponseWriter, r *http.Request) {
+		// Command verification can outlast the server's normal short write timeout.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 		id, ok := ticketID(w, r)
 		if !ok {
 			return
@@ -173,12 +176,20 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {
 }
 
 func storeError(w http.ResponseWriter, err error) {
+	var failure *tickets.VerificationFailure
+	if errors.As(err, &failure) {
+		writeJSON(w, http.StatusUnprocessableEntity, struct {
+			Error        string                     `json:"error"`
+			Verification tickets.VerificationResult `json:"verification"`
+		}{failure.Error(), failure.Result})
+		return
+	}
 	switch {
 	case errors.Is(err, tickets.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict):
+	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict), errors.Is(err, tickets.ErrVerificationBusy):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("database operation", "error", err)

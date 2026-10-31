@@ -33,6 +33,8 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Older applied workflows omit mode; they must also get automatic access.
+	config.Spec.AgentRuntime.Paseo.Mode = ""
 	if _, err := store.Apply(context.Background(), config); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--isolation\nworktree", "--no-background", "--thinking\nhigh", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "--\n---\naction: instructions", "awf ticket transition --to design"} {
+	for _, want := range []string{"--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "--\n---\naction: instructions", "awf ticket transition --to design"} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("launch missing %q:\n%s", want, calls)
 		}

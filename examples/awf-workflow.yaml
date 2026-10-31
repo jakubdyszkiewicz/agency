@@ -10,6 +10,7 @@ spec:
       projectId: prj_replace_me
       provider: codex
       thinking: medium
+      mode: auto-review
   workflows:
     feature:
       initialStage: backlog
@@ -23,7 +24,8 @@ spec:
             Run the tests and record the results before moving to done.
         done:
           terminal: true
-      # Stored for future enforcement. Any declared stage is reachable for now.
+      # Without verification, edges provide guidance. See awf-workflow-commands.yaml
+      # for server-managed command checks and enforced transition routes.
       transitions:
         - from: design
           to: implement

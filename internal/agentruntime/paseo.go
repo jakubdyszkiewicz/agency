@@ -16,6 +16,58 @@ import (
 
 type Paseo struct{}
 
+// Resolve checks against the recorded runtime identity, never a client-supplied cwd.
+func (Paseo) ResolveWorkspace(ctx context.Context, hostID, workspaceID, agentID string) (string, error) {
+	if hostID == "" || workspaceID == "" || agentID == "" {
+		return "", errors.New("verification requires a claimed ticket with a registered worker workspace")
+	}
+	var status struct {
+		ID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
+		return "", err
+	}
+	if status.ID != hostID {
+		return "", errors.New("worker workspace is on another Paseo host; local verification cannot run it")
+	}
+	var workspaces []struct {
+		ID        string `json:"workspaceId"`
+		Directory string `json:"cwd"`
+	}
+	if err := paseoCommand(ctx, &workspaces, "workspace", "ls", "--json"); err != nil {
+		return "", err
+	}
+	var directory string
+	for _, w := range workspaces {
+		if w.ID == workspaceID {
+			directory = w.Directory
+			break
+		}
+	}
+	if !filepath.IsAbs(directory) {
+		return "", errors.New("the registered worker workspace is unavailable on the AWF server")
+	}
+	root, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return "", fmt.Errorf("resolve worker workspace: %w", err)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return "", errors.New("worker workspace is not a local directory")
+	}
+	var agent struct {
+		ID        string `json:"Id"`
+		Directory string `json:"Cwd"`
+	}
+	if err := paseoCommand(ctx, &agent, "inspect", agentID, "--json"); err != nil {
+		return "", err
+	}
+	agentRoot, err := filepath.EvalSymlinks(agent.Directory)
+	if err != nil || agent.ID != agentID || agentRoot != root {
+		return "", errors.New("the saved agent no longer matches its registered workspace")
+	}
+	return root, nil
+}
+
 func independentEnvironment() []string {
 	var env []string
 	for _, entry := range os.Environ() {

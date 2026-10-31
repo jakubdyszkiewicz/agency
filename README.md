@@ -95,6 +95,10 @@ local Paseo daemon and requires the `paseo` CLI on PATH. It copies the current A
 executable into a dispatch-specific cache directory for the agent, so the target
 repository does not need to contain AWF source or a preinstalled AWF binary.
 
+Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
+execution approvals are handled automatically. Set `paseo.mode` in the applied
+workflow or use `--paseo-mode` to override it. Board dispatch uses the same default.
+
 Dispatch returns after launch and association, without waiting for completion.
 The Markdown receipt (or `-o json`) identifies the ticket, runtime, generated
 workspace, branch, and agent. It prints progress to stderr. The AWF server remains
@@ -309,12 +313,14 @@ URL. Next steps use declared outgoing transitions, preserving their order. If
 there are several, the output lists a command for each choice. If none are
 declared for a nonterminal stage, it offers the other workflow stages sorted by
 name, without assuming stage order. A terminal stage says no next transition is
-required. These are suggestions; transitions remain unrestricted.
+required. Workflows without verification keep unrestricted transitions; workflows
+with verification offer and accept only declared routes.
 
 Prompts come from the latest applied workflow; edit the YAML and reapply it to
 update guidance. Markdown output preserves multiline prompts. Stages without prompts
 still show next-step guidance. Setting the current stage again says no transition
-was made and returns the current guidance. Failed transitions return only an error.
+was made and returns the current guidance. Failed command verification returns
+captured stdout, stderr, and exit status without moving the ticket.
 
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
 include `prompt` when defined, `next_stages` when there are next-stage choices,
@@ -322,10 +328,10 @@ and `terminal: true` for terminal stages. Transition responses also include
 `previous_stage`. Creation returns backlog guidance and a dispatch command. JSON delete
 output is `{"id":2,"deleted":true}`; the HTTP DELETE endpoint still returns `204`.
 
-Transitions are immediate: any stage declared in the ticket's workflow is a
-valid destination, including backwards moves and moves out of terminal stages.
-Declared edges, terminal markers, artifacts, checks, and approvals do not gate
-transitions yet. Setting the current stage again is a no-op. Successful stage
+Without verification, any stage declared in the ticket's workflow is a valid
+destination. When any transition has verification, only declared edges are
+accepted, preventing an undeclared jump around a check. Setting the current
+stage again is a no-op and does not rerun checks. Successful stage
 changes update `updated_at` and record the previous stage, destination, and time
 in SQLite atomically. Deleting a ticket also deletes its transition records.
 
@@ -344,14 +350,70 @@ their tickets as unassigned. Assigning existing tickets or switching their
 workflow is not implemented yet.
 
 This version supports the stage definitions shown above. Unknown YAML fields
-are rejected, including the future artifact, verification, and acceptance-action
-fields in the archived research sketch. The runnable example is in `examples/`;
+are rejected, including future artifact, agent-review, and acceptance-action
+fields in the archived research sketch. Runnable examples are in `examples/`;
 `docs/research/examples/` remains illustrative research.
 
 Use `awf serve --addr 0.0.0.0:8080` to listen on all interfaces. This initial API
 has no authentication or TLS; use it on a trusted network. Ctrl-C or SIGTERM
 gracefully stops the server. The database file is created automatically in an
 existing directory and persists across restarts.
+
+## Command verification
+
+[examples/awf-workflow-commands.yaml](examples/awf-workflow-commands.yaml) implements
+the command-check subset of the research format:
+
+```yaml
+- from: implement
+  to: done
+  verification:
+    execution: worker-workspace
+    checks:
+      - name: unit-tests
+        kind: command
+        command:
+          run: mise run test:unit
+          workingDirectory: .
+          timeout: 10m
+```
+
+`awf ticket transition --to done ID` asks the server to run these checks. The
+server resolves the recorded agent's workspace using its local Paseo daemon and
+verifies the saved host, workspace, and agent identity. It never accepts a cwd or
+passing verdict from the transition request and never falls back to the server's
+working directory. AWF and the worker must share the machine for this execution
+mode. The server needs Paseo, the project toolchain, and dependencies available.
+
+Commands run through the system shell in the current worker directory, with the
+AWF server's environment. `workingDirectory` defaults to `.`; relative
+subdirectories are supported, with traversal and symlink escapes rejected.
+Checks execute in order and stop at the first nonzero exit, timeout, cancellation,
+or execution error. Every retry runs the checks again. The default per-command
+timeout is 10 minutes; the maximum command and overall verification duration is
+30 minutes. Transition HTTP requests allow this longer duration.
+
+While checks run, the ticket keeps its stage and board reads stay available.
+Conflicting transitions, handoffs, deletion, and workflow changes are rejected.
+Checks cannot execute concurrently in the same registered workspace. Workers
+must pause filesystem writes while awaiting the result; this is cooperative
+coordination, not filesystem isolation. Commands inspect the live worktree,
+including uncommitted files, rather than an immutable submitted artifact. The
+current Git HEAD is recorded when available; it does not identify dirty content.
+
+Success atomically stores the result and stage transition. Failure returns HTTP
+`422` with `error` and `verification`, and the CLI exits nonzero. Default Markdown
+separates check names, command, directory, exit code, stdout, and stderr; `-o json`
+keeps those streams in separate fields. Each stream retains its first 32 KiB and
+marks truncation. `ticket show` includes the latest attempt, including failures.
+All attempts are saved in SQLite with their workflow digest, check definition,
+worker identity, location, timing, and results; stale results cannot authorize a
+changed ticket or configuration. A server crash leaves an unfinished attempt
+reserved for manual inspection rather than automatically rerunning commands.
+
+This increment evaluates commands synchronously. Durable asynchronous requests,
+git-checkout execution, artifact validation, agent reviews, and human approval
+are still research work and cannot be silently enabled through YAML.
 
 ## HTTP API
 
@@ -396,5 +458,5 @@ database, including persistence across restarts, migration from the original
 schema, workflow replacement, transitions, deletion, and failure cases.
 
 The original design notes and illustrative examples are in [docs/research](docs/research).
-Transition rules, artifacts and checks, worker ownership, full history APIs, and
+Artifact checks, asynchronous reviews, worker ownership, full history APIs, and
 a web board are future increments.

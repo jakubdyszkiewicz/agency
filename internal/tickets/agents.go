@@ -55,6 +55,9 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	if err != nil {
 		return Ticket{}, err
 	}
+	if err := checkTransitionIdle(ctx, tx, id); err != nil {
+		return Ticket{}, err
+	}
 	var reservation string
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id)
 	if err != nil {

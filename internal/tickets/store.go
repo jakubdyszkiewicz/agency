@@ -27,10 +27,11 @@ type Ticket struct {
 	Agent       *Agent    `json:"agent,omitempty"`
 
 	// Prompt is current stage guidance from the applied workflow, not stored ticket data.
-	Prompt        string   `json:"prompt,omitempty"`
-	PreviousStage string   `json:"previous_stage,omitempty"`
-	NextStages    []string `json:"next_stages,omitempty"`
-	Terminal      bool     `json:"terminal,omitempty"`
+	Prompt        string              `json:"prompt,omitempty"`
+	PreviousStage string              `json:"previous_stage,omitempty"`
+	NextStages    []string            `json:"next_stages,omitempty"`
+	Terminal      bool                `json:"terminal,omitempty"`
+	Verification  *VerificationResult `json:"verification,omitempty"`
 }
 
 type CreateInput struct {
@@ -131,6 +132,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	}
 	defer tx.Rollback()
 	var active int
+	if err := checkTransitionIdle(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
 		return err
 	}
@@ -144,6 +148,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_transitions WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM transition_attempts WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
@@ -171,7 +178,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -224,6 +231,20 @@ func migrate(db *sql.DB) error {
 		);
 		CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching');
 		PRAGMA user_version = 3;`)
+		if err != nil {
+			return err
+		}
+		version = 3
+	}
+	if version == 3 {
+		_, err = tx.Exec(`CREATE TABLE transition_attempts (
+			id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, status TEXT NOT NULL,
+			result TEXT NOT NULL, created_at TEXT NOT NULL, workspace TEXT NOT NULL DEFAULT ''
+		);
+		CREATE UNIQUE INDEX transition_attempts_active ON transition_attempts(ticket_id) WHERE status = 'running';
+		CREATE UNIQUE INDEX transition_attempts_workspace ON transition_attempts(workspace) WHERE status = 'running' AND workspace != '';
+		CREATE INDEX transition_attempts_ticket ON transition_attempts(ticket_id, created_at);
+		PRAGMA user_version = 4;`)
 		if err != nil {
 			return err
 		}

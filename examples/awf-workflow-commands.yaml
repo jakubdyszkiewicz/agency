@@ -1,0 +1,40 @@
+apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata:
+  project: example-project
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectId: prj_replace_me
+      provider: codex
+      thinking: medium
+      mode: auto-review
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        design:
+          prompt: Write the design and acceptance criteria.
+        implement:
+          prompt: |
+            Implement the design and tests. Request the transition to done when
+            ready; AWF runs the Go race tests in your workspace. If they fail,
+            use the returned output to fix the problem and retry.
+        done:
+          terminal: true
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: done
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: go test -race ./...
+                  workingDirectory: .
+                  timeout: 10m

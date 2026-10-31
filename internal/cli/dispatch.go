@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
@@ -60,6 +61,9 @@ func runtimeRequest(config workflow.Config, options dispatchOptions) (agentrunti
 	}
 	if in.Provider == "" {
 		in.Provider = "codex"
+	}
+	if in.Mode == "" && strings.Split(in.Provider, "/")[0] == "codex" {
+		in.Mode = "auto-review"
 	}
 	if in.Base == "" {
 		return in, nil, errors.New("--base must name a Git revision")

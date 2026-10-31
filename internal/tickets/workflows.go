@@ -48,6 +48,13 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 	if current == string(data) {
 		return result, nil
 	}
+	var running int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM transition_attempts a JOIN tickets t ON t.id = a.ticket_id WHERE t.project = ? AND a.status = 'running'`, result.Project).Scan(&running); err != nil {
+		return result, err
+	}
+	if running > 0 {
+		return result, fmt.Errorf("%w: transition verification is running for this project", ErrConflict)
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT workflow, stage FROM tickets WHERE project = ?`, result.Project)
 	if err != nil {
 		return result, err
@@ -146,6 +153,10 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 		}
 		addGuidance(&t, config.Spec.Workflows[t.Workflow])
 	}
+	t.Verification, err = latestVerification(ctx, tx, id)
+	if err != nil {
+		return Ticket{}, err
+	}
 	return t, nil
 }
 
@@ -155,6 +166,9 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 		return Ticket{}, err
 	}
 	defer tx.Rollback()
+	if err := checkTransitionIdle(ctx, tx, id); err != nil {
+		return Ticket{}, err
+	}
 	t, err := readTicket(ctx, tx, id)
 	if err != nil {
 		return Ticket{}, err
@@ -171,10 +185,26 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
 	}
 	t.PreviousStage = t.Stage
-	// Only membership is checked: edges, terminal markers and prerequisites are not enforced yet.
+	// A no-op never reruns checks or writes transition history.
 	if t.Stage == target {
 		addGuidance(&t, config.Spec.Workflows[t.Workflow])
 		return t, nil
+	}
+	w := config.Spec.Workflows[t.Workflow]
+	var selected *workflow.Verification
+	guarded, declared := false, false
+	for _, edge := range w.Transitions {
+		guarded = guarded || edge.Verification != nil
+		if edge.From == t.Stage && edge.To == target {
+			declared = true
+			selected = edge.Verification
+		}
+	}
+	if guarded && !declared {
+		return Ticket{}, invalid("transition from %s to %s is not declared; workflows with verification require a declared route", t.Stage, target)
+	}
+	if selected != nil {
+		return s.verifiedTransition(ctx, tx, t, target, config, *selected)
 	}
 	now := time.Now().UTC()
 	_, err = tx.ExecContext(ctx, `UPDATE tickets SET stage = ?, updated_at = ? WHERE id = ?`, target, now.Format(time.RFC3339Nano), id)
@@ -190,7 +220,7 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	return t, tx.Commit()
 }
 
-// Declared outgoing edges guide the worker but do not restrict transitions.
+// Workflows with checks only offer declared outgoing routes.
 func addGuidance(t *Ticket, w workflow.Workflow) {
 	stage := w.Stages[t.Stage]
 	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
@@ -208,13 +238,15 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 		return
 	}
 	seen := map[string]bool{}
+	guarded := false
 	for _, edge := range w.Transitions {
+		guarded = guarded || edge.Verification != nil
 		if edge.From == t.Stage && edge.To != t.Stage && !seen[edge.To] {
 			t.NextStages = append(t.NextStages, edge.To)
 			seen[edge.To] = true
 		}
 	}
-	if len(t.NextStages) == 0 {
+	if len(t.NextStages) == 0 && !guarded {
 		// Without a declared next step, offer choices rather than inventing an order.
 		for name := range w.Stages {
 			if name != t.Stage {

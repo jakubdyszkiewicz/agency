@@ -99,6 +99,10 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
+	if t.Verification != nil {
+		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
+		writeVerificationChecks(&text, *t.Verification)
+	}
 	if action == "instructions" {
 		text.WriteString("\n## Claim this ticket\n\n")
 		text.WriteString("Before starting work, register your Paseo agent so the board can open this conversation. If the claim conflicts with another agent, stop and report the conflict; do not hand off the ticket yourself.\n")
@@ -109,7 +113,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 			text.WriteString("2. Complete the work requested by the current stage instructions.\n")
 			text.WriteString("3. When the stage work is complete, run a transition command from Next steps below. If several are listed, choose the one appropriate for the work.\n")
 			text.WriteString("4. Read the transition response and follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
-			text.WriteString("5. If blocked or a command fails, report the problem. Do not assume a transition succeeded.\n")
+			text.WriteString("5. A transition may run server-side command checks in this worktree. Pause repository writes while the command is running. If verification fails, read its stdout and stderr, fix the issue, and retry the transition. Do not assume a transition succeeded. Report blockers you cannot resolve.\n")
 		} else {
 			text.WriteString("2. This ticket needs a project workflow before stage-based work can begin. Report this to the requester.\n")
 		}
@@ -170,6 +174,52 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		}{t, text.String()})
 	}
 	return printMarkdown(out, metadata, text.String())
+}
+
+func writeVerificationChecks(text *strings.Builder, result tickets.VerificationResult) {
+	if result.Error != "" {
+		fmt.Fprintf(text, "\n%s\n", result.Error)
+	}
+	for _, check := range result.Checks {
+		fmt.Fprintf(text, "\n### Check %s: %s\n\nCommand: `%s`\n\nDirectory: `%s`\n", check.Name, check.Status, check.Command, check.Directory)
+		if check.ExitCode != nil {
+			fmt.Fprintf(text, "\nExit code: %d\n", *check.ExitCode)
+		}
+		if check.Error != "" {
+			fmt.Fprintf(text, "\n%s\n", check.Error)
+		}
+		for _, stream := range []struct {
+			name, content string
+			truncated     bool
+		}{{"stdout", check.Stdout, check.StdoutTruncated}, {"stderr", check.Stderr, check.StderrTruncated}} {
+			fence := "```"
+			for strings.Contains(stream.content, fence) {
+				fence += "`"
+			}
+			fmt.Fprintf(text, "\n#### %s\n\n%stext\n%s", stream.name, fence, stream.content)
+			if !strings.HasSuffix(stream.content, "\n") {
+				text.WriteByte('\n')
+			}
+			fmt.Fprintf(text, "%s\n", fence)
+			if stream.truncated {
+				text.WriteString("\nOutput truncated after 32 KiB.\n")
+			}
+		}
+	}
+}
+
+func printVerificationFailure(out io.Writer, format outputFormat, result tickets.VerificationResult) error {
+	if format == "json" {
+		return json.NewEncoder(out).Encode(struct {
+			Error        string                     `json:"error"`
+			Verification tickets.VerificationResult `json:"verification"`
+		}{"transition verification failed", result})
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "# Ticket %d: transition blocked\n\nVerification failed for %s → %s. The ticket remains in %s.\n", result.TicketID, result.From, result.To, result.From)
+	writeVerificationChecks(&body, result)
+	body.WriteString("\nFix the reported issue and retry the transition.\n")
+	return printMarkdown(out, map[string]any{"kind": "verification", "action": "transition", "id": result.TicketID, "attempt_id": result.ID, "stage": result.From, "requested_stage": result.To, "status": result.Status}, body.String())
 }
 
 func serverArgument(baseURL string) string {

@@ -60,3 +60,54 @@ func TestLegacyWorkflowGainsBacklog(t *testing.T) {
 		t.Fatal("backlog missing")
 	}
 }
+
+func TestCommandVerificationSchema(t *testing.T) {
+	valid := `apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata: {project: checks}
+spec:
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: implement
+      stages: {implement: {}, done: {terminal: true}}
+      transitions:
+        - from: implement
+          to: done
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: mise run test:unit
+                  workingDirectory: .
+                  timeout: 10m
+`
+	c, err := workflow.Parse(strings.NewReader(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := c.Spec.Workflows["feature"].Transitions[1].Verification.Checks[0]
+	if check.Command.Run != "mise run test:unit" || check.Name != "unit-tests" {
+		t.Fatalf("wrong check: %+v", check)
+	}
+	for name, input := range map[string]string{
+		"unsupported execution":  strings.Replace(valid, "execution: worker-workspace", "execution: git-checkout", 1),
+		"unsupported kind":       strings.Replace(valid, "kind: command", "kind: agent-review", 1),
+		"empty run":              strings.Replace(valid, "run: mise run test:unit", "run: ''", 1),
+		"absolute directory":     strings.Replace(valid, "workingDirectory: .", "workingDirectory: /tmp", 1),
+		"parent directory":       strings.Replace(valid, "workingDirectory: .", "workingDirectory: ../other", 1),
+		"invalid timeout":        strings.Replace(valid, "timeout: 10m", "timeout: tomorrow", 1),
+		"zero timeout":           strings.Replace(valid, "timeout: 10m", "timeout: 0s", 1),
+		"too long timeout":       strings.Replace(valid, "timeout: 10m", "timeout: 2h", 1),
+		"duplicate names":        valid + "              - name: unit-tests\n                kind: command\n                command: {run: 'true'}\n",
+		"duplicate guarded edge": valid + "        - from: implement\n          to: done\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected invalid verification")
+			}
+		})
+	}
+}

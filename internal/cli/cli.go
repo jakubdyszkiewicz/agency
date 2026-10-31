@@ -146,6 +146,9 @@ func request(ctx context.Context, baseURL, method, path string, input any, expec
 		req.Header.Set("Content-Type", "application/json")
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
+	if method == http.MethodPost && strings.HasSuffix(path, "/transitions") {
+		client.Timeout = workflow.MaxVerificationDuration + 30*time.Second
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("contact awf server: %w", err)
@@ -153,9 +156,13 @@ func request(ctx context.Context, baseURL, method, path string, input any, expec
 	defer resp.Body.Close()
 	if resp.StatusCode != expectedStatus {
 		var failure struct {
-			Error string `json:"error"`
+			Error        string                      `json:"error"`
+			Verification *tickets.VerificationResult `json:"verification"`
 		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&failure); err == nil && failure.Error != "" {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&failure); err == nil && failure.Error != "" {
+			if failure.Verification != nil {
+				return &tickets.VerificationFailure{Result: *failure.Verification}
+			}
 			return fmt.Errorf("server returned %s: %s", resp.Status, failure.Error)
 		}
 		return fmt.Errorf("server returned %s", resp.Status)
@@ -163,7 +170,7 @@ func request(ctx context.Context, baseURL, method, path string, input any, expec
 	if output == nil {
 		return nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(output); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(output); err != nil {
 		return fmt.Errorf("decode server response: %w", err)
 	}
 	return nil
@@ -314,6 +321,12 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	var result tickets.Ticket
 	if err := request(ctx, *baseURL, method, path, input, status, &result); err != nil {
+		var failure *tickets.VerificationFailure
+		if errors.As(err, &failure) {
+			if printErr := printVerificationFailure(out, *format, failure.Result); printErr != nil {
+				return printErr
+			}
+		}
 		return err
 	}
 	return printTicket(out, *format, action, *baseURL, result)

@@ -4,7 +4,7 @@ import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/c
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
+import { acceptStage, agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
 
 type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation">;
 type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status: "ready" }>;
@@ -34,6 +34,9 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
+  const accept = useRpc(acceptStage);
+  const [acceptError, setAcceptError] = useState<{ id: number; message: string } | null>(null);
+  const acceptGuard = useRef(false);
   const hosts = useHosts();
   const [agentError, setAgentError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
@@ -61,6 +64,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   });
   const creation = useMutation({ mutationFn: create, retry: false });
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
+  const accepting = useMutation({ mutationFn: accept, retry: false });
   const groups = board.data ? boardGroups(board.data, project, workflow, search) : [];
   const visible = groups.flatMap(group => group.tickets);
   const completed = visible.filter(ticket => ticket.terminal).length;
@@ -128,6 +132,38 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     } finally { setOpeningId(null); }
   }
 
+  async function acceptTicket(ticket: Ticket, approvalId: string) {
+    if (acceptGuard.current) return;
+    acceptGuard.current = true; setAcceptError(null); setNotice(null);
+    try {
+      const receipt = await accepting.mutateAsync({ serverUrl, ticketId: ticket.id, approvalId });
+      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: snapshot.tickets.map(t => t.id === ticket.id ? { ...t, human_gates: t.human_gates?.map(g => g.id === approvalId ? receipt.approval : g) } : t) } : snapshot);
+      setNotice(`Stage accepted for ticket #${ticket.id}. ${receipt.approval.wakeup?.status === "not_applicable" ? "No agent is assigned; transition manually." : "The assigned agent will be notified to retry the transition."}`);
+    } catch (error) {
+      setAcceptError({ id: ticket.id, message: `Could not confirm acceptance for ticket #${ticket.id}. ${errorMessage(error)}` });
+    } finally { await board.refetch(); acceptGuard.current = false; }
+  }
+
+  function humanControl(ticket: Ticket) {
+    if (!ticket.human_gates?.length && acceptError?.id !== ticket.id) return null;
+    return <View style={{ gap: 8 }}>
+      {ticket.human_gates?.map(gate => <View key={gate.id} style={[s.notice, { borderColor: gate.status === "pending" ? c.accent : c.statusSuccess, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{gate.status === "pending" ? "Waiting for your acceptance" : "Stage accepted"}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{gate.stage} → {gate.to} · {gate.check_name}</Text>
+        {gate.status === "accepted" && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Wake-up: {gate.wakeup?.status?.replaceAll("_", " ") ?? "not queued"}</Text>}
+        {!!gate.wakeup?.error && <Text style={{ color: c.statusDanger, fontSize: 12 }}>{gate.wakeup.error}</Text>}
+        {(gate.status === "pending" || gate.wakeup?.status === "failed") && <Pressable accessibilityRole="button"
+          accessibilityLabel={`${gate.status === "pending" ? "Accept stage" : "Retry wake-up"} for ticket ${ticket.id}`}
+          accessibilityState={{ disabled: accepting.isPending }} disabled={accepting.isPending}
+          onPress={event => { event.stopPropagation(); void acceptTicket(ticket, gate.id); }}
+          style={[s.button, { borderColor: c.accent, backgroundColor: c.accent, opacity: accepting.isPending ? 0.5 : 1 }]}>
+          <Text style={{ color: c.accentForeground, fontSize: 13, fontWeight: "600" }}>{accepting.isPending && accepting.variables?.approvalId === gate.id ? "Saving acceptance…" : gate.status === "pending" ? "Accept stage" : "Retry wake-up"}</Text>
+        </Pressable>}
+      </View>)}
+      {acceptError?.id === ticket.id && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{acceptError.message}</Text>}
+    </View>;
+  }
+
   function agentControl(ticket: Ticket) {
     const link = agentLinkState(ticket.agent, hosts, !!navigation?.openAgent);
     return <View style={{ gap: 6 }}>
@@ -168,8 +204,8 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
           {button("Dispatch settings", () => { setAwfExecutable(settings.values.awfExecutable); setBase(settings.values.base); setShowSettings(true); })}
         </View>
       </View>
-      {(agentError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusDanger }}>{agentError ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+      {(agentError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.statusDanger }}>{agentError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
         {board.error && board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
       </View>}
       {!!notice && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
@@ -225,6 +261,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
                     {!!ticket.description && <Text numberOfLines={3} style={{ color: c.foregroundMuted, lineHeight: 19, fontSize: 13 }}>{ticket.description}</Text>}
                     <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Updated {new Date(ticket.updated_at).toLocaleString()}</Text>
                     {agentControl(ticket)}
+                    {humanControl(ticket)}
                   </Pressable>)}
                 </View>
               </View>;
@@ -278,6 +315,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         {selected && <View style={{ gap: 18 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
           {agentControl(selected)}
+          {humanControl(selected)}
           <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
           {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
           <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>

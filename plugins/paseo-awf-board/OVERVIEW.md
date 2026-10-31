@@ -45,6 +45,15 @@ when refreshing the same server fails, any retained snapshot is marked stale.
 Switching servers clears ticket selection and filters and does not reuse data
 from the previous server.
 
+When a transition reaches a human-approval check, its card and details show
+Waiting for your acceptance and an Accept stage button for that exact request.
+Acceptance is saved on the selected AWF server before the server queues a message
+to wake the assigned worker. The button does not move the ticket; the worker
+retries its transition and the server runs the required checks again. Accepted
+gates show wake-up delivery status. Failed deliveries remain accepted and are
+retried by the server; Retry wake-up retries delivery without another decision.
+Stale stage visits, workflow changes, and worker handoffs invalidate old gates.
+
 Requires Paseo 0.13.x, an AWF server with GET /api/board support, and the current
 AWF CLI on the Paseo host for dispatch. Deletion and manual stage transitions
 remain CLI operations. AWF server authentication is not implemented yet.

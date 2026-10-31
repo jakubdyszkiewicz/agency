@@ -1,0 +1,43 @@
+apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata:
+  project: example-project
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectId: prj_replace_me
+      provider: codex
+      thinking: medium
+      mode: auto-review
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        design:
+          prompt: Write the design and acceptance criteria.
+        implement:
+          prompt: |
+            Implement the design and tests, then request transition to done.
+            AWF runs the Go race tests and asks a human to accept this stage.
+            When waiting_for_human is returned, end your turn and wait for AWF
+            to wake you. Do not accept your own gate or poll for approval.
+        done:
+          terminal: true
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: done
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: go test -race ./...
+                  workingDirectory: .
+                  timeout: 10m
+              - name: human-acceptance
+                kind: human-approval

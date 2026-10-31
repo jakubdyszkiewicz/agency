@@ -43,6 +43,9 @@ type VerificationFailure struct {
 }
 
 func (f *VerificationFailure) Error() string {
+	if f.Result.Status == "waiting_for_human" {
+		return "human approval required: " + f.Result.Error
+	}
 	return "transition verification failed: " + f.Result.Error
 }
 
@@ -96,27 +99,56 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 
 	checkCtx, cancel := context.WithTimeout(ctx, workflow.MaxVerificationDuration)
 	defer cancel()
-	if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
-		err = errors.New("command verification requires a claimed ticket with a registered Paseo worker workspace")
-	} else {
-		result.Workspace, err = (agentruntime.Paseo{}).ResolveWorkspace(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID)
+	hasCommands := false
+	for _, check := range spec.Checks {
+		hasCommands = hasCommands || check.Kind == "command"
 	}
-	if err == nil {
-		data, _ := json.Marshal(result)
-		if _, lockErr := s.db.ExecContext(checkCtx, `UPDATE transition_attempts SET workspace = ?, result = ? WHERE id = ? AND status = 'running'`, result.Workspace, string(data), result.ID); lockErr != nil {
-			err = fmt.Errorf("worker workspace could not be reserved for verification (it may already be checking another ticket): %w", lockErr)
+	if hasCommands {
+		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
+			err = errors.New("command verification requires a claimed ticket with a registered Paseo worker workspace")
+		} else {
+			result.Workspace, err = (agentruntime.Paseo{}).ResolveWorkspace(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID)
+		}
+		if err == nil {
+			data, _ := json.Marshal(result)
+			if _, lockErr := s.db.ExecContext(checkCtx, `UPDATE transition_attempts SET workspace = ?, result = ? WHERE id = ? AND status = 'running'`, result.Workspace, string(data), result.ID); lockErr != nil {
+				err = fmt.Errorf("worker workspace could not be reserved for verification (it may already be checking another ticket): %w", lockErr)
+			}
+		}
+		if err == nil {
+			gitCtx, gitCancel := context.WithTimeout(checkCtx, 3*time.Second)
+			if head, err := exec.CommandContext(gitCtx, "git", "-C", result.Workspace, "rev-parse", "HEAD").Output(); err == nil {
+				result.Commit = strings.TrimSpace(string(head))
+			}
+			gitCancel()
 		}
 	}
+	result.Status = "passed"
 	if err == nil {
-		gitCtx, gitCancel := context.WithTimeout(checkCtx, 3*time.Second)
-		if head, err := exec.CommandContext(gitCtx, "git", "-C", result.Workspace, "rev-parse", "HEAD").Output(); err == nil {
-			result.Commit = strings.TrimSpace(string(head))
-		}
-		gitCancel()
-		result.Checks = verification.Run(checkCtx, result.Workspace, spec.Checks)
-		for _, check := range result.Checks {
-			if check.Status != "passed" {
-				err = fmt.Errorf("check %q %s: %s", check.Name, check.Status, check.Error)
+		for _, check := range spec.Checks {
+			var checked verification.CheckResult
+			if check.Kind == "human-approval" {
+				checked = verification.CheckResult{Name: check.Name, Kind: check.Kind, Status: "waiting_for_human"}
+				gate, gateErr := s.humanGate(checkCtx, ticket, result, check.Name)
+				if gateErr != nil {
+					checked.Status, checked.Error = "error", gateErr.Error()
+				} else {
+					checked.ApprovalID = gate.ID
+					if gate.Status == "accepted" {
+						checked.Status = "passed"
+					} else {
+						checked.Error = "Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting."
+					}
+				}
+			} else {
+				checked = verification.Run(checkCtx, result.Workspace, []workflow.Check{check})[0]
+			}
+			result.Checks = append(result.Checks, checked)
+			if checked.Status != "passed" {
+				err = fmt.Errorf("check %q %s: %s", check.Name, checked.Status, checked.Error)
+				if checked.Status == "waiting_for_human" {
+					result.Status = "waiting_for_human"
+				}
 				break
 			}
 		}
@@ -124,9 +156,10 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 			err = checkCtx.Err()
 		}
 	}
-	result.Status = "passed"
 	if err != nil {
-		result.Status = "failed"
+		if result.Status != "waiting_for_human" {
+			result.Status = "failed"
+		}
 		result.Error = err.Error()
 	}
 

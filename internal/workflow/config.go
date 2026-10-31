@@ -91,7 +91,7 @@ func (c Command) Duration() (time.Duration, error) {
 }
 
 func (v Verification) Validate() error {
-	if v.Execution != "worker-workspace" {
+	if v.Execution != "worker-workspace" && v.Execution != "" {
 		return errors.New("verification.execution must be worker-workspace; other execution modes are not implemented")
 	}
 	if len(v.Checks) == 0 || len(v.Checks) > 16 {
@@ -103,8 +103,17 @@ func (v Verification) Validate() error {
 			return fmt.Errorf("invalid or duplicate check name %q", c.Name)
 		}
 		names[c.Name] = true
+		if c.Kind == "human-approval" {
+			if c.Command != nil {
+				return fmt.Errorf("check %q: human-approval has no command settings", c.Name)
+			}
+			continue
+		}
 		if c.Kind != "command" || c.Command == nil {
-			return fmt.Errorf("check %q: only kind command with command settings is supported", c.Name)
+			return fmt.Errorf("check %q: supported kinds are command and human-approval", c.Name)
+		}
+		if v.Execution != "worker-workspace" {
+			return fmt.Errorf("check %q: commands require execution worker-workspace", c.Name)
 		}
 		if strings.TrimSpace(c.Command.Run) == "" {
 			return fmt.Errorf("check %q: command.run is required", c.Name)

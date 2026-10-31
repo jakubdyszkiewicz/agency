@@ -1,11 +1,19 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
+export const humanGateSchema = z.object({
+  id: z.string().min(1), ticket_id: z.number().int().positive(), stage: z.string(), to: z.string(),
+  check_name: z.string(), attempt_id: z.string(), status: z.enum(["pending", "accepted"]),
+  created_at: z.string(), accepted_at: z.string().optional(),
+  wakeup: z.object({ status: z.string(), attempts: z.number().int(), error: z.string().optional() }).optional(),
+});
+
 export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
   created_at: z.string(), updated_at: z.string(), prompt: z.string().optional(),
   terminal: z.boolean().optional(), next_stages: z.array(z.string()).optional(),
+  human_gates: z.array(humanGateSchema).optional(),
   agent: z.object({ runtime: z.literal("paseo"), host_id: z.string().min(1), workspace_id: z.string().optional(), agent_id: z.string().min(1), claimed_at: z.string() }).optional(),
 });
 export const workflowSchema = z.object({
@@ -43,6 +51,10 @@ export const dispatchReceiptSchema = z.object({
 export const dispatchTicket = defineRpc({
   name: "ticket.dispatch", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: dispatchReceiptSchema,
+});
+export const acceptStage = defineRpc({
+  name: "ticket.accept", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), approvalId: z.string().min(1) }),
+  output: z.object({ approval: humanGateSchema, changed: z.boolean() }),
 });
 export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,

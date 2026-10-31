@@ -31,6 +31,7 @@ const usage = `Usage:
   awf ticket instructions [--server URL] ID
   awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
   awf ticket transition --to STAGE [--server URL] ID
+  awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
@@ -85,6 +86,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
+	notificationsCtx, stopNotifications := context.WithCancel(ctx)
+	notificationsDone := make(chan struct{})
+	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
+	defer func() { stopNotifications(); <-notificationsDone }()
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -228,7 +233,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim or transition; run awf --help")
 	}
 	action := args[0]
-	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" {
+	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}
 	fs := flags("ticket "+action, stderr)
@@ -236,6 +241,10 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	format := outputFlag(fs)
 	var in tickets.CreateInput
 	var target string
+	var approvalID string
+	if action == "accept" {
+		fs.StringVar(&approvalID, "approval", "", "exact human approval ID (defaults to the single current gate)")
+	}
 	var claim tickets.ClaimInput
 	var dispatch dispatchOptions
 	if action == "dispatch" {
@@ -289,6 +298,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		path += "/" + strconv.FormatInt(id, 10)
 		switch action {
+		case "accept":
+			return acceptTicket(ctx, id, approvalID, *baseURL, *format, out)
 		case "dispatch":
 			return dispatchTicket(ctx, id, *baseURL, dispatch, *format, out, stderr)
 		case "claim":

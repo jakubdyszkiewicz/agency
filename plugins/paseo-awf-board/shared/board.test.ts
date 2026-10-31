@@ -38,3 +38,12 @@ test("dispatch is available only for unclaimed backlog tickets with a configured
   assert.equal(canDispatch({ ...ticket, agent: { runtime: "paseo", host_id: "host", agent_id: "agent", claimed_at: "now" } }, snapshot.projects), false);
   assert.equal(canDispatch(ticket, [{ ...snapshot.projects[0]!, spec: { workflows: {} } }]), false);
 });
+
+test("board snapshots preserve pending human gates and wake-up errors", () => {
+  const ticket = ticketSchema.parse({ id: 9, title: "Awaiting acceptance", description: "", stage: "design", created_at: "now", updated_at: "now", human_gates: [
+    { id: "gate", ticket_id: 9, stage: "design", to: "implement", check_name: "human-acceptance", attempt_id: "attempt", status: "pending", created_at: "now" },
+    { id: "accepted", ticket_id: 9, stage: "design", to: "implement", check_name: "other", attempt_id: "attempt", status: "accepted", created_at: "now", accepted_at: "now", wakeup: { status: "failed", attempts: 2, error: "Paseo unavailable" } },
+  ] });
+  assert.equal(ticket.human_gates?.[0]?.status, "pending");
+  assert.equal(ticket.human_gates?.[1]?.wakeup?.error, "Paseo unavailable");
+});

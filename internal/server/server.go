@@ -15,6 +15,24 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/tickets/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		var input struct {
+			ApprovalID string `json:"approval_id"`
+		}
+		if !decodeJSON(w, r, &input) {
+			return
+		}
+		accepted, err := store.Accept(r.Context(), id, input.ApprovalID)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, accepted)
+	})
 	mux.HandleFunc("POST /api/tickets/{id}/dispatches", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := ticketID(w, r)
 		if !ok {

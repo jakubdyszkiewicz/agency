@@ -411,9 +411,72 @@ worker identity, location, timing, and results; stale results cannot authorize a
 changed ticket or configuration. A server crash leaves an unfinished attempt
 reserved for manual inspection rather than automatically rerunning commands.
 
-This increment evaluates commands synchronously. Durable asynchronous requests,
-git-checkout execution, artifact validation, agent reviews, and human approval
-are still research work and cannot be silently enabled through YAML.
+Command execution remains synchronous. Git-checkout execution, immutable artifact
+validation, agent reviews, and a general asynchronous request API remain research
+work. Human gates use the persisted decision and wake-up flow below.
+
+## Human approval gates
+
+Add a human gate to a transition's ordered checks:
+
+```yaml
+- name: human-acceptance
+  kind: human-approval
+```
+
+See [examples/awf-workflow-human.yaml](examples/awf-workflow-human.yaml) for a
+complete workflow with command verification followed by human acceptance. A
+human-only group may omit `execution`; human checks do not require a workspace.
+
+When the worker requests the transition, preceding checks run first. Reaching an
+unaccepted human gate returns HTTP `422` with verification status
+`waiting_for_human`, a stable `approval_id`, and instructions to end the turn.
+The ticket stays in its stage and releases its verification/workspace reservation.
+The worker must not approve its own gate, poll, or modify the repository while
+waiting. Checks after the gate do not run yet.
+
+The human can click **Accept stage** on the board card or ticket details, or run:
+
+```sh
+awf ticket accept 11
+# For an exact gate, including when there are multiple choices:
+awf ticket accept 11 --approval APPROVAL_ID -o json
+```
+
+The API is `POST /api/tickets/{id}/accept` with
+`{"approval_id":"APPROVAL_ID"}`. The exact ID protects against a stale browser
+approving a later stage visit. The CLI resolves the single pending gate from the
+current ticket when no ID is supplied. No approval is available until a transition
+actually reaches the human check.
+
+Acceptance saves its timestamp and a wake-up delivery record atomically in
+SQLite. It does **not** move the ticket. The server's background sender then
+messages the assigned Paseo agent with the approval ID and retry command. It uses
+`paseo send --behavior steer --no-wait`, preserving an active turn rather than
+interrupting it. On wake-up the worker reads the ticket, confirms its assignment,
+and retries the transition. Required command checks run again. Multiple human
+checks are accepted separately as the transition reaches each one.
+
+Approvals are scoped to the ticket, current stage visit, target transition,
+named check, workflow digest, and assigned worker. They are not reusable after
+stage re-entry, workflow changes, or reassignment. Current gates are exposed in
+`human_gates` on ticket and board responses. Historical acceptance records remain
+in SQLite. As with current command checks, this stage approval does not pin an
+immutable artifact: workers must leave files unchanged while awaiting approval.
+
+Repeated acceptance is idempotent. Wake-up failures leave acceptance intact and
+are shown on the board and in `ticket show`; delivery retries with backoff and
+survives server restarts. The board's **Retry wake-up** action (or accepting the
+same ID again) can retry a failed send without another decision. `sent` means
+Paseo accepted the message, not that the worker finished. Delivery can be repeated
+after a connection loss; messages identify the same approval so workers can
+tolerate duplicates. A queued message is canceled if its stage or assignment
+becomes stale. Unassigned tickets can be accepted and transitioned manually.
+
+This uses the existing trusted-local API model. The endpoint does not yet
+authenticate a human identity or distinguish an operator from a worker client;
+worker instructions prohibit self-approval. Human-only API authorization remains
+separate work. The current sender supports the local Paseo host.
 
 ## HTTP API
 
@@ -424,6 +487,7 @@ are still research work and cannot be silently enabled through YAML.
 | DELETE | `/api/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
 | POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
 | POST | `/api/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
 | POST | `/api/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
 | POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |

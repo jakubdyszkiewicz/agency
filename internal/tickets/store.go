@@ -32,6 +32,7 @@ type Ticket struct {
 	NextStages    []string            `json:"next_stages,omitempty"`
 	Terminal      bool                `json:"terminal,omitempty"`
 	Verification  *VerificationResult `json:"verification,omitempty"`
+	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
 }
 
 type CreateInput struct {
@@ -153,6 +154,12 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM transition_attempts WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM approval_notifications WHERE approval_id IN (SELECT id FROM human_approvals WHERE ticket_id = ?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM human_approvals WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -178,7 +185,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 4 {
+	if version > 5 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -245,6 +252,24 @@ func migrate(db *sql.DB) error {
 		CREATE UNIQUE INDEX transition_attempts_workspace ON transition_attempts(workspace) WHERE status = 'running' AND workspace != '';
 		CREATE INDEX transition_attempts_ticket ON transition_attempts(ticket_id, created_at);
 		PRAGMA user_version = 4;`)
+		if err != nil {
+			return err
+		}
+		version = 4
+	}
+	if version == 4 {
+		_, err = tx.Exec(`CREATE TABLE human_approvals (
+			id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, stage TEXT NOT NULL, stage_version TEXT NOT NULL,
+			target TEXT NOT NULL, check_name TEXT NOT NULL, workflow_digest TEXT NOT NULL,
+			agent TEXT NOT NULL, attempt_id TEXT NOT NULL, created_at TEXT NOT NULL, accepted_at TEXT,
+			UNIQUE(ticket_id, stage_version, target, check_name, workflow_digest, agent)
+		);
+		CREATE INDEX human_approvals_ticket ON human_approvals(ticket_id);
+		CREATE TABLE approval_notifications (
+			approval_id TEXT PRIMARY KEY, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT NOT NULL, lease_until TEXT NOT NULL DEFAULT ''
+		);
+		PRAGMA user_version = 5;`)
 		if err != nil {
 			return err
 		}

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, writeFile, chmod, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createBoardTicket, dispatchBoardTicket } from "./tickets.ts";
+import { acceptBoardStage, createBoardTicket, dispatchBoardTicket } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -66,4 +66,24 @@ test("dispatch reports missing executables, server conflicts, and uncertain outc
   await assert.rejects(dispatchBoardTicket(input, settings, async () => { calls++; return { stdout: "not JSON", stderr: "" }; }), /outcome could not be confirmed/);
   assert.equal(calls, 1);
   await assert.rejects(dispatchBoardTicket(input, settings, async () => ({ stdout: JSON.stringify({ ...receipt, ticket_id: 10 }), stderr: "" })), /incompatible dispatch receipt/);
+});
+
+test("acceptance sends the exact displayed approval ID to the selected server and preserves stale-gate errors", async t => {
+  let status = 200;
+  const requests: { path: string; body: unknown }[] = [];
+  const approval = { id: "gate-9", ticket_id: 9, stage: "design", to: "implement", check_name: "human-acceptance", attempt_id: "attempt", status: "accepted", created_at: "now", accepted_at: "now", wakeup: { status: "pending", attempts: 0 } };
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    requests.push({ path: req.url!, body: JSON.parse(body) });
+    res.statusCode = status; res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(status === 200 ? { approval, changed: true } : { error: "this approval no longer matches the current stage" }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const result = await acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" });
+  assert.equal(result.approval.wakeup?.status, "pending");
+  assert.deepEqual(requests, [{ path: "/awf/api/tickets/9/accept", body: { approval_id: "gate-9" } }]);
+  status = 409;
+  await assert.rejects(acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" }), /HTTP 409: this approval no longer matches/);
 });

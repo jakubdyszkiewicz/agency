@@ -152,6 +152,10 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 			return Ticket{}, err
 		}
 		addGuidance(&t, config.Spec.Workflows[t.Workflow])
+		t.HumanGates, err = currentGates(ctx, tx, t, config)
+		if err != nil {
+			return Ticket{}, err
+		}
 	}
 	t.Verification, err = latestVerification(ctx, tx, id)
 	if err != nil {

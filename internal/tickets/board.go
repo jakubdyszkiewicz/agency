@@ -49,10 +49,10 @@ func (s *Store) Board(ctx context.Context) (Board, error) {
 	if err != nil {
 		return board, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		ticket, err := scanTicket(rows)
 		if err != nil {
+			rows.Close()
 			return board, err
 		}
 		if ticket.Project != "" {
@@ -60,5 +60,20 @@ func (s *Store) Board(ctx context.Context) (Board, error) {
 		}
 		board.Tickets = append(board.Tickets, ticket)
 	}
-	return board, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return board, err
+	}
+	for i := range board.Tickets {
+		t := &board.Tickets[i]
+		if t.Project == "" {
+			continue
+		}
+		t.HumanGates, err = currentGates(ctx, tx, *t, byProject[t.Project])
+		if err != nil {
+			return board, err
+		}
+	}
+	return board, nil
 }

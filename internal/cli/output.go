@@ -99,6 +99,15 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
+	if len(t.HumanGates) > 0 {
+		text.WriteString("\n## Human approval\n\n")
+		for _, g := range t.HumanGates {
+			fmt.Fprintf(&text, "%s → %s, check %s: **%s** (approval %s).\n", g.Stage, g.To, g.CheckName, g.Status, g.ID)
+			if g.Wakeup != nil {
+				fmt.Fprintf(&text, "Wake-up delivery: %s. %s\n", g.Wakeup.Status, g.Wakeup.Error)
+			}
+		}
+	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
@@ -113,7 +122,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 			text.WriteString("2. Complete the work requested by the current stage instructions.\n")
 			text.WriteString("3. When the stage work is complete, run a transition command from Next steps below. If several are listed, choose the one appropriate for the work.\n")
 			text.WriteString("4. Read the transition response and follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
-			text.WriteString("5. A transition may run server-side command checks in this worktree. Pause repository writes while the command is running. If verification fails, read its stdout and stderr, fix the issue, and retry the transition. Do not assume a transition succeeded. Report blockers you cannot resolve.\n")
+			text.WriteString("5. A transition may run server-side checks. Pause repository writes while it runs. For command failures, use stdout and stderr to fix the issue and retry. If status is waiting_for_human, end your turn and wait for AWF's wake-up message. Do not accept a human gate yourself, poll for approval, or change repository files while waiting. On wake-up, read the ticket, verify it is still assigned to you, and retry the requested transition. Do not assume a transition succeeded.\n")
 		} else {
 			text.WriteString("2. This ticket needs a project workflow before stage-based work can begin. Report this to the requester.\n")
 		}
@@ -181,6 +190,13 @@ func writeVerificationChecks(text *strings.Builder, result tickets.VerificationR
 		fmt.Fprintf(text, "\n%s\n", result.Error)
 	}
 	for _, check := range result.Checks {
+		if check.Kind == "human-approval" {
+			fmt.Fprintf(text, "\n### Check %s: %s\n\nApproval: %s\n", check.Name, check.Status, check.ApprovalID)
+			if check.Error != "" {
+				fmt.Fprintf(text, "\n%s\n", check.Error)
+			}
+			continue
+		}
 		fmt.Fprintf(text, "\n### Check %s: %s\n\nCommand: `%s`\n\nDirectory: `%s`\n", check.Name, check.Status, check.Command, check.Directory)
 		if check.ExitCode != nil {
 			fmt.Fprintf(text, "\nExit code: %d\n", *check.ExitCode)
@@ -213,12 +229,20 @@ func printVerificationFailure(out io.Writer, format outputFormat, result tickets
 		return json.NewEncoder(out).Encode(struct {
 			Error        string                     `json:"error"`
 			Verification tickets.VerificationResult `json:"verification"`
-		}{"transition verification failed", result})
+		}{(&tickets.VerificationFailure{Result: result}).Error(), result})
 	}
 	var body strings.Builder
-	fmt.Fprintf(&body, "# Ticket %d: transition blocked\n\nVerification failed for %s → %s. The ticket remains in %s.\n", result.TicketID, result.From, result.To, result.From)
+	if result.Status == "waiting_for_human" {
+		fmt.Fprintf(&body, "# Ticket %d: waiting for human approval\n\nThe ticket remains in %s. A human must accept the requested transition to %s.\n", result.TicketID, result.From, result.To)
+	} else {
+		fmt.Fprintf(&body, "# Ticket %d: transition blocked\n\nVerification failed for %s → %s. The ticket remains in %s.\n", result.TicketID, result.From, result.To, result.From)
+	}
 	writeVerificationChecks(&body, result)
-	body.WriteString("\nFix the reported issue and retry the transition.\n")
+	if result.Status == "waiting_for_human" {
+		body.WriteString("\nEnd your turn and wait. AWF will send a wake-up message after human acceptance; then retry the transition.\n")
+	} else {
+		body.WriteString("\nFix the reported issue and retry the transition.\n")
+	}
 	return printMarkdown(out, map[string]any{"kind": "verification", "action": "transition", "id": result.TicketID, "attempt_id": result.ID, "stage": result.From, "requested_stage": result.To, "status": result.Status}, body.String())
 }
 

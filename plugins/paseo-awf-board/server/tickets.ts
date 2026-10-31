@@ -1,7 +1,14 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import type { RpcInput } from "@getpaseo/plugin";
-import { createTicket, dispatchTicket, dispatchReceiptSchema, ticketSchema } from "../shared/board.ts";
+import { acceptStage, createTicket, dispatchTicket, dispatchReceiptSchema, ticketSchema } from "../shared/board.ts";
 import { awfRequest, normalizeServerUrl } from "./board.ts";
+
+export async function acceptBoardStage({ serverUrl, ticketId, approvalId }: RpcInput<typeof acceptStage>) {
+  const response = await awfRequest(serverUrl, `/api/tickets/${ticketId}/accept`, { approval_id: approvalId });
+  const parsed = acceptStage.output.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible acceptance receipt. Refresh the board; the decision may already be saved.");
+  return parsed.data;
+}
 
 export async function createBoardTicket({ serverUrl, ...ticket }: RpcInput<typeof createTicket>) {
   const parsed = ticketSchema.safeParse(await awfRequest(serverUrl, "/api/tickets", ticket));

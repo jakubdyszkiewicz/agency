@@ -16,6 +16,29 @@ import (
 
 type Paseo struct{}
 
+func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error {
+	var status struct {
+		ID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
+		return err
+	}
+	if status.ID == "" || status.ID != hostID {
+		return errors.New("the assigned agent is not on the local Paseo host")
+	}
+	var agent struct {
+		ID       string `json:"Id"`
+		Archived bool   `json:"Archived"`
+	}
+	if err := paseoCommand(ctx, &agent, "inspect", agentID, "--json"); err != nil {
+		return err
+	}
+	if agent.ID != agentID || agent.Archived {
+		return errors.New("the assigned Paseo agent is unavailable or archived")
+	}
+	return paseoCommand(ctx, nil, "send", agentID, "--behavior", "steer", "--no-wait", "--json", "--", message)
+}
+
 // Resolve checks against the recorded runtime identity, never a client-supplied cwd.
 func (Paseo) ResolveWorkspace(ctx context.Context, hostID, workspaceID, agentID string) (string, error) {
 	if hostID == "" || workspaceID == "" || agentID == "" {

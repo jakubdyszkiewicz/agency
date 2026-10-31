@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLinkState, boardGroups, stageOrder, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { agentLinkState, boardGroups, canDispatch, snapshotSchema, stageOrder, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { initialStage: "design", stages: { done: { terminal: true }, implement: {}, design: {} }, transitions: [{ from: "design", to: "implement" }, { from: "implement", to: "done" }, { from: "done", to: "design" }] };
@@ -27,4 +27,14 @@ test("agent links use the exact Paseo host and survive board validation", () => 
   assert.equal(agentLinkState(agent, [{ serverId: "host-b", status: "online" }], true).canOpen, true);
   assert.equal(agentLinkState(agent, [{ serverId: "host-b", status: "online" }], false).canOpen, false);
   assert.equal(agentLinkState(undefined, [], true).label, "No agent linked");
+});
+
+test("dispatch is available only for unclaimed backlog tickets with a configured Paseo project", () => {
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1alpha1", kind: "ProjectWorkflows", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectId: "project-a" } }, workflows: {} } }], tickets: [] });
+  const ticket: Ticket = { id: 1, title: "Backlog", description: "", project: "a", workflow: "feature", stage: "backlog", created_at: "now", updated_at: "now" };
+  assert.equal(canDispatch(ticket, snapshot.projects), true);
+  assert.equal(canDispatch({ ...ticket, stage: "design" }, snapshot.projects), false);
+  assert.equal(canDispatch({ ...ticket, project: "other-server" }, snapshot.projects), false);
+  assert.equal(canDispatch({ ...ticket, agent: { runtime: "paseo", host_id: "host", agent_id: "agent", claimed_at: "now" } }, snapshot.projects), false);
+  assert.equal(canDispatch(ticket, [{ ...snapshot.projects[0]!, spec: { workflows: {} } }]), false);
 });

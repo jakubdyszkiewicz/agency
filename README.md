@@ -143,7 +143,8 @@ Claim conflict checks apply to associations, not authentication of ticket writes
 ## Paseo board plugin
 
 The [AWF Board plugin](plugins/paseo-awf-board) displays live tickets in Paseo.
-It uses HTTP to read the AWF server's snapshot; it does not access SQLite.
+It uses HTTP to read snapshots and create tickets on the selected AWF server;
+it does not access SQLite. Agent dispatch reuses the AWF CLI on the Paseo host.
 
 With AWF running and Paseo plugins enabled, install the local plugin:
 
@@ -165,8 +166,27 @@ Tickets are grouped by project, workflow, and stage, including empty stages and
 unassigned tickets. Use project/workflow filters and ticket search; click a card
 to read its description and current stage prompt. The board refreshes every five
 seconds, with a manual **Refresh** button and explicit connection errors. Changing
-servers clears the selected ticket and filters. The board views data only;
-creation, deletion, and transitions remain CLI operations.
+servers clears the selected ticket and filters.
+
+Use **New ticket** to choose a project and workflow, enter the title and
+description, and create a ticket in backlog. The current project/workflow
+filters preselect the form. The new ticket opens immediately with its stage
+instructions.
+
+Unclaimed backlog tickets have a **Dispatch agent** button on their cards and
+in their details. It launches an independent Paseo agent in a new worktree,
+using the runtime settings from the applied workflow, and refreshes the board.
+Once linked, the button becomes **Open agent thread**. Dispatch returns after
+launch; provider execution approvals still happen in the agent thread.
+
+In **Dispatch settings**, set the base branch (default `main`) and AWF executable
+on the Paseo host. Use `awf` when available on that host's PATH, or a full path
+such as `/path/to/awf/bin/awf`. The host also needs `paseo` on PATH. These settings
+are saved per Paseo host and preserved when switching AWF servers. The plugin
+passes the selected server explicitly to the CLI. Neither creation nor dispatch
+automatically retries; connection or launch errors are shown with recovery
+guidance, and the existing server reservation protects against duplicate launches.
+Deletion and manual transitions remain CLI operations.
 
 Linked tickets have **Open agent thread** actions on their cards and in their
 details. The plugin resolves the saved agent on its exact Paseo host before

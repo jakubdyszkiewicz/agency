@@ -1,10 +1,10 @@
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { agentLinkState, boardGroups, getBoard, preferences, type Ticket } from "../shared/board";
+import { agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
 
 type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation">;
 type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status: "ready" }>;
@@ -12,7 +12,7 @@ type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status:
 function errorMessage(error: unknown): string {
   // Paseo RPC errors expose their user-facing message separately from protocol diagnostics.
   const message = error && typeof error === "object" && "userMessage" in error && typeof error.userMessage === "string"
-    ? error.userMessage : error instanceof Error ? error.message : "Could not read the board.";
+    ? error.userMessage : error instanceof Error ? error.message : "The request failed. Refresh the board to check its latest state.";
   return message.replace(/^Request failed:\s*/, "");
 }
 
@@ -27,12 +27,13 @@ function Board(props: BoardProps) {
       <Pressable accessibilityRole="button" onPress={() => void settings.reload()}><Text style={{ color: c.accent }}>Retry</Text></Pressable>
     </>}
   </View>;
-  return <ConnectedBoard key={props.host.id} {...props} settings={settings} />;
+  return <ConnectedBoard key={`${props.host.id}:${settings.values.serverUrl}`} {...props} settings={settings} />;
 }
 
 function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProps & { settings: ReadySettings }) {
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
+  const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
   const hosts = useHosts();
   const [agentError, setAgentError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
@@ -41,11 +42,25 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [workflow, setWorkflow] = useState("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createProject, setCreateProject] = useState("");
+  const [createWorkflow, setCreateWorkflow] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [awfExecutable, setAwfExecutable] = useState(settings.values.awfExecutable);
+  const [base, setBase] = useState(settings.values.base);
+  const createGuard = useRef(false), dispatchGuard = useRef(false);
   useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
+  const queryKey = ["awf-board", host.id, serverUrl];
   const board = useQuery({
-    queryKey: ["awf-board", host.id, serverUrl], queryFn: () => readBoard({ serverUrl }),
+    queryKey, queryFn: () => readBoard({ serverUrl }),
     refetchInterval: 5000, staleTime: 2000, retry: false,
   });
+  const creation = useMutation({ mutationFn: create, retry: false });
+  const dispatching = useMutation({ mutationFn: dispatch, retry: false });
   const groups = board.data ? boardGroups(board.data, project, workflow, search) : [];
   const visible = groups.flatMap(group => group.tickets);
   const completed = visible.filter(ticket => ticket.terminal).length;
@@ -64,7 +79,39 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     const next = draftUrl.trim().replace(/\/+$/, "");
     if (!next) return;
     if (next === serverUrl) { void board.refetch(); return; }
-    void settings.save({ serverUrl: next }, settings.revision);
+    void settings.save({ ...settings.values, serverUrl: next }, settings.revision);
+  }
+
+  function newTicket() {
+    const initial = board.data?.projects.find(p => p.metadata.project === project) ?? board.data?.projects[0];
+    if (!initial) return;
+    setCreateProject(initial.metadata.project);
+    setCreateWorkflow(workflow && initial.spec.workflows[workflow] ? workflow : Object.keys(initial.spec.workflows).sort()[0] ?? "");
+    setTitle(""); setDescription(""); creation.reset(); setSelectedId(null); setCreating(true);
+  }
+
+  async function submitTicket() {
+    if (createGuard.current || !title.trim() || !createProject || !createWorkflow) return;
+    createGuard.current = true;
+    try {
+      const ticket = await creation.mutateAsync({ serverUrl, project: createProject, workflow: createWorkflow, title: title.trim(), description });
+      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: [...snapshot.tickets.filter(t => t.id !== ticket.id), ticket] } : snapshot);
+      setProject(createProject); setWorkflow(createWorkflow); setSearch(""); setCreating(false); setSelectedId(ticket.id);
+      setNotice(`Ticket #${ticket.id} created in ${ticket.stage}.`);
+      void board.refetch();
+    } catch { /* Keep the draft and show the mutation error in the form. */ }
+    finally { createGuard.current = false; }
+  }
+
+  async function dispatchAgent(ticket: Ticket) {
+    if (dispatchGuard.current || !board.data || !canDispatch(ticket, board.data.projects)) return;
+    dispatchGuard.current = true; setDispatchError(null); setNotice(null);
+    try {
+      await dispatching.mutateAsync({ serverUrl, ticketId: ticket.id });
+      setNotice(`Agent started for ticket #${ticket.id}. Open its thread to follow progress.`);
+    } catch (error) {
+      setDispatchError(`Could not dispatch ticket #${ticket.id}. ${errorMessage(error)}`);
+    } finally { await board.refetch(); dispatchGuard.current = false; }
   }
 
   async function openAgent(ticket: Ticket) {
@@ -89,7 +136,16 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         disabled={!link.canOpen || openingId !== null} onPress={event => { event.stopPropagation(); void openAgent(ticket); }}
         style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: link.canOpen ? 1 : 0.6 }]}>
         <Text style={{ color: link.canOpen ? c.accent : c.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{openingId === ticket.id ? "Opening…" : link.label}</Text>
-      </Pressable> : <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{link.label}</Text>}
+      </Pressable> : ticket.stage === "backlog" && ticket.project ? <>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Dispatch agent for ticket ${ticket.id}`}
+          accessibilityState={{ disabled: dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects) }}
+          disabled={dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects)}
+          onPress={event => { event.stopPropagation(); void dispatchAgent(ticket); }}
+          style={[s.button, { borderColor: c.accent, backgroundColor: c.accent, opacity: dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects) ? 0.5 : 1 }]}>
+          <Text style={{ color: c.accentForeground, fontSize: 13, fontWeight: "600" }}>{dispatching.isPending && dispatching.variables?.ticketId === ticket.id ? "Starting agent…" : "Dispatch agent"}</Text>
+        </Pressable>
+        {board.data && !canDispatch(ticket, board.data.projects) && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Configure the Paseo project in this workflow to dispatch an agent.</Text>}
+      </> : <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{link.label}</Text>}
     </View>;
   }
 
@@ -100,7 +156,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
           <Text style={{ color: c.foreground, fontSize: 28, fontWeight: "700" }}>AWF Board</Text>
           <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Projects, workflows and tickets</Text>
         </View>
-        <View style={s.row}><Icon name="Eye" size={15} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>View only</Text></View>
+        {button("New ticket", newTicket, true, !board.data?.projects.length || !!board.error)}
       </View>
       <View style={{ gap: 7 }}>
         <Text style={[s.label, { color: c.foregroundMuted }]}>AWF SERVER · CONNECTED FROM {host.label}</Text>
@@ -109,11 +165,15 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
             autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={setDraftUrl} onSubmitEditing={connect} style={[input, { flex: 1, minWidth: 200 }]} />
           {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
           {button("Refresh", () => void board.refetch(), false, board.isFetching)}
+          {button("Dispatch settings", () => { setAwfExecutable(settings.values.awfExecutable); setBase(settings.values.base); setShowSettings(true); })}
         </View>
       </View>
-      {(agentError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusDanger }}>{agentError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+      {(agentError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.statusDanger }}>{agentError ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
         {board.error && board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
+      </View>}
+      {!!notice && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.statusSuccess }}>{notice}</Text>
       </View>}
       <View style={[s.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
         <View style={s.row}>
@@ -139,7 +199,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
       <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 28 }}>
         {groups.length === 0 && !board.error && <View style={[s.notice, { borderColor: c.border, backgroundColor: c.surface1 }]}>
           <Text style={{ color: c.foreground, fontWeight: "600" }}>No matching workflows or tickets</Text>
-          <Text style={{ color: c.foregroundMuted }}>Apply a project workflow and create tickets through awf, or adjust your filters.</Text>
+          <Text style={{ color: c.foregroundMuted }}>Apply a project workflow to AWF, create a ticket, or adjust your filters.</Text>
         </View>}
         {groups.map(group => <View key={group.key} style={{ gap: 12 }}>
           <View style={s.row}><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{group.project}</Text>
@@ -172,6 +232,47 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
           </ScrollView>
         </View>)}
       </ScrollView>}
+    <Modal title="New ticket" open={creating} onOpenChange={open => { if (!open && !creation.isPending) setCreating(false); }}>
+      <Modal.Content>
+        <Text style={{ color: c.foregroundMuted }}>Create a ticket in backlog. Dispatch an agent when it is ready to start.</Text>
+        <Text style={[s.label, { color: c.foregroundMuted }]}>PROJECT</Text>
+        <View style={[s.row, { flexWrap: "wrap" }]}>
+          {board.data?.projects.map(p => button(p.metadata.project, () => {
+            setCreateProject(p.metadata.project); setCreateWorkflow(Object.keys(p.spec.workflows).sort()[0] ?? "");
+          }, createProject === p.metadata.project, creation.isPending))}
+        </View>
+        <Text style={[s.label, { color: c.foregroundMuted }]}>WORKFLOW</Text>
+        <View style={[s.row, { flexWrap: "wrap" }]}>
+          {Object.keys(board.data?.projects.find(p => p.metadata.project === createProject)?.spec.workflows ?? {}).sort().map(name => button(name, () => setCreateWorkflow(name), name === createWorkflow, creation.isPending))}
+        </View>
+        <Text style={[s.label, { color: c.foregroundMuted }]}>TITLE</Text>
+        <TextInput accessibilityLabel="Ticket title" placeholder="What needs to be done?" placeholderTextColor={c.foregroundMuted} value={title} onChangeText={setTitle} editable={!creation.isPending} style={input} />
+        <Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text>
+        <TextInput accessibilityLabel="Ticket description" placeholder="Context, requirements, and acceptance criteria…" placeholderTextColor={c.foregroundMuted} value={description} onChangeText={setDescription} editable={!creation.isPending} multiline style={[input, { minHeight: 140, textAlignVertical: "top" }]} />
+        {creation.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{errorMessage(creation.error)} Check the board before retrying if the connection was interrupted.</Text>}
+        <View style={[s.row, { justifyContent: "flex-end" }]}>
+          {button("Cancel", () => setCreating(false), false, creation.isPending)}
+          {button(creation.isPending ? "Creating…" : "Create ticket", () => void submitTicket(), true, creation.isPending || !title.trim() || !createProject || !createWorkflow)}
+        </View>
+      </Modal.Content>
+    </Modal>
+    <Modal title="Dispatch settings" open={showSettings} onOpenChange={open => { if (!open && !settings.saving) setShowSettings(false); }}>
+      <Modal.Content>
+        <Text style={{ color: c.foregroundMuted }}>Launches run on {host.label}. Provider, model, and thinking settings come from the ticket's workflow.</Text>
+        <Text style={[s.label, { color: c.foregroundMuted }]}>BASE BRANCH</Text>
+        <TextInput accessibilityLabel="Dispatch base branch" value={base} onChangeText={setBase} autoCapitalize="none" autoCorrect={false} editable={!settings.saving} style={input} />
+        <Text style={[s.label, { color: c.foregroundMuted }]}>AWF EXECUTABLE</Text>
+        <TextInput accessibilityLabel="AWF executable path" value={awfExecutable} onChangeText={setAwfExecutable} autoCapitalize="none" autoCorrect={false} editable={!settings.saving} style={input} />
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Use awf when installed on the host's PATH, or enter the full path to its executable.</Text>
+        {!!settings.saveError && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{settings.saveError}</Text>}
+        <View style={[s.row, { justifyContent: "flex-end" }]}>
+          {button("Cancel", () => setShowSettings(false), false, settings.saving)}
+          {button(settings.saving ? "Saving…" : "Save settings", () => {
+            void settings.save({ ...settings.values, awfExecutable: awfExecutable.trim(), base: base.trim() }, settings.revision).then(saved => { if (saved) setShowSettings(false); }).catch(() => {});
+          }, true, settings.saving || !awfExecutable.trim() || !base.trim())}
+        </View>
+      </Modal.Content>
+    </Modal>
     <Modal title={selected ? `#${selected.id} ${selected.title}` : "Ticket"} open={!!selected} onOpenChange={open => { if (!open) setSelectedId(null); }}>
       <Modal.Content>
         {selected && <View style={{ gap: 18 }}>

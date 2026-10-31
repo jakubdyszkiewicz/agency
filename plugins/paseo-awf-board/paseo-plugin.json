@@ -1,7 +1,7 @@
 {
   "id": "awf-board",
   "name": "AWF Board",
-  "description": "View live AWF tickets by project, workflow, and stage. Switch servers directly in the board.",
+  "description": "Create AWF tickets, dispatch Paseo agents, and follow their progress by workflow stage.",
   "requirements": {
     "paseo": ">=0.13.0 <0.14.0"
   }

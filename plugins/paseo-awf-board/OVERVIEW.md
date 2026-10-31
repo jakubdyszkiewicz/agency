@@ -1,7 +1,9 @@
 AWF Board shows live tickets from an AWF server, grouped by project, workflow,
 and stage. Open it from the Paseo sidebar or as a workspace tab with the
 Open AWF Board command. Search tickets, filter projects and workflows, and open
-a ticket to read its description and current stage instructions.
+a ticket to read its description and current stage instructions. Use New ticket
+to choose a project and workflow and enter a title and description. Tickets are
+created on the selected AWF server and start in backlog.
 
 Tickets claimed by a Paseo agent include an Open agent thread action. It opens
 the conversation on the recorded Paseo host, including for completed tickets.
@@ -18,12 +20,30 @@ agent starts their workflow. Backlog, active, and completed counts are shown
 separately. `awf ticket dispatch` launches the agent in a new worktree using the
 Paseo project configured in the applied workflow.
 
+Unclaimed backlog tickets include a Dispatch agent action on their cards and in
+their details. This runs the existing AWF dispatch CLI on the plugin's Paseo
+host, creates a new independent worktree agent, and links its thread to the
+ticket. Provider, model, thinking, and mode come from the applied workflow.
+The button changes to Open agent thread once the association is recorded.
+
+Open Dispatch settings to set the base branch (main by default) and AWF
+executable. Use awf if it is on the Paseo host's PATH, or enter the absolute path
+to a built binary, such as /path/to/awf/bin/awf. The Paseo CLI must also be on
+that host's PATH. Settings are shared per Paseo host. Dispatch returns after
+launch, without waiting for the agent to finish. Normal provider execution
+approvals still apply in the agent thread.
+
+Creation and dispatch are never automatically retried. If a connection is lost,
+refresh the board before trying again: the action may already have succeeded.
+The AWF server's dispatch reservation prevents duplicate agent launches across
+clients. Unconfirmed launch outcomes remain reserved for manual inspection.
+
 The board refreshes every five seconds and supports manual refresh. It displays
 empty stages and unassigned tickets. Connection errors are shown explicitly;
 when refreshing the same server fails, any retained snapshot is marked stale.
 Switching servers clears ticket selection and filters and does not reuse data
 from the previous server.
 
-Requires Paseo 0.13.x and an AWF server with GET /api/board support. This version
-views data only: agents continue to create, delete, and transition tickets through
-the AWF CLI. AWF server authentication is not implemented yet.
+Requires Paseo 0.13.x, an AWF server with GET /api/board support, and the current
+AWF CLI on the Paseo host for dispatch. Deletion and manual stage transitions
+remain CLI operations. AWF server authentication is not implemented yet.

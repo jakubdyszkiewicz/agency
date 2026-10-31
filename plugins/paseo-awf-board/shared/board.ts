@@ -17,7 +17,10 @@ export const workflowSchema = z.object({
 export const snapshotSchema = z.object({
   projects: z.array(z.object({
     apiVersion: z.literal("awf/v1alpha1"), kind: z.literal("ProjectWorkflows"),
-    metadata: z.object({ project: z.string() }), spec: z.object({ workflows: z.record(z.string(), workflowSchema) }),
+    metadata: z.object({ project: z.string() }), spec: z.object({
+      agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectId: z.string() }).optional() }).optional(),
+      workflows: z.record(z.string(), workflowSchema),
+    }),
   })),
   tickets: z.array(ticketSchema),
 });
@@ -25,13 +28,38 @@ export const getBoard = defineRpc({
   name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048) }),
   output: snapshotSchema.extend({ serverUrl: z.string() }),
 });
+export const createTicket = defineRpc({
+  name: "ticket.create", input: z.object({
+    serverUrl: z.string().min(1).max(2048), project: z.string().min(1), workflow: z.string().min(1),
+    title: z.string().trim().min(1, "Enter a ticket title."), description: z.string(),
+  }),
+  output: ticketSchema,
+});
+export const dispatchReceiptSchema = z.object({
+  ticket_id: z.number().int().positive(), dispatch_id: z.string().min(1),
+  agent_runtime: z.literal("paseo"), status: z.literal("launched"), agent_id: z.string().min(1),
+  workspace: z.object({ workspace_id: z.string().min(1), directory: z.string(), branch: z.string(), host_id: z.string().min(1) }),
+});
+export const dispatchTicket = defineRpc({
+  name: "ticket.dispatch", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: dispatchReceiptSchema,
+});
 export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,
-  schema: z.object({ serverUrl: z.string().min(1).max(2048).default("http://127.0.0.1:8080") }),
+  schema: z.object({
+    serverUrl: z.string().min(1).max(2048).default("http://127.0.0.1:8080"),
+    awfExecutable: z.string().trim().min(1).default("awf"),
+    base: z.string().trim().min(1).default("main"),
+  }),
 });
 export type Ticket = z.infer<typeof ticketSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
+
+export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
+  const runtime = projects.find(p => p.metadata.project === ticket.project)?.spec.agentRuntime;
+  return ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectId;
+}
 
 export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverId: string; status: string }[], navigationAvailable: boolean) {
   if (!agent) return { canOpen: false, label: "No agent linked" };

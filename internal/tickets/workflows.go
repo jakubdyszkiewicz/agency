@@ -96,10 +96,13 @@ func (s *Store) Project(ctx context.Context, name string) (workflow.Config, erro
 }
 
 func readTicket(ctx context.Context, db querier, id int64) (Ticket, error) {
+	return scanTicket(db.QueryRowContext(ctx, `SELECT id, title, description, project, workflow, stage, created_at, updated_at FROM tickets WHERE id = ?`, id))
+}
+
+func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var created, updated string
-	err := db.QueryRowContext(ctx, `SELECT id, title, description, project, workflow, stage, created_at, updated_at FROM tickets WHERE id = ?`, id).
-		Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated)
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}

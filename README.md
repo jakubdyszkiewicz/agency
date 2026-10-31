@@ -70,6 +70,45 @@ This command reads the ticket through the server. It does not launch an agent,
 claim ownership, or modify the ticket. `-o json` returns a `ticket` object and an
 `instructions` string containing the Markdown handoff body.
 
+## Paseo board plugin
+
+The [AWF Board plugin](plugins/paseo-awf-board) displays live tickets in Paseo.
+It uses HTTP to read the AWF server's snapshot; it does not access SQLite.
+
+With AWF running and Paseo plugins enabled, install the local plugin:
+
+```sh
+cd plugins/paseo-awf-board
+npm ci
+npm run typecheck
+npm test
+paseo plugin install "$PWD"
+```
+
+Open **AWF Board** in Paseo's sidebar, or use **Open AWF Board** in the workspace
+Command Center to open it in a tab. Enter the server URL and press **Connect**
+to switch servers. The URL defaults to `http://127.0.0.1:8080` and is saved in
+Paseo's host-scoped plugin settings, shared between connected clients and board
+surfaces. Addresses are resolved from the Paseo daemon machine.
+
+Tickets are grouped by project, workflow, and stage, including empty stages and
+unassigned tickets. Use project/workflow filters and ticket search; click a card
+to read its description and current stage prompt. The board refreshes every five
+seconds, with a manual **Refresh** button and explicit connection errors. Changing
+servers clears the selected ticket and filters. The board views data only;
+creation, deletion, and transitions remain CLI operations.
+
+After editing the plugin:
+
+```sh
+npm run typecheck
+npm test
+paseo plugin reload awf-board
+```
+
+The plugin requires Paseo 0.13.x. Rebuild and restart an older AWF server to
+enable `/api/board`; otherwise the plugin shows an update message.
+
 ## Project workflows
 
 Apply the runnable [example configuration](examples/awf-workflow.yaml) while the
@@ -215,6 +254,7 @@ existing directory and persists across restarts.
 
 | Method | Path | Request | Success |
 | --- | --- | --- | --- |
+| GET | `/api/board` | No body | `200`, `{"projects":[],"tickets":[]}` snapshot |
 | POST | `/api/tickets` | `{"title":"Required","description":"Optional"}` | `201`, ticket JSON |
 | DELETE | `/api/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
@@ -229,6 +269,11 @@ are never reused. Titles are trimmed and
 must contain non-whitespace characters. Creation accepts at most 1 MiB of JSON.
 Invalid input returns `400`; unknown tickets or projects return `404`. API errors
 use `{"error":"message"}`. Deletion permanently removes the row.
+
+The board endpoint returns applied project definitions sorted by project name
+and tickets sorted by descending ID. Both collections are read in one SQLite
+transaction, so configuration and ticket stages belong to the same snapshot.
+Empty collections are arrays. Ticket entries include current workflow guidance.
 
 ## Development
 

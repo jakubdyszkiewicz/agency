@@ -14,6 +14,14 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
+		board, err := store.Board(r.Context())
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, board)
+	})
 	mux.HandleFunc("POST /api/tickets", func(w http.ResponseWriter, r *http.Request) {
 		var in tickets.CreateInput
 		if !decodeJSON(w, r, &in) {

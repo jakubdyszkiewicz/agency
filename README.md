@@ -564,3 +564,8 @@ schema, workflow replacement, transitions, deletion, and failure cases.
 The original design notes and illustrative examples are in [docs/research](docs/research).
 Artifact checks, asynchronous reviews, worker ownership, full history APIs, and
 a web board are future increments.
+
+The Paseo board also has [headless browser integration tests](plugins/paseo-awf-board/e2e/README.md).
+They start an isolated Paseo daemon and AWF server with temporary repositories,
+worktrees and databases, and use Paseo's development mock provider. Run them with
+`npm run test:e2e` from `plugins/paseo-awf-board`; no desktop session or LLM is required.

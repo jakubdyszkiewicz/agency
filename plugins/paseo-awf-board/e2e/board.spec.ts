@@ -1,0 +1,256 @@
+import { test, expect, poll, isolatedEndpoint } from "./fixture";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+
+test("create, dispatch, open thread, approve and archive a real Paseo workspace", async ({
+  page,
+  harness,
+}, testInfo) => {
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await expect(page.getByLabel("AWF server URL")).toHaveValue(harness.awfUrl);
+  await page.getByRole("button", { name: "New ticket", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Create ticket", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByLabel("Ticket title", { exact: true })
+    .fill("Workflow integration test");
+  await page
+    .getByLabel("Ticket description", { exact: true })
+    .fill(
+      "Test ticket: exercise the board, dispatch, verification, human gate and archive.",
+    );
+  await page
+    .getByRole("button", { name: "Create ticket", exact: true })
+    .click();
+  const created = await poll(
+    () => harness.api("/api/board"),
+    (r) => r.body.tickets.length === 1,
+  );
+  const ticket = created.body.tickets[0];
+  expect(ticket.stage).toBe("backlog");
+  await expect(
+    page.getByText("board-e2e / feature / backlog", { exact: true }),
+  ).toBeVisible();
+  await page
+    .locator("#overlay-root")
+    .getByRole("button", {
+      name: `Dispatch agent for ticket ${ticket.id}`,
+      exact: true,
+    })
+    .click();
+  const claimed = await poll(
+    () => harness.api(`/api/tickets/${ticket.id}`),
+    (r) => !!r.body.agent,
+    60_000,
+  );
+  const agent = claimed.body.agent;
+  expect(agent.workspace_id).toBeTruthy();
+  const workspaces = await harness.paseo("workspace", "ls", "--background");
+  const workspace = workspaces.find(
+    (w: any) => w.workspaceId === agent.workspace_id,
+  );
+  expect(workspace.cwd).not.toBe(path.join(harness.root, "project"));
+  const inspected = await harness.paseo("inspect", agent.agent_id);
+  expect(inspected.Provider).toBe("mock");
+  await page
+    .locator("#overlay-root")
+    .getByRole("button", {
+      name: `Open agent thread for ticket ${ticket.id}`,
+      exact: true,
+    })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${agent.workspace_id}$`));
+  await expect(
+    page
+      .getByText(
+        "Test ticket: exercise the board, dispatch, verification, human gate and archive.",
+        { exact: false },
+      )
+      .first(),
+  ).toBeVisible();
+
+  // Paseo's mock streams events, not shell commands. Drive the real CLI explicitly.
+  const transition = async (to: string) =>
+    harness.command(
+      "ticket",
+      "transition",
+      String(ticket.id),
+      "--to",
+      to,
+      "-o",
+      "json",
+    );
+  await transition("design");
+  await transition("implement");
+  let failure = "";
+  try {
+    await transition("done");
+  } catch (e: any) {
+    failure = e.stdout + e.stderr;
+  }
+  expect(failure).toContain("artifact");
+  expect((await harness.api(`/api/tickets/${ticket.id}`)).body.stage).toBe(
+    "implement",
+  );
+  await writeFile(path.join(workspace.cwd, "ready.txt"), "ready\n");
+  let waiting = "";
+  try {
+    await transition("done");
+  } catch (e: any) {
+    waiting = e.stdout + e.stderr;
+  }
+  expect(waiting).toContain("waiting_for_human");
+  const gated = (await harness.api(`/api/tickets/${ticket.id}`)).body;
+  expect(gated.stage).toBe("implement");
+  const gate = gated.human_gates[0];
+  expect(gate.status).toBe("pending");
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(
+    page.getByText("Waiting for your acceptance", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: `Accept stage for ticket ${ticket.id}`,
+      exact: true,
+    })
+    .click();
+  const accepted = await poll(
+    () => harness.api(`/api/tickets/${ticket.id}`),
+    (r) => r.body.human_gates?.[0]?.wakeup?.status === "sent",
+    45_000,
+  );
+  expect(accepted.body.stage).toBe("implement");
+  expect(accepted.body.human_gates[0].accepted_at).toBeTruthy();
+  // Do not advance until the real Paseo timeline contains AWF's actual wake-up.
+  const timeline = await poll(
+    () => harness.paseo("logs", agent.agent_id, "--tail", "100"),
+    (r) =>
+      JSON.stringify(r).includes(`AWF human approval ${gate.id} was accepted`),
+  );
+  await testInfo.attach("approval-wakeup", {
+    body: JSON.stringify(timeline, null, 2),
+    contentType: "application/json",
+  });
+  await transition("done");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(
+    page.getByRole("button", {
+      name: `Archive ticket ${ticket.id}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `Archive ticket ${ticket.id}`, exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      `Ticket #${ticket.id} archived. Its Paseo workspace was archived.`,
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: `Open ticket ${ticket.id}: ${ticket.title}`,
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  expect((await harness.api("/api/board")).body.tickets).toHaveLength(0);
+  const active = await harness.paseo("workspace", "ls", "--background");
+  expect(active.some((w: any) => w.workspaceId === agent.workspace_id)).toBe(
+    false,
+  );
+  // Check the rendered sidebar too, so archive regressions cannot hide behind the API.
+  await expect(
+    page.getByText(`AWF #${ticket.id}: ${ticket.title}`, { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Show archived", exact: true })
+    .click();
+  await page
+    .getByRole("button", {
+      name: `Open ticket ${ticket.id}: ${ticket.title}`,
+      exact: true,
+    })
+    .click();
+  await expect(page.getByText("Terminal stage", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: `Archive ticket ${ticket.id}`,
+      exact: true,
+    }),
+  ).toHaveCount(0);
+});
+
+test("connection validation, search and saved dispatch settings", async ({
+  page,
+  harness,
+}) => {
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await page
+    .getByRole("button", { name: "Dispatch settings", exact: true })
+    .click();
+  await expect(page.getByLabel("AWF executable path")).toHaveValue(harness.awf);
+  await page.getByLabel("Dispatch base branch").fill("");
+  await expect(
+    page.getByRole("button", { name: "Save settings", exact: true }),
+  ).toBeDisabled();
+  await page.getByLabel("Dispatch base branch").fill("main");
+  await page
+    .getByRole("button", { name: "Save settings", exact: true })
+    .click();
+  await page.getByLabel("AWF server URL").fill("not-a-url");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Enter an absolute AWF server URL",
+  );
+  await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "New ticket", exact: true }),
+  ).toBeEnabled();
+  await page.getByLabel("AWF server URL").fill(harness.awfUrl + "/missing");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "This server has no board endpoint",
+  );
+  await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const seeded = await harness.api("/api/tickets", {
+    project: "board-e2e",
+    workflow: "feature",
+    title: "Searchable ticket",
+    description: "needle-in-description",
+  });
+  expect(seeded.status).toBe(201);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const card = page.getByRole("button", {
+    name: `Open ticket ${seeded.body.id}: Searchable ticket`,
+    exact: true,
+  });
+  await expect(card).toBeVisible();
+  await page.getByLabel("Search tickets").fill("needle-in-description");
+  await expect(card).toBeVisible();
+  await page.getByLabel("Search tickets").fill("nothing-matches-this-search");
+  await expect(page.getByRole("button", { name: /Open ticket/ })).toHaveCount(
+    0,
+  );
+  await page.reload();
+  await expect(page.getByLabel("AWF server URL")).toHaveValue(harness.awfUrl);
+});
+
+test("isolation guard rejects normal daemons and AWF servers", async () => {
+  for (const url of [
+    "http://127.0.0.1:6767",
+    "ws://localhost:6768",
+    "http://127.0.0.1:8080",
+    "https://example.com:54321",
+  ]) {
+    expect(() => isolatedEndpoint(url, [54321])).toThrow(
+      "Refusing non-test endpoint",
+    );
+  }
+});

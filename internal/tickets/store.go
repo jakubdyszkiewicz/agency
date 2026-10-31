@@ -130,6 +130,16 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	var active int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
+		return err
+	}
+	if active > 0 {
+		return fmt.Errorf("%w: dispatch is still in progress", ErrDispatchConflict)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_dispatches WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_agents WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
@@ -161,7 +171,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -202,6 +212,18 @@ func migrate(db *sql.DB) error {
 			CREATE INDEX ticket_agents_ticket ON ticket_agents(ticket_id);
 			PRAGMA user_version = 2;
 		`)
+		if err != nil {
+			return err
+		}
+		version = 2
+	}
+	if version == 2 {
+		_, err = tx.Exec(`CREATE TABLE ticket_dispatches (
+			id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, status TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL, error TEXT NOT NULL DEFAULT ''
+		);
+		CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching');
+		PRAGMA user_version = 3;`)
 		if err != nil {
 			return err
 		}

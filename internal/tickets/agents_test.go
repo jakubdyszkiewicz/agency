@@ -27,7 +27,7 @@ func TestAgentClaimsAndHistory(t *testing.T) {
 	}
 	first := tickets.ClaimInput{Runtime: "paseo", HostID: "host-a", WorkspaceID: "workspace-a", AgentID: "agent-a"}
 	claimed, err := s.Claim(ctx, created.ID, first)
-	if err != nil || claimed.Agent == nil || claimed.Agent.AgentID != "agent-a" || claimed.Agent.ClaimedAt.IsZero() || claimed.Stage != "design" {
+	if err != nil || claimed.Agent == nil || claimed.Agent.AgentID != "agent-a" || claimed.Agent.ClaimedAt.IsZero() || claimed.Stage != "backlog" {
 		t.Fatalf("claim: %+v %v", claimed, err)
 	}
 	again, err := s.Claim(ctx, created.ID, first)
@@ -132,7 +132,7 @@ func TestMigrateWorkflowDatabaseForClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`DROP TABLE ticket_agents; PRAGMA user_version = 1;`)
+	_, err = db.Exec(`DROP TABLE ticket_agents; DROP TABLE ticket_dispatches; PRAGMA user_version = 1;`)
 	db.Close()
 	if err != nil {
 		t.Fatal(err)

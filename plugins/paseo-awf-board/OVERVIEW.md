@@ -13,6 +13,11 @@ the HTTP request, so the address must be reachable from the daemon machine.
 The chosen URL is saved per Paseo host and shared between the board's surfaces
 and authorized clients. It defaults to http://127.0.0.1:8080.
 
+Every workflow includes backlog; new tickets wait there until a dispatched
+agent starts their workflow. Backlog, active, and completed counts are shown
+separately. `awf ticket dispatch` launches the agent in a new worktree using the
+Paseo project configured in the applied workflow.
+
 The board refreshes every five seconds and supports manual refresh. It displays
 empty stages and unassigned tickets. Connection errors are shown explicitly;
 when refreshing the same server fails, any retained snapshot is marked stale.

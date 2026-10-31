@@ -14,6 +14,36 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/tickets/{id}/dispatches", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		dispatch, err := store.BeginDispatch(r.Context(), id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, dispatch)
+	})
+	mux.HandleFunc("POST /api/tickets/{id}/dispatches/{dispatch}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		var in struct {
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := store.UpdateDispatch(r.Context(), id, r.PathValue("dispatch"), in.Status, in.Error); err != nil {
+			storeError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/tickets/{id}/claim", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := ticketID(w, r)
 		if !ok {
@@ -148,7 +178,7 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict):
+	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("database operation", "error", err)

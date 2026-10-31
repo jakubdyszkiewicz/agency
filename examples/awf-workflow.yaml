@@ -3,9 +3,17 @@ kind: ProjectWorkflows
 metadata:
   project: example-project
 spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      # Replace with your Paseo project ID from `paseo project ls --json`.
+      projectId: prj_replace_me
+      provider: codex
+      thinking: medium
   workflows:
     feature:
-      initialStage: design
+      initialStage: backlog
+      startStage: design
       stages:
         design:
           prompt: Write the design and acceptance criteria.
@@ -22,7 +30,8 @@ spec:
         - from: implement
           to: done
     bugfix:
-      initialStage: triage
+      initialStage: backlog
+      startStage: triage
       stages:
         triage:
           prompt: Reproduce the bug and identify its cause.

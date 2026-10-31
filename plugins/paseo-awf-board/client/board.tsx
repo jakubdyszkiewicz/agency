@@ -49,6 +49,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const groups = board.data ? boardGroups(board.data, project, workflow, search) : [];
   const visible = groups.flatMap(group => group.tickets);
   const completed = visible.filter(ticket => ticket.terminal).length;
+  const backlog = visible.filter(ticket => ticket.stage === "backlog").length;
   const selected = board.data?.tickets.find(ticket => ticket.id === selectedId);
   const workflows = [...new Set(board.data?.projects.filter(p => !project || p.metadata.project === project).flatMap(p => Object.keys(p.spec.workflows)) ?? [])].sort();
   const input = [s.input, { color: c.foreground, backgroundColor: c.surface2, borderColor: c.border }];
@@ -117,7 +118,8 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
       <View style={[s.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
         <View style={s.row}>
           <Text style={{ color: c.foreground, fontWeight: "600" }}>{visible.length} tickets</Text>
-          <Text style={{ color: c.foregroundMuted }}>{visible.length - completed} active</Text>
+          <Text style={{ color: c.foregroundMuted }}>{backlog} backlog</Text>
+          <Text style={{ color: c.foregroundMuted }}>{visible.length - completed - backlog} active</Text>
           <Text style={{ color: c.statusSuccess }}>{completed} done</Text>
         </View>
         <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{board.isFetching ? "Refreshing…" : board.dataUpdatedAt ? `Updated ${new Date(board.dataUpdatedAt).toLocaleTimeString()} · Every 5s` : "Waiting for server"}</Text>

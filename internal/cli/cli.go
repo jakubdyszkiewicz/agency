@@ -27,12 +27,14 @@ const usage = `Usage:
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
   awf ticket show [--server URL] ID
-  awf ticket dispatch [--server URL] ID
+  awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
+  awf ticket instructions [--server URL] ID
   awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
   awf ticket transition --to STAGE [--server URL] ID
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
+Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
 Options may appear before or after positional arguments.
@@ -216,10 +218,10 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show, dispatch, claim or transition; run awf --help")
+		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim or transition; run awf --help")
 	}
 	action := args[0]
-	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "claim" && action != "transition" {
+	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}
 	fs := flags("ticket "+action, stderr)
@@ -228,7 +230,17 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	var in tickets.CreateInput
 	var target string
 	var claim tickets.ClaimInput
+	var dispatch dispatchOptions
+	if action == "dispatch" {
+		fs.StringVar(&dispatch.Runtime, "agent-runtime", "", "agent runtime (defaults to project configuration)")
+		fs.StringVar(&dispatch.Provider, "paseo-provider", "", "override the Paseo provider")
+		fs.StringVar(&dispatch.Model, "paseo-model", "", "override the Paseo model")
+		fs.StringVar(&dispatch.Thinking, "paseo-thinking", "", "override Paseo thinking effort")
+		fs.StringVar(&dispatch.Mode, "paseo-mode", "", "override the Paseo permission mode")
+		fs.StringVar(&dispatch.Base, "base", "main", "Git revision to branch the generated worktree from")
+	}
 	if action == "claim" {
+		claim.DispatchID = os.Getenv("AWF_DISPATCH_ID")
 		fs.StringVar(&claim.Runtime, "runtime", "paseo", "agent runtime")
 		fs.StringVar(&claim.AgentID, "agent-id", os.Getenv("PASEO_AGENT_ID"), "Paseo agent ID (defaults to PASEO_AGENT_ID)")
 		fs.StringVar(&claim.HostID, "host-id", os.Getenv("AWF_PASEO_HOST_ID"), "Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)")
@@ -270,6 +282,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		path += "/" + strconv.FormatInt(id, 10)
 		switch action {
+		case "dispatch":
+			return dispatchTicket(ctx, id, *baseURL, dispatch, *format, out, stderr)
 		case "claim":
 			claim, err = resolveClaim(ctx, claim)
 			if err != nil {
@@ -279,7 +293,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 			input, status = claim, http.StatusOK
 		case "delete":
 			method, status = http.MethodDelete, http.StatusNoContent
-		case "show", "dispatch":
+		case "show", "instructions":
 			method, status = http.MethodGet, http.StatusOK
 		case "transition":
 			if strings.TrimSpace(target) == "" {

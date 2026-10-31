@@ -1,0 +1,156 @@
+package agentruntime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Paseo struct{}
+
+func independentEnvironment() []string {
+	var env []string
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if key != "PASEO_AGENT_ID" && key != "PASEO_AGENT_CWD" {
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
+func paseoCommand(ctx context.Context, output any, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "paseo", args...)
+	command.Env = independentEnvironment()
+	data, err := command.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return fmt.Errorf("paseo %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
+		}
+		return fmt.Errorf("paseo %s: %w", args[0], err)
+	}
+	if output != nil {
+		if err := json.Unmarshal(data, output); err != nil {
+			return fmt.Errorf("decode paseo %s response: %w", args[0], err)
+		}
+	}
+	return nil
+}
+
+func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
+	if len(in.DispatchID) < 8 {
+		return Workspace{}, errors.New("dispatch ID is missing or invalid")
+	}
+	var status struct {
+		ServerID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
+		return Workspace{}, err
+	}
+	if status.ServerID == "" {
+		return Workspace{}, errors.New("Paseo did not return a stable host ID")
+	}
+	var projects []struct {
+		ID   string `json:"projectId"`
+		Path string `json:"path"`
+	}
+	if err := paseoCommand(ctx, &projects, "project", "ls", "--json"); err != nil {
+		return Workspace{}, err
+	}
+	var source string
+	for _, project := range projects {
+		if project.ID == in.ProjectID {
+			source = project.Path
+			break
+		}
+	}
+	if source == "" {
+		return Workspace{}, fmt.Errorf("Paseo project %q is not registered on this host", in.ProjectID)
+	}
+	if !filepath.IsAbs(source) {
+		return Workspace{}, errors.New("Paseo project must identify an absolute local repository path")
+	}
+	if info, err := os.Stat(source); err != nil || !info.IsDir() {
+		return Workspace{}, errors.New("Paseo project repository is not available locally")
+	}
+	branch := fmt.Sprintf("awf/%s-%d-%s", in.Project, in.TicketID, strings.ToLower(in.DispatchID[:8]))
+	title := fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title)
+	var created struct {
+		ID        string `json:"workspaceId"`
+		Directory string `json:"cwd"`
+	}
+	if err := paseoCommand(ctx, &created, "workspace", "create", "--project", in.ProjectID, "--path", source, "--isolation", "worktree", "--mode", "branch-off", "--new-branch", branch, "--base", in.Base, "--title", title, "--no-background", "--json"); err != nil {
+		return Workspace{}, err
+	}
+	w := Workspace{ID: created.ID, Directory: created.Directory, Branch: branch, HostID: status.ServerID}
+	if w.ID == "" || !filepath.IsAbs(w.Directory) {
+		return w, errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")
+	}
+	// Copy the current CLI outside the checkout. Target projects need not contain AWF source.
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return w, err
+	}
+	w.BinDirectory = filepath.Join(cache, "awf", "dispatch", in.DispatchID, "bin")
+	if err := os.MkdirAll(w.BinDirectory, 0700); err != nil {
+		return w, err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return w, err
+	}
+	src, err := os.Open(executable)
+	if err != nil {
+		return w, err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(filepath.Join(w.BinDirectory, "awf"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+	if err != nil {
+		return w, err
+	}
+	_, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return w, copyErr
+	}
+	return w, closeErr
+}
+
+func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error) {
+	args := []string{"run", "--workspace", w.ID, "--cwd", w.Directory, "--provider", in.Provider, "--title", fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title),
+		"--env", "PATH=" + w.BinDirectory + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"--env", "AWF_SERVER=" + in.ServerURL, "--env", "AWF_PASEO_HOST_ID=" + w.HostID, "--env", "AWF_PASEO_WORKSPACE_ID=" + w.ID, "--env", "AWF_DISPATCH_ID=" + in.DispatchID,
+		"--label", "awf-ticket=" + strconv.FormatInt(in.TicketID, 10), "--label", "awf-project=" + in.Project, "--label", "awf-dispatch=" + in.DispatchID, "--label", "awf-server=" + in.ServerURL,
+		"--no-wait", "--json"}
+	for _, option := range [][2]string{{"--model", in.Model}, {"--thinking", in.Thinking}, {"--mode", in.Mode}} {
+		if option[1] != "" {
+			args = append(args, option[0], option[1])
+		}
+	}
+	args = append(args, "--", in.Prompt)
+	var result Agent
+	var launched struct {
+		ID string `json:"agentId"`
+	}
+	err := paseoCommand(ctx, &launched, args...)
+	result.ID = launched.ID
+	if err == nil && result.ID == "" {
+		err = errors.New("Paseo did not return an agent ID")
+	}
+	return result, err
+}
+
+func (Paseo) Stop(ctx context.Context, id string) error {
+	return paseoCommand(ctx, nil, "stop", id, "--json")
+}

@@ -10,6 +10,7 @@ export const ticketSchema = z.object({
 });
 export const workflowSchema = z.object({
   initialStage: z.string(),
+  startStage: z.string().optional(),
   stages: z.record(z.string(), z.object({ prompt: z.string().optional(), terminal: z.boolean().optional() })),
   transitions: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
 });

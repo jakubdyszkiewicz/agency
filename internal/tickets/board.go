@@ -36,6 +36,7 @@ func (s *Store) Board(ctx context.Context) (Board, error) {
 			rows.Close()
 			return board, err
 		}
+		config = config.Normalized()
 		board.Projects = append(board.Projects, config)
 		byProject[config.Metadata.Project] = config
 	}

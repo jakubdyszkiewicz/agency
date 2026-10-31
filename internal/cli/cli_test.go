@@ -190,7 +190,7 @@ func TestWorkflowCLI(t *testing.T) {
 	if err := json.Unmarshal([]byte(run("ticket", "create", "--project", "example-project", "--workflow", "bugfix", "--title", "Bug")), &ticket); err != nil {
 		t.Fatal(err)
 	}
-	if ticket.Stage != "triage" || ticket.Workflow != "bugfix" {
+	if ticket.Stage != "backlog" || ticket.Workflow != "bugfix" {
 		t.Fatalf("ticket: %+v", ticket)
 	}
 	id := strconv.FormatInt(ticket.ID, 10)
@@ -243,7 +243,7 @@ func TestStagePrompts(t *testing.T) {
 	}
 	run("apply", "-f", "../../examples/awf-workflow.yaml")
 	created := run("ticket", "create", "--project", "example-project", "--workflow", "feature", "--title", "Prompt test")
-	if created["prompt"] != "Write the design and acceptance criteria." {
+	if !strings.Contains(created["prompt"].(string), "backlog") {
 		t.Fatalf("initial prompt: %+v", created)
 	}
 	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
@@ -292,7 +292,7 @@ func TestStagePrompts(t *testing.T) {
 	if unassigned := run("ticket", "create", "--title", "Unassigned"); unassigned["prompt"] != nil {
 		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
 	}
-	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != created["prompt"] {
+	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != "Write the design and acceptance criteria." {
 		t.Fatalf("backwards move prompt: %+v", back)
 	}
 }

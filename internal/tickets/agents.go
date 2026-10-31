@@ -24,6 +24,7 @@ type ClaimInput struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentID     string `json:"agent_id"`
 	Handoff     bool   `json:"handoff,omitempty"`
+	DispatchID  string `json:"dispatch_id,omitempty"`
 }
 
 func (in ClaimInput) Validate() error {
@@ -54,6 +55,24 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	if err != nil {
 		return Ticket{}, err
 	}
+	var reservation string
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if rows.Next() {
+		err = rows.Scan(&reservation)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return Ticket{}, err
+	}
+	if reservation != "" && (in.DispatchID != reservation || t.Stage != "backlog") {
+		return Ticket{}, fmt.Errorf("%w: ticket has a reserved dispatch", ErrAgentConflict)
+	}
 	if t.Project != "" {
 		config, err := projectConfig(ctx, tx, t.Project)
 		if err != nil {
@@ -81,6 +100,11 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	}
 	t.Agent = &Agent{Runtime: in.Runtime, HostID: in.HostID, WorkspaceID: in.WorkspaceID, AgentID: in.AgentID, ClaimedAt: now}
 	t.UpdatedAt = now
+	if reservation != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE ticket_dispatches SET status = 'launched', updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), reservation); err != nil {
+			return Ticket{}, err
+		}
+	}
 	return t, tx.Commit()
 }
 

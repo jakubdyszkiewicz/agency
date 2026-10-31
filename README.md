@@ -53,48 +53,92 @@ in a fenced YAML block; apply and delete include a short confirmation.
 
 ## Dispatch a ticket
 
-```sh
-./bin/awf ticket dispatch 1
-./bin/awf ticket dispatch 1 --server http://server-host:8080
+New workflow tickets always start in **backlog**. Dispatch launches an independent
+agent in a new worktree; the agent claims the ticket and transitions it to the
+workflow's `startStage` before doing that stage's work.
+
+Configure the Paseo project in the applied workflow. Find its ID with
+`paseo project ls --json`, then replace `prj_replace_me` in
+[examples/awf-workflow.yaml](examples/awf-workflow.yaml):
+
+```yaml
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectId: prj_replace_me
+      provider: codex
+      thinking: medium
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        design:
+          prompt: Write the design and acceptance criteria.
+        done:
+          terminal: true
 ```
 
-Dispatch generates a handoff to give to an agent. Its Markdown frontmatter
-identifies the ticket and current workflow stage; the body says "You have been
-assigned ticket 1", explains how to work through awf stages, and includes the
-ticket description, current stage prompt, refresh command, and next-transition
-commands. It uses the latest applied workflow and the ticket's current stage.
-Terminal tickets say no further transition is required; tickets without a
-workflow ask the agent to report the missing configuration.
-
-This command reads the ticket through the server. It does not launch an agent,
-claim ownership, or modify the ticket. `-o json` returns a `ticket` object and an
-`instructions` string containing the Markdown handoff body.
-
-Dispatch tells the agent to claim the ticket before beginning work:
-
 ```sh
-awf ticket claim 1
+./bin/awf apply -f examples/awf-workflow.yaml
+./bin/awf ticket create --project example-project --workflow feature --title "A new task"
+./bin/awf ticket dispatch 8 --agent-runtime=paseo --paseo-provider=codex --paseo-thinking=medium --base=main
 ```
 
-Inside Paseo, the CLI defaults the agent ID to `PASEO_AGENT_ID` and discovers
-the stable host ID with `paseo status --json`. Launchers can provide
-`AWF_PASEO_HOST_ID` and `AWF_PASEO_WORKSPACE_ID`; the workspace reference is
-optional and is never guessed from directory names. Explicit identifiers work
-without requiring the Paseo CLI:
+Use the ID returned by creation instead of `8`. Runtime settings default to the
+project configuration. Optional overrides are `--agent-runtime`,
+`--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
+`--base` defaults to `main`. The Paseo project, repository directory, workspace,
+and branch are derived or generated automatically. This first adapter uses the
+local Paseo daemon and requires the `paseo` CLI on PATH. It copies the current AWF
+executable into a dispatch-specific cache directory for the agent, so the target
+repository does not need to contain AWF source or a preinstalled AWF binary.
+
+Dispatch returns after launch and association, without waiting for completion.
+The Markdown receipt (or `-o json`) identifies the ticket, runtime, generated
+workspace, branch, and agent. It prints progress to stderr. The AWF server remains
+authoritative for ticket data; the CLI performs runtime launch on its machine.
+The board's agent-thread link is available as soon as the association is stored.
+The launcher leaves the stage in backlog; the agent makes the first transition.
+
+An unclaimed backlog ticket is required. A server-side reservation prevents
+concurrent or repeated launches. Preparation failures release that reservation.
+If the launch outcome cannot be confirmed, the reservation remains and the error
+identifies the dispatch and workspace to inspect in Paseo. Do not automatically
+retry an unconfirmed launch. Preparation can leave a worktree for inspection.
+A launched agent whose association cannot be confirmed is interrupted and its
+identity is included in the error. Recovery of unconfirmed launches is manual in
+this increment. There is no `--wait`, `--dry-run`, or workspace-selection option.
+
+To generate a handoff without launching anything:
 
 ```sh
-awf ticket claim 1 --host-id srv_example --workspace-id wks_example --agent-id AGENT_ID
-# Replace an existing association only as an explicit handoff:
-awf ticket claim 1 --host-id srv_example --workspace-id wks_example --agent-id NEW_AGENT_ID --handoff
+./bin/awf ticket instructions 8
+./bin/awf ticket instructions 8 -o json
 ```
 
-AWF persists one current agent association per ticket, returning it as `agent`
-in ticket responses and Markdown frontmatter. An identical claim is a no-op;
-another association returns `409` unless `--handoff` is supplied. Previous
-associations retain their claim/release timestamps in SQLite. Associations
-survive server restarts and ticket completion; deleting a ticket deletes their
-history too. Claims record associations rather than authenticate clients or
-restrict ticket mutations.
+Instructions include the ticket, current stage prompt, claim command, refresh
+command, and next-transition commands. The launcher sends this same Markdown
+handoff to the agent. JSON instruction output has `ticket` and `instructions`.
+
+The launcher registers the agent automatically. The handoff's `awf ticket claim`
+is an idempotent verification using its Paseo environment. For manually started
+agents, `claim` defaults to `PASEO_AGENT_ID`, discovers the host via
+`paseo status --json`, and accepts `AWF_PASEO_HOST_ID` and
+`AWF_PASEO_WORKSPACE_ID`. Explicit IDs are also supported:
+
+```sh
+awf ticket claim 8 --host-id srv_example --workspace-id wks_example --agent-id AGENT_ID
+awf ticket claim 8 --host-id srv_example --agent-id NEW_AGENT_ID --handoff
+```
+
+One current association is stored per ticket. Repeating the same claim is a
+no-op; replacing another association requires explicit `--handoff`. Claim and
+release timestamps are retained in SQLite. Links survive completion and server
+restarts; deleting a ticket removes its association history. The reserved
+`AWF_DISPATCH_ID` environment value connects launch-time claims to their dispatch.
+Claim conflict checks apply to associations, not authentication of ticket writes.
 
 ## Paseo board plugin
 
@@ -151,7 +195,8 @@ server is running:
 ./bin/awf apply -f examples/awf-workflow.yaml
 ./bin/awf project show example-project
 ./bin/awf ticket create --project example-project --workflow feature --title "Add dark mode"
-# The returned ticket starts in the feature workflow's design stage.
+# The returned ticket starts in backlog.
+./bin/awf ticket dispatch 2
 ./bin/awf ticket transition --to implement 2
 ./bin/awf ticket show 2
 ./bin/awf ticket transition --to done 2
@@ -168,7 +213,8 @@ metadata:
 spec:
   workflows:
     feature:
-      initialStage: design
+      initialStage: backlog
+      startStage: design
       stages:
         design:
           prompt: Write the design and acceptance criteria.
@@ -185,8 +231,12 @@ spec:
 
 Each project may define multiple named workflows with independent stage maps.
 Project, workflow, and stage names contain letters, digits, underscores, or
-hyphens and start with a letter or digit. `initialStage` must name a declared
-stage. Stage `prompt` and `terminal` fields and the `transitions` list are optional.
+hyphens and start with a letter or digit. `initialStage` is `backlog` and
+`startStage` names the first working stage. Backlog and its initial transition
+are added automatically. Legacy definitions whose `initialStage` names a working
+stage are normalized to backlog plus that `startStage`. Existing tickets keep
+their current stages. Stage `prompt` and `terminal` fields and the `transitions`
+list are optional; backlog cannot be terminal.
 Prompts and declared transitions can be inspected through `project show`.
 
 Define instructions under each stage's `prompt` (use YAML `|` for multiline text).
@@ -249,7 +299,7 @@ was made and returns the current guidance. Failed transitions return only an err
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
 include `prompt` when defined, `next_stages` when there are next-stage choices,
 and `terminal: true` for terminal stages. Transition responses also include
-`previous_stage`. Creation returns the initial stage's guidance. JSON delete
+`previous_stage`. Creation returns backlog guidance and a dispatch command. JSON delete
 output is `{"id":2,"deleted":true}`; the HTTP DELETE endpoint still returns `204`.
 
 Transitions are immediate: any stage declared in the ticket's workflow is a
@@ -263,7 +313,7 @@ Apply validates the whole definition and replaces the project's complete
 configuration atomically, without restarting the server. Reapplying an unchanged
 definition is a no-op, including changes only to YAML formatting or comments.
 Existing tickets use the latest configuration but retain their current stage;
-changing `initialStage` affects only new tickets. Removing a workflow or stage
+changing `startStage` updates the entry guidance for backlog tickets. Removing a workflow or stage
 occupied by tickets is rejected with `409`, leaving the configuration unchanged.
 Unoccupied stages and workflows may be removed.
 
@@ -292,6 +342,8 @@ existing directory and persists across restarts.
 | DELETE | `/api/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
 | POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
+| POST | `/api/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
 | POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |
 | POST | `/api/projects/apply` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
 | GET | `/api/projects/{project}` | No body | `200`, applied workflow definition |

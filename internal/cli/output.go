@@ -69,7 +69,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if action == "claim" && t.Agent == nil {
 		return fmt.Errorf("server did not return a ticket agent association")
 	}
-	if format == "json" && action != "dispatch" {
+	if format == "json" && action != "instructions" {
 		return json.NewEncoder(out).Encode(t)
 	}
 	var text strings.Builder
@@ -77,7 +77,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	switch action {
 	case "claim":
 		fmt.Fprintf(&text, "Ticket %d is linked to Paseo agent %s on host %s.\n", t.ID, t.Agent.AgentID, t.Agent.HostID)
-	case "dispatch":
+	case "instructions":
 		fmt.Fprintf(&text, "You have been assigned ticket %d.\n", t.ID)
 	case "create":
 		if t.Stage == "" {
@@ -99,7 +99,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
-	if action == "dispatch" {
+	if action == "instructions" {
 		text.WriteString("\n## Claim this ticket\n\n")
 		text.WriteString("Before starting work, register your Paseo agent so the board can open this conversation. If the claim conflicts with another agent, stop and report the conflict; do not hand off the ticket yourself.\n")
 		fmt.Fprintf(&text, "\n```sh\nawf ticket claim%s %d\n```\n", serverArgument(baseURL), t.ID)
@@ -126,7 +126,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 			}
 		}
 		text.WriteString("\n## Next steps\n\n")
-		if t.Terminal {
+		if t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim" {
+			fmt.Fprintf(&text, "Dispatch an agent to start this ticket:\n\n```sh\nawf ticket dispatch%s %d\n```\n", serverArgument(baseURL), t.ID)
+		} else if t.Terminal {
 			text.WriteString("This is a terminal stage. No next transition is required.\n")
 		} else if len(t.NextStages) > 0 {
 			if len(t.NextStages) == 1 {

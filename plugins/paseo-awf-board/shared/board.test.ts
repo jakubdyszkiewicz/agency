@@ -5,6 +5,7 @@ import { agentLinkState, boardGroups, stageOrder, ticketSchema, type Snapshot, t
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { initialStage: "design", stages: { done: { terminal: true }, implement: {}, design: {} }, transitions: [{ from: "design", to: "implement" }, { from: "implement", to: "done" }, { from: "done", to: "design" }] };
   assert.deepEqual(stageOrder(workflow), ["design", "implement", "done"]);
+  assert.deepEqual(stageOrder({ ...workflow, initialStage: "backlog", stages: { backlog: {}, ...workflow.stages }, transitions: [{from: "backlog", to: "design"}, ...workflow.transitions] }), ["backlog", "design", "implement", "done"]);
   assert.deepEqual(stageOrder({ ...workflow, transitions: [] }), ["design", "implement", "done"]);
   const ticket = (id: number, project?: string, name?: string): Ticket => ({ id, project, workflow: name, stage: project ? "done" : undefined, title: `Ticket ${id}`, description: "Searchable description", created_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" });
   const snapshot: Snapshot = {

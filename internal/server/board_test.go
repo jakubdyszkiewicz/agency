@@ -64,7 +64,7 @@ func TestBoardSnapshot(t *testing.T) {
 	if len(board.Projects) != 1 || len(board.Projects[0].Spec.Workflows) != 2 || len(board.Tickets) != 2 {
 		t.Fatalf("board: %+v", board)
 	}
-	if board.Tickets[0].ID != unassigned.ID || board.Tickets[1].ID != assigned.ID || board.Tickets[1].Stage != "design" || board.Tickets[1].Prompt == "" {
+	if board.Tickets[0].ID != unassigned.ID || board.Tickets[1].ID != assigned.ID || board.Tickets[1].Stage != "backlog" || board.Tickets[1].Prompt == "" {
 		t.Fatalf("ticket order or guidance: %+v", board.Tickets)
 	}
 	if _, err := store.Transition(ctx, assigned.ID, "done"); err != nil {

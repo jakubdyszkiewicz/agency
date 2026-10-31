@@ -26,6 +26,7 @@ type ApplyResult struct {
 }
 
 func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult, error) {
+	config = config.Normalized()
 	if err := config.Validate(); err != nil {
 		return ApplyResult{}, invalid("%s", err)
 	}
@@ -88,7 +89,7 @@ func projectConfig(ctx context.Context, db querier, name string) (workflow.Confi
 	}
 	var config workflow.Config
 	err := json.Unmarshal([]byte(raw), &config)
-	return config, err
+	return config.Normalized(), err
 }
 
 func (s *Store) Project(ctx context.Context, name string) (workflow.Config, error) {
@@ -194,6 +195,15 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 	stage := w.Stages[t.Stage]
 	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
 	t.NextStages = nil
+	if t.Stage == "backlog" {
+		instruction := fmt.Sprintf("This ticket is in backlog. After dispatch and claiming the ticket, transition to %s and follow its instructions.", w.StartStage)
+		if t.Prompt != "" {
+			t.Prompt += "\n\n"
+		}
+		t.Prompt += instruction
+		t.NextStages = []string{w.StartStage}
+		return
+	}
 	if stage.Terminal {
 		return
 	}

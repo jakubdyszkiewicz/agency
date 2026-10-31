@@ -1,0 +1,80 @@
+# Illustrative server-side ticket snapshot, not an apply/create payload.
+# The bugfix workflow is conceptual; awf-workflow.yaml currently defines only
+# feature. Proposed path: reproduce → root-cause → implement-fix → test → done.
+id: AWF-43
+project: example-project
+title: Checkout loses the delivery address after a payment retry
+description: |
+  After a failed payment, retrying checkout clears the delivery address.
+  Expected: keep the address until checkout succeeds or the user changes it.
+workflow: bugfix
+stage: root-cause
+createdAt: "2026-10-29T09:15:00Z"
+updatedAt: "2026-10-29T11:00:00Z"
+
+worker:
+  id: worker-43
+  host: build-linux
+  workspace: /work/example-project/AWF-43
+
+repository:
+  id: example-repo
+  branch: awf/AWF-43
+  targetBranch: main
+  baseCommit: "1111111111111111111111111111111111111111"
+
+acceptedArtifacts:
+  - stage: reproduce
+    transitionRequest: tr-43-reproduce-1
+    artifacts:
+      - name: reproduction
+        kind: repository-file
+        repository-file:
+          commit: "4444444444444444444444444444444444444444"
+          path: docs/bugs/AWF-43/reproduction.md
+      - name: failure-screenshot
+        kind: upload
+        upload:
+          id: upload-43-reproduction
+          mediaType: image/png
+          # The blob is stored by awf, outside the Git repository.
+          sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          subjectCommit: "4444444444444444444444444444444444444444"
+
+transitionRequests:
+  - id: tr-43-root-cause-1
+    from: root-cause
+    to: implement-fix
+    submittedBy: worker-43
+    submittedAt: "2026-10-29T10:50:00Z"
+    workflowRevision: workflow-rev-3
+    status: changes-requested
+    commit: "5555555555555555555555555555555555555555"
+    artifacts:
+      - name: root-cause
+        kind: repository-file
+        repository-file:
+          commit: "5555555555555555555555555555555555555555"
+          path: docs/bugs/AWF-43/root-cause.md
+    verification:
+      execution: git-checkout
+      checks:
+        - name: root-cause-review
+          kind: agent-review
+          status: changes-requested
+          agent-review:
+            reviewer: opus
+            reviewCycle: review-43-root-cause
+            phase: full-review
+            attempt: 1
+            findings:
+              - id: finding-43-1
+                severity: blocking
+                message: |
+                  The report identifies the reset handler but does not explain
+                  why the payment retry invokes it. Trace that call path.
+                status: open
+
+# The worker corrects the document and submits a new immutable request linked
+# to review-43-root-cause for fix verification. This request stays unchanged.
+# Full event history, reviewer telemetry, and logs are omitted from this view.

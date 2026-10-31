@@ -66,12 +66,14 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 }
 
 func printTicket(out io.Writer, format outputFormat, action, baseURL string, t tickets.Ticket) error {
-	if format == "json" {
+	if format == "json" && action != "dispatch" {
 		return json.NewEncoder(out).Encode(t)
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "# Ticket %d\n\n", t.ID)
 	switch action {
+	case "dispatch":
+		fmt.Fprintf(&text, "You have been assigned ticket %d.\n", t.ID)
 	case "create":
 		if t.Stage == "" {
 			fmt.Fprintf(&text, "Ticket %d successfully created.\n", t.ID)
@@ -91,6 +93,19 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	}
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
+	}
+	if action == "dispatch" {
+		text.WriteString("\n## Working with awf\n\n")
+		text.WriteString("1. Read the ticket title, description, and current stage instructions.\n")
+		if t.Project != "" {
+			text.WriteString("2. Complete the work requested by the current stage instructions.\n")
+			text.WriteString("3. When the stage work is complete, run a transition command from Next steps below. If several are listed, choose the one appropriate for the work.\n")
+			text.WriteString("4. Read the transition response and follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
+			text.WriteString("5. If blocked or a command fails, report the problem. Do not assume a transition succeeded.\n")
+		} else {
+			text.WriteString("2. This ticket needs a project workflow before stage-based work can begin. Report this to the requester.\n")
+		}
+		fmt.Fprintf(&text, "\nTo refresh the ticket and its current instructions, execute:\n\n```sh\nawf ticket show%s %d\n```\n", serverArgument(baseURL), t.ID)
 	}
 	if t.Project == "" {
 		text.WriteString("\n## Next steps\n\nThis ticket has no project workflow. Stage transitions are unavailable.\n")
@@ -114,9 +129,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 			for _, stage := range t.NextStages {
 				text.WriteString("\n```sh\n")
 				fmt.Fprintf(&text, "awf ticket transition --to %s", stage)
-				if baseURL != "http://127.0.0.1:8080" {
-					fmt.Fprintf(&text, " --server '%s'", strings.ReplaceAll(baseURL, "'", "'\"'\"'"))
-				}
+				text.WriteString(serverArgument(baseURL))
 				fmt.Fprintf(&text, " %d\n```\n", t.ID)
 			}
 		} else {
@@ -137,7 +150,20 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.PreviousStage != "" {
 		metadata["previous_stage"] = t.PreviousStage
 	}
+	if format == "json" {
+		return json.NewEncoder(out).Encode(struct {
+			Ticket       tickets.Ticket `json:"ticket"`
+			Instructions string         `json:"instructions"`
+		}{t, text.String()})
+	}
 	return printMarkdown(out, metadata, text.String())
+}
+
+func serverArgument(baseURL string) string {
+	if baseURL == "http://127.0.0.1:8080" {
+		return ""
+	}
+	return " --server '" + strings.ReplaceAll(baseURL, "'", "'\"'\"'") + "'"
 }
 
 func printApply(out io.Writer, format outputFormat, result tickets.ApplyResult) error {

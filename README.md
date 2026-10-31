@@ -38,6 +38,7 @@ stdout. All data commands support `-o json` (or `--output json`) for scripts:
 ```sh
 ./bin/awf ticket create --title "Scripted ticket" -o json
 ./bin/awf ticket show 1 -o json
+./bin/awf ticket dispatch 1 -o json
 ./bin/awf ticket transition --to implement 1 -o json
 ./bin/awf ticket delete 1 -o json
 ./bin/awf apply -f examples/awf-workflow.yaml -o json
@@ -49,6 +50,25 @@ Unsupported output formats are rejected before making any server request.
 Every successful data command uses frontmatter
 for metadata and a Markdown body. `project show` includes the workflow definition
 in a fenced YAML block; apply and delete include a short confirmation.
+
+## Dispatch a ticket
+
+```sh
+./bin/awf ticket dispatch 1
+./bin/awf ticket dispatch 1 --server http://server-host:8080
+```
+
+Dispatch generates a handoff to give to an agent. Its Markdown frontmatter
+identifies the ticket and current workflow stage; the body says "You have been
+assigned ticket 1", explains how to work through awf stages, and includes the
+ticket description, current stage prompt, refresh command, and next-transition
+commands. It uses the latest applied workflow and the ticket's current stage.
+Terminal tickets say no further transition is required; tickets without a
+workflow ask the agent to report the missing configuration.
+
+This command reads the ticket through the server. It does not launch an agent,
+claim ownership, or modify the ticket. `-o json` returns a `ticket` object and an
+`instructions` string containing the Markdown handoff body.
 
 ## Project workflows
 

@@ -27,6 +27,7 @@ const usage = `Usage:
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
   awf ticket show [--server URL] ID
+  awf ticket dispatch [--server URL] ID
   awf ticket transition --to STAGE [--server URL] ID
   awf ticket delete [--server URL] ID
 
@@ -214,10 +215,10 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show or transition; run awf --help")
+		return errors.New("expected ticket create, delete, show, dispatch or transition; run awf --help")
 	}
 	action := args[0]
-	if action != "create" && action != "delete" && action != "show" && action != "transition" {
+	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "transition" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}
 	fs := flags("ticket "+action, stderr)
@@ -262,7 +263,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		switch action {
 		case "delete":
 			method, status = http.MethodDelete, http.StatusNoContent
-		case "show":
+		case "show", "dispatch":
 			method, status = http.MethodGet, http.StatusOK
 		case "transition":
 			if strings.TrimSpace(target) == "" {

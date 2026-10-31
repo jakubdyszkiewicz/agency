@@ -28,6 +28,9 @@ func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
 	if err != nil {
 		return Dispatch{}, err
 	}
+	if t.ArchivedAt != nil {
+		return Dispatch{}, fmt.Errorf("%w: archived tickets cannot be dispatched", ErrDispatchConflict)
+	}
 	if t.Project == "" || t.Stage != "backlog" {
 		return Dispatch{}, invalid("only backlog tickets with a project workflow can be dispatched")
 	}

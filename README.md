@@ -192,6 +192,10 @@ automatically retries; connection or launch errors are shown with recovery
 guidance, and the existing server reservation protects against duplicate launches.
 Deletion and manual transitions remain CLI operations.
 
+Completed cards and ticket details have **Archive ticket**. This hides the ticket
+from the default board and archives its linked Paseo agent thread. **Show archived**
+includes archived records with their archive timestamp; they retain their history.
+
 Linked tickets have **Open agent thread** actions on their cards and in their
 details. The plugin resolves the saved agent on its exact Paseo host before
 opening the conversation, including after completion. Unknown or offline hosts
@@ -478,6 +482,36 @@ authenticate a human identity or distinguish an operator from a worker client;
 worker instructions prohibit self-approval. Human-only API authorization remains
 separate work. The current sender supports the local Paseo host.
 
+## Archive completed tickets
+
+```sh
+awf ticket archive 11
+awf ticket archive 11 -o json
+awf ticket show 11
+```
+
+Only tickets in a terminal stage (such as Done) can be archived. The server saves
+`archived_at` in SQLite and keeps the ticket, agent association, verification,
+and approval history. Archived tickets cannot transition, dispatch, or change
+their agent association. They remain readable by ID. Restore is not implemented.
+
+After saving the ticket archive, AWF checks the exact linked agent on its local
+Paseo host. An active thread is archived with `paseo archive --force`, which also
+interrupts a still-running agent; an already-archived thread is left alone. This
+archives the agent thread, not the workspace or its files. Missing threads and
+tickets without an agent do not block ticket archiving. If Paseo is unavailable,
+the ticket stays archived and the receipt explains that thread cleanup could not
+be confirmed. Repeat the same command to retry cleanup; the archive timestamp
+does not change. Thread cleanup is best effort and is not queued for automatic
+retry. Remote Paseo hosts are not supported by this adapter.
+
+`POST /api/tickets/{id}/archive` returns `ticket`, `changed`, and `agent_archive`.
+The latter reports `archived`, `already_archived`, `missing`, `not_linked`, or
+`unavailable` with an error explanation. The default board omits archived tickets;
+`GET /api/board?include_archived=true` includes them. The board exposes the same
+option as **Show archived** and counts archived tickets separately from active
+and completed work.
+
 ## HTTP API
 
 | Method | Path | Request | Success |
@@ -488,6 +522,7 @@ separate work. The current sender supports the local Paseo host.
 | GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
 | POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
 | POST | `/api/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
+| POST | `/api/tickets/{id}/archive` | No body | `200`, archived ticket and Paseo thread cleanup outcome |
 | POST | `/api/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
 | POST | `/api/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
 | POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |

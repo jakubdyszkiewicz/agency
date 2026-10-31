@@ -20,10 +20,11 @@ test("reads live snapshots from the selected server, including a path prefix", a
   const first = await start("First server"), second = await start("Second server");
   const a = await readBoard({ serverUrl: `${first}/awf/` });
   const b = await readBoard({ serverUrl: second });
+  await readBoard({ serverUrl: second, includeArchived: true });
   assert.equal(a.tickets[0]?.title, "First server");
   assert.equal(a.serverUrl, `${first}/awf`);
   assert.equal(b.tickets[0]?.title, "Second server");
-  assert.deepEqual(paths, ["/awf/api/board", "/api/board"]);
+  assert.deepEqual(paths, ["/awf/api/board", "/api/board", "/api/board?include_archived=true"]);
 });
 
 test("invalid URLs and incompatible servers give actionable errors", async t => {

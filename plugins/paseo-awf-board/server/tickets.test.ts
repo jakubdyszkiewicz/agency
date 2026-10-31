@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, writeFile, chmod, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { acceptBoardStage, createBoardTicket, dispatchBoardTicket } from "./tickets.ts";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -86,4 +86,21 @@ test("acceptance sends the exact displayed approval ID to the selected server an
   assert.deepEqual(requests, [{ path: "/awf/api/tickets/9/accept", body: { approval_id: "gate-9" } }]);
   status = 409;
   await assert.rejects(acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" }), /HTTP 409: this approval no longer matches/);
+});
+
+test("archiving uses the selected AWF server and accepts a missing Paseo thread", async t => {
+  const paths: string[] = [];
+  const ticket = { id: 9, title: "Done", description: "", stage: "done", terminal: true, created_at: "now", updated_at: "now", archived_at: "now" };
+  const server = createServer((req, res) => {
+    assert.equal(req.method, "POST"); paths.push(req.url!);
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ ticket, changed: true, agent_archive: { status: "missing" } }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const result = await archiveBoardTicket({ serverUrl, ticketId: 9 });
+  assert.equal(result.ticket.archived_at, "now");
+  assert.equal(result.agent_archive.status, "missing");
+  assert.deepEqual(paths, ["/awf/api/tickets/9/archive"]);
 });

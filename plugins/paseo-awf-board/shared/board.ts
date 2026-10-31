@@ -12,6 +12,7 @@ export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
   created_at: z.string(), updated_at: z.string(), prompt: z.string().optional(),
+  archived_at: z.string().optional(),
   terminal: z.boolean().optional(), next_stages: z.array(z.string()).optional(),
   human_gates: z.array(humanGateSchema).optional(),
   agent: z.object({ runtime: z.literal("paseo"), host_id: z.string().min(1), workspace_id: z.string().optional(), agent_id: z.string().min(1), claimed_at: z.string() }).optional(),
@@ -33,7 +34,7 @@ export const snapshotSchema = z.object({
   tickets: z.array(ticketSchema),
 });
 export const getBoard = defineRpc({
-  name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048) }),
+  name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048), includeArchived: z.boolean().optional() }),
   output: snapshotSchema.extend({ serverUrl: z.string() }),
 });
 export const createTicket = defineRpc({
@@ -56,6 +57,10 @@ export const acceptStage = defineRpc({
   name: "ticket.accept", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), approvalId: z.string().min(1) }),
   output: z.object({ approval: humanGateSchema, changed: z.boolean() }),
 });
+export const archiveTicket = defineRpc({
+  name: "ticket.archive", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.object({ ticket: ticketSchema, changed: z.boolean(), agent_archive: z.object({ status: z.string(), error: z.string().optional() }) }),
+});
 export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,
   schema: z.object({
@@ -70,7 +75,7 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
 
 export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
   const runtime = projects.find(p => p.metadata.project === ticket.project)?.spec.agentRuntime;
-  return ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectId;
+  return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectId;
 }
 
 export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverId: string; status: string }[], navigationAvailable: boolean) {

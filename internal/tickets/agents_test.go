@@ -132,7 +132,7 @@ func TestMigrateWorkflowDatabaseForClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`DROP TABLE ticket_agents; DROP TABLE ticket_dispatches; DROP TABLE transition_attempts; DROP TABLE human_approvals; DROP TABLE approval_notifications; PRAGMA user_version = 1;`)
+	_, err = db.Exec(`DROP TABLE ticket_agents; DROP TABLE ticket_dispatches; DROP TABLE transition_attempts; DROP TABLE human_approvals; DROP TABLE approval_notifications; DROP INDEX tickets_archived_at; ALTER TABLE tickets DROP COLUMN archived_at; PRAGMA user_version = 1;`)
 	db.Close()
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,177 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"awf/internal/cli"
+	"awf/internal/tickets"
+)
+
+func archiveFixture(t *testing.T, done bool) verificationFixture {
+	t.Helper()
+	f := newVerificationFixture(t, "true", "5s")
+	if done {
+		if _, err := f.store.Transition(context.Background(), f.id, "done"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := `#!/bin/sh
+case "$1/$2" in
+status/--json)
+  case "$ARCHIVE_CASE" in unavailable) echo 'daemon unavailable' >&2; exit 1 ;; wrong-host) printf '{"serverId":"another-host"}'; exit 0 ;; esac
+  printf '{"serverId":"local-host"}' ;;
+inspect/*)
+  if [ "$ARCHIVE_CASE" = missing ]; then printf '{"error":{"code":"AGENT_NOT_FOUND","message":"Agent not found"}}'; exit 0; fi
+  if [ -f "$CHECK_FIXTURE/archived" ]; then printf '{"Id":"worker-agent","Archived":true}'; else printf '{"Id":"worker-agent","Archived":false}'; fi ;;
+archive/*) printf '%s\n' "$@" >> "$CHECK_FIXTURE/archive-calls"; touch "$CHECK_FIXTURE/archived"; printf '{"archived":true}' ;;
+*) exit 9 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(f.directory, "tools", "paseo"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARCHIVE_CASE", "")
+	return f
+}
+
+func archiveCLI(f verificationFixture) (tickets.ArchiveResult, string, error) {
+	var out bytes.Buffer
+	err := cli.Run(context.Background(), []string{"ticket", "archive", strconv.FormatInt(f.id, 10), "-o", "json"}, &out, io.Discard)
+	var result tickets.ArchiveResult
+	if err == nil {
+		err = json.Unmarshal(out.Bytes(), &result)
+	}
+	return result, out.String(), err
+}
+
+func TestArchiveCompletedTicketAndPaseoThread(t *testing.T) {
+	f := archiveFixture(t, true)
+	ctx := context.Background()
+	result, output, err := archiveCLI(f)
+	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.Ticket.Stage != "done" || result.AgentArchive.Status != "archived" {
+		t.Fatalf("archive: %s %v", output, err)
+	}
+	board, err := f.store.Board(ctx)
+	if err != nil || len(board.Tickets) != 0 {
+		t.Fatalf("archived ticket remained on board: %+v %v", board, err)
+	}
+	response, err := http.Get(os.Getenv("AWF_SERVER") + "/api/board?include_archived=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var all tickets.Board
+	if err := json.NewDecoder(response.Body).Decode(&all); err != nil || response.StatusCode != 200 || len(all.Tickets) != 1 || all.Tickets[0].ArchivedAt == nil {
+		t.Fatalf("archive history: %+v %v", all, err)
+	}
+	saved, err := f.store.Get(ctx, f.id)
+	if err != nil || saved.ArchivedAt == nil || saved.Agent == nil || saved.Verification == nil {
+		t.Fatalf("lost ticket history: %+v %v", saved, err)
+	}
+	again, _, err := archiveCLI(f)
+	if err != nil || again.Changed || !again.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) || again.AgentArchive.Status != "already_archived" {
+		t.Fatalf("repeated archive: %+v %v", again, err)
+	}
+	calls, err := os.ReadFile(filepath.Join(f.directory, "archive-calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(calls), "archive\n") != 1 || !strings.Contains(string(calls), "worker-agent\n--force\n--json") {
+		t.Fatalf("wrong or duplicated runtime archive: %s", calls)
+	}
+	if _, err := f.store.Transition(ctx, f.id, "done"); !errors.Is(err, tickets.ErrConflict) {
+		t.Fatalf("archived transition: %v", err)
+	}
+	if _, err := f.store.Claim(ctx, f.id, tickets.ClaimInput{Runtime: "paseo", HostID: "local-host", AgentID: "replacement", Handoff: true}); !errors.Is(err, tickets.ErrConflict) {
+		t.Fatalf("archived handoff: %v", err)
+	}
+}
+
+func TestArchiveMissingAndAlreadyArchivedThreads(t *testing.T) {
+	for _, mode := range []string{"missing", "already_archived"} {
+		t.Run(mode, func(t *testing.T) {
+			f := archiveFixture(t, true)
+			if mode == "missing" {
+				t.Setenv("ARCHIVE_CASE", "missing")
+			} else {
+				if err := os.WriteFile(filepath.Join(f.directory, "archived"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, output, err := archiveCLI(f)
+			if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.AgentArchive.Status != mode {
+				t.Fatalf("fallback: %s %v", output, err)
+			}
+			if _, err := os.Stat(filepath.Join(f.directory, "archive-calls")); !os.IsNotExist(err) {
+				t.Fatal("runtime archive called unnecessarily")
+			}
+		})
+	}
+}
+
+func TestArchiveCompletedTicketWithoutAgent(t *testing.T) {
+	f := archiveFixture(t, false)
+	ctx := context.Background()
+	manual, err := f.store.Create(ctx, tickets.CreateInput{Title: "Manual task", Project: "example-project", Workflow: "bugfix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transition(ctx, manual.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.store.Archive(ctx, manual.ID)
+	if err != nil || result.AgentArchive.Status != "not_linked" || result.Ticket.ArchivedAt == nil {
+		t.Fatalf("unlinked archive: %+v %v", result, err)
+	}
+}
+
+func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
+	f := archiveFixture(t, false)
+	if _, _, err := archiveCLI(f); err == nil {
+		t.Fatal("archived an unfinished ticket")
+	}
+	before, _ := f.store.Get(context.Background(), f.id)
+	if before.ArchivedAt != nil {
+		t.Fatal("rejected archive changed ticket")
+	}
+	// Restore the fixture runtime long enough to reach done, then test an offline daemon.
+	w := f.config.Spec.Workflows["feature"]
+	for i := range w.Transitions {
+		w.Transitions[i].Verification = nil
+	}
+	f.config.Spec.Workflows["feature"] = w
+	if _, err := f.store.Apply(context.Background(), f.config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transition(context.Background(), f.id, "done"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ARCHIVE_CASE", "unavailable")
+	result, output, err := archiveCLI(f)
+	if err != nil || result.Ticket.ArchivedAt == nil || result.AgentArchive.Status != "unavailable" || result.AgentArchive.Error == "" {
+		t.Fatalf("runtime failure blocked ticket archive: %s %v", output, err)
+	}
+	t.Setenv("ARCHIVE_CASE", "wrong-host")
+	wrong, _, err := archiveCLI(f)
+	if err != nil || wrong.AgentArchive.Status != "unavailable" {
+		t.Fatalf("host mismatch: %+v %v", wrong, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.directory, "archive-calls")); !os.IsNotExist(err) {
+		t.Fatal("archived an agent on the wrong host")
+	}
+	t.Setenv("ARCHIVE_CASE", "")
+	retry, output, err := archiveCLI(f)
+	if err != nil || retry.Changed || retry.AgentArchive.Status != "archived" || !retry.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) {
+		t.Fatalf("retry cleanup: %s %v", output, err)
+	}
+}

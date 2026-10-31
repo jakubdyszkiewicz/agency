@@ -1,7 +1,15 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, createTicket, dispatchTicket, dispatchReceiptSchema, ticketSchema } from "../shared/board.ts";
+import { acceptStage, archiveTicket, createTicket, dispatchTicket, dispatchReceiptSchema, ticketSchema } from "../shared/board.ts";
 import { awfRequest, normalizeServerUrl } from "./board.ts";
+
+export async function archiveBoardTicket({ serverUrl, ticketId }: RpcInput<typeof archiveTicket>) {
+  // Archive is a POST with no request body; awfRequest uses a body to select POST.
+  const result = await awfRequest(serverUrl, `/api/tickets/${ticketId}/archive`, {});
+  const parsed = archiveTicket.output.safeParse(result);
+  if (!parsed.success) throw new Error("AWF returned an incompatible archive receipt. Refresh the board to check whether the ticket was archived.");
+  return parsed.data;
+}
 
 export async function acceptBoardStage({ serverUrl, ticketId, approvalId }: RpcInput<typeof acceptStage>) {
   const response = await awfRequest(serverUrl, `/api/tickets/${ticketId}/accept`, { approval_id: approvalId });

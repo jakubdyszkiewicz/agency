@@ -111,7 +111,8 @@ func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var created, updated string
 	var runtime, hostID, workspaceID, agentID, claimedAt sql.NullString
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
+	var archived sql.NullString
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &archived, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -125,6 +126,13 @@ func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	t.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
 	if err != nil {
 		return t, err
+	}
+	if archived.Valid {
+		stamp, err := time.Parse(time.RFC3339Nano, archived.String)
+		if err != nil {
+			return t, err
+		}
+		t.ArchivedAt = &stamp
 	}
 	if agentID.Valid {
 		claimed, err := time.Parse(time.RFC3339Nano, claimedAt.String)
@@ -176,6 +184,9 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	t, err := readTicket(ctx, tx, id)
 	if err != nil {
 		return Ticket{}, err
+	}
+	if t.ArchivedAt != nil {
+		return Ticket{}, fmt.Errorf("%w: archived tickets cannot transition", ErrConflict)
 	}
 	if t.Project == "" {
 		return Ticket{}, invalid("ticket is not assigned to a project workflow")
@@ -229,6 +240,9 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 	stage := w.Stages[t.Stage]
 	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
 	t.NextStages = nil
+	if t.ArchivedAt != nil {
+		return
+	}
 	if t.Stage == "backlog" {
 		instruction := fmt.Sprintf("This ticket is in backlog. After dispatch and claiming the ticket, transition to %s and follow its instructions.", w.StartStage)
 		if t.Prompt != "" {

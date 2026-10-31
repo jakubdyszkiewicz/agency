@@ -55,6 +55,9 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	if err != nil {
 		return Ticket{}, err
 	}
+	if t.ArchivedAt != nil {
+		return Ticket{}, fmt.Errorf("%w: archived tickets cannot be reassigned", ErrConflict)
+	}
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return Ticket{}, err
 	}
@@ -111,6 +114,6 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	return t, tx.Commit()
 }
 
-const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at,
+const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at, t.archived_at,
  a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
 const ticketTables = `tickets t LEFT JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL`

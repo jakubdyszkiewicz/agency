@@ -33,6 +33,7 @@ const usage = `Usage:
   awf ticket transition --to STAGE [--server URL] ID
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
+  awf ticket archive [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
@@ -233,7 +234,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim or transition; run awf --help")
 	}
 	action := args[0]
-	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" {
+	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" && action != "archive" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}
 	fs := flags("ticket "+action, stderr)
@@ -298,6 +299,12 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 		path += "/" + strconv.FormatInt(id, 10)
 		switch action {
+		case "archive":
+			var result tickets.ArchiveResult
+			if err := request(ctx, *baseURL, http.MethodPost, path+"/archive", nil, http.StatusOK, &result); err != nil {
+				return err
+			}
+			return printArchive(out, *format, result)
 		case "accept":
 			return acceptTicket(ctx, id, approvalID, *baseURL, *format, out)
 		case "dispatch":

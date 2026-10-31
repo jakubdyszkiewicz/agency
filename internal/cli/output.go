@@ -78,7 +78,11 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	case "claim":
 		fmt.Fprintf(&text, "Ticket %d is linked to Paseo agent %s on host %s.\n", t.ID, t.Agent.AgentID, t.Agent.HostID)
 	case "instructions":
-		fmt.Fprintf(&text, "You have been assigned ticket %d.\n", t.ID)
+		if t.ArchivedAt != nil {
+			fmt.Fprintf(&text, "Ticket %d is archived.\n", t.ID)
+		} else {
+			fmt.Fprintf(&text, "You have been assigned ticket %d.\n", t.ID)
+		}
 	case "create":
 		if t.Stage == "" {
 			fmt.Fprintf(&text, "Ticket %d successfully created.\n", t.ID)
@@ -99,6 +103,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
 	}
+	if t.ArchivedAt != nil {
+		fmt.Fprintf(&text, "\nArchived at %s.\n", t.ArchivedAt.Format("2006-01-02T15:04:05Z07:00"))
+	}
 	if len(t.HumanGates) > 0 {
 		text.WriteString("\n## Human approval\n\n")
 		for _, g := range t.HumanGates {
@@ -112,7 +119,7 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
 	}
-	if action == "instructions" {
+	if action == "instructions" && t.ArchivedAt == nil {
 		text.WriteString("\n## Claim this ticket\n\n")
 		text.WriteString("Before starting work, register your Paseo agent so the board can open this conversation. If the claim conflicts with another agent, stop and report the conflict; do not hand off the ticket yourself.\n")
 		fmt.Fprintf(&text, "\n```sh\nawf ticket claim%s %d\n```\n", serverArgument(baseURL), t.ID)
@@ -128,7 +135,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		}
 		fmt.Fprintf(&text, "\nTo refresh the ticket and its current instructions, execute:\n\n```sh\nawf ticket show%s %d\n```\n", serverArgument(baseURL), t.ID)
 	}
-	if t.Project == "" {
+	if t.ArchivedAt != nil {
+		text.WriteString("\n## Next steps\n\nThis ticket is archived. No further work is required.\n")
+	} else if t.Project == "" {
 		text.WriteString("\n## Next steps\n\nThis ticket has no project workflow. Stage transitions are unavailable.\n")
 	} else {
 		if t.Prompt != "" {
@@ -166,6 +175,9 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 	if t.Agent != nil {
 		metadata["agent"] = t.Agent
 	}
+	if t.ArchivedAt != nil {
+		metadata["archived_at"] = t.ArchivedAt
+	}
 	if t.Project != "" {
 		metadata["project"], metadata["workflow"], metadata["stage"] = t.Project, t.Workflow, t.Stage
 		metadata["terminal"] = t.Terminal
@@ -183,6 +195,24 @@ func printTicket(out io.Writer, format outputFormat, action, baseURL string, t t
 		}{t, text.String()})
 	}
 	return printMarkdown(out, metadata, text.String())
+}
+
+func printArchive(out io.Writer, format outputFormat, result tickets.ArchiveResult) error {
+	if format == "json" {
+		return json.NewEncoder(out).Encode(result)
+	}
+	message := "No agent thread is linked."
+	switch result.AgentArchive.Status {
+	case "archived":
+		message = "The linked Paseo agent thread was archived."
+	case "already_archived":
+		message = "The linked Paseo agent thread was already archived."
+	case "missing":
+		message = "The linked Paseo agent thread was not found. The ticket is archived."
+	case "unavailable":
+		message = result.AgentArchive.Error
+	}
+	return printMarkdown(out, map[string]any{"kind": "ticket", "action": "archive", "id": result.Ticket.ID, "stage": result.Ticket.Stage, "archived_at": result.Ticket.ArchivedAt, "changed": result.Changed, "agent_archive": result.AgentArchive}, fmt.Sprintf("# Ticket %d archived\n\nThe ticket is hidden from the default board; its history remains available.\n\n%s\n", result.Ticket.ID, message))
 }
 
 func writeVerificationChecks(text *strings.Builder, result tickets.VerificationResult) {

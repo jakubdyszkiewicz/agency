@@ -23,7 +23,7 @@ export async function awfRequest(serverUrl: string, path: string, body?: unknown
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
-      if (response.status === 404 && path === "/api/board") throw new Error("This server has no board endpoint. Rebuild and restart AWF with GET /api/board support.");
+      if (response.status === 404 && path.split("?")[0] === "/api/board") throw new Error("This server has no board endpoint. Rebuild and restart AWF with GET /api/board support.");
       const error = await response.json().catch(() => null) as { error?: unknown } | null;
       throw new Error(`AWF server returned HTTP ${response.status}${typeof error?.error === "string" ? `: ${error.error}` : "."}`);
     }
@@ -36,8 +36,8 @@ export async function awfRequest(serverUrl: string, path: string, body?: unknown
   } finally { clearTimeout(timer); }
 }
 
-export async function readBoard({ serverUrl }: RpcInput<typeof getBoard>) {
-  const parsed = snapshotSchema.safeParse(await awfRequest(serverUrl, "/api/board"));
+export async function readBoard({ serverUrl, includeArchived = false }: RpcInput<typeof getBoard>) {
+  const parsed = snapshotSchema.safeParse(await awfRequest(serverUrl, includeArchived ? "/api/board?include_archived=true" : "/api/board"));
   if (!parsed.success) throw new Error("The server returned an incompatible AWF board response.");
   return { ...parsed.data, serverUrl: normalizeServerUrl(serverUrl) };
 }

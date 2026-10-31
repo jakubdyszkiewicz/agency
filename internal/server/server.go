@@ -15,6 +15,18 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/tickets/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := ticketID(w, r)
+		if !ok {
+			return
+		}
+		result, err := store.Archive(r.Context(), id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	})
 	mux.HandleFunc("POST /api/tickets/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := ticketID(w, r)
 		if !ok {
@@ -80,7 +92,16 @@ func New(store *tickets.Store) http.Handler {
 		writeJSON(w, http.StatusOK, ticket)
 	})
 	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
-		board, err := store.Board(r.Context())
+		includeArchived := false
+		if value := r.URL.Query().Get("include_archived"); value != "" {
+			var err error
+			includeArchived, err = strconv.ParseBool(value)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "include_archived must be true or false")
+				return
+			}
+		}
+		board, err := store.BoardWithArchived(r.Context(), includeArchived)
 		if err != nil {
 			storeError(w, err)
 			return

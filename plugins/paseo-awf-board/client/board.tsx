@@ -4,7 +4,7 @@ import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/c
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { acceptStage, agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
+import { acceptStage, archiveTicket, agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
 
 type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation">;
 type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status: "ready" }>;
@@ -35,6 +35,10 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
   const accept = useRpc(acceptStage);
+  const archive = useRpc(archiveTicket);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const archiveGuard = useRef(false);
   const [acceptError, setAcceptError] = useState<{ id: number; message: string } | null>(null);
   const acceptGuard = useRef(false);
   const hosts = useHosts();
@@ -57,17 +61,19 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [base, setBase] = useState(settings.values.base);
   const createGuard = useRef(false), dispatchGuard = useRef(false);
   useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
-  const queryKey = ["awf-board", host.id, serverUrl];
+  const queryKey = ["awf-board", host.id, serverUrl, includeArchived];
   const board = useQuery({
-    queryKey, queryFn: () => readBoard({ serverUrl }),
+    queryKey, queryFn: () => readBoard({ serverUrl, includeArchived }),
     refetchInterval: 5000, staleTime: 2000, retry: false,
   });
   const creation = useMutation({ mutationFn: create, retry: false });
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
   const accepting = useMutation({ mutationFn: accept, retry: false });
+  const archiving = useMutation({ mutationFn: archive, retry: false });
   const groups = board.data ? boardGroups(board.data, project, workflow, search) : [];
   const visible = groups.flatMap(group => group.tickets);
-  const completed = visible.filter(ticket => ticket.terminal).length;
+  const archived = visible.filter(ticket => !!ticket.archived_at).length;
+  const completed = visible.filter(ticket => ticket.terminal && !ticket.archived_at).length;
   const backlog = visible.filter(ticket => ticket.stage === "backlog").length;
   const selected = board.data?.tickets.find(ticket => ticket.id === selectedId);
   const workflows = [...new Set(board.data?.projects.filter(p => !project || p.metadata.project === project).flatMap(p => Object.keys(p.spec.workflows)) ?? [])].sort();
@@ -130,6 +136,30 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     } catch (error) {
       setAgentError(`Could not open the agent thread for ticket #${ticket.id}. ${errorMessage(error)}`);
     } finally { setOpeningId(null); }
+  }
+
+  async function archiveCompletedTicket(ticket: Ticket) {
+    if (archiveGuard.current || !ticket.terminal || ticket.archived_at) return;
+    archiveGuard.current = true; setArchiveError(null); setNotice(null);
+    try {
+      const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id });
+      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
+      setSelectedId(null);
+      const agent = receipt.agent_archive;
+      setNotice(`Ticket #${ticket.id} archived. ${agent.status === "archived" ? "Its Paseo agent thread was archived." : agent.status === "already_archived" ? "Its Paseo agent thread was already archived." : agent.status === "missing" ? "The agent thread was not found; the ticket is archived." : ""}`);
+      if (agent.error) setArchiveError(agent.error);
+    } catch (error) { setArchiveError(`Could not confirm archive for ticket #${ticket.id}. ${errorMessage(error)}`); }
+    finally { await board.refetch(); archiveGuard.current = false; }
+  }
+
+  function archiveControl(ticket: Ticket) {
+    if (ticket.archived_at) return <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Archived {new Date(ticket.archived_at).toLocaleString()}</Text>;
+    if (!ticket.terminal) return null;
+    return <Pressable accessibilityRole="button" accessibilityLabel={`Archive ticket ${ticket.id}`} disabled={archiving.isPending}
+      accessibilityState={{ disabled: archiving.isPending }} onPress={event => { event.stopPropagation(); void archiveCompletedTicket(ticket); }}
+      style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: archiving.isPending ? 0.5 : 1 }]}>
+      <Text style={{ color: c.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{archiving.isPending && archiving.variables?.ticketId === ticket.id ? "Archiving…" : "Archive ticket"}</Text>
+    </Pressable>;
   }
 
   async function acceptTicket(ticket: Ticket, approvalId: string) {
@@ -201,11 +231,12 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
             autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={setDraftUrl} onSubmitEditing={connect} style={[input, { flex: 1, minWidth: 200 }]} />
           {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
           {button("Refresh", () => void board.refetch(), false, board.isFetching)}
+          {button(includeArchived ? "Hide archived" : "Show archived", () => { setIncludeArchived(!includeArchived); setSelectedId(null); }, includeArchived)}
           {button("Dispatch settings", () => { setAwfExecutable(settings.values.awfExecutable); setBase(settings.values.base); setShowSettings(true); })}
         </View>
       </View>
-      {(agentError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusDanger }}>{agentError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+      {(agentError || archiveError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+        <Text style={{ color: c.statusDanger }}>{agentError ?? archiveError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
         {board.error && board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
       </View>}
       {!!notice && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
@@ -215,8 +246,9 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         <View style={s.row}>
           <Text style={{ color: c.foreground, fontWeight: "600" }}>{visible.length} tickets</Text>
           <Text style={{ color: c.foregroundMuted }}>{backlog} backlog</Text>
-          <Text style={{ color: c.foregroundMuted }}>{visible.length - completed - backlog} active</Text>
+          <Text style={{ color: c.foregroundMuted }}>{visible.length - completed - backlog - archived} active</Text>
           <Text style={{ color: c.statusSuccess }}>{completed} done</Text>
+          {includeArchived && <Text style={{ color: c.foregroundMuted }}>{archived} archived</Text>}
         </View>
         <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{board.isFetching ? "Refreshing…" : board.dataUpdatedAt ? `Updated ${new Date(board.dataUpdatedAt).toLocaleTimeString()} · Every 5s` : "Waiting for server"}</Text>
       </View>
@@ -262,6 +294,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
                     <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Updated {new Date(ticket.updated_at).toLocaleString()}</Text>
                     {agentControl(ticket)}
                     {humanControl(ticket)}
+                    {archiveControl(ticket)}
                   </Pressable>)}
                 </View>
               </View>;
@@ -316,6 +349,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
           {agentControl(selected)}
           {humanControl(selected)}
+          {archiveControl(selected)}
           <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
           {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
           <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>

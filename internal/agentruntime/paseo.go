@@ -16,6 +16,47 @@ import (
 
 type Paseo struct{}
 
+type PaseoError struct{ Code, Message string }
+
+func (e *PaseoError) Error() string { return e.Code + ": " + e.Message }
+
+func (Paseo) ArchiveAgent(ctx context.Context, hostID, agentID string) (string, error) {
+	var status struct {
+		ID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
+		return "", err
+	}
+	if status.ID == "" || status.ID != hostID {
+		return "", errors.New("the linked agent is not on the local Paseo host")
+	}
+	var agent struct {
+		ID       string `json:"Id"`
+		Archived bool   `json:"Archived"`
+	}
+	if err := paseoCommand(ctx, &agent, "inspect", agentID, "--json"); err != nil {
+		var failure *PaseoError
+		if errors.As(err, &failure) && failure.Code == "AGENT_NOT_FOUND" {
+			return "missing", nil
+		}
+		return "", err
+	}
+	if agent.ID != agentID {
+		return "", errors.New("Paseo returned a different agent identity; no thread was archived")
+	}
+	if agent.Archived {
+		return "already_archived", nil
+	}
+	if err := paseoCommand(ctx, nil, "archive", agentID, "--force", "--json"); err != nil {
+		var failure *PaseoError
+		if errors.As(err, &failure) && failure.Code == "AGENT_NOT_FOUND" {
+			return "missing", nil
+		}
+		return "", err
+	}
+	return "archived", nil
+}
+
 func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error {
 	var status struct {
 		ID string `json:"serverId"`
@@ -108,6 +149,12 @@ func paseoCommand(ctx context.Context, output any, args ...string) error {
 	command := exec.CommandContext(ctx, "paseo", args...)
 	command.Env = independentEnvironment()
 	data, err := command.Output()
+	var response struct {
+		Error *PaseoError `json:"error"`
+	}
+	if json.Unmarshal(data, &response) == nil && response.Error != nil {
+		return response.Error
+	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

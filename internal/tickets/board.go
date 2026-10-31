@@ -14,6 +14,10 @@ type Board struct {
 }
 
 func (s *Store) Board(ctx context.Context) (Board, error) {
+	return s.BoardWithArchived(ctx, false)
+}
+
+func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Board, error) {
 	board := Board{Projects: []workflow.Config{}, Tickets: []Ticket{}}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -45,7 +49,11 @@ func (s *Store) Board(ctx context.Context) (Board, error) {
 	if err != nil {
 		return board, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT `+ticketColumns+` FROM `+ticketTables+` ORDER BY t.id DESC`)
+	filter := " WHERE t.archived_at IS NULL"
+	if includeArchived {
+		filter = ""
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT `+ticketColumns+` FROM `+ticketTables+filter+` ORDER BY t.id DESC`)
 	if err != nil {
 		return board, err
 	}

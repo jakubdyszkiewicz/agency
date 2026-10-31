@@ -80,10 +80,13 @@ func scanGate(row interface{ Scan(...any) error }) (HumanGate, error) {
 }
 
 func gateCurrent(g HumanGate, t Ticket, c workflow.Config) bool {
-	return g.Stage == t.Stage && g.stageVersion == stageVersion(t) && g.workflowDigest == configDigest(c) && g.agentJSON == agentJSON(t.Agent)
+	return t.ArchivedAt == nil && g.Stage == t.Stage && g.stageVersion == stageVersion(t) && g.workflowDigest == configDigest(c) && g.agentJSON == agentJSON(t.Agent)
 }
 
 func currentGates(ctx context.Context, tx *sql.Tx, t Ticket, c workflow.Config) ([]HumanGate, error) {
+	if t.ArchivedAt != nil {
+		return nil, nil
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+gateColumns+` FROM `+gateTables+` WHERE g.ticket_id = ? AND g.stage_version = ? AND g.workflow_digest = ? AND g.agent = ? ORDER BY g.created_at`, t.ID, stageVersion(t), configDigest(c), agentJSON(t.Agent))
 	if err != nil {
 		return nil, err

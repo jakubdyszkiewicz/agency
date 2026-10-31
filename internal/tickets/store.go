@@ -16,15 +16,16 @@ import (
 var ErrNotFound = errors.New("ticket not found")
 
 type Ticket struct {
-	ID          int64     `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Project     string    `json:"project,omitempty"`
-	Workflow    string    `json:"workflow,omitempty"`
-	Stage       string    `json:"stage,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	Agent       *Agent    `json:"agent,omitempty"`
+	ID          int64      `json:"id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Project     string     `json:"project,omitempty"`
+	Workflow    string     `json:"workflow,omitempty"`
+	Stage       string     `json:"stage,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	Agent       *Agent     `json:"agent,omitempty"`
+	ArchivedAt  *time.Time `json:"archived_at,omitempty"`
 
 	// Prompt is current stage guidance from the applied workflow, not stored ticket data.
 	Prompt        string              `json:"prompt,omitempty"`
@@ -185,7 +186,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 5 {
+	if version > 6 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -271,6 +272,14 @@ func migrate(db *sql.DB) error {
 		);
 		PRAGMA user_version = 5;`)
 		if err != nil {
+			return err
+		}
+		version = 5
+	}
+	if version == 5 {
+		if _, err := tx.Exec(`ALTER TABLE tickets ADD COLUMN archived_at TEXT;
+		CREATE INDEX tickets_archived_at ON tickets(archived_at);
+		PRAGMA user_version = 6;`); err != nil {
 			return err
 		}
 	}

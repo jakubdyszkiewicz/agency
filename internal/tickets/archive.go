@@ -1,0 +1,76 @@
+package tickets
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"awf/internal/agentruntime"
+)
+
+type AgentArchiveResult struct {
+	Status string `json:"status" yaml:"status"`
+	Error  string `json:"error,omitempty" yaml:"error,omitempty"`
+}
+
+type ArchiveResult struct {
+	Ticket       Ticket             `json:"ticket" yaml:"ticket"`
+	Changed      bool               `json:"changed" yaml:"changed"`
+	AgentArchive AgentArchiveResult `json:"agent_archive" yaml:"agent_archive"`
+}
+
+func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	defer tx.Rollback()
+	t, err := readTicket(ctx, tx, id)
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	if err := checkTransitionIdle(ctx, tx, id); err != nil {
+		return ArchiveResult{}, err
+	}
+	if t.Project == "" {
+		return ArchiveResult{}, invalid("only tickets in a terminal workflow stage can be archived")
+	}
+	c, err := projectConfig(ctx, tx, t.Project)
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	changed := t.ArchivedAt == nil
+	if changed {
+		if !c.Spec.Workflows[t.Workflow].Stages[t.Stage].Terminal {
+			return ArchiveResult{}, invalid("only tickets in a terminal workflow stage can be archived; ticket %d is in %s", id, t.Stage)
+		}
+		now := time.Now().UTC()
+		t.ArchivedAt, t.UpdatedAt = &now, now
+		if _, err := tx.ExecContext(ctx, `UPDATE tickets SET archived_at = ?, updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), id); err != nil {
+			return ArchiveResult{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return ArchiveResult{}, err
+	}
+	addGuidance(&t, c.Spec.Workflows[t.Workflow])
+	result := ArchiveResult{Ticket: t, Changed: changed, AgentArchive: AgentArchiveResult{Status: "not_linked"}}
+	if t.Agent == nil {
+		return result, nil
+	}
+	// Runtime cleanup is best effort after the durable ticket archive. A retry can
+	// finish a previous unavailable archive without changing the original stamp.
+	if t.Agent.Runtime != "paseo" {
+		result.AgentArchive = AgentArchiveResult{Status: "unavailable", Error: "unsupported linked agent runtime"}
+		return result, nil
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	status, err := (agentruntime.Paseo{}).ArchiveAgent(cleanup, t.Agent.HostID, t.Agent.AgentID)
+	if err != nil {
+		result.AgentArchive = AgentArchiveResult{Status: "unavailable", Error: fmt.Sprintf("Ticket archived; Paseo thread archive could not be confirmed: %v. Retry ticket archive to try again.", err)}
+	} else {
+		result.AgentArchive.Status = status
+	}
+	return result, nil
+}

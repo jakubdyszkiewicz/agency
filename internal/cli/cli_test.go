@@ -203,3 +203,80 @@ func TestUnavailableServer(t *testing.T) {
 		t.Fatalf("expected connection error, got %v", err)
 	}
 }
+
+func TestStagePrompts(t *testing.T) {
+	store, err := tickets.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	srv := httptest.NewServer(server.New(store))
+	defer srv.Close()
+	t.Setenv("AWF_SERVER", srv.URL)
+	run := func(args ...string) map[string]any {
+		t.Helper()
+		var out bytes.Buffer
+		if err := cli.Run(context.Background(), args, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		var result map[string]any
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	run("apply", "-f", "../../examples/awf-workflow.yaml")
+	created := run("ticket", "create", "--project", "example-project", "--workflow", "feature", "--title", "Prompt test")
+	if created["prompt"] != "Write the design and acceptance criteria." {
+		t.Fatalf("initial prompt: %+v", created)
+	}
+	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
+	expected := "Implement the design and tests.\nRun the tests and record the results before moving to done.\n"
+	moved := run("ticket", "transition", "--to", "implement", id)
+	if moved["stage"] != "implement" || moved["prompt"] != expected {
+		t.Fatalf("destination prompt: %+v", moved)
+	}
+	if shown := run("ticket", "show", id); shown["prompt"] != expected {
+		t.Fatalf("resume prompt: %+v", shown)
+	}
+	// Change the server's applied instructions, then resume and retry the same stage.
+	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(data), "Implement the design and tests.", "Follow the revised implementation plan.", 1)
+	file := filepath.Join(t.TempDir(), "updated.yaml")
+	if err := os.WriteFile(file, []byte(updated), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("apply", "-f", file)
+	expected = strings.Replace(expected, "Implement the design and tests.", "Follow the revised implementation plan.", 1)
+	if shown := run("ticket", "show", id); shown["prompt"] != expected || shown["updated_at"] != moved["updated_at"] {
+		t.Fatalf("updated guidance on resume: %+v", shown)
+	}
+	if repeated := run("ticket", "transition", "--to", "implement", id); repeated["prompt"] != expected || repeated["updated_at"] != moved["updated_at"] {
+		t.Fatalf("same-stage guidance: %+v", repeated)
+	}
+	// Errors must not return instructions or change the ticket's current stage.
+	var out bytes.Buffer
+	err = cli.Run(context.Background(), []string{"ticket", "transition", "--to", "missing", id}, &out, io.Discard)
+	if err == nil || out.Len() != 0 {
+		t.Fatalf("failed transition output: %q, error: %v", out.String(), err)
+	}
+	if shown := run("ticket", "show", id); shown["stage"] != "implement" || shown["prompt"] != expected {
+		t.Fatalf("failed move changed guidance: %+v", shown)
+	}
+	// Prompt-less stages and unassigned tickets must not leak previous instructions.
+	if done := run("ticket", "transition", "--to", "done", id); done["stage"] != "done" || done["prompt"] != nil {
+		t.Fatalf("stage without prompt: %+v", done)
+	}
+	if shown := run("ticket", "show", id); shown["prompt"] != nil {
+		t.Fatalf("stale prompt on resume: %+v", shown)
+	}
+	if unassigned := run("ticket", "create", "--title", "Unassigned"); unassigned["prompt"] != nil {
+		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
+	}
+	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != created["prompt"] {
+		t.Fatalf("backwards move prompt: %+v", back)
+	}
+}

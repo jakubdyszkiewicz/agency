@@ -114,7 +114,23 @@ func readTicket(ctx context.Context, db querier, id int64) (Ticket, error) {
 }
 
 func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
-	return readTicket(ctx, s.db, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Ticket{}, err
+	}
+	defer tx.Rollback()
+	t, err := readTicket(ctx, tx, id)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if t.Project != "" {
+		config, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		t.Prompt = config.Spec.Workflows[t.Workflow].Stages[t.Stage].Prompt
+	}
+	return t, nil
 }
 
 func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket, error) {
@@ -134,9 +150,11 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	if err != nil {
 		return Ticket{}, err
 	}
-	if _, ok := config.Spec.Workflows[t.Workflow].Stages[target]; !ok {
+	stage, ok := config.Spec.Workflows[t.Workflow].Stages[target]
+	if !ok {
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
 	}
+	t.Prompt = stage.Prompt
 	// Only membership is checked: edges, terminal markers and prerequisites are not enforced yet.
 	if t.Stage == target {
 		return t, nil

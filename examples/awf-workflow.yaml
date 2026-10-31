@@ -10,7 +10,9 @@ spec:
         design:
           prompt: Write the design and acceptance criteria.
         implement:
-          prompt: Implement the design and tests.
+          prompt: |
+            Implement the design and tests.
+            Run the tests and record the results before moving to done.
         done:
           terminal: true
       # Stored for future enforcement. Any declared stage is reachable for now.

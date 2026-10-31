@@ -81,6 +81,22 @@ hyphens and start with a letter or digit. `initialStage` must name a declared
 stage. Stage `prompt` and `terminal` fields and the `transitions` list are optional.
 Prompts and declared transitions can be inspected through `project show`.
 
+Define instructions under each stage's `prompt` (use YAML `|` for multiline text).
+After a transition, the API and CLI return the destination stage's instructions
+in the ticket JSON's `prompt` field, alongside its ID, stage, and other context:
+
+```json
+{"id":2,"title":"Add dark mode","project":"example-project","workflow":"feature","stage":"implement","prompt":"Implement the design and tests.\nRun the tests and record the results before moving to done.\n","description":"","created_at":"2026-10-31T09:00:00Z","updated_at":"2026-10-31T10:00:00Z"}
+```
+
+An agent invoking the CLI receives these instructions in the command's output.
+Creation also returns the initial stage's prompt, and `ticket show` returns the
+current stage's prompt when resuming work. Prompts come from the latest applied
+workflow; edit the YAML and reapply it to update guidance. They are returned as
+literal text, with JSON escaping preserving newlines. A stage without a prompt
+omits the field. Setting the current stage again returns its current guidance
+without recording another transition. Failed transitions return only an error.
+
 Transitions are immediate: any stage declared in the ticket's workflow is a
 valid destination, including backwards moves and moves out of terminal stages.
 Declared edges, terminal markers, artifacts, checks, and approvals do not gate

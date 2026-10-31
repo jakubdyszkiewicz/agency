@@ -31,7 +31,8 @@ const usage = `Usage:
   awf ticket delete [--server URL] ID
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
-Create prints the ticket as JSON. Delete prints the deleted ID.
+Create, show and transition print ticket JSON with the current stage prompt when defined.
+Delete prints the deleted ID.
 `
 
 func Run(ctx context.Context, args []string, out, stderr io.Writer) error {

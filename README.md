@@ -7,7 +7,8 @@ every CLI operation goes through HTTP.
 ## Run
 
 ```sh
-go build -o bin/awf ./cmd/awf
+mise install
+mise run build
 ./bin/awf serve --db awf.db
 ```
 
@@ -153,11 +154,10 @@ it does not access SQLite. Agent dispatch reuses the AWF CLI on the Paseo host.
 With AWF running and Paseo plugins enabled, install the local plugin:
 
 ```sh
-cd plugins/paseo-awf-board
-npm ci
-npm run typecheck
-npm test
-paseo plugin install "$PWD"
+mise run board:install
+mise run board:check
+mise run board:test
+paseo plugin install "$PWD/plugins/paseo-awf-board"
 ```
 
 Open **AWF Board** in Paseo's sidebar, or use **Open AWF Board** in the workspace
@@ -206,8 +206,8 @@ the association returned by its selected AWF server.
 After editing the plugin:
 
 ```sh
-npm run typecheck
-npm test
+mise run board:check
+mise run board:test
 paseo plugin reload awf-board
 ```
 
@@ -550,12 +550,12 @@ Empty collections are arrays. Ticket entries include current workflow guidance.
 
 ## Development
 
-Requires Go 1.26 or later. SQLite uses the pure Go `modernc.org/sqlite` driver,
+Install [mise](https://mise.jdx.dev/) and run `mise install` to install the project tools, then `mise run board:install` for the board dependencies. Run `mise tasks` to list all available tasks. SQLite uses the pure Go `modernc.org/sqlite` driver,
 so no C compiler or standalone SQLite installation is needed.
 
 ```sh
-go test -race ./...
-go vet ./...
+mise run check
+mise run test
 ```
 
 Tests exercise CLI requests against an HTTP server with a real temporary SQLite
@@ -569,7 +569,7 @@ a web board are future increments.
 The Paseo board also has [headless browser integration tests](plugins/paseo-awf-board/e2e/README.md).
 They start an isolated Paseo daemon and AWF server with temporary repositories,
 worktrees and databases, and use Paseo's development mock provider. Run them with
-`npm run test:e2e` from `plugins/paseo-awf-board`; no desktop session or LLM is required.
+`mise run board:test:e2e` from the repository root; no desktop session or LLM is required.
 
 ### Ticket attachments
 
@@ -580,7 +580,7 @@ Attachments are optional evidence, not stage submission requirements or trusted 
 ### Server API contract
 
 The server's OpenAPI contract is in [`openapi/openapi.yaml`](openapi/openapi.yaml).
-After changing it, regenerate the checked-in Go server code and board client with (run `npm ci` in `plugins/paseo-awf-board` first):
+After changing it, regenerate the checked-in Go server code and board client (first run `mise run board:install` if needed):
 
 ```sh
 mise run generate

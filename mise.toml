@@ -1,11 +1,82 @@
+[tools]
+go = "1.26.0"
+node = "24"
+
+[tasks.build]
+description = "Build the AWF CLI"
+run = "mkdir -p bin && go build -o bin/awf ./cmd/awf"
+
+[tasks.run]
+description = "Run the AWF CLI (pass arguments after --)"
+run = "go run ./cmd/awf"
+
 [tasks.'api:generate']
 description = "Generate Go API code from the OpenAPI contract"
-run = "go generate ./internal/api"
+run = "go generate ./..."
 
 [tasks.'board:generate']
 description = "Generate the board API client from the OpenAPI contract"
 run = "cd plugins/paseo-awf-board && npm run api:generate"
 
 [tasks.generate]
-description = "Generate server and board API code"
+description = "Generate Go and board API code"
 depends = ["api:generate", "board:generate"]
+
+[tasks.fmt]
+description = "Format Go source files"
+run = "gofmt -w $(git ls-files '*.go')"
+
+[tasks.'go:check']
+description = "Check Go formatting and run go vet"
+run = '''
+unformatted=$(gofmt -l $(git ls-files '*.go'))
+if [ -n "$unformatted" ]; then
+  printf 'Unformatted Go files:\n%s\n' "$unformatted"
+  exit 1
+fi
+go vet ./...
+'''
+
+[tasks.'go:test']
+description = "Run Go tests with the race detector"
+run = "go test -race ./..."
+
+[tasks.'board:install']
+description = "Install board dependencies"
+run = "cd plugins/paseo-awf-board && npm ci"
+
+[tasks.'board:install:compat']
+description = "Install a different Paseo version (set PASEO_VERSION)"
+run = '''
+: "${PASEO_VERSION:?Set PASEO_VERSION}"
+cd plugins/paseo-awf-board
+npm install --no-save --package-lock=false "@getpaseo/cli@$PASEO_VERSION" "@getpaseo/plugin@$PASEO_VERSION" "@getpaseo/server@$PASEO_VERSION"
+'''
+
+[tasks.'board:check']
+description = "Type-check the board plugin"
+run = "cd plugins/paseo-awf-board && npm run typecheck"
+
+[tasks.'board:test']
+description = "Run board unit tests"
+run = "cd plugins/paseo-awf-board && npm test"
+
+[tasks.'board:test:e2e:deps']
+description = "Install Chromium and its system dependencies"
+run = "cd plugins/paseo-awf-board && npx playwright install --with-deps chromium"
+
+[tasks.'board:test:e2e']
+description = "Run board browser tests"
+run = "cd plugins/paseo-awf-board && npm run test:e2e --"
+
+[tasks.'board:test:e2e:trace']
+description = "Open a Playwright trace"
+run = "cd plugins/paseo-awf-board && npx playwright show-trace"
+
+[tasks.check]
+description = "Check Go and board code"
+depends = ["go:check", "board:check"]
+
+[tasks.test]
+description = "Run Go and board unit tests"
+depends = ["go:test", "board:test"]

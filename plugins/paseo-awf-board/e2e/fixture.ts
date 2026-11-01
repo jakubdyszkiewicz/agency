@@ -187,7 +187,7 @@ export const test = base.extend<{}, { harness: Harness }>({
           path.join(root, "awf.db"),
         ]);
         await poll(
-          () => api("/api/board"),
+          () => api("/api/v1/board"),
           (r) => r.status === 200,
         );
         start(process.execPath, [daemon]);
@@ -229,7 +229,7 @@ export const test = base.extend<{}, { harness: Harness }>({
             `Unexpected project response: ${JSON.stringify(registered)}`,
           );
         const workflow = {
-          apiVersion: "awf/v1alpha1",
+          apiVersion: "awf/v1",
           kind: "Project",
           metadata: { project: "board-e2e" },
           spec: {

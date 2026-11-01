@@ -94,9 +94,7 @@ func projectConfig(ctx context.Context, db querier, name string) (workflow.Confi
 	} else if err != nil {
 		return workflow.Config{}, err
 	}
-	var config workflow.Config
-	err := json.Unmarshal([]byte(raw), &config)
-	return config.Normalized(), err
+	return decodeStoredProject(raw)
 }
 
 func (s *Store) Project(ctx context.Context, name string) (workflow.Config, error) {
@@ -273,4 +271,17 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 		}
 		sort.Strings(t.NextStages)
 	}
+}
+
+// decodeStoredProject upgrades project definitions persisted before API v1.
+func decodeStoredProject(raw string) (workflow.Config, error) {
+	var config workflow.Config
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return config, err
+	}
+	if config.APIVersion == "awf/v1alpha1" && config.Kind == "ProjectWorkflows" {
+		config.APIVersion = "awf/v1"
+		config.Kind = "Project"
+	}
+	return config.Normalized(), nil
 }

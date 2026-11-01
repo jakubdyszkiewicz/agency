@@ -213,7 +213,7 @@ paseo plugin reload awf-board
 
 The plugin supports Paseo 0.13.x and 0.14.x, with browser integration tests for
 both versions. Rebuild and restart an older AWF server to
-enable `/api/board`; otherwise the plugin shows an update message.
+enable `/api/v1/board`; otherwise the plugin shows an update message.
 
 ## Project workflows
 
@@ -235,7 +235,7 @@ Use the ID returned by create in place of `2`. All commands accept `--server URL
 or use `AWF_SERVER`. A minimal definition looks like:
 
 ```yaml
-apiVersion: awf/v1alpha1
+apiVersion: awf/v1
 kind: Project
 metadata:
   project: my-project
@@ -448,7 +448,7 @@ awf ticket accept 11
 awf ticket accept 11 --approval APPROVAL_ID -o json
 ```
 
-The API is `POST /api/tickets/{id}/accept` with
+The API is `POST /api/v1/tickets/{id}/accept` with
 `{"approval_id":"APPROVAL_ID"}`. The exact ID protects against a stale browser
 approving a later stage visit. The CLI resolves the single pending gate from the
 current ticket when no ID is supplied. No approval is available until a transition
@@ -511,10 +511,10 @@ This also repairs tickets archived by older AWF versions that archived only
 individual agents. Cleanup is best effort and is not queued for automatic retry.
 Remote Paseo hosts are not supported by this adapter.
 
-`POST /api/tickets/{id}/archive` returns `ticket`, `changed`, and `workspace_archive`.
+`POST /api/v1/tickets/{id}/archive` returns `ticket`, `changed`, and `workspace_archive`.
 The latter reports `archived`, `not_active` (already archived or not found), `not_linked`, or
 `unavailable` with an error explanation. The default board omits archived tickets;
-`GET /api/board?include_archived=true` includes them. The board exposes the same
+`GET /api/v1/board?include_archived=true` includes them. The board exposes the same
 option as **Show archived** and counts archived tickets separately from active
 and completed work.
 
@@ -522,18 +522,18 @@ and completed work.
 
 | Method | Path | Request | Success |
 | --- | --- | --- | --- |
-| GET | `/api/board` | No body | `200`, `{"projects":[],"tickets":[]}` snapshot |
-| POST | `/api/tickets` | `{"title":"Required","description":"Optional"}` | `201`, ticket JSON |
-| DELETE | `/api/tickets/{id}` | No body | `204`, no body |
-| GET | `/api/tickets/{id}` | No body | `200`, ticket JSON |
-| POST | `/api/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
-| POST | `/api/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
-| POST | `/api/tickets/{id}/archive` | No body | `200`, archived ticket and Paseo workspace cleanup outcome |
-| POST | `/api/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
-| POST | `/api/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
-| POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |
-| PUT | `/api/projects` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
-| GET | `/api/projects/{project}` | No body | `200`, applied workflow definition |
+| GET | `/api/v1/board` | No body | `200`, `{"projects":[],"tickets":[]}` snapshot |
+| POST | `/api/v1/tickets` | `{"title":"Required","description":"Optional"}` | `201`, ticket JSON |
+| DELETE | `/api/v1/tickets/{id}` | No body | `204`, no body |
+| GET | `/api/v1/tickets/{id}` | No body | `200`, ticket JSON |
+| POST | `/api/v1/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/v1/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
+| POST | `/api/v1/tickets/{id}/archive` | No body | `200`, archived ticket and Paseo workspace cleanup outcome |
+| POST | `/api/v1/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
+| POST | `/api/v1/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
+| POST | `/api/v1/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |
+| PUT | `/api/v1/projects` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
+| GET | `/api/v1/projects/{project}` | No body | `200`, applied workflow definition |
 
 Tickets have a positive integer ID, title, description, and UTC `created_at` and
 `updated_at` timestamps. Workflow tickets also have `project`, `workflow`, and

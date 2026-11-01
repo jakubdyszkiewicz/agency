@@ -1,6 +1,6 @@
 # Design sketch: proposed schema, not an implemented configuration format.
 # Apply with: awf apply -f examples/awf-workflow.yaml
-apiVersion: awf/v1alpha1
+apiVersion: awf/v1
 kind: Project
 metadata:
   project: example-project

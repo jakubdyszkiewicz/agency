@@ -3,7 +3,7 @@ info:
   title: AWF API
   version: 1.0.0
 paths:
-  /api/board:
+  /api/v1/board:
     get:
       operationId: getBoard
       responses:
@@ -38,7 +38,7 @@ paths:
           type: boolean
         description: Include archived tickets in the board snapshot.
         example: true
-  /api/tickets:
+  /api/v1/tickets:
     post:
       operationId: createTicket
       responses:
@@ -78,7 +78,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateTicket'
-  /api/tickets/{id}:
+  /api/v1/tickets/{id}:
     get:
       operationId: getTicket
       responses:
@@ -153,7 +153,7 @@ paths:
         required: true
         schema:
           type: string
-  /api/tickets/{id}/archive:
+  /api/v1/tickets/{id}/archive:
     post:
       operationId: archiveTicket
       responses:
@@ -199,7 +199,7 @@ paths:
         required: true
         schema:
           type: string
-  /api/tickets/{id}/accept:
+  /api/v1/tickets/{id}/accept:
     post:
       operationId: acceptTicket
       responses:
@@ -251,7 +251,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AcceptTicket'
-  /api/tickets/{id}/claim:
+  /api/v1/tickets/{id}/claim:
     post:
       operationId: claimTicket
       responses:
@@ -303,7 +303,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ClaimTicket'
-  /api/tickets/{id}/dispatches:
+  /api/v1/tickets/{id}/dispatches:
     post:
       operationId: beginDispatch
       responses:
@@ -349,7 +349,7 @@ paths:
         required: true
         schema:
           type: string
-  /api/tickets/{id}/dispatches/{dispatch}:
+  /api/v1/tickets/{id}/dispatches/{dispatch}:
     post:
       operationId: updateDispatch
       responses:
@@ -402,7 +402,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateDispatch'
-  /api/tickets/{id}/transitions:
+  /api/v1/tickets/{id}/transitions:
     post:
       operationId: transitionTicket
       responses:
@@ -460,7 +460,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/TransitionTicket'
-  /api/projects:
+  /api/v1/projects:
     put:
       operationId: applyProject
       responses:
@@ -500,7 +500,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Project'
-  /api/projects/{project}:
+  /api/v1/projects/{project}:
     get:
       operationId: getProject
       responses:
@@ -540,7 +540,7 @@ paths:
         required: true
         schema:
           type: string
-  /api/tickets/{id}/attachments:
+  /api/v1/tickets/{id}/attachments:
     get:
       operationId: listAttachments
       responses:
@@ -654,7 +654,7 @@ paths:
               type: string
               format: binary
         description: Raw attachment bytes with their original Content-Type.
-  /api/tickets/{id}/attachments/{attachment}:
+  /api/v1/tickets/{id}/attachments/{attachment}:
     get:
       operationId: getAttachment
       responses:
@@ -1124,8 +1124,10 @@ components:
       properties:
         apiVersion:
           type: string
+          description: Project API version; must be awf/v1.
         kind:
           type: string
+          description: Resource kind; must be Project.
         metadata:
           $ref: '#/components/schemas/Metadata'
         spec:

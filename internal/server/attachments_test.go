@@ -31,7 +31,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	base := "/api/tickets/1/attachments"
+	base := "/api/v1/tickets/1/attachments"
 	if ticket.ID != 1 {
 		t.Fatal(ticket.ID)
 	}
@@ -54,7 +54,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if w = do("POST", base+"?filename=x", "text/plain", make([]byte, maxAttachmentSize+1)); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatal(w.Code)
 	}
-	if w = do("POST", "/api/tickets/999/attachments?filename=x", "text/plain", nil); w.Code != 404 {
+	if w = do("POST", "/api/v1/tickets/999/attachments?filename=x", "text/plain", nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
 	if w = do("POST", base+"?filename=..%2Fx", "text/plain", nil); w.Code != 400 {

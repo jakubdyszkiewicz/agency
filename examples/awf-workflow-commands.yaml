@@ -1,4 +1,4 @@
-apiVersion: awf/v1alpha1
+apiVersion: awf/v1
 kind: Project
 metadata:
   project: example-project

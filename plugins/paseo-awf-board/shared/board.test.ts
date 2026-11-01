@@ -9,7 +9,7 @@ test("groups independent workflows and unassigned tickets without mixing same-na
   assert.deepEqual(stageOrder({ ...workflow, transitions: [] }), ["design", "implement", "done"]);
   const ticket = (id: number, project?: string, name?: string): Ticket => ({ id, project, workflow: name, stage: project ? "done" : undefined, title: `Ticket ${id}`, description: "Searchable description", created_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" });
   const snapshot: Snapshot = {
-    projects: [{ apiVersion: "awf/v1alpha1", kind: "Project", metadata: { project: "a" }, spec: { workflows: { feature: workflow, bugfix: workflow } } }, { apiVersion: "awf/v1alpha1", kind: "Project", metadata: { project: "b" }, spec: { workflows: { feature: workflow } } }],
+    projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { workflows: { feature: workflow, bugfix: workflow } } }, { apiVersion: "awf/v1", kind: "Project", metadata: { project: "b" }, spec: { workflows: { feature: workflow } } }],
     tickets: [ticket(1, "a", "feature"), ticket(2, "b", "feature"), ticket(3), ticket(4, "a", "bugfix")],
   };
   assert.deepEqual(boardGroups(snapshot, "", "", "").map(g => g.tickets.map(t => t.id)), [[1], [4], [2], [3]]);
@@ -30,7 +30,7 @@ test("agent links use the exact Paseo host and survive board validation", () => 
 });
 
 test("dispatch is available only for unclaimed backlog tickets with a configured Paseo project", () => {
-  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1alpha1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectId: "project-a" } }, workflows: {} } }], tickets: [] });
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectId: "project-a" } }, workflows: {} } }], tickets: [] });
   const ticket: Ticket = { id: 1, title: "Backlog", description: "", project: "a", workflow: "feature", stage: "backlog", created_at: "now", updated_at: "now" };
   assert.equal(canDispatch(ticket, snapshot.projects), true);
   assert.equal(canDispatch({ ...ticket, stage: "design" }, snapshot.projects), false);

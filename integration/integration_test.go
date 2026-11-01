@@ -81,8 +81,15 @@ var _ = Describe("the CLI against a running server", func() {
 		fixture, err := filepath.Abs("testdata/workflow.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(container.CopyFileToContainer(ctx, fixture, "/tmp/workflow.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/tmp/workflow.yaml")
-		Expect(command("project", "show", "integration")).To(ContainSubstring("feature"))
+		var applied api.ApplyResult
+		Expect(json.Unmarshal([]byte(command("apply", "-f", "/tmp/workflow.yaml", "-o", "json")), &applied)).To(Succeed())
+		Expect(applied.Project).To(Equal("integration"))
+		Expect(applied.Changed).To(BeTrue())
+		var project api.Project
+		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
+		Expect(project.ApiVersion).To(Equal("awf/v1"))
+		Expect(project.Kind).To(Equal("Project"))
+		Expect(project.Spec.Workflows).To(HaveKey("feature"))
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--title", "Work", "--project", "integration", "--workflow", "feature", "-o", "json")), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("backlog")))

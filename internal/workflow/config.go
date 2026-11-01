@@ -177,8 +177,8 @@ func (c Config) Normalized() Config {
 }
 
 func (c Config) Validate() error {
-	if c.APIVersion != "awf/v1alpha1" || c.Kind != "Project" {
-		return errors.New("expected apiVersion awf/v1alpha1 and kind Project")
+	if c.APIVersion != "awf/v1" || c.Kind != "Project" {
+		return errors.New("expected apiVersion awf/v1 and kind Project")
 	}
 	if !namePattern.MatchString(c.Metadata.Project) {
 		return errors.New("metadata.project must be a name containing letters, digits, underscores or hyphens, starting with a letter or digit")

@@ -66,6 +66,6 @@ Archived tickets are hidden by default. Show archived includes them with archive
 timestamps while keeping active/done counts separate. Archived records remain
 readable, including their history, and cannot be transitioned or reassigned.
 
-Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/board support, and
+Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/v1/board support, and
 the current AWF CLI on the Paseo host for dispatch. Deletion and manual stage transitions
 remain CLI operations. AWF server authentication is not implemented yet.

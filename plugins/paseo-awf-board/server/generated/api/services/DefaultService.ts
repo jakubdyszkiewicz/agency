@@ -36,7 +36,7 @@ export class DefaultService {
     }): CancelablePromise<Board | Error> {
         return this.httpRequest.request({
             method: 'GET',
-            url: '/api/board',
+            url: '/api/v1/board',
             query: {
                 'include_archived': includeArchived,
             },
@@ -58,7 +58,7 @@ export class DefaultService {
     }): CancelablePromise<Error | Ticket> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets',
+            url: '/api/v1/tickets',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -80,7 +80,7 @@ export class DefaultService {
     }): CancelablePromise<Ticket | Error> {
         return this.httpRequest.request({
             method: 'GET',
-            url: '/api/tickets/{id}',
+            url: '/api/v1/tickets/{id}',
             path: {
                 'id': id,
             },
@@ -102,7 +102,7 @@ export class DefaultService {
     }): CancelablePromise<Error> {
         return this.httpRequest.request({
             method: 'DELETE',
-            url: '/api/tickets/{id}',
+            url: '/api/v1/tickets/{id}',
             path: {
                 'id': id,
             },
@@ -125,7 +125,7 @@ export class DefaultService {
     }): CancelablePromise<ArchiveResult | Error> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/archive',
+            url: '/api/v1/tickets/{id}/archive',
             path: {
                 'id': id,
             },
@@ -151,7 +151,7 @@ export class DefaultService {
     }): CancelablePromise<Acceptance | Error> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/accept',
+            url: '/api/v1/tickets/{id}/accept',
             path: {
                 'id': id,
             },
@@ -179,7 +179,7 @@ export class DefaultService {
     }): CancelablePromise<Ticket | Error> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/claim',
+            url: '/api/v1/tickets/{id}/claim',
             path: {
                 'id': id,
             },
@@ -205,7 +205,7 @@ export class DefaultService {
     }): CancelablePromise<Error | Dispatch> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/dispatches',
+            url: '/api/v1/tickets/{id}/dispatches',
             path: {
                 'id': id,
             },
@@ -232,7 +232,7 @@ export class DefaultService {
     }): CancelablePromise<Error> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/dispatches/{dispatch}',
+            url: '/api/v1/tickets/{id}/dispatches/{dispatch}',
             path: {
                 'id': id,
                 'dispatch': dispatch,
@@ -261,7 +261,7 @@ export class DefaultService {
     }): CancelablePromise<Ticket | Error> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/transitions',
+            url: '/api/v1/tickets/{id}/transitions',
             path: {
                 'id': id,
             },
@@ -288,7 +288,7 @@ export class DefaultService {
     }): CancelablePromise<ApplyResult | Error> {
         return this.httpRequest.request({
             method: 'PUT',
-            url: '/api/projects',
+            url: '/api/v1/projects',
             body: requestBody,
             mediaType: 'application/json',
             errors: {
@@ -310,7 +310,7 @@ export class DefaultService {
     }): CancelablePromise<Config | Error> {
         return this.httpRequest.request({
             method: 'GET',
-            url: '/api/projects/{project}',
+            url: '/api/v1/projects/{project}',
             path: {
                 'project': project,
             },
@@ -333,7 +333,7 @@ export class DefaultService {
     }): CancelablePromise<AttachmentList | Error> {
         return this.httpRequest.request({
             method: 'GET',
-            url: '/api/tickets/{id}/attachments',
+            url: '/api/v1/tickets/{id}/attachments',
             path: {
                 'id': id,
             },
@@ -376,7 +376,7 @@ export class DefaultService {
     }): CancelablePromise<Error | Attachment> {
         return this.httpRequest.request({
             method: 'POST',
-            url: '/api/tickets/{id}/attachments',
+            url: '/api/v1/tickets/{id}/attachments',
             path: {
                 'id': id,
             },
@@ -409,7 +409,7 @@ export class DefaultService {
     }): CancelablePromise<Blob | Error> {
         return this.httpRequest.request({
             method: 'GET',
-            url: '/api/tickets/{id}/attachments/{attachment}',
+            url: '/api/v1/tickets/{id}/attachments/{attachment}',
             path: {
                 'id': id,
                 'attachment': attachment,
@@ -434,7 +434,7 @@ export class DefaultService {
     }): CancelablePromise<Error> {
         return this.httpRequest.request({
             method: 'DELETE',
-            url: '/api/tickets/{id}/attachments/{attachment}',
+            url: '/api/v1/tickets/{id}/attachments/{attachment}',
             path: {
                 'id': id,
                 'attachment': attachment,

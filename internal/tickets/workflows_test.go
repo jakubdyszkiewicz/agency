@@ -263,3 +263,40 @@ func TestNextStageGuidance(t *testing.T) {
 		t.Fatalf("updated guidance: %+v %v", shown, err)
 	}
 }
+
+func TestStoredLegacyProjectUpgradedOnRead(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "awf.db")
+	store, err := tickets.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	c := definition(t)
+	if _, err := store.Apply(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`UPDATE projects SET config = replace(replace(config, 'awf/v1', 'awf/v1alpha1'), '"kind":"Project"', '"kind":"ProjectWorkflows"') WHERE name = ?`, c.Metadata.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.Project(ctx, c.Metadata.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.APIVersion != "awf/v1" || project.Kind != "Project" {
+		t.Fatalf("project: %+v", project)
+	}
+	board, err := store.Board(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(board.Projects) != 1 || board.Projects[0].APIVersion != "awf/v1" || board.Projects[0].Kind != "Project" {
+		t.Fatalf("board projects: %+v", board.Projects)
+	}
+}

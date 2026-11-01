@@ -14,7 +14,7 @@ class AwfHttpRequest extends BaseHttpRequest {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
       onCancel(() => controller.abort());
-      const binary = options.method === "GET" && options.url === "/api/tickets/{id}/attachments/{attachment}";
+      const binary = options.method === "GET" && options.url === "/api/v1/tickets/{id}/attachments/{attachment}";
       try {
         const body = options.body instanceof Blob ? options.body : options.body === undefined ? undefined : JSON.stringify(options.body);
         const headers: Record<string, string> = { Accept: "application/json" };
@@ -26,7 +26,7 @@ class AwfHttpRequest extends BaseHttpRequest {
         if (query.size) path += `?${query}`;
         const response = await fetch(`${this.config.BASE}${path}`, { method: options.method, headers, body, signal: controller.signal, redirect: "error" });
         if (!response.ok) {
-          if (response.status === 404 && options.url === "/api/board") throw new Error("This server has no board endpoint. Rebuild and restart AWF with GET /api/board support.");
+          if (response.status === 404 && options.url === "/api/v1/board") throw new Error("This server has no board endpoint. Rebuild and restart AWF with GET /api/v1/board support.");
           const error = await response.json().catch(() => null) as { error?: unknown } | null;
           throw new Error(`AWF server returned HTTP ${response.status}${typeof error?.error === "string" ? `: ${error.error}` : "."}`);
         }

@@ -28,7 +28,7 @@ func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New(store)
-	r := httptest.NewRequest(http.MethodPost, "/api/tickets", bytes.NewBufferString(`{"title":"test","extra":1}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/tickets", bytes.NewBufferString(`{"title":"test","extra":1}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -38,14 +38,14 @@ func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
 	if ticket.ID != 1 {
 		t.Fatal(ticket.ID)
 	}
-	r = httptest.NewRequest(http.MethodPost, "/api/tickets/1/attachments?filename=data.json", bytes.NewBufferString("not-json"))
+	r = httptest.NewRequest(http.MethodPost, "/api/v1/tickets/1/attachments?filename=data.json", bytes.NewBufferString("not-json"))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 201 {
 		t.Fatalf("binary upload: got %d: %s", w.Code, w.Body.String())
 	}
-	r = httptest.NewRequest(http.MethodGet, "/api/tickets/1/attachments/1", nil)
+	r = httptest.NewRequest(http.MethodGet, "/api/v1/tickets/1/attachments/1", nil)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != "not-json" {

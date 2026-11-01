@@ -65,7 +65,7 @@ func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 	if err != nil || len(board.Tickets) != 0 {
 		t.Fatalf("archived ticket remained on board: %+v %v", board, err)
 	}
-	response, err := http.Get(os.Getenv("AWF_SERVER") + "/api/board?include_archived=true")
+	response, err := http.Get(os.Getenv("AWF_SERVER") + "/api/v1/board?include_archived=true")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package tickets
 
 import (
 	"context"
-	"encoding/json"
 
 	"awf/internal/workflow"
 )
@@ -35,12 +34,11 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 			rows.Close()
 			return board, err
 		}
-		var config workflow.Config
-		if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		config, err := decodeStoredProject(raw)
+		if err != nil {
 			rows.Close()
 			return board, err
 		}
-		config = config.Normalized()
 		board.Projects = append(board.Projects, config)
 		byProject[config.Metadata.Project] = config
 	}

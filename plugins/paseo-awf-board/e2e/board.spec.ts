@@ -25,7 +25,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     .getByRole("button", { name: "Create ticket", exact: true })
     .click();
   const created = await poll(
-    () => harness.api("/api/board"),
+    () => harness.api("/api/v1/board"),
     (r) => r.body.tickets.length === 1,
   );
   const ticket = created.body.tickets[0];
@@ -64,7 +64,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     })
     .click();
   const claimed = await poll(
-    () => harness.api(`/api/tickets/${ticket.id}`),
+    () => harness.api(`/api/v1/tickets/${ticket.id}`),
     (r) => !!r.body.agent,
     60_000,
   );
@@ -114,7 +114,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     failure = e.stdout + e.stderr;
   }
   expect(failure).toContain("artifact");
-  expect((await harness.api(`/api/tickets/${ticket.id}`)).body.stage).toBe(
+  expect((await harness.api(`/api/v1/tickets/${ticket.id}`)).body.stage).toBe(
     "implement",
   );
   await writeFile(path.join(workspace.cwd, "ready.txt"), "ready\n");
@@ -125,7 +125,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     waiting = e.stdout + e.stderr;
   }
   expect(waiting).toContain("waiting_for_human");
-  const gated = (await harness.api(`/api/tickets/${ticket.id}`)).body;
+  const gated = (await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
   expect(gated.stage).toBe("implement");
   const gate = gated.human_gates[0];
   expect(gate.status).toBe("pending");
@@ -141,7 +141,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     })
     .click();
   const accepted = await poll(
-    () => harness.api(`/api/tickets/${ticket.id}`),
+    () => harness.api(`/api/v1/tickets/${ticket.id}`),
     (r) => r.body.human_gates?.[0]?.wakeup?.status === "sent",
     45_000,
   );
@@ -180,7 +180,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
       exact: true,
     }),
   ).toHaveCount(0);
-  expect((await harness.api("/api/board")).body.tickets).toHaveLength(0);
+  expect((await harness.api("/api/v1/board")).body.tickets).toHaveLength(0);
   const active = await harness.paseo("workspace", "ls", "--background");
   expect(active.some((w: any) => w.workspaceId === agent.workspace_id)).toBe(
     false,
@@ -208,7 +208,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
 });
 
 test("attachment gallery and full-window previews stay usable on desktop and mobile", async ({ page, harness }, testInfo) => {
-  const seeded = await harness.api("/api/tickets", {
+  const seeded = await harness.api("/api/v1/tickets", {
     project: "board-e2e", workflow: "feature", title: "Review UI screenshots", description: "Review screenshots and the testing report before accepting.",
   });
   expect(seeded.status).toBe(201);
@@ -296,7 +296,7 @@ test("connection validation, search and saved dispatch settings", async ({
   );
   await page.getByLabel("AWF server URL").fill(harness.awfUrl);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
-  const seeded = await harness.api("/api/tickets", {
+  const seeded = await harness.api("/api/v1/tickets", {
     project: "board-e2e",
     workflow: "feature",
     title: "Searchable ticket",

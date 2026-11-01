@@ -24,7 +24,7 @@ test("reads live snapshots from the selected server, including a path prefix", a
   assert.equal(a.tickets[0]?.title, "First server");
   assert.equal(a.serverUrl, `${first}/awf`);
   assert.equal(b.tickets[0]?.title, "Second server");
-  assert.deepEqual(paths, ["/awf/api/board", "/api/board", "/api/board?include_archived=true"]);
+  assert.deepEqual(paths, ["/awf/api/v1/board", "/api/v1/board", "/api/v1/board?include_archived=true"]);
 });
 
 test("invalid URLs and incompatible servers give actionable errors", async t => {

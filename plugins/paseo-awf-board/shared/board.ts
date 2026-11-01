@@ -25,7 +25,7 @@ export const workflowSchema = z.object({
 });
 export const snapshotSchema = z.object({
   projects: z.array(z.object({
-    apiVersion: z.literal("awf/v1alpha1"), kind: z.literal("Project"),
+    apiVersion: z.literal("awf/v1"), kind: z.literal("Project"),
     metadata: z.object({ project: z.string() }), spec: z.object({
       agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectId: z.string() }).optional() }).optional(),
       workflows: z.record(z.string(), workflowSchema),

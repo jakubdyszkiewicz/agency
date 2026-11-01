@@ -173,10 +173,13 @@ type Command struct {
 
 // Config defines model for Config.
 type Config struct {
-	ApiVersion string   `json:"apiVersion"`
-	Kind       string   `json:"kind"`
-	Metadata   Metadata `json:"metadata"`
-	Spec       Spec     `json:"spec"`
+	// ApiVersion Project API version; must be awf/v1.
+	ApiVersion string `json:"apiVersion"`
+
+	// Kind Resource kind; must be Project.
+	Kind     string   `json:"kind"`
+	Metadata Metadata `json:"metadata"`
+	Spec     Spec     `json:"spec"`
 }
 
 // CreateTicket defines model for CreateTicket.
@@ -796,7 +799,7 @@ func NewGetBoardRequest(server string, params *GetBoardParams) (*http.Request, e
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/board")
+	operationPath := fmt.Sprintf("/api/v1/board")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -856,7 +859,7 @@ func NewApplyProjectRequestWithBody(server string, contentType string, body io.R
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/projects")
+	operationPath := fmt.Sprintf("/api/v1/projects")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -892,7 +895,7 @@ func NewGetProjectRequest(server string, project string) (*http.Request, error) 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/projects/%s", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/projects/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -930,7 +933,7 @@ func NewCreateTicketRequestWithBody(server string, contentType string, body io.R
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets")
+	operationPath := fmt.Sprintf("/api/v1/tickets")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -966,7 +969,7 @@ func NewDeleteTicketRequest(server string, id string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1000,7 +1003,7 @@ func NewGetTicketRequest(server string, id string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1045,7 +1048,7 @@ func NewAcceptTicketRequestWithBody(server string, id string, contentType string
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/accept", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/accept", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1081,7 +1084,7 @@ func NewArchiveTicketRequest(server string, id string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/archive", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/archive", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1115,7 +1118,7 @@ func NewListAttachmentsRequest(server string, id string) (*http.Request, error) 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/attachments", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/attachments", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1149,7 +1152,7 @@ func NewUploadAttachmentRequestWithBody(server string, id string, params *Upload
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/attachments", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/attachments", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1242,7 +1245,7 @@ func NewDeleteAttachmentRequest(server string, id string, attachment string) (*h
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/attachments/%s", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/attachments/%s", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1283,7 +1286,7 @@ func NewGetAttachmentRequest(server string, id string, attachment string) (*http
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/attachments/%s", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/attachments/%s", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1328,7 +1331,7 @@ func NewClaimTicketRequestWithBody(server string, id string, contentType string,
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/claim", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/claim", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1364,7 +1367,7 @@ func NewBeginDispatchRequest(server string, id string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/dispatches", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/dispatches", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1416,7 +1419,7 @@ func NewUpdateDispatchRequestWithBody(server string, id string, dispatch string,
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/dispatches/%s", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/dispatches/%s", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1463,7 +1466,7 @@ func NewTransitionTicketRequestWithBody(server string, id string, contentType st
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/tickets/%s/transitions", pathParam0)
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/transitions", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -3086,52 +3089,52 @@ func ParseTransitionTicketResponse(rsp *http.Response) (*TransitionTicketRespons
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (GET /api/board)
+	// (GET /api/v1/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
 
-	// (PUT /api/projects)
+	// (PUT /api/v1/projects)
 	ApplyProject(w http.ResponseWriter, r *http.Request)
 
-	// (GET /api/projects/{project})
+	// (GET /api/v1/projects/{project})
 	GetProject(w http.ResponseWriter, r *http.Request, project string)
 
-	// (POST /api/tickets)
+	// (POST /api/v1/tickets)
 	CreateTicket(w http.ResponseWriter, r *http.Request)
 
-	// (DELETE /api/tickets/{id})
+	// (DELETE /api/v1/tickets/{id})
 	DeleteTicket(w http.ResponseWriter, r *http.Request, id string)
 
-	// (GET /api/tickets/{id})
+	// (GET /api/v1/tickets/{id})
 	GetTicket(w http.ResponseWriter, r *http.Request, id string)
 
-	// (POST /api/tickets/{id}/accept)
+	// (POST /api/v1/tickets/{id}/accept)
 	AcceptTicket(w http.ResponseWriter, r *http.Request, id string)
 
-	// (POST /api/tickets/{id}/archive)
+	// (POST /api/v1/tickets/{id}/archive)
 	ArchiveTicket(w http.ResponseWriter, r *http.Request, id string)
 
-	// (GET /api/tickets/{id}/attachments)
+	// (GET /api/v1/tickets/{id}/attachments)
 	ListAttachments(w http.ResponseWriter, r *http.Request, id string)
 
-	// (POST /api/tickets/{id}/attachments)
+	// (POST /api/v1/tickets/{id}/attachments)
 	UploadAttachment(w http.ResponseWriter, r *http.Request, id string, params UploadAttachmentParams)
 
-	// (DELETE /api/tickets/{id}/attachments/{attachment})
+	// (DELETE /api/v1/tickets/{id}/attachments/{attachment})
 	DeleteAttachment(w http.ResponseWriter, r *http.Request, id string, attachment string)
 
-	// (GET /api/tickets/{id}/attachments/{attachment})
+	// (GET /api/v1/tickets/{id}/attachments/{attachment})
 	GetAttachment(w http.ResponseWriter, r *http.Request, id string, attachment string)
 
-	// (POST /api/tickets/{id}/claim)
+	// (POST /api/v1/tickets/{id}/claim)
 	ClaimTicket(w http.ResponseWriter, r *http.Request, id string)
 
-	// (POST /api/tickets/{id}/dispatches)
+	// (POST /api/v1/tickets/{id}/dispatches)
 	BeginDispatch(w http.ResponseWriter, r *http.Request, id string)
 
-	// (POST /api/tickets/{id}/dispatches/{dispatch})
+	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(w http.ResponseWriter, r *http.Request, id string, dispatch string)
 
-	// (POST /api/tickets/{id}/transitions)
+	// (POST /api/v1/tickets/{id}/transitions)
 	TransitionTicket(w http.ResponseWriter, r *http.Request, id string)
 }
 
@@ -3705,22 +3708,22 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc("GET "+options.BaseURL+"/api/board", wrapper.GetBoard)
-	m.HandleFunc("PUT "+options.BaseURL+"/api/projects", wrapper.ApplyProject)
-	m.HandleFunc("GET "+options.BaseURL+"/api/projects/{project}", wrapper.GetProject)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets", wrapper.CreateTicket)
-	m.HandleFunc("DELETE "+options.BaseURL+"/api/tickets/{id}", wrapper.DeleteTicket)
-	m.HandleFunc("GET "+options.BaseURL+"/api/tickets/{id}", wrapper.GetTicket)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/accept", wrapper.AcceptTicket)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/archive", wrapper.ArchiveTicket)
-	m.HandleFunc("GET "+options.BaseURL+"/api/tickets/{id}/attachments", wrapper.ListAttachments)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/attachments", wrapper.UploadAttachment)
-	m.HandleFunc("DELETE "+options.BaseURL+"/api/tickets/{id}/attachments/{attachment}", wrapper.DeleteAttachment)
-	m.HandleFunc("GET "+options.BaseURL+"/api/tickets/{id}/attachments/{attachment}", wrapper.GetAttachment)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/claim", wrapper.ClaimTicket)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/dispatches", wrapper.BeginDispatch)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
-	m.HandleFunc("POST "+options.BaseURL+"/api/tickets/{id}/transitions", wrapper.TransitionTicket)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/board", wrapper.GetBoard)
+	m.HandleFunc("PUT "+options.BaseURL+"/api/v1/projects", wrapper.ApplyProject)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{project}", wrapper.GetProject)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets", wrapper.CreateTicket)
+	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tickets/{id}", wrapper.DeleteTicket)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}", wrapper.GetTicket)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/accept", wrapper.AcceptTicket)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/archive", wrapper.ArchiveTicket)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/attachments", wrapper.ListAttachments)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/attachments", wrapper.UploadAttachment)
+	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tickets/{id}/attachments/{attachment}", wrapper.DeleteAttachment)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/attachments/{attachment}", wrapper.GetAttachment)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/claim", wrapper.ClaimTicket)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches", wrapper.BeginDispatch)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/transitions", wrapper.TransitionTicket)
 
 	return m
 }
@@ -4715,52 +4718,52 @@ func (response TransitionTicketdefaultJSONResponse) VisitTransitionTicketRespons
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (GET /api/board)
+	// (GET /api/v1/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
 
-	// (PUT /api/projects)
+	// (PUT /api/v1/projects)
 	ApplyProject(ctx context.Context, request ApplyProjectRequestObject) (ApplyProjectResponseObject, error)
 
-	// (GET /api/projects/{project})
+	// (GET /api/v1/projects/{project})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
 
-	// (POST /api/tickets)
+	// (POST /api/v1/tickets)
 	CreateTicket(ctx context.Context, request CreateTicketRequestObject) (CreateTicketResponseObject, error)
 
-	// (DELETE /api/tickets/{id})
+	// (DELETE /api/v1/tickets/{id})
 	DeleteTicket(ctx context.Context, request DeleteTicketRequestObject) (DeleteTicketResponseObject, error)
 
-	// (GET /api/tickets/{id})
+	// (GET /api/v1/tickets/{id})
 	GetTicket(ctx context.Context, request GetTicketRequestObject) (GetTicketResponseObject, error)
 
-	// (POST /api/tickets/{id}/accept)
+	// (POST /api/v1/tickets/{id}/accept)
 	AcceptTicket(ctx context.Context, request AcceptTicketRequestObject) (AcceptTicketResponseObject, error)
 
-	// (POST /api/tickets/{id}/archive)
+	// (POST /api/v1/tickets/{id}/archive)
 	ArchiveTicket(ctx context.Context, request ArchiveTicketRequestObject) (ArchiveTicketResponseObject, error)
 
-	// (GET /api/tickets/{id}/attachments)
+	// (GET /api/v1/tickets/{id}/attachments)
 	ListAttachments(ctx context.Context, request ListAttachmentsRequestObject) (ListAttachmentsResponseObject, error)
 
-	// (POST /api/tickets/{id}/attachments)
+	// (POST /api/v1/tickets/{id}/attachments)
 	UploadAttachment(ctx context.Context, request UploadAttachmentRequestObject) (UploadAttachmentResponseObject, error)
 
-	// (DELETE /api/tickets/{id}/attachments/{attachment})
+	// (DELETE /api/v1/tickets/{id}/attachments/{attachment})
 	DeleteAttachment(ctx context.Context, request DeleteAttachmentRequestObject) (DeleteAttachmentResponseObject, error)
 
-	// (GET /api/tickets/{id}/attachments/{attachment})
+	// (GET /api/v1/tickets/{id}/attachments/{attachment})
 	GetAttachment(ctx context.Context, request GetAttachmentRequestObject) (GetAttachmentResponseObject, error)
 
-	// (POST /api/tickets/{id}/claim)
+	// (POST /api/v1/tickets/{id}/claim)
 	ClaimTicket(ctx context.Context, request ClaimTicketRequestObject) (ClaimTicketResponseObject, error)
 
-	// (POST /api/tickets/{id}/dispatches)
+	// (POST /api/v1/tickets/{id}/dispatches)
 	BeginDispatch(ctx context.Context, request BeginDispatchRequestObject) (BeginDispatchResponseObject, error)
 
-	// (POST /api/tickets/{id}/dispatches/{dispatch})
+	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(ctx context.Context, request UpdateDispatchRequestObject) (UpdateDispatchResponseObject, error)
 
-	// (POST /api/tickets/{id}/transitions)
+	// (POST /api/v1/tickets/{id}/transitions)
 	TransitionTicket(ctx context.Context, request TransitionTicketRequestObject) (TransitionTicketResponseObject, error)
 }
 
@@ -5257,56 +5260,57 @@ func (sh *strictHandler) TransitionTicket(w http.ResponseWriter, r *http.Request
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"H4sIAAAAAAAC/+w9627bONavQvD7fg3kOBd3psm/TrszE6DFBG2nXaAoDFo6sjmRSA1J5TKBgX2Nfb19",
-	"kgVJ3UXJlmtnG0S/6kgUz4XnzkP2Afs8TjgDpiS+eMDSX0FMzM9Xvg+J+kj9a1D6bxIEVFHOSHQleAJC",
-	"UZD4IiSRBA8nlUcPmCSJ4DckmtNA/xmA9AVN9Mf4Al8GwBQNKQjEQ6RWgBJgAWVLtEpjwlD+MVIcEYPD",
-	"EfYw3JE4iQBfFJNPTk7PsIdjyt4CW6oVvjjxsLpP9BipBGVL7OG7yZJP9MOJvKbJhCeWgknCKVMg8IUS",
-	"KazXHhbwV0oFBPjiSw39r8WcfPEn+AqvvYwzhPmwI1/07/8XEOIL/H/TcgGmGfenv2lG/EoUaGj+irAl",
-	"GEZmmCw4j4Aw3IU3Lj9yor8ENnhF9TfZctZ5rDGMCI0hmBMza8hFrH/hgCiYKBoD9trfrLjsnE+kzHzm",
-	"enfLxbVMiA/ujxscyWcq4XklKTXEOxn1vkRmAL8SIoFvWuYrM2idQ95EjHnrxDNJovv3INNo6LL2yJYZ",
-	"aiBsRCwfuEHshL+iN7B/PFVhovqYnRmymggRi9KmTz/nH9RJaK2PhVBywQXKyRmliL+Kh2ulz+OYqraJ",
-	"fW2eIyIl9ylREKBbqlbG1pICFrpdAUNpEnESQNCwsSeLU/8scCmuL0DPmCl763VII2CkQ3mtyhYGgjL1",
-	"46yEoS3yEoQeGHepv6R/w5ZzSEWW0OaNlQNk3n4DhwTcULh1MciKwXxLWhsyZMxSOUOFnxlTMhbU1qFf",
-	"pt5SaZaKKojlJlGviGJhlzARgtzrv3/mRARDLaE1DnJrFF5zFlLDSZZGEVlodmsv3UbH8mn7mUsT0D+z",
-	"27xJXEJ0cfz1CvzrHRSYsGAzS+ywtYevKXM7zQ6la9CSiZKZpZOInUx0I+Zr242S1Na7IBVEg5nbNdxC",
-	"uUEILpxzwR1Vc58H25qJoQw1hkWlsuNVAEL0vJorkTJfK67bl0kV8FR1TcBTtWkC7XEoW84DKsBXXNwP",
-	"k4mCunLBXHMWiBYk1xfRKVo62NotnagEn/sI9z0cUJkQ5a+cCcqb7CWiZaaSSghMQpI7DOMqTPxoPQcp",
-	"sph87rq/yJ9mWcuuiK8IC3gYtpF+FUX81iKVCqGdl+GaRpgumfFmiqMFID0DBIiHoaGHcbUCYQfXMK4Z",
-	"xlzABiBaxvf7WbJKUgAsjY1hNvHz193n7E8mdswee3MOp2KUlnGAUoiUOc2Ehp2ZkLqEvCN3NE5jlOk1",
-	"yvXVQ3CXCJBawolEBP3Ki3d1GT45jl0BT2Ye3mxvcTTubk4Y1z/U8dBPIKQh0sGPTvsegyIBUWST832X",
-	"j9M2OAF/0/gPekw7NS+QLCxtgUA2r5MjJsrbyWrWVv9hZx3pzAK3n0JRFcH+LIGWtzDit3vTWIufi/25",
-	"KxjI+o4QqMLK7QLgYZltdyqBS9guKv+RB1MDSOwKwBpI2GEuoGWNa6C6m+LbwGoTUQripLuApaPeeWfA",
-	"V095t4PYAalISodElcMySg8r7kh7iVgWaW9Wd1WCMGn4jsgtoUpHL3kY34heOHNSeUuuIU021k/sqI25",
-	"rmWOwb+2JrX1q0ao/Snwu4qBH56wbl/2csG+yut/AwDrcMHtqbJsxvki6jM1l47w1qCGsgGtGNeUPCKS",
-	"Mn9lxIE5QsN8dmcsa4Hf0ADceZBaUabDha35e+mOmq7KZRqDBcuSDxnAoalVpcTdWxuqjq34YdkNc3Nd",
-	"1TjydYuYBkdKUE66c6M6TMvjxK1uCkRMGYk6dlxa4HfPabfiuPFftno8zAXt4rZ6g0ad1mmvPV8SBduX",
-	"3Wq7WZtqels7OQZ3am48RjvatRIhkQDirzQ0FAoe17Jj82XNqn0pa7rG3X31SvLaxaENZCR6Lp7KebfD",
-	"7/YzXkU663T9mtKAMB9QyIV14Ub2/vOvf8uCslxXHCTiS/2vLQasAGkNA6kgQHbH4sglEd0E9OlJJehv",
-	"fZcmwWC5vAFBQ+qTXDD75O1TZWy+VdOXNXTEJRr9ukLUVKpGh8sqfSyiq4GmQcuqm+Hc+XhX3rQIN4AN",
-	"mH56djJ4PUFpn8QWOnmAff4OQv8w67pj6teRF22f3ZZ5QEdVkqfK5zEgEioQKBGQEFusuajEbVygkNAo",
-	"27XK6mXFa+xh+1bTX/K6+n4vDM5ocTH5U0NoB20Gg389YD/J7MtsYbPhDvw0x6fO/M8rEICqioZEymRd",
-	"VLUYg5gURcW2HWsmxwVALydqE6v2map/u1V1JvuNaTdRtNtm06DoaReBKR3HJrEpN+Ed0VRIGR1ul/v2",
-	"t/SMcjXQfXa6lO4yhRjqovdewHAWmrWfmAd0CVK5bKR+npc3CrdSLoPNcW3wRGVNoeu6DGeLY382Oz1/",
-	"Gfon/snsnISLcOa/PD//MVycn85OfyIwO4HZj7PzxfnZzCez8xfn5yeLn16+OF28fPGiq05uDcO2IUil",
-	"DaBwzZX6R5MfNYErxL62mi5t/FwUcYZooK3IfPt+bafYuH2JV0J20lKJ8oYUbDXTSPTB3TLyIe8VoUtm",
-	"twEZ3Eb3KIsGsyC84Q0WxL+O+LIzpN45a7ZIuhJRs869NID21XmVR4sPWsCSNh0ZZfNE8KUAKZ0NLkUg",
-	"OKD1ogyGh7Zf1NamRmTByS5JcDRt7ct1DhTbNoZ6IGWhtXQ2V8KvPv+CXl1dWhdqi1T45Oj46FhD5Akw",
-	"klB8gc+Ojo/OsIcTolYGhSlJ6HSRN+csbWyu6TCW7TLQmSMo272jPxMkBgVC4osvre5c5kdpACivOOTC",
-	"jSgzRtVAQZKRRK64a8eY6ln+SsF0CdiSOqZ20rwJzhRxjWA4SyxfNQdlwpm0i3B6fGx7ZZjKW+SSJMrM",
-	"9vRPab1rOWGfHFoeGOY39CP1fS3vaw/P9gjPxmsOeJfshkQ0yHNwDffF48BVIBiJkARxAwJZCbexCskU",
-	"5LAYFC/WnhXcaodYkjpk1/S3XhVNphnLfubB/d6wzWdf1/U37z04lDhWO3e/T6GcHZ8fHu7v+XIjn7Mw",
-	"or6SZT9mpWJnS4jPXU+mD9mvdZ+1L/WlYe+Ngdauo7TPSU23StF3mOnCzR3SSte08TtUidnh4b4HyVPh",
-	"A2JcoZCntvvzuYp+pdM3yXZJ6wJf65M5jIuogdjKT5zsDXYV6qgPoz5k+jB9oMHa5noR2E6aulq8Mc8L",
-	"tdjsCUyx4VucwMyReo4i+oxE1OuMSB5TDI9H0zvK9cFN79Q2I3aHJbUz1IcS/P2HOjW0HzslLg9XjzrX",
-	"0LkxGf9OzUB5jrjDDtgBT9MDNk89j0o5KuVTUMriKLPsrJO9pVK9qox7appZP+Q9quazz73c7ucPc4VB",
-	"5Wz/AeTca6b9v2Q3F9SPzRZGK79WAS3uFchm01/ChTpSdxpT14Zi5VaEb8Dwc63vcMNlEB1tiS7s8nMs",
-	"A1DZ6saOrjs6XDhkXUk7Jw8/TH+oS2bR5LGgjBhIzfnaSkluq7dpmIUu6KICcUGXVGvOawt38vE+gSN8",
-	"yEJq9X6L0Vo2ApmTs8ODLhcAwZ0PEEgk6d+AIqrFdYxdWrHL9KH8Y4ta78GNvGMSUoU5Fo/HAOYAxeMn",
-	"LdfHB3CuuWJ4eAUkMKx4wLkjfUNlwsvDJ50mOI+jPATM50F2AwRDv338eIUyhM2FJtlkR/1RTQH/A/ip",
-	"oOp+csUj6t+3cXgP+iudxRZN8LYpUYdV5uBpiWSGxybY/5xUw4jJ70nRodg4/yrgRotlPq851YAko2FI",
-	"2bIfyno0Q8/WJ5vLfno6ECrXGz2dSn8V60cu9I8ba2M98Snpf36DF/S0If0MS8qKk4OPUk3cX25c4D2q",
-	"5KiST0wlpw/573W3djYO9j5aHhGUEP/nDr/Bg618/piWj/bgSdiDxsk0txVo3WPwdKL1FupjyD7aA7c9",
-	"mJ2e7g2l9gUEDvSqg7K7JxAXKBNO2fjPPZ6lyVqv/xsAAP//qZYRZW9lAAA=",
+	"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",
+	"UGacsvF/M/kiUWuz+V8AAAD//0/r261gZgAA",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

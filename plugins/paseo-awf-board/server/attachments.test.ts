@@ -21,5 +21,5 @@ test("transfers attachment bytes and scopes operations to ticket", async t => {
  assert.equal((await upload({ ...input, filename: "report.md", mime: "text/markdown", data: "YWJj" })).id, 3);
  assert.equal((await read({ ...input, attachmentId: 3 })).data, "YWJj");
  assert.deepEqual(await remove({ ...input, attachmentId: 3 }), { deleted: true });
- assert.deepEqual(requests, ["GET /api/tickets/7/attachments", "POST /api/tickets/7/attachments?filename=report.md", "GET /api/tickets/7/attachments/3", "DELETE /api/tickets/7/attachments/3"]);
+ assert.deepEqual(requests, ["GET /api/v1/tickets/7/attachments", "POST /api/v1/tickets/7/attachments?filename=report.md", "GET /api/v1/tickets/7/attachments/3", "DELETE /api/v1/tickets/7/attachments/3"]);
 });

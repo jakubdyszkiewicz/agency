@@ -30,7 +30,7 @@ test("creates a ticket on the selected server with project, workflow and descrip
   const input = createTicket.input.parse({ serverUrl, project: "project", workflow: "feature", title: " Test board creation ", description: "Two lines\nwith **Markdown**." });
   const ticket = await createBoardTicket(input);
   assert.equal(ticket.stage, "backlog");
-  assert.deepEqual(requests, [{ path: "/awf/api/tickets", method: "POST", body: { project: "project", workflow: "feature", title: "Test board creation", description: input.description } }]);
+  assert.deepEqual(requests, [{ path: "/awf/api/v1/tickets", method: "POST", body: { project: "project", workflow: "feature", title: "Test board creation", description: input.description } }]);
   status = 400;
   await assert.rejects(createBoardTicket(input), /HTTP 400: workflow no longer exists/);
   assert.throws(() => createTicket.input.parse({ ...input, title: "  " }));
@@ -83,7 +83,7 @@ test("acceptance sends the exact displayed approval ID to the selected server an
   const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
   const result = await acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" });
   assert.equal(result.approval.wakeup?.status, "pending");
-  assert.deepEqual(requests, [{ path: "/awf/api/tickets/9/accept", body: { approval_id: "gate-9" } }]);
+  assert.deepEqual(requests, [{ path: "/awf/api/v1/tickets/9/accept", body: { approval_id: "gate-9" } }]);
   status = 409;
   await assert.rejects(acceptBoardStage({ serverUrl, ticketId: 9, approvalId: "gate-9" }), /HTTP 409: this approval no longer matches/);
 });
@@ -102,5 +102,5 @@ test("archiving uses the selected AWF server and accepts a missing Paseo workspa
   const result = await archiveBoardTicket({ serverUrl, ticketId: 9 });
   assert.equal(result.ticket.archived_at, "now");
   assert.equal(result.workspace_archive.status, "not_active");
-  assert.deepEqual(paths, ["/awf/api/tickets/9/archive"]);
+  assert.deepEqual(paths, ["/awf/api/v1/tickets/9/archive"]);
 });

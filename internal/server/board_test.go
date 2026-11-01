@@ -25,7 +25,7 @@ func TestBoardSnapshot(t *testing.T) {
 	read := func() tickets.Board {
 		t.Helper()
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", "/api/board", nil))
+		handler.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/board", nil))
 		if response.Code != 200 {
 			t.Fatalf("board: %d %s", response.Code, response.Body)
 		}

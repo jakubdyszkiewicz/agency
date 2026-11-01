@@ -23,7 +23,7 @@ type HumanGate struct {
 	TicketID                                int64      `json:"ticket_id" yaml:"ticket_id"`
 	Stage                                   string     `json:"stage" yaml:"stage"`
 	To                                      string     `json:"to" yaml:"to"`
-	CheckName                               string     `json:"check_name" yaml:"check_name"`
+	Name                                    string     `json:"name" yaml:"name"`
 	AttemptID                               string     `json:"attempt_id" yaml:"attempt_id"`
 	Status                                  string     `json:"status" yaml:"status"`
 	CreatedAt                               time.Time  `json:"created_at" yaml:"created_at"`
@@ -50,7 +50,7 @@ func scanGate(row interface{ Scan(...any) error }) (HumanGate, error) {
 	var created string
 	var accepted sql.NullString
 	var wakeup Wakeup
-	err := row.Scan(&g.ID, &g.TicketID, &g.Stage, &g.To, &g.CheckName, &g.AttemptID, &created, &accepted, &g.stageVersion, &g.workflowDigest, &g.agentJSON, &wakeup.Status, &wakeup.Attempts, &wakeup.Error)
+	err := row.Scan(&g.ID, &g.TicketID, &g.Stage, &g.To, &g.Name, &g.AttemptID, &created, &accepted, &g.stageVersion, &g.workflowDigest, &g.agentJSON, &wakeup.Status, &wakeup.Attempts, &wakeup.Error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, ErrNotFound
 	}

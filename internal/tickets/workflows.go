@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"awf/internal/workflow"
@@ -55,6 +56,13 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 	if running > 0 {
 		return result, fmt.Errorf("%w: transition verification is running for this project", ErrConflict)
 	}
+	var delivering int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs h JOIN tickets t ON t.id=h.ticket_id WHERE t.project=? AND h.status='delivering'`, result.Project).Scan(&delivering); err != nil {
+		return result, err
+	}
+	if delivering > 0 {
+		return result, fmt.Errorf("%w: agent handoff is being delivered for this project", ErrConflict)
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT workflow, stage FROM tickets WHERE project = ?`, result.Project)
 	if err != nil {
 		return result, err
@@ -65,7 +73,7 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 			rows.Close()
 			return result, err
 		}
-		if _, ok := config.Spec.Workflows[name].Stages[stage]; !ok {
+		if _, ok := config.Spec.Workflows[name].Stage(stage); !ok {
 			rows.Close()
 			return result, fmt.Errorf("%w: cannot remove workflow %q or stage %q while tickets occupy it", ErrConflict, name, stage)
 		}
@@ -108,9 +116,9 @@ func readTicket(ctx context.Context, db querier, id int64) (Ticket, error) {
 func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var created, updated string
-	var runtime, hostID, workspaceID, agentID, claimedAt sql.NullString
+	var agentName, runtime, hostID, workspaceID, agentID, claimedAt sql.NullString
 	var archived sql.NullString
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &archived, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &archived, &agentName, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -137,7 +145,7 @@ func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 		if err != nil {
 			return t, err
 		}
-		t.Agent = &Agent{Runtime: runtime.String, HostID: hostID.String, WorkspaceID: workspaceID.String, AgentID: agentID.String, ClaimedAt: claimed}
+		t.Agent = &Agent{Name: agentName.String, Runtime: runtime.String, HostID: hostID.String, WorkspaceID: workspaceID.String, AgentID: agentID.String, ClaimedAt: claimed}
 	}
 	return t, err
 }
@@ -157,11 +165,14 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 		if err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&t, config.Spec.Workflows[t.Workflow])
+		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
 		t.HumanGates, err = currentGates(ctx, tx, t, config)
 		if err != nil {
 			return Ticket{}, err
 		}
+	}
+	if err := loadExecution(ctx, tx, &t); err != nil {
+		return Ticket{}, err
 	}
 	t.Verification, err = latestVerification(ctx, tx, id)
 	if err != nil {
@@ -171,6 +182,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 }
 
 func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket, error) {
+	return s.TransitionAs(ctx, id, target, "")
+}
+func (s *Store) TransitionAs(ctx context.Context, id int64, target, actor string) (Ticket, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -193,24 +207,52 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	if err != nil {
 		return Ticket{}, err
 	}
-	_, ok := config.Spec.Workflows[t.Workflow].Stages[target]
+	_, ok := config.Spec.Workflows[t.Workflow].Stage(target)
 	if !ok {
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
+	}
+	if actor != "" && (t.Agent == nil || t.Agent.AgentID != actor) {
+		return Ticket{}, fmt.Errorf("%w: this session no longer owns the ticket; end your turn", ErrAgentConflict)
+	}
+	if actor != "" && target != t.Stage && t.Agent.Name != "" && assignedAgentName(t, config) != "" && t.Agent.Name != assignedAgentName(t, config) {
+		return Ticket{}, fmt.Errorf("%w: this stage is assigned to another named agent; end your turn", ErrAgentConflict)
 	}
 	t.PreviousStage = t.Stage
 	// A no-op never reruns checks or writes transition history.
 	if t.Stage == target {
-		addGuidance(&t, config.Spec.Workflows[t.Workflow])
+		if err := retryHandoff(ctx, tx, id); err != nil {
+			return Ticket{}, err
+		}
+		if err := pendingHandoff(ctx, tx, id); err == nil {
+			if err := queueHandoff(ctx, tx, &t, config); err != nil {
+				return Ticket{}, err
+			}
+		} else if !errors.Is(err, ErrAgentConflict) {
+			return Ticket{}, err
+		}
+		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+		if err := loadExecution(ctx, tx, &t); err != nil {
+			return Ticket{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return Ticket{}, err
+		}
 		return t, nil
+	}
+	if err := pendingHandoff(ctx, tx, id); err != nil {
+		return Ticket{}, err
 	}
 	w := config.Spec.Workflows[t.Workflow]
 	var selected *workflow.Verification
 	guarded, declared := false, false
 	for _, edge := range w.Transitions {
-		guarded = guarded || edge.Verification != nil
+		guarded = guarded || edge.Required()
 		if edge.From == t.Stage && edge.To == target {
 			declared = true
-			selected = edge.Verification
+			if edge.Required() {
+				v := edge.Verification
+				selected = &v
+			}
 		}
 	}
 	if guarded && !declared {
@@ -229,15 +271,36 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 		return Ticket{}, err
 	}
 	t.Stage, t.UpdatedAt = target, now
-	addGuidance(&t, config.Spec.Workflows[t.Workflow])
+	if err := queueHandoff(ctx, tx, &t, config); err != nil {
+		return Ticket{}, err
+	}
+	addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+	if err := loadExecution(ctx, tx, &t); err != nil {
+		return Ticket{}, err
+	}
 	return t, tx.Commit()
 }
 
 // Workflows with checks only offer declared outgoing routes.
-func addGuidance(t *Ticket, w workflow.Workflow) {
-	stage := w.Stages[t.Stage]
+func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinition) {
+	stage := w.StageDefinition(t.Stage)
+	t.NextAction = ""
 	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
+	for _, a := range agents {
+		if a.Name == stage.Agent && a.Prompt != "" {
+			t.Prompt = strings.TrimSpace(a.Prompt)
+			if stage.Prompt != "" {
+				t.Prompt += "\n\n" + strings.TrimSpace(stage.Prompt)
+			}
+			break
+		}
+	}
 	t.NextStages = nil
+	if t.Agent != nil && t.Agent.Name != "" && stage.Agent != "" && t.Agent.Name != stage.Agent && !stage.Terminal {
+		t.NextAction = "yield"
+		t.Prompt = ""
+		return
+	}
 	if t.ArchivedAt != nil {
 		return
 	}
@@ -256,7 +319,7 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 	seen := map[string]bool{}
 	guarded := false
 	for _, edge := range w.Transitions {
-		guarded = guarded || edge.Verification != nil
+		guarded = guarded || edge.Required()
 		if edge.From == t.Stage && edge.To != t.Stage && !seen[edge.To] {
 			t.NextStages = append(t.NextStages, edge.To)
 			seen[edge.To] = true
@@ -264,7 +327,8 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 	}
 	if len(t.NextStages) == 0 && !guarded {
 		// Without a declared next step, offer choices rather than inventing an order.
-		for name := range w.Stages {
+		for _, def := range w.Stages {
+			name := def.Name
 			if name != t.Stage {
 				t.NextStages = append(t.NextStages, name)
 			}
@@ -275,9 +339,5 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 
 // decodeStoredProject reads a stored project definition.
 func decodeStoredProject(raw string) (workflow.Config, error) {
-	var config workflow.Config
-	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return config, err
-	}
-	return config.Normalized(), nil
+	return workflow.DecodeStored([]byte(raw))
 }

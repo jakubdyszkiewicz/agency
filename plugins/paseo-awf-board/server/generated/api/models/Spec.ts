@@ -2,10 +2,12 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { AgentDefinition } from './AgentDefinition.ts';
 import type { AgentRuntime } from './AgentRuntime.ts';
 import type { Workflow } from './Workflow.ts';
 export type Spec = {
     agentRuntime?: AgentRuntime;
+    agents?: Array<AgentDefinition>;
     workflows: Record<string, Workflow>;
 };
 

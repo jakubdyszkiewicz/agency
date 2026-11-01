@@ -23,9 +23,8 @@ func humanFixture(t *testing.T) verificationFixture {
 	f := newVerificationFixture(t, "printf 'tests passed\\n'", "5s")
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
-		if w.Transitions[i].Verification != nil {
-			checks := w.Transitions[i].Verification.Checks
-			w.Transitions[i].Verification.Checks = []workflow.Check{checks[0], {Name: "human-acceptance", Kind: "human-approval"}, checks[1]}
+		if w.Transitions[i].Verification.Required() {
+			w.Transitions[i].Gates = []workflow.Gate{{Name: "human-acceptance"}}
 		}
 	}
 	w.Transitions = append(w.Transitions, workflow.Transition{From: "done", To: "implement"}, workflow.Transition{From: "implement", To: "design"})
@@ -52,8 +51,8 @@ func awaitHumanGate(t *testing.T, f verificationFixture) tickets.HumanGate {
 	if err != nil || ticket.Stage != "implement" || len(ticket.HumanGates) != 1 || ticket.HumanGates[0].Status != "pending" {
 		t.Fatalf("pending state: %+v %v", ticket, err)
 	}
-	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); !os.IsNotExist(err) {
-		t.Fatal("command after human gate ran before acceptance")
+	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); err != nil {
+		t.Fatal("all checks must run before human gates")
 	}
 	return ticket.HumanGates[0]
 }
@@ -145,7 +144,7 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 		t.Fatalf("lost delivery receipt: %+v", accepted.HumanGates)
 	}
 	passed, err := reopened.Transition(ctx, f.id, "done")
-	if err != nil || passed.Stage != "done" || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 3 {
+	if err != nil || passed.Stage != "done" || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 2 || len(passed.Verification.Gates) != 1 {
 		t.Fatalf("retry after acceptance: %+v %v", passed, err)
 	}
 	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); err != nil {
@@ -181,7 +180,7 @@ func TestStaleHumanAcceptanceAndWrongTicketAreRejected(t *testing.T) {
 			switch change {
 			case "workflow":
 				w := f.config.Spec.Workflows["feature"]
-				w.Stages["design"] = workflow.Stage{Prompt: "Changed"}
+				w.Stages[1].Prompt = "Changed"
 				f.config.Spec.Workflows["feature"] = w
 				if _, err := f.store.Apply(ctx, f.config); err != nil {
 					t.Fatal(err)
@@ -238,8 +237,8 @@ func TestHumanOnlyGateWithoutWorkerDoesNotNeedWorkspace(t *testing.T) {
 	ctx := context.Background()
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
-		if w.Transitions[i].Verification != nil {
-			w.Transitions[i].Verification = &workflow.Verification{Checks: []workflow.Check{{Name: "owner", Kind: "human-approval"}, {Name: "reviewer", Kind: "human-approval"}}}
+		if w.Transitions[i].Verification.Required() {
+			w.Transitions[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "owner"}, {Name: "reviewer"}}}
 		}
 	}
 	f.config.Spec.Workflows["feature"] = w

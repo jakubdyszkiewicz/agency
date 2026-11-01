@@ -34,10 +34,10 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 		}
 		return out.String()
 	}
-	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.HasPrefix(text, "---\n") || !strings.Contains(text, "Project example-project applied.") {
+	if text := run("apply", "-f", "../workflow/testdata/guidance.yaml"); !strings.HasPrefix(text, "---\n") || !strings.Contains(text, "Project example-project applied.") {
 		t.Fatal(text)
 	}
-	if text := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.Contains(text, "changed: false") || !strings.Contains(text, "Project example-project unchanged.") {
+	if text := run("apply", "-f", "../workflow/testdata/guidance.yaml"); !strings.Contains(text, "changed: false") || !strings.Contains(text, "Project example-project unchanged.") {
 		t.Fatal(text)
 	}
 	projectOutput := run("project", "show", "example-project")
@@ -97,7 +97,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 		}
 	}
 	transitioned := run("ticket", "transition", "1", "--to", "implement")
-	for _, want := range []string{"Ticket 1 successfully transitioned from backlog to implement.", "Implement the design and tests.\nRun the tests", "awf ticket transition --to done --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"Ticket 1 successfully transitioned from backlog to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition --to done --server '" + srv.URL + "' 1"} {
 		if !strings.Contains(transitioned, want) {
 			t.Fatalf("transition missing %q:\n%s", want, transitioned)
 		}
@@ -106,7 +106,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "--to done") {
 		t.Fatal(shown)
 	}
-	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the design and tests.") || !strings.Contains(resumed, "--to done") {
+	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the approved design and add tests.") || !strings.Contains(resumed, "--to done") {
 		t.Fatal(resumed)
 	}
 	if repeated := run("ticket", "transition", "--to", "implement", "1"); !strings.Contains(repeated, "already in stage implement") || strings.Contains(repeated, "successfully transitioned") {

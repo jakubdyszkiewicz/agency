@@ -71,7 +71,7 @@ test("dispatch reports missing executables, server conflicts, and uncertain outc
 test("acceptance sends the exact displayed approval ID to the selected server and preserves stale-gate errors", async t => {
   let status = 200;
   const requests: { path: string; body: unknown }[] = [];
-  const approval = { id: "gate-9", ticket_id: 9, stage: "design", to: "implement", check_name: "human-acceptance", attempt_id: "attempt", status: "accepted", created_at: "now", accepted_at: "now", wakeup: { status: "pending", attempts: 0 } };
+  const approval = { id: "gate-9", ticket_id: 9, stage: "design", to: "implement", name: "human-acceptance", attempt_id: "attempt", status: "accepted", created_at: "now", accepted_at: "now", wakeup: { status: "pending", attempts: 0 } };
   const server = createServer(async (req, res) => {
     let body = ""; for await (const chunk of req) body += chunk;
     requests.push({ path: req.url!, body: JSON.parse(body) });

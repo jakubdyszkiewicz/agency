@@ -331,3 +331,78 @@ test("isolation guard rejects normal daemons and AWF servers", async () => {
     );
   }
 });
+
+test("automatically creates a second agent and resumes both named sessions", async ({page,harness}) => {
+  const config=(await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project="handoff-e2e";
+  config.spec.agents=[
+    {name:"developer",provider:{kind:"mock",mock:{model:"e2e-fast-stream",mode:"load-test"}},prompt:"Developer standing instructions."},
+    {name:"tester",provider:{kind:"mock",mock:{model:"e2e-fast-stream",mode:"load-test"}},prompt:"Independent tester standing instructions."},
+  ];
+  config.spec.workflows={
+    feature:{
+      initialStage:"backlog",startStage:"design",
+      stages:[
+        {name:"design",agent:"developer",prompt:"Design the handoff test."},
+        {name:"implement",agent:"developer",prompt:"Implement the handoff test."},
+        {name:"testing",agent:"tester",prompt:"DESTINATION-TESTER-PROMPT: inspect the submitted implementation."},
+        {name:"done",terminal:true},
+      ],
+      transitions:[
+        {from:"design",to:"implement"},
+        {from:"implement",to:"testing",execution:"worker-workspace",checks:[{name:"artifact",kind:"command",command:{run:"test -f ready.txt",timeout:"5s"}}]},
+        {from:"testing",to:"implement"},
+        {from:"testing",to:"done",gates:[{name:"acceptance"}]},
+      ],
+    },
+  };
+  const configFile=path.join(harness.root,"handoff-workflow.json");
+  await writeFile(configFile,JSON.stringify(config));
+  await harness.command("apply","-f",configFile);
+  const ticket=JSON.parse((await harness.command("ticket","create","--project","handoff-e2e","--workflow","feature","--title","Two named agents","-o","json")).stdout);
+  await harness.command("ticket","dispatch",String(ticket.id),"-o","json");
+  const initial=(await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
+  const developer=initial.agent.agent_id;
+  const transition=async(to:string)=>JSON.parse((await harness.command("ticket","transition",String(ticket.id),"--to",to,"-o","json")).stdout);
+  expect((await transition("design")).next_action).toBeUndefined();
+  expect((await transition("implement")).agent.agent_id).toBe(developer);
+  let failure="";
+  try {await transition("testing");}catch(e:any){failure=e.stdout+e.stderr;}
+  expect(failure).toContain("artifact");
+  const before=(await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
+  expect(before.handoff).toBeUndefined();
+  const source=await harness.paseo("inspect",developer);
+  await writeFile(path.join(source.Cwd,"ready.txt"),"ready\n");
+  const yielded=await transition("testing");
+  expect(yielded.next_action).toBe("yield");
+  expect(yielded.prompt).toBeUndefined();
+  expect(yielded.next_stages).toBeUndefined();
+  const assigned=await poll(()=>harness.api(`/api/v1/tickets/${ticket.id}`),r=>r.body.handoff?.status==="sent",60_000);
+  const tester=assigned.body.agent.agent_id;
+  expect(tester).not.toBe(developer);
+  expect(assigned.body.agent.name).toBe("tester");
+  expect(assigned.body.agent.workspace_id).toBe(initial.agent.workspace_id);
+  expect(assigned.body.agents).toHaveLength(2);
+  expect(assigned.body.prompt).toContain("DESTINATION-TESTER-PROMPT");
+  const inspected=await harness.paseo("inspect",tester);
+  expect(inspected.ParentAgentId).toBeNull();
+  expect(inspected.Cwd).toBe(source.Cwd);
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board",{exact:true}).first().click();
+  await page.getByText("Two named agents",{exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:`#${ticket.id} Two named agents`,exact:true});
+  await expect(dialog.getByText("Ticket agents",{exact:true})).toBeVisible();
+  await expect(dialog.getByRole("button",{name:`Open developer agent for ticket ${ticket.id}`})).toBeVisible();
+  await expect(dialog.getByRole("button",{name:`Open tester agent for ticket ${ticket.id}`})).toBeVisible();
+  await dialog.getByRole("button",{name:`Open tester agent for ticket ${ticket.id}`}).click();
+  await expect(page.getByText("DESTINATION-TESTER-PROMPT",{exact:false}).first()).toBeVisible();
+
+  expect((await transition("implement")).next_action).toBe("yield");
+  const back=await poll(()=>harness.api(`/api/v1/tickets/${ticket.id}`),r=>r.body.handoff?.status==="sent" && r.body.agent.agent_id===developer,60_000);
+  expect(back.body.agent.name).toBe("developer");
+  expect((await transition("testing")).next_action).toBe("yield");
+  await poll(()=>harness.api(`/api/v1/tickets/${ticket.id}`),r=>r.body.handoff?.status==="sent" && r.body.agent.agent_id===tester,60_000);
+  const sessions=await harness.paseo("ls","--global","--label",`awf-ticket=${ticket.id}`);
+  expect(sessions).toHaveLength(2);
+});

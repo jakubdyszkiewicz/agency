@@ -177,12 +177,26 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     } finally { await board.refetch(); acceptGuard.current = false; }
   }
 
+  function handoffControl(ticket: Ticket) {
+    if (!ticket.handoff || ticket.handoff.status === "sent") return null;
+    const h=ticket.handoff;
+    return <View style={{gap:4}}>
+      <Text style={{color:h.status==="failed"?c.statusDanger:c.foregroundMuted,fontSize:12}}>
+        Handoff {h.from_agent} → {h.to_agent}: {h.status}
+      </Text>
+      {h.error && <Text style={{color:c.foregroundMuted,fontSize:12}}>{h.error}</Text>}
+      {h.status==="failed" && <Text selectable style={{color:c.foregroundMuted,fontSize:12}}>
+        Handoff {h.id} · {h.attempts} attempts{"\n"}Retry: awf ticket transition --to {ticket.stage} {ticket.id}
+      </Text>}
+    </View>;
+  }
+
   function humanControl(ticket: Ticket) {
     if (!ticket.human_gates?.length && acceptError?.id !== ticket.id) return null;
     return <View style={{ gap: 8 }}>
       {ticket.human_gates?.map(gate => <View key={gate.id} style={[s.notice, { borderColor: gate.status === "pending" ? c.accent : c.statusSuccess, backgroundColor: c.surface1 }]}>
         <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{gate.status === "pending" ? "Waiting for your acceptance" : "Stage accepted"}</Text>
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{gate.stage} → {gate.to} · {gate.check_name}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{gate.stage} → {gate.to} · {gate.name}</Text>
         {gate.status === "accepted" && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Wake-up: {gate.wakeup?.status?.replaceAll("_", " ") ?? "not queued"}</Text>}
         {!!gate.wakeup?.error && <Text style={{ color: c.statusDanger, fontSize: 12 }}>{gate.wakeup.error}</Text>}
         {(gate.status === "pending" || gate.wakeup?.status === "failed") && <Pressable accessibilityRole="button"
@@ -200,7 +214,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   function agentControl(ticket: Ticket) {
     const link = agentLinkState(ticket.agent, hosts, !!navigation?.openAgent);
     return <View style={{ gap: 6 }}>
-      {ticket.agent && <Text selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>Paseo · {ticket.agent.agent_id.slice(0, 8)}</Text>}
+      {ticket.agent && <Text selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>{ticket.agent.name ?? "Paseo"} · {ticket.agent.agent_id.slice(0, 8)}</Text>}
       {ticket.agent ? <Pressable accessibilityRole="button" accessibilityLabel={`Open agent thread for ticket ${ticket.id}`} accessibilityState={{ disabled: !link.canOpen || openingId !== null }}
         disabled={!link.canOpen || openingId !== null} onPress={event => { event.stopPropagation(); void openAgent(ticket); }}
         style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: link.canOpen ? 1 : 0.6 }]}>
@@ -296,6 +310,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
                     {!!ticket.description && <Text numberOfLines={3} style={{ color: c.foregroundMuted, lineHeight: 19, fontSize: 13 }}>{ticket.description}</Text>}
                     <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Updated {new Date(ticket.updated_at).toLocaleString()}</Text>
                     {agentControl(ticket)}
+                    {handoffControl(ticket)}
                     {humanControl(ticket)}
                     {archiveControl(ticket)}
                   </Pressable>)}
@@ -350,7 +365,16 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         {selected && <View style={{ gap: 18 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
           {agentControl(selected)}
+          {handoffControl(selected)}
           {humanControl(selected)}
+          {(selected.agents?.length ?? 0)>1 && <View style={{gap:8}}>
+            <Text style={{color:c.foreground,fontWeight:"600"}}>Ticket agents</Text>
+            {selected.agents?.map(agent => <Pressable key={agent.agent_id}
+              accessibilityRole="button" accessibilityLabel={`Open ${agent.name} agent for ticket ${selected.id}`}
+              onPress={()=>void openAgent({...selected,agent})}>
+              <Text style={{color:c.foreground}}>{agent.name} · {agent.agent_id===selected.agent?.agent_id?"current":"previous"} · Open thread</Text>
+            </Pressable>)}
+          </View>}
           {archiveControl(selected)}
           <Attachments key={`${serverUrl}:${selected.id}`} serverUrl={serverUrl} ticketId={selected.id} theme={theme} onPreview={setPreviewAttachment} />
           <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>

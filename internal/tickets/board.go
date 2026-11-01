@@ -62,7 +62,7 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 			return board, err
 		}
 		if ticket.Project != "" {
-			addGuidance(&ticket, byProject[ticket.Project].Spec.Workflows[ticket.Workflow])
+			addGuidance(&ticket, byProject[ticket.Project].Spec.Workflows[ticket.Workflow], byProject[ticket.Project].Spec.Agents...)
 		}
 		board.Tickets = append(board.Tickets, ticket)
 	}
@@ -75,6 +75,9 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 		t := &board.Tickets[i]
 		if t.Project == "" {
 			continue
+		}
+		if err := loadExecution(ctx, tx, t); err != nil {
+			return board, err
 		}
 		t.HumanGates, err = currentGates(ctx, tx, *t, byProject[t.Project])
 		if err != nil {

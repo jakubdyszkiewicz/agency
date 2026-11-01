@@ -3,7 +3,6 @@
 /* tslint:disable */
 /* eslint-disable */
 export type CheckResult = {
-    approval_id?: string;
     command: string;
     duration_ms: number;
     error?: string;

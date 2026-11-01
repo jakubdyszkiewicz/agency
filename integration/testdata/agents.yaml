@@ -1,0 +1,39 @@
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: integration
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectKey: remote:github.com/example/project
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: Follow project conventions.
+    - name: reviewer
+      provider:
+        kind: claude
+        claude:
+          model: opus
+          thinking: high
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        - name: design
+          agent: developer
+          prompt: Design the change.
+        - name: done
+          terminal: true
+      transitions:
+        - from: design
+          to: done
+          gates:
+            - name: acceptance

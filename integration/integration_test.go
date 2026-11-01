@@ -122,6 +122,86 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(project.Spec.AgentRuntime.Paseo).NotTo(BeNil())
 		Expect(project.Spec.AgentRuntime.Paseo.ProjectKey).To(Equal("remote:github.com/example/project"))
 	})
+	It("round-trips named agents and stage lists and keeps gates separate from checks", func() {
+		apply("agents")
+		var project api.Project
+		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
+		Expect(project.Spec.Agents).NotTo(BeNil())
+		Expect(*project.Spec.Agents).To(HaveLen(2))
+		developer := (*project.Spec.Agents)[0]
+		Expect(developer.Name).To(Equal("developer"))
+		Expect(developer.Provider.Kind).To(Equal(api.Codex))
+		Expect(developer.Provider.Codex.Model).To(HaveValue(Equal("gpt-6.1")))
+		stages := project.Spec.Workflows["feature"].Stages
+		Expect(stages).To(HaveLen(3))
+		Expect(stages[1].Name).To(Equal("design"))
+		Expect(stages[1].Agent).To(HaveValue(Equal("developer")))
+		id := create()
+		command("ticket", "transition", "--to", "design", id)
+		instructions := command("ticket", "instructions", id)
+		Expect(instructions).To(ContainSubstring("Follow project conventions."))
+		Expect(instructions).To(ContainSubstring("Design the change."))
+		code, output := run("ticket", "transition", "--to", "done", "-o", "json", id)
+		Expect(code).NotTo(Equal(0))
+		var failure api.VerificationError
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+		Expect(failure.Verification.Status).To(Equal("waiting_for_human"))
+		Expect(failure.Verification.Checks == nil || len(*failure.Verification.Checks) == 0).To(BeTrue())
+		Expect(failure.Verification.Gates).NotTo(BeNil())
+		Expect((*failure.Verification.Gates)[0].Name).To(Equal("acceptance"))
+		command("ticket", "accept", id)
+		command("ticket", "transition", "--to", "done", id)
+	})
+
+	It("rejects duplicate names and mismatched providers without replacing the project", func() {
+		apply("agents")
+		fixture, err := os.ReadFile("testdata/agents.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		for _, invalid := range []string{
+			strings.Replace(string(fixture), "  agents:", "  agents:\n    - name: developer\n      provider: {kind: codex, codex: {}}", 1),
+			strings.Replace(string(fixture), "      stages:", "      stages:\n        - name: design", 1),
+			strings.Replace(string(fixture), "agent: developer", "agent: missing", 1),
+			strings.Replace(string(fixture), "kind: codex", "kind: claude", 1),
+		} {
+			Expect(container.CopyToContainer(ctx, []byte(invalid), "/tmp/invalid.yaml", 0644)).To(Succeed())
+			code, _ := run("apply", "-f", "/tmp/invalid.yaml")
+			Expect(code).NotTo(Equal(0))
+		}
+		Expect(command("project", "show", "integration")).To(ContainSubstring("gpt-6.1"))
+	})
+
+	It("atomically queues a named-agent switch and returns yield without destination work", func() {
+		fixture, err := os.ReadFile("testdata/agents.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		data := strings.Replace(string(fixture), "        - name: done", "        - name: verify\n          agent: reviewer\n          prompt: DESTINATION-ONLY-INSTRUCTIONS\n        - name: done", 1)
+		data = strings.Replace(data, "          to: done", "          to: verify", 1)
+		Expect(container.CopyToContainer(ctx, []byte(data), "/tmp/two-agents.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/two-agents.yaml")
+		id := create()
+		command("ticket", "claim", id, "--host-id", "host", "--workspace-id", "workspace", "--agent-id", "developer-session")
+		command("ticket", "transition", "--to", "design", id)
+		// The gate still prevents both the stage change and runtime activation.
+		code, _ := run("ticket", "transition", "--to", "verify", id)
+		Expect(code).NotTo(Equal(0))
+		command("ticket", "accept", id)
+		var moved api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", "--to", "verify", id, "-o", "json")), &moved)).To(Succeed())
+		Expect(moved.NextAction).NotTo(BeNil())
+		Expect(string(*moved.NextAction)).To(Equal("yield"))
+		Expect(moved.Prompt).To(BeNil())
+		Expect(moved.NextStages).To(BeNil())
+		Expect(moved.Handoff).NotTo(BeNil())
+		Expect(moved.Handoff.ToAgent).To(Equal("reviewer"))
+		Expect(moved.Agent.Name).To(HaveValue(Equal("developer")))
+		Expect(command("ticket", "show", id)).NotTo(ContainSubstring("DESTINATION-ONLY-INSTRUCTIONS"))
+		Expect(container.Stop(ctx, nil)).To(Succeed())
+		Expect(container.Start(ctx)).To(Succeed())
+		var saved api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "show", id, "-o", "json")), &saved)).To(Succeed())
+		Expect(saved.Stage).To(HaveValue(Equal("verify")))
+		Expect(saved.Handoff.Id).To(Equal(moved.Handoff.Id))
+	})
+
 	It("provides instructions and rejects invalid ticket requests", func() {
 		apply("workflow")
 		id := create()

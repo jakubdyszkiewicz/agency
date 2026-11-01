@@ -88,14 +88,20 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	notificationsCtx, stopNotifications := context.WithCancel(ctx)
-	notificationsDone := make(chan struct{})
-	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
-	defer func() { stopNotifications(); <-notificationsDone }()
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
+	handoffHost, handoffPort, _ := net.SplitHostPort(listener.Addr().String())
+	if handoffHost == "" || handoffHost == "0.0.0.0" || handoffHost == "::" {
+		handoffHost = "127.0.0.1"
+	}
+	serverURL := "http://" + net.JoinHostPort(handoffHost, handoffPort)
+	notificationsCtx, stopNotifications := context.WithCancel(ctx)
+	notificationsDone, handoffsDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx, serverURL) }()
+	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
+	defer func() { stopNotifications(); <-handoffsDone; <-notificationsDone }()
 	srv := &http.Server{
 		Handler: server.New(store), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
@@ -277,7 +283,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 				return errors.New("--to stage is required")
 			}
 			operation = "transition"
-			input = map[string]string{"to": target}
+			input = map[string]string{"to": target, "agent_id": os.Getenv("PASEO_AGENT_ID")}
 			status = http.StatusOK
 		}
 	}

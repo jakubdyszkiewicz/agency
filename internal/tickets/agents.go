@@ -11,6 +11,7 @@ import (
 var ErrAgentConflict = errors.New("ticket agent association conflicts")
 
 type Agent struct {
+	Name        string    `json:"name,omitempty" yaml:"name,omitempty"`
 	Runtime     string    `json:"runtime" yaml:"runtime"`
 	HostID      string    `json:"host_id" yaml:"host_id"`
 	WorkspaceID string    `json:"workspace_id,omitempty" yaml:"workspace_id,omitempty"`
@@ -61,6 +62,9 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return Ticket{}, err
 	}
+	if err := pendingHandoff(ctx, tx, id); err != nil {
+		return Ticket{}, err
+	}
 	var reservation string
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id)
 	if err != nil {
@@ -84,7 +88,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 		if err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&t, config.Spec.Workflows[t.Workflow])
+		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
 	}
 	if t.Agent != nil {
 		if t.Agent.Runtime == in.Runtime && t.Agent.HostID == in.HostID && t.Agent.AgentID == in.AgentID && (in.WorkspaceID == "" || t.Agent.WorkspaceID == in.WorkspaceID) {
@@ -94,26 +98,41 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 			return Ticket{}, fmt.Errorf("%w: ticket %d is already linked to %s on %s; use an explicit handoff to replace it", ErrAgentConflict, id, t.Agent.AgentID, t.Agent.HostID)
 		}
 	}
+	name := ""
+	if t.Project != "" {
+		c, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		name = assignedAgentName(t, c)
+	}
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at = ? WHERE ticket_id = ? AND released_at IS NULL`, now.Format(time.RFC3339Nano), id); err != nil {
 		return Ticket{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at, name) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano), name); err != nil {
 		return Ticket{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE tickets SET updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), id); err != nil {
 		return Ticket{}, err
 	}
-	t.Agent = &Agent{Runtime: in.Runtime, HostID: in.HostID, WorkspaceID: in.WorkspaceID, AgentID: in.AgentID, ClaimedAt: now}
+	t.Agent = &Agent{Name: name, Runtime: in.Runtime, HostID: in.HostID, WorkspaceID: in.WorkspaceID, AgentID: in.AgentID, ClaimedAt: now}
 	t.UpdatedAt = now
 	if reservation != "" {
 		if _, err := tx.ExecContext(ctx, `UPDATE ticket_dispatches SET status = 'launched', updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), reservation); err != nil {
 			return Ticket{}, err
 		}
 	}
+	if t.Project != "" {
+		c, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	}
 	return t, tx.Commit()
 }
 
 const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at, t.archived_at,
- a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
+ a.name, a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
 const ticketTables = `tickets t LEFT JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL`

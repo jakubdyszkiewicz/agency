@@ -3,11 +3,10 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { Check } from './Check.ts';
+import type { Gate } from './Gate.ts';
 export type Verification = {
-    checks: Array<Check> | null;
-    /**
-     * Where verification runs.
-     */
-    execution: string;
+    execution?: string;
+    checks?: Array<Check>;
+    gates?: Array<Gate>;
 };
 

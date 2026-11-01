@@ -9,7 +9,7 @@ export type Workflow = {
      * Stage assigned to newly created tickets.
      */
     initialStage: string;
-    stages: Record<string, Stage>;
+    stages: Array<Stage>;
     /**
      * Stage entered when work begins.
      */

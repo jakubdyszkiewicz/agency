@@ -2,10 +2,13 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
-import type { Verification } from './Verification.ts';
+import type { Check } from './Check.ts';
+import type { Gate } from './Gate.ts';
 export type Transition = {
     from: string;
     to: string;
-    verification?: Verification;
+    execution?: string;
+    checks?: Array<Check>;
+    gates?: Array<Gate>;
 };
 

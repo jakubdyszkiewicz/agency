@@ -25,7 +25,6 @@ type CheckResult struct {
 	StderrTruncated bool   `json:"stderr_truncated,omitempty" yaml:"stderr_truncated,omitempty"`
 	DurationMS      int64  `json:"duration_ms" yaml:"duration_ms"`
 	Error           string `json:"error,omitempty" yaml:"error,omitempty"`
-	ApprovalID      string `json:"approval_id,omitempty" yaml:"approval_id,omitempty"`
 }
 
 type cappedOutput struct {

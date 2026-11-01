@@ -44,7 +44,7 @@ func mapPtr[A, B any](v *A, f func(A) B) *B {
 	return &b
 }
 func ToConfig(c workflow.Config) api.Config {
-	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Workflows: mapWorkflows(c.Spec.Workflows)}}
+	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Workflows: mapWorkflows(c.Spec.Workflows)}}
 }
 func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
 	if m == nil {
@@ -58,23 +58,34 @@ func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
 }
 func toRuntime(v workflow.AgentRuntime) api.AgentRuntime {
 	return api.AgentRuntime{Type: v.Type, Paseo: mapPtr(v.Paseo, func(p workflow.Paseo) api.Paseo {
-		return api.Paseo{ProjectKey: p.ProjectKey, Provider: Opt(p.Provider), Model: Opt(p.Model), Thinking: Opt(p.Thinking), Mode: Opt(p.Mode), Host: Opt(p.Host)}
+		return api.Paseo{ProjectKey: p.ProjectKey, Host: Opt(p.Host)}
 	})}
 }
 func toWorkflow(v workflow.Workflow) api.Workflow {
-	var stages map[string]api.Stage
-	if v.Stages != nil {
-		stages = make(map[string]api.Stage, len(v.Stages))
-		for k, s := range v.Stages {
-			stages[k] = api.Stage{Prompt: Opt(s.Prompt), Terminal: Opt(s.Terminal)}
-		}
-	}
-	return api.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage, Stages: stages, Transitions: optSlice(MapSlice(v.Transitions, func(t workflow.Transition) api.Transition {
-		return api.Transition{From: t.From, To: t.To, Verification: mapPtr(t.Verification, toVerification)}
-	}))}
+	return api.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage,
+		Stages: MapSlice(v.Stages, func(s workflow.Stage) api.Stage {
+			return api.Stage{Name: s.Name, Agent: Opt(s.Agent), Prompt: Opt(s.Prompt), Terminal: Opt(s.Terminal)}
+		}),
+		Transitions: optSlice(MapSlice(v.Transitions, func(t workflow.Transition) api.Transition {
+			v := toVerification(t.Verification)
+			return api.Transition{From: t.From, To: t.To, Execution: v.Execution, Checks: v.Checks, Gates: v.Gates}
+		}))}
 }
+func toAgentDefinition(a workflow.AgentDefinition) api.AgentDefinition {
+	return api.AgentDefinition{Name: a.Name, Prompt: Opt(a.Prompt), Provider: api.Provider{Kind: api.ProviderKind(a.Provider.Kind), Opencode: mapPtr(a.Provider.Opencode, toProviderSettings), Mock: mapPtr(a.Provider.Mock, toProviderSettings), Codex: mapPtr(a.Provider.Codex, toProviderSettings), Claude: mapPtr(a.Provider.Claude, toProviderSettings)}}
+}
+func toProviderSettings(p workflow.ProviderSettings) api.ProviderSettings {
+	return api.ProviderSettings{Model: Opt(p.Model), Thinking: Opt(p.Thinking), Mode: Opt(p.Mode)}
+}
+func fromAgentDefinition(a api.AgentDefinition) workflow.AgentDefinition {
+	return workflow.AgentDefinition{Name: a.Name, Prompt: value(a.Prompt), Provider: workflow.Provider{Kind: string(a.Provider.Kind), Opencode: mapPtr(a.Provider.Opencode, fromProviderSettings), Mock: mapPtr(a.Provider.Mock, fromProviderSettings), Codex: mapPtr(a.Provider.Codex, fromProviderSettings), Claude: mapPtr(a.Provider.Claude, fromProviderSettings)}}
+}
+func fromProviderSettings(p api.ProviderSettings) workflow.ProviderSettings {
+	return workflow.ProviderSettings{Model: value(p.Model), Thinking: value(p.Thinking), Mode: value(p.Mode)}
+}
+
 func toVerification(v workflow.Verification) api.Verification {
-	return api.Verification{Execution: v.Execution, Checks: PtrSlice(MapSlice(v.Checks, func(c workflow.Check) api.Check {
+	return api.Verification{Execution: Opt(v.Execution), Gates: optSlice(MapSlice(v.Gates, func(g workflow.Gate) api.Gate { return api.Gate{Name: g.Name} })), Checks: PtrSlice(MapSlice(v.Checks, func(c workflow.Check) api.Check {
 		return api.Check{Name: c.Name, Kind: c.Kind, Command: mapPtr(c.Command, func(x workflow.Command) api.Command {
 			return api.Command{Run: x.Run, WorkingDirectory: Opt(x.WorkingDirectory), Timeout: Opt(x.Timeout)}
 		})}
@@ -88,7 +99,7 @@ func FromConfig(c api.Config) workflow.Config {
 			workflows[k] = fromWorkflow(v)
 		}
 	}
-	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Workflows: workflows}}
+	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Workflows: workflows}}
 }
 func value[T any](v *T) T {
 	if v == nil {
@@ -99,33 +110,31 @@ func value[T any](v *T) T {
 }
 func fromRuntime(v api.AgentRuntime) workflow.AgentRuntime {
 	return workflow.AgentRuntime{Type: v.Type, Paseo: mapPtr(v.Paseo, func(p api.Paseo) workflow.Paseo {
-		return workflow.Paseo{ProjectKey: p.ProjectKey, Provider: value(p.Provider), Model: value(p.Model), Thinking: value(p.Thinking), Mode: value(p.Mode), Host: value(p.Host)}
+		return workflow.Paseo{ProjectKey: p.ProjectKey, Host: value(p.Host)}
 	})}
 }
 func fromWorkflow(v api.Workflow) workflow.Workflow {
-	var stages map[string]workflow.Stage
-	if v.Stages != nil {
-		stages = make(map[string]workflow.Stage, len(v.Stages))
-		for k, s := range v.Stages {
-			stages[k] = workflow.Stage{Prompt: value(s.Prompt), Terminal: value(s.Terminal)}
-		}
-	}
-	return workflow.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage, Stages: stages, Transitions: MapSlice(value(v.Transitions), func(t api.Transition) workflow.Transition {
-		return workflow.Transition{From: t.From, To: t.To, Verification: mapPtr(t.Verification, fromVerification)}
-	})}
+	return workflow.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage,
+		Stages: MapSlice(v.Stages, func(s api.Stage) workflow.Stage {
+			return workflow.Stage{Name: s.Name, Agent: value(s.Agent), Prompt: value(s.Prompt), Terminal: value(s.Terminal)}
+		}),
+		Transitions: MapSlice(value(v.Transitions), func(t api.Transition) workflow.Transition {
+			return workflow.Transition{From: t.From, To: t.To, Verification: fromVerification(api.Verification{Execution: t.Execution, Checks: t.Checks, Gates: t.Gates})}
+		})}
 }
+
 func fromVerification(v api.Verification) workflow.Verification {
-	return workflow.Verification{Execution: v.Execution, Checks: MapSlice(value(v.Checks), func(c api.Check) workflow.Check {
+	return workflow.Verification{Execution: value(v.Execution), Gates: MapSlice(value(v.Gates), func(g api.Gate) workflow.Gate { return workflow.Gate{Name: g.Name} }), Checks: MapSlice(value(v.Checks), func(c api.Check) workflow.Check {
 		return workflow.Check{Name: c.Name, Kind: c.Kind, Command: mapPtr(c.Command, func(x api.Command) workflow.Command {
 			return workflow.Command{Run: x.Run, WorkingDirectory: value(x.WorkingDirectory), Timeout: value(x.Timeout)}
 		})}
 	})}
 }
 func toAgent(v tickets.Agent) api.Agent {
-	return api.Agent{Runtime: v.Runtime, HostId: v.HostID, WorkspaceId: Opt(v.WorkspaceID), AgentId: v.AgentID, ClaimedAt: v.ClaimedAt}
+	return api.Agent{Name: Opt(v.Name), Runtime: v.Runtime, HostId: v.HostID, WorkspaceId: Opt(v.WorkspaceID), AgentId: v.AgentID, ClaimedAt: v.ClaimedAt}
 }
 func ToGate(v tickets.HumanGate) api.HumanGate {
-	return api.HumanGate{Id: v.ID, TicketId: v.TicketID, Stage: v.Stage, To: v.To, CheckName: v.CheckName, AttemptId: v.AttemptID, Status: v.Status, CreatedAt: v.CreatedAt, AcceptedAt: v.AcceptedAt, Wakeup: mapPtr(v.Wakeup, func(w tickets.Wakeup) api.Wakeup {
+	return api.HumanGate{Id: v.ID, TicketId: v.TicketID, Stage: v.Stage, To: v.To, Name: v.Name, AttemptId: v.AttemptID, Status: v.Status, CreatedAt: v.CreatedAt, AcceptedAt: v.AcceptedAt, Wakeup: mapPtr(v.Wakeup, func(w tickets.Wakeup) api.Wakeup {
 		return api.Wakeup{Status: w.Status, Attempts: int64(w.Attempts), Error: Opt(w.Error)}
 	})}
 }
@@ -135,14 +144,18 @@ func toCheck(v verification.CheckResult) api.CheckResult {
 		n := int64(*v.ExitCode)
 		code = &n
 	}
-	return api.CheckResult{Name: v.Name, Kind: v.Kind, Status: v.Status, Command: v.Command, WorkingDirectory: v.Directory, ExitCode: code, Stdout: v.Stdout, Stderr: v.Stderr, StdoutTruncated: Opt(v.StdoutTruncated), StderrTruncated: Opt(v.StderrTruncated), DurationMs: v.DurationMS, Error: Opt(v.Error), ApprovalId: Opt(v.ApprovalID)}
+	return api.CheckResult{Name: v.Name, Kind: v.Kind, Status: v.Status, Command: v.Command, WorkingDirectory: v.Directory, ExitCode: code, Stdout: v.Stdout, Stderr: v.Stderr, StdoutTruncated: Opt(v.StdoutTruncated), StderrTruncated: Opt(v.StderrTruncated), DurationMs: v.DurationMS, Error: Opt(v.Error)}
 }
 func ToVerificationResult(v tickets.VerificationResult) api.VerificationResult {
-	return api.VerificationResult{Id: v.ID, TicketId: v.TicketID, From: v.From, To: v.To, Status: v.Status, Workspace: Opt(v.Workspace), Commit: Opt(v.Commit), WorkflowDigest: v.WorkflowDigest, Definition: toVerification(v.Definition), Agent: mapPtr(v.Agent, toAgent), Checks: PtrSlice(MapSlice(v.Checks, toCheck)), Error: Opt(v.Error), StartedAt: v.StartedAt, FinishedAt: v.FinishedAt}
+	return api.VerificationResult{Id: v.ID, TicketId: v.TicketID, From: v.From, To: v.To, Status: v.Status, Workspace: Opt(v.Workspace), Commit: Opt(v.Commit), WorkflowDigest: v.WorkflowDigest, Definition: toVerification(v.Definition), Gates: optSlice(MapSlice(v.Gates, ToGate)), Agent: mapPtr(v.Agent, toAgent), Checks: PtrSlice(MapSlice(v.Checks, toCheck)), Error: Opt(v.Error), StartedAt: v.StartedAt, FinishedAt: v.FinishedAt}
 }
 func ToTicket(v tickets.Ticket) api.Ticket {
-	return api.Ticket{Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate))}
+	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate))}
 }
 func ToAttachment(v tickets.Attachment) api.Attachment {
 	return api.Attachment{Id: v.ID, TicketId: v.TicketID, Filename: v.Filename, Mime: v.MIME, Size: int64(v.Size), CreatedAt: v.CreatedAt, Stage: Opt(v.Stage), Commit: Opt(v.Commit)}
+}
+
+func toHandoff(h tickets.AgentHandoff) api.AgentHandoff {
+	return api.AgentHandoff{Id: h.ID, FromAgent: h.FromAgent, ToAgent: h.ToAgent, Stage: h.Stage, Status: h.Status, Attempts: h.Attempts, Error: Opt(h.Error), AgentId: Opt(h.AgentID)}
 }

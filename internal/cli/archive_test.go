@@ -15,6 +15,7 @@ import (
 
 	"awf/internal/cli"
 	"awf/internal/tickets"
+	"awf/internal/workflow"
 )
 
 func archiveFixture(t *testing.T, done bool) verificationFixture {
@@ -172,7 +173,7 @@ func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
 	// Restore the fixture runtime long enough to reach done, then test an offline daemon.
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
-		w.Transitions[i].Verification = nil
+		w.Transitions[i].Verification = workflow.Verification{}
 	}
 	f.config.Spec.Workflows["feature"] = w
 	if _, err := f.store.Apply(context.Background(), f.config); err != nil {

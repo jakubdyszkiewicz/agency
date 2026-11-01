@@ -8,14 +8,13 @@ spec:
       initialStage: backlog
       startStage: design
       stages:
-        design:
-          prompt: Design the change.
-        done:
-          terminal: true
+      - name: design
+        prompt: Design the change.
+      - name: done
+        terminal: true
       transitions:
-        - from: design
-          to: done
-          verification:
-            checks:
-              - name: review
-                kind: human-approval
+      - from: design
+        to: done
+        checks: []
+        gates:
+        - name: review

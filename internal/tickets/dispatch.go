@@ -44,6 +44,10 @@ func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
 	if config.Spec.AgentRuntime == nil || config.Spec.AgentRuntime.Paseo == nil {
 		return Dispatch{}, invalid("configure spec.agentRuntime.paseo.projectKey before dispatching")
 	}
+	w := config.Spec.Workflows[t.Workflow]
+	if _, ok := config.Agent(w.StageDefinition(w.StartStage).Agent); !ok {
+		return Dispatch{}, invalid("start stage must reference a configured agent before dispatching")
+	}
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
 		return Dispatch{}, err
@@ -52,7 +56,7 @@ func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
 		return Dispatch{}, fmt.Errorf("%w: an earlier dispatch is in progress or its launch outcome is unconfirmed", ErrDispatchConflict)
 	}
 	dispatch := Dispatch{ID: rand.Text(), Ticket: t, Project: config}
-	addGuidance(&dispatch.Ticket, config.Spec.Workflows[t.Workflow])
+	addGuidance(&dispatch.Ticket, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at) VALUES (?, ?, 'preparing', ?, ?)`, dispatch.ID, id, now, now); err != nil {
 		return Dispatch{}, err

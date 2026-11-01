@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { Agent } from './Agent.ts';
 import type { CheckResult } from './CheckResult.ts';
+import type { HumanGate } from './HumanGate.ts';
 import type { Verification } from './Verification.ts';
 export type VerificationResult = {
     agent?: Agent;
@@ -23,5 +24,6 @@ export type VerificationResult = {
      */
     workflow_digest: string;
     workspace?: string;
+    gates?: Array<HumanGate>;
 };
 

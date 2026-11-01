@@ -15,7 +15,7 @@ import (
 
 func definition(t *testing.T) workflow.Config {
 	t.Helper()
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../workflow/testdata/guidance.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,9 @@ func TestApplyAndTransition(t *testing.T) {
 	}
 	// A desired configuration may not remove occupied stages or workflows.
 	bad := definition(t)
-	delete(bad.Spec.Workflows["feature"].Stages, "done")
+	removed := bad.Spec.Workflows["feature"]
+	removed.Stages = removed.Stages[:len(removed.Stages)-1]
+	bad.Spec.Workflows["feature"] = removed
 	w := bad.Spec.Workflows["feature"]
 	w.Transitions = nil
 	bad.Spec.Workflows["feature"] = w

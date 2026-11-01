@@ -41,7 +41,7 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	}
 	changed := t.ArchivedAt == nil
 	if changed {
-		if !c.Spec.Workflows[t.Workflow].Stages[t.Stage].Terminal {
+		if !c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
 			return ArchiveResult{}, invalid("only tickets in a terminal workflow stage can be archived; ticket %d is in %s", id, t.Stage)
 		}
 		now := time.Now().UTC()
@@ -53,7 +53,7 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	if err := tx.Commit(); err != nil {
 		return ArchiveResult{}, err
 	}
-	addGuidance(&t, c.Spec.Workflows[t.Workflow])
+	addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
 	result := ArchiveResult{Ticket: t, Changed: changed, WorkspaceArchive: WorkspaceArchiveResult{Status: "not_linked"}}
 	if t.Agent == nil || t.Agent.WorkspaceID == "" {
 		return result, nil

@@ -29,7 +29,7 @@ type dispatchReceipt struct {
 	Workspace    agentruntime.Workspace `json:"workspace" yaml:"workspace"`
 }
 
-func runtimeRequest(config workflow.Config, options dispatchOptions) (agentruntime.Request, agentruntime.Runtime, error) {
+func runtimeRequest(config workflow.Config, workflowName string, options dispatchOptions) (agentruntime.Request, agentruntime.Runtime, error) {
 	runtime := config.Spec.AgentRuntime
 	if runtime == nil || runtime.Paseo == nil {
 		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime.paseo.projectKey in the project workflow before dispatching")
@@ -45,7 +45,17 @@ func runtimeRequest(config workflow.Config, options dispatchOptions) (agentrunti
 		return agentruntime.Request{}, nil, errors.New("remote Paseo dispatch is not supported yet; use a project on the local Paseo daemon")
 	}
 	p := runtime.Paseo
-	in := agentruntime.Request{ProjectKey: p.ProjectKey, Provider: p.Provider, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode, Base: options.Base}
+	w, ok := config.Spec.Workflows[workflowName]
+	if !ok {
+		return agentruntime.Request{}, nil, fmt.Errorf("workflow %q does not exist", workflowName)
+	}
+	stage := w.StageDefinition(w.StartStage)
+	a, ok := config.Agent(stage.Agent)
+	if !ok {
+		return agentruntime.Request{}, nil, fmt.Errorf("start stage %q must reference a configured agent before dispatching", w.StartStage)
+	}
+	settings := a.Provider.Settings()
+	in := agentruntime.Request{ProjectKey: p.ProjectKey, AgentName: a.Name, Provider: a.Provider.Kind, Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
 	if options.Provider != "" {
 		in.Provider = options.Provider
 	}
@@ -83,7 +93,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 	if err := apiCall(ctx, serverURL, "project", ticket.Project, "", nil, http.StatusOK, &config); err != nil {
 		return err
 	}
-	if _, _, err := runtimeRequest(config, options); err != nil {
+	if _, _, err := runtimeRequest(config, ticket.Workflow, options); err != nil {
 		return err
 	}
 	if _, err := exec.LookPath("paseo"); err != nil {
@@ -101,7 +111,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 			_ = apiCall(cleanup, serverURL, "updateDispatch", ticketID, dispatch.ID, map[string]string{"status": "failed", "error": "dispatch preparation did not complete"}, http.StatusNoContent, nil)
 		}
 	}()
-	in, runtime, err := runtimeRequest(dispatch.Project, options)
+	in, runtime, err := runtimeRequest(dispatch.Project, dispatch.Ticket.Workflow, options)
 	if err != nil {
 		return err
 	}
@@ -111,6 +121,11 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 		return err
 	}
 	in.Prompt = instructions.String()
+	start := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StartStage
+	worker := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StageDefinition(start)
+	if a, ok := dispatch.Project.Agent(worker.Agent); ok && a.Prompt != "" {
+		in.Prompt = a.Prompt + "\n\n" + in.Prompt
+	}
 	fmt.Fprintf(stderr, "Preparing a new Paseo worktree for ticket %d…\n", id)
 	workspace, err := runtime.Prepare(ctx, in)
 	if err != nil {

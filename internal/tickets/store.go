@@ -16,16 +16,19 @@ import (
 var ErrNotFound = errors.New("ticket not found")
 
 type Ticket struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Project     string     `json:"project,omitempty"`
-	Workflow    string     `json:"workflow,omitempty"`
-	Stage       string     `json:"stage,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	Agent       *Agent     `json:"agent,omitempty"`
-	ArchivedAt  *time.Time `json:"archived_at,omitempty"`
+	Agents      []Agent       `json:"agents,omitempty"`
+	Handoff     *AgentHandoff `json:"handoff,omitempty"`
+	NextAction  string        `json:"next_action,omitempty"`
+	ID          int64         `json:"id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Project     string        `json:"project,omitempty"`
+	Workflow    string        `json:"workflow,omitempty"`
+	Stage       string        `json:"stage,omitempty"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	Agent       *Agent        `json:"agent,omitempty"`
+	ArchivedAt  *time.Time    `json:"archived_at,omitempty"`
 
 	// Prompt is current stage guidance from the applied workflow, not stored ticket data.
 	Prompt        string              `json:"prompt,omitempty"`
@@ -101,6 +104,7 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	defer tx.Rollback()
 	stage := ""
 	var definition workflow.Workflow
+	var agents []workflow.AgentDefinition
 	if in.Project != "" {
 		config, err := projectConfig(ctx, tx, in.Project)
 		if err != nil {
@@ -112,11 +116,12 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 		}
 		stage = w.InitialStage
 		definition = w
+		agents = config.Spec.Agents
 	}
 	now := time.Now().UTC()
 	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, CreatedAt: now, UpdatedAt: now}
 	if in.Project != "" {
-		addGuidance(&t, definition)
+		addGuidance(&t, definition, agents...)
 	}
 	result, err := tx.ExecContext(ctx,
 		`INSERT INTO tickets (title, description, project, workflow, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -148,6 +153,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return fmt.Errorf("%w: dispatch is still in progress", ErrDispatchConflict)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_dispatches WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_handoffs WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_agents WHERE ticket_id = ?`, id); err != nil {
@@ -193,7 +201,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 6 {
+	if version > 7 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -289,6 +297,28 @@ func migrate(db *sql.DB) error {
 		PRAGMA user_version = 6;`); err != nil {
 			return err
 		}
+		version = 6
 	}
+	if version == 6 {
+		if _, err := tx.Exec(`ALTER TABLE ticket_agents ADD COLUMN name TEXT NOT NULL DEFAULT '';
+   CREATE INDEX ticket_agents_named ON ticket_agents(ticket_id, name, id);
+   CREATE TABLE agent_handoffs (
+    id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, from_agent TEXT NOT NULL, to_agent TEXT NOT NULL,
+    stage TEXT NOT NULL, stage_version TEXT NOT NULL, workflow_digest TEXT NOT NULL,
+    source_agent TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+    launch_attempted INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL,
+    lease_until TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+   );
+   CREATE INDEX agent_handoffs_ticket ON agent_handoffs(ticket_id, created_at);
+   CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed');
+   PRAGMA user_version = 7;`); err != nil {
+			return err
+		}
+		if err := backfillAgentNames(tx); err != nil {
+			return err
+		}
+	}
+
 	return tx.Commit()
 }

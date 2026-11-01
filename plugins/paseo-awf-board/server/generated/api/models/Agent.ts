@@ -8,5 +8,9 @@ export type Agent = {
     host_id: string;
     runtime: string;
     workspace_id?: string;
+    /**
+     * Named project agent represented by this ticket session.
+     */
+    name?: string;
 };
 

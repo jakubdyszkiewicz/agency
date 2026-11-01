@@ -69,16 +69,23 @@ spec:
     type: paseo
     paseo:
       projectKey: remote:github.com/example/project
-      provider: codex
-      thinking: medium
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          thinking: medium
+          mode: auto-review
+      prompt: Follow project conventions.
   workflows:
     feature:
       initialStage: backlog
       startStage: design
       stages:
-        design:
+        - name: design
+          agent: developer
           prompt: Write the design and acceptance criteria.
-        done:
+        - name: done
           terminal: true
 ```
 
@@ -89,7 +96,7 @@ spec:
 ```
 
 Use the ID returned by creation instead of `8`. Runtime settings default to the
-project configuration. Optional overrides are `--agent-runtime`,
+start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
 and branch are derived or generated automatically. This first adapter uses the
@@ -98,8 +105,9 @@ executable into a dispatch-specific cache directory for the agent, so the target
 repository does not need to contain AWF source or a preinstalled AWF binary.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
-execution approvals are handled automatically. Set `paseo.mode` in the applied
-workflow or use `--paseo-mode` to override it. Board dispatch uses the same default.
+execution approvals are handled automatically. Set `provider.codex.mode` on the named agent
+in the applied workflow or use `--paseo-mode` to override it. Board dispatch uses
+the same default.
 
 Dispatch returns after launch and association, without waiting for completion.
 The Markdown receipt (or `-o json`) identifies the ticket, runtime, generated
@@ -241,16 +249,23 @@ kind: Project
 metadata:
   project: my-project
 spec:
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex: {}
   workflows:
     feature:
       initialStage: backlog
       startStage: design
       stages:
-        design:
+        - name: design
+          agent: developer
           prompt: Write the design and acceptance criteria.
-        implement:
+        - name: implement
+          agent: developer
           prompt: Implement the design and tests.
-        done:
+        - name: done
           terminal: true
       transitions:
         - from: design
@@ -259,14 +274,56 @@ spec:
           to: done
 ```
 
-Each project may define multiple named workflows with independent stage maps.
+Agents are a project-level list of named objects. Each agent declares its
+provider kind and matching settings block (`codex`, `claude`, `opencode`, or the development
+`mock` provider). Stages reference these names; an unknown name or duplicate
+agent/stage name is rejected. The start stage's agent supplies dispatch settings.
+Stage guidance combines the agent's standing prompt with the current stage prompt.
+Provider settings no longer belong under `agentRuntime.paseo`.
+
+Named agent sessions are scoped to each ticket. When the destination stage uses
+the same named agent, the transition returns that stage's instructions and the
+session continues. When the name changes, AWF records a durable handoff in the
+stage-change transaction. Required checks and gates pass before that handoff.
+
+The outgoing response contains `next_action: yield` and handoff status, without
+the destination prompt or next-stage commands. The agent must end its turn.
+AWF immediately creates a separate top-level Paseo session in the same ticket
+worktree, or resumes that ticket's existing session for the destination name.
+There is no idle wait or acknowledgement step. AWF records the incoming owner
+before sending its standing prompt, stage prompt, ticket context, and instructions
+to read the shared design, implementation, and attachments. Each assignment is
+identified by its handoff ID; incoming agents must verify that ID against the
+current ticket and stop on a stale stage assignment. Handoffs and approval wakeups provide a fresh CLI executable by absolute
+path, with the server URL and session identity explicit in each command; resumed
+sessions do not need to retain their original shell environment.
+
+Handoffs survive server restarts. Delivery retries are bounded to three attempts;
+the ticket and board expose status, attempts, and errors. Named-session history
+is available as `agents` on ticket responses, and ticket details link to each
+session. Existing sessions keep their runtime model/settings when resumed.
+The CLI supplies its Paseo session ID on transitions; requests carrying a session
+ID that is no longer the active ticket owner are rejected.
+
+An operator can retry a failed handoff with
+`awf ticket transition --to CURRENT_STAGE ID`. This retries delivery without
+rerunning checks or creating another stage visit. Uncertain launches are reconciled
+using the `awf-handoff=HANDOFF_ID` Paseo label; AWF never blindly launches a second
+session after losing a create response.
+
+See [the two-agent workflow](examples/awf-workflow-agents.yaml) for developer →
+tester → developer reuse with command checks and human acceptance.
+
+Each project may define multiple named workflows with independent stage lists.
 Project, workflow, and stage names contain letters, digits, underscores, or
 hyphens and start with a letter or digit. `initialStage` is `backlog` and
 `startStage` names the first working stage. Backlog and its initial transition
 are added automatically. Legacy definitions whose `initialStage` names a working
 stage are normalized to backlog plus that `startStage`. Existing tickets keep
-their current stages. Stage `prompt` and `terminal` fields and the `transitions`
-list are optional; backlog cannot be terminal.
+their current stages. Persisted definitions with stage maps, runtime provider
+settings, or human approval checks are upgraded when read; new submissions must
+use stage lists, named agents, and transition gates. Stage `prompt` and `terminal`
+fields and the `transitions` list are optional; backlog cannot be terminal.
 Prompts and declared transitions can be inspected through `project show`.
 
 Define instructions under each stage's `prompt` (use YAML `|` for multiline text).
@@ -373,15 +430,14 @@ the command-check subset of the research format:
 ```yaml
 - from: implement
   to: done
-  verification:
-    execution: worker-workspace
-    checks:
-      - name: unit-tests
-        kind: command
-        command:
-          run: mise run test:unit
-          workingDirectory: .
-          timeout: 10m
+  execution: worker-workspace
+  checks:
+    - name: unit-tests
+      kind: command
+      command:
+        run: mise run test:unit
+        workingDirectory: .
+        timeout: 10m
 ```
 
 `awf ticket transition --to done ID` asks the server to run these checks. The
@@ -423,23 +479,25 @@ work. Human gates use the persisted decision and wake-up flow below.
 
 ## Human approval gates
 
-Add a human gate to a transition's ordered checks:
+Add a human gate to a transition’s `gates` list:
 
 ```yaml
-- name: human-acceptance
-  kind: human-approval
+- from: implement
+  to: done
+  gates:
+    - name: human-acceptance
 ```
 
 See [examples/awf-workflow-human.yaml](examples/awf-workflow-human.yaml) for a
 complete workflow with command verification followed by human acceptance. A
-human-only group may omit `execution`; human checks do not require a workspace.
+transition with only gates may omit `execution`; gates do not require a workspace.
 
-When the worker requests the transition, preceding checks run first. Reaching an
+When the worker requests the transition, all command checks run first. Reaching an
 unaccepted human gate returns HTTP `422` with verification status
-`waiting_for_human`, a stable `approval_id`, and instructions to end the turn.
+`waiting_for_human`, gate records containing stable `id` values, and instructions to end the turn.
 The ticket stays in its stage and releases its verification/workspace reservation.
 The worker must not approve its own gate, poll, or modify the repository while
-waiting. Checks after the gate do not run yet.
+waiting. Gates are recorded separately from command-check results.
 
 The human can click **Accept stage** on the board card or ticket details, or run:
 
@@ -453,7 +511,7 @@ The API is `POST /api/v1/tickets/{id}/accept` with
 `{"approval_id":"APPROVAL_ID"}`. The exact ID protects against a stale browser
 approving a later stage visit. The CLI resolves the single pending gate from the
 current ticket when no ID is supplied. No approval is available until a transition
-actually reaches the human check.
+passes its checks and reaches its gates.
 
 Acceptance saves its timestamp and a wake-up delivery record atomically in
 SQLite. It does **not** move the ticket. The server's background sender then
@@ -461,10 +519,10 @@ messages the assigned Paseo agent with the approval ID and retry command. It use
 `paseo send --behavior steer --no-wait`, preserving an active turn rather than
 interrupting it. On wake-up the worker reads the ticket, confirms its assignment,
 and retries the transition. Required command checks run again. Multiple human
-checks are accepted separately as the transition reaches each one.
+gates are exposed together and each requires acceptance.
 
 Approvals are scoped to the ticket, current stage visit, target transition,
-named check, workflow digest, and assigned worker. They are not reusable after
+named gate, workflow digest, and assigned worker. They are not reusable after
 stage re-entry, workflow changes, or reassignment. Current gates are exposed in
 `human_gates` on ticket and board responses. Historical acceptance records remain
 in SQLite. As with current command checks, this stage approval does not pin an

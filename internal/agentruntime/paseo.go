@@ -283,6 +283,12 @@ func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error)
 		"--env", "AWF_SERVER=" + in.ServerURL, "--env", "AWF_PASEO_HOST_ID=" + w.HostID, "--env", "AWF_PASEO_WORKSPACE_ID=" + w.ID, "--env", "AWF_DISPATCH_ID=" + in.DispatchID,
 		"--label", "awf-ticket=" + strconv.FormatInt(in.TicketID, 10), "--label", "awf-project=" + in.Project, "--label", "awf-dispatch=" + in.DispatchID, "--label", "awf-server=" + in.ServerURL,
 		"--no-wait", "--json"}
+	if in.AgentName != "" {
+		args = append(args, "--label", "awf-agent="+in.AgentName)
+	}
+	if in.HandoffID != "" {
+		args = append(args, "--label", "awf-handoff="+in.HandoffID)
+	}
 	for _, option := range [][2]string{{"--model", in.Model}, {"--thinking", in.Thinking}, {"--mode", in.Mode}} {
 		if option[1] != "" {
 			args = append(args, option[0], option[1])
@@ -303,4 +309,110 @@ func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error)
 
 func (Paseo) Stop(ctx context.Context, id string) error {
 	return paseoCommand(ctx, nil, "stop", id, "--json")
+}
+
+// FindHandoffAgent reconciles a create whose response was lost. Labels are scoped
+// to the durable handoff ID; no session-status/idle check is involved.
+func (Paseo) FindHandoffAgent(ctx context.Context, hostID, handoffID string) (string, error) {
+	var status struct {
+		ID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
+		return "", err
+	}
+	if status.ID != hostID {
+		return "", errors.New("handoff workspace is on another Paseo host")
+	}
+	var agents []struct {
+		ID string `json:"id"`
+	}
+	if err := paseoCommand(ctx, &agents, "ls", "--global", "--label", "awf-handoff="+handoffID, "--json"); err != nil {
+		return "", err
+	}
+	if len(agents) > 1 {
+		return "", errors.New("multiple Paseo sessions match the handoff; resolve the duplicate before retrying")
+	}
+	if len(agents) == 1 {
+		return agents[0].ID, nil
+	}
+	return "", nil
+}
+
+func (p Paseo) CreateHandoffAgent(ctx context.Context, in Request, hostID, workspaceID, sourceID string) (string, error) {
+	directory, err := p.ResolveWorkspace(ctx, hostID, workspaceID, sourceID)
+	if err != nil {
+		return "", err
+	}
+	executable, err := prepareHandoffCLI(in.HandoffID)
+	if err != nil {
+		return "", err
+	}
+	bin := filepath.Dir(executable)
+	in.Prompt = "AWF is preparing a ticket handoff for you. Do not claim a ticket, run commands, or change files yet. End this turn. AWF will send your assignment after recording ownership."
+	if in.Mode == "" && in.Provider == "codex" {
+		in.Mode = "auto-review"
+	}
+	in.Title = in.AgentName + ": " + in.Title
+	a, err := p.Launch(ctx, in, Workspace{ID: workspaceID, HostID: hostID, Directory: directory, BinDirectory: bin})
+	return a.ID, err
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// prepareHandoffCLI refreshes atomically, including when resuming an old session
+// whose original PATH/environment was not retained by its provider.
+func prepareHandoffCLI(id string) (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	bin := filepath.Join(cache, "awf", "handoffs", id, "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		return "", err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	src, err := os.Open(executable)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	dst, err := os.CreateTemp(bin, "awf-next-")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(dst.Name())
+	if err := dst.Chmod(0700); err != nil {
+		dst.Close()
+		return "", err
+	}
+	_, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return "", copyErr
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	path := filepath.Join(bin, "awf")
+	if err := os.Rename(dst.Name(), path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// NotifyWithCLI supplies executable, endpoint, and caller identity explicitly;
+// resumed providers need not preserve the environment from their initial run.
+func (p Paseo) NotifyWithCLI(ctx context.Context, hostID, agentID, id, serverURL, message string) error {
+	path, err := prepareHandoffCLI(id)
+	if err != nil {
+		return err
+	}
+	command := "AWF_SERVER=" + shellQuote(serverURL) + " PASEO_AGENT_ID=" + shellQuote(agentID) + " " + shellQuote(path)
+	message = "Your AWF session ID is " + agentID + ". Use the exact AWF commands below; the executable is provided for this assignment. Do not search for or copy an AWF executable from Docker or another checkout. This remains valid even if awf is not on PATH.\n\n" + strings.ReplaceAll(message, "awf ticket", command+" ticket")
+	return p.Notify(ctx, hostID, agentID, message)
 }

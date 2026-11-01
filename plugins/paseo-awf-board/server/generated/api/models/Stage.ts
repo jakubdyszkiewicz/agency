@@ -3,6 +3,8 @@
 /* tslint:disable */
 /* eslint-disable */
 export type Stage = {
+    name: string;
+    agent?: string;
     prompt?: string;
     terminal?: boolean;
 };

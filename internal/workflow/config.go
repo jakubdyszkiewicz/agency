@@ -25,6 +25,7 @@ type Metadata struct {
 
 type Spec struct {
 	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty" yaml:"agentRuntime,omitempty"`
+	Agents       []AgentDefinition   `json:"agents,omitempty" yaml:"agents,omitempty"`
 	Workflows    map[string]Workflow `json:"workflows" yaml:"workflows"`
 }
 
@@ -35,36 +36,80 @@ type AgentRuntime struct {
 
 type Paseo struct {
 	ProjectKey string `json:"projectKey" yaml:"projectKey"`
-	Provider   string `json:"provider,omitempty" yaml:"provider,omitempty"`
-	Model      string `json:"model,omitempty" yaml:"model,omitempty"`
-	Thinking   string `json:"thinking,omitempty" yaml:"thinking,omitempty"`
-	Mode       string `json:"mode,omitempty" yaml:"mode,omitempty"`
 	Host       string `json:"host,omitempty" yaml:"host,omitempty"`
 }
 
+type AgentDefinition struct {
+	Name     string   `json:"name" yaml:"name"`
+	Provider Provider `json:"provider" yaml:"provider"`
+	Prompt   string   `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+}
+type Provider struct {
+	Opencode *ProviderSettings `json:"opencode,omitempty" yaml:"opencode,omitempty"`
+	Kind     string            `json:"kind" yaml:"kind"`
+	Codex    *ProviderSettings `json:"codex,omitempty" yaml:"codex,omitempty"`
+	Mock     *ProviderSettings `json:"mock,omitempty" yaml:"mock,omitempty"`
+	Claude   *ProviderSettings `json:"claude,omitempty" yaml:"claude,omitempty"`
+}
+type ProviderSettings struct {
+	Model    string `json:"model,omitempty" yaml:"model,omitempty"`
+	Thinking string `json:"thinking,omitempty" yaml:"thinking,omitempty"`
+	Mode     string `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+func (p Provider) Settings() ProviderSettings {
+	if p.Kind == "opencode" && p.Opencode != nil {
+		return *p.Opencode
+	}
+	if p.Kind == "mock" && p.Mock != nil {
+		return *p.Mock
+	}
+	if p.Kind == "codex" && p.Codex != nil {
+		return *p.Codex
+	}
+	if p.Kind == "claude" && p.Claude != nil {
+		return *p.Claude
+	}
+	return ProviderSettings{}
+}
+func (c Config) Agent(name string) (AgentDefinition, bool) {
+	for _, a := range c.Spec.Agents {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return AgentDefinition{}, false
+}
+
 type Workflow struct {
-	InitialStage string           `json:"initialStage" yaml:"initialStage"`
-	StartStage   string           `json:"startStage" yaml:"startStage"`
-	Stages       map[string]Stage `json:"stages" yaml:"stages"`
-	Transitions  []Transition     `json:"transitions,omitempty" yaml:"transitions,omitempty"`
+	InitialStage string       `json:"initialStage" yaml:"initialStage"`
+	StartStage   string       `json:"startStage" yaml:"startStage"`
+	Stages       []Stage      `json:"stages" yaml:"stages"`
+	Transitions  []Transition `json:"transitions,omitempty" yaml:"transitions,omitempty"`
 }
 
 type Stage struct {
+	Name     string `json:"name" yaml:"name"`
+	Agent    string `json:"agent,omitempty" yaml:"agent,omitempty"`
 	Prompt   string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
 	Terminal bool   `json:"terminal,omitempty" yaml:"terminal,omitempty"`
 }
 
 type Transition struct {
-	From         string        `json:"from" yaml:"from"`
-	To           string        `json:"to" yaml:"to"`
-	Verification *Verification `json:"verification,omitempty" yaml:"verification,omitempty"`
+	From         string `json:"from" yaml:"from"`
+	To           string `json:"to" yaml:"to"`
+	Verification `yaml:",inline"`
 }
 
 const MaxVerificationDuration = 30 * time.Minute
 
+type Gate struct {
+	Name string `json:"name" yaml:"name"`
+}
 type Verification struct {
-	Execution string  `json:"execution" yaml:"execution"`
-	Checks    []Check `json:"checks" yaml:"checks"`
+	Gates     []Gate  `json:"gates,omitempty" yaml:"gates,omitempty"`
+	Execution string  `json:"execution,omitempty" yaml:"execution,omitempty"`
+	Checks    []Check `json:"checks,omitempty" yaml:"checks,omitempty"`
 }
 
 type Check struct {
@@ -90,12 +135,23 @@ func (c Command) Duration() (time.Duration, error) {
 	return d, nil
 }
 
+func (w Workflow) Stage(name string) (Stage, bool) {
+	for _, s := range w.Stages {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Stage{}, false
+}
+func (w Workflow) StageDefinition(name string) Stage { s, _ := w.Stage(name); return s }
+func (v Verification) Required() bool                { return len(v.Checks) > 0 || len(v.Gates) > 0 }
+
 func (v Verification) Validate() error {
 	if v.Execution != "worker-workspace" && v.Execution != "" {
-		return errors.New("verification.execution must be worker-workspace; other execution modes are not implemented")
+		return errors.New("execution must be worker-workspace; other execution modes are not implemented")
 	}
-	if len(v.Checks) == 0 || len(v.Checks) > 16 {
-		return errors.New("verification.checks must contain 1 to 16 checks")
+	if len(v.Checks) > 16 || len(v.Gates) > 16 {
+		return errors.New("a transition may contain at most 16 checks and 16 gates")
 	}
 	names := map[string]bool{}
 	for _, c := range v.Checks {
@@ -103,14 +159,8 @@ func (v Verification) Validate() error {
 			return fmt.Errorf("invalid or duplicate check name %q", c.Name)
 		}
 		names[c.Name] = true
-		if c.Kind == "human-approval" {
-			if c.Command != nil {
-				return fmt.Errorf("check %q: human-approval has no command settings", c.Name)
-			}
-			continue
-		}
 		if c.Kind != "command" || c.Command == nil {
-			return fmt.Errorf("check %q: supported kinds are command and human-approval", c.Name)
+			return fmt.Errorf("check %q: supported check kind is command", c.Name)
 		}
 		if v.Execution != "worker-workspace" {
 			return fmt.Errorf("check %q: commands require execution worker-workspace", c.Name)
@@ -125,6 +175,13 @@ func (v Verification) Validate() error {
 		if _, err := c.Command.Duration(); err != nil {
 			return fmt.Errorf("check %q: %w", c.Name, err)
 		}
+	}
+	names = map[string]bool{}
+	for _, g := range v.Gates {
+		if !namePattern.MatchString(g.Name) || names[g.Name] {
+			return fmt.Errorf("invalid or duplicate gate name %q", g.Name)
+		}
+		names[g.Name] = true
 	}
 	return nil
 }
@@ -149,17 +206,14 @@ func Parse(r io.Reader) (Config, error) {
 func (c Config) Normalized() Config {
 	workflows := make(map[string]Workflow, len(c.Spec.Workflows))
 	for name, w := range c.Spec.Workflows {
-		stages := make(map[string]Stage, len(w.Stages)+1)
-		for name, stage := range w.Stages {
-			stages[name] = stage
-		}
+		w.Stages = append([]Stage(nil), w.Stages...)
 		if w.InitialStage != "backlog" {
 			w.StartStage = w.InitialStage
 			w.InitialStage = "backlog"
 		}
-		stage := stages["backlog"]
-		stages["backlog"] = stage
-		w.Stages = stages
+		if _, ok := w.Stage("backlog"); !ok {
+			w.Stages = append([]Stage{{Name: "backlog"}}, w.Stages...)
+		}
 		w.Transitions = append([]Transition(nil), w.Transitions...)
 		found := false
 		for _, edge := range w.Transitions {
@@ -191,23 +245,49 @@ func (c Config) Validate() error {
 			return errors.New("agentRuntime requires type paseo and paseo.projectKey")
 		}
 	}
+	agents := map[string]bool{}
+	for _, a := range c.Spec.Agents {
+		if !namePattern.MatchString(a.Name) || agents[a.Name] {
+			return fmt.Errorf("invalid or duplicate agent name %q", a.Name)
+		}
+		agents[a.Name] = true
+		settings := map[string]*ProviderSettings{"codex": a.Provider.Codex, "claude": a.Provider.Claude, "mock": a.Provider.Mock, "opencode": a.Provider.Opencode}
+		if settings[a.Provider.Kind] == nil {
+			return fmt.Errorf("agent %q: provider requires a supported kind and its matching settings block", a.Name)
+		}
+		for kind, value := range settings {
+			if kind != a.Provider.Kind && value != nil {
+				return fmt.Errorf("agent %q: provider settings %q do not match kind %q", a.Name, kind, a.Provider.Kind)
+			}
+		}
+	}
 	for name, w := range c.Spec.Workflows {
 		if !namePattern.MatchString(name) {
 			return fmt.Errorf("invalid workflow name %q", name)
 		}
-		if _, ok := w.Stages[w.InitialStage]; !ok || w.InitialStage == "" {
+		if _, ok := w.Stage(w.InitialStage); !ok || w.InitialStage == "" {
 			return fmt.Errorf("workflow %q: initialStage must name a declared stage", name)
 		}
 		if w.InitialStage != "backlog" {
 			return fmt.Errorf("workflow %q: initialStage must be backlog", name)
 		}
-		if _, ok := w.Stages[w.StartStage]; !ok || w.StartStage == "" || w.StartStage == "backlog" {
+		if _, ok := w.Stage(w.StartStage); !ok || w.StartStage == "" || w.StartStage == "backlog" {
 			return fmt.Errorf("workflow %q: startStage must name a declared working stage", name)
 		}
-		if w.Stages["backlog"].Terminal {
+		if w.StageDefinition("backlog").Terminal {
 			return fmt.Errorf("workflow %q: backlog cannot be terminal", name)
 		}
-		for stage := range w.Stages {
+		stageNames := map[string]bool{}
+		for _, def := range w.Stages {
+			stage := def.Name
+			if stageNames[stage] {
+				return fmt.Errorf("workflow %q: duplicate stage %q", name, stage)
+			}
+			stageNames[stage] = true
+			if def.Agent != "" && !agents[def.Agent] {
+				return fmt.Errorf("workflow %q: stage %q references unknown agent %q", name, stage, def.Agent)
+			}
+
 			if !namePattern.MatchString(stage) {
 				return fmt.Errorf("workflow %q: invalid stage name %q", name, stage)
 			}
@@ -216,19 +296,17 @@ func (c Config) Validate() error {
 		for _, edge := range w.Transitions {
 			key := edge.From + "\x00" + edge.To
 			verified, seen := edges[key]
-			if seen && (verified || edge.Verification != nil) {
+			if seen && (verified || edge.Required()) {
 				return fmt.Errorf("workflow %q: duplicate transition %s to %s", name, edge.From, edge.To)
 			}
-			edges[key] = verified || edge.Verification != nil
-			if edge.Verification != nil {
-				if err := edge.Verification.Validate(); err != nil {
-					return fmt.Errorf("workflow %q, transition %s to %s: %w", name, edge.From, edge.To, err)
-				}
+			edges[key] = verified || edge.Required()
+			if err := edge.Verification.Validate(); err != nil {
+				return fmt.Errorf("workflow %q, transition %s to %s: %w", name, edge.From, edge.To, err)
 			}
-			if _, ok := w.Stages[edge.From]; !ok {
+			if _, ok := w.Stage(edge.From); !ok {
 				return fmt.Errorf("workflow %q: transition source %q is not a declared stage", name, edge.From)
 			}
-			if _, ok := w.Stages[edge.To]; !ok {
+			if _, ok := w.Stage(edge.To); !ok {
 				return fmt.Errorf("workflow %q: transition target %q is not a declared stage", name, edge.To)
 			}
 		}

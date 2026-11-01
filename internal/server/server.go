@@ -165,7 +165,12 @@ func (s *handler) TransitionTicket(ctx context.Context, r api.TransitionTicketRe
 	if e != nil {
 		return nil, e
 	}
-	v, e := s.store.Transition(ctx, id, r.Body.To)
+	v, e := s.store.TransitionAs(ctx, id, r.Body.To, func() string {
+		if r.Body.AgentId != nil {
+			return *r.Body.AgentId
+		}
+		return ""
+	}())
 	if e != nil {
 		return nil, e
 	}

@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { Agent } from './Agent.ts';
+import type { AgentHandoff } from './AgentHandoff.ts';
 import type { HumanGate } from './HumanGate.ts';
 import type { VerificationResult } from './VerificationResult.ts';
 export type Ticket = {
@@ -28,5 +29,22 @@ export type Ticket = {
     updated_at: string;
     verification?: VerificationResult;
     workflow?: string;
+    /**
+     * Latest session for each named agent on this ticket.
+     */
+    agents?: Array<Agent>;
+    handoff?: AgentHandoff;
+    /**
+     * When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
+     */
+    next_action?: Ticket.next_action;
 };
+export namespace Ticket {
+    /**
+     * When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
+     */
+    export enum next_action {
+        YIELD = 'yield',
+    }
+}
 

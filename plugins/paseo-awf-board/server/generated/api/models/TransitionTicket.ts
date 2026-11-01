@@ -7,5 +7,9 @@ export type TransitionTicket = {
      * Target workflow stage.
      */
     to: string;
+    /**
+     * Calling runtime session ID. When supplied it must be the active ticket agent.
+     */
+    agent_id?: string;
 };
 

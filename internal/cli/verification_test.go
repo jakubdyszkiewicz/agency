@@ -49,7 +49,7 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 	w := config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
 		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
-			w.Transitions[i].Verification = &workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: timeout}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
+			w.Transitions[i].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: timeout}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
 		}
 	}
 	config.Spec.Workflows["feature"] = w
@@ -256,5 +256,39 @@ func TestCanceledVerificationIsSavedWithoutAdvancing(t *testing.T) {
 	saved, err := reopened.Get(context.Background(), f.id)
 	if err != nil || saved.Stage != "implement" || saved.Verification == nil || saved.Verification.Status != "failed" || saved.Verification.Checks[0].Status != "canceled" {
 		t.Fatalf("lost canceled attempt: %+v %v", saved, err)
+	}
+}
+
+func TestAgentSwitchResponseYieldsWithoutDestinationPrompt(t *testing.T) {
+	f := newVerificationFixture(t, "true", "5s")
+	c := f.config
+	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}})
+	w := c.Spec.Workflows["feature"]
+	for i := range w.Stages {
+		if w.Stages[i].Name == "done" {
+			w.Stages[i].Terminal = false
+			w.Stages[i].Agent = "tester"
+			w.Stages[i].Prompt = "SECRET-DESTINATION-WORK"
+		}
+	}
+	c.Spec.Workflows["feature"] = w
+	if _, err := f.store.Apply(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PASEO_AGENT_ID", "worker-agent")
+	output, err := f.transition("markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "next_action: yield") || !strings.Contains(output, "End your turn now") || strings.Contains(output, "SECRET-DESTINATION-WORK") || strings.Contains(output, "## Next steps") {
+		t.Fatalf("incorrect outgoing instructions: %s", output)
+	}
+	current, err := f.store.Get(context.Background(), f.id)
+	if err != nil || current.Handoff == nil || current.Handoff.Status != "pending" {
+		t.Fatalf("handoff not recorded: %+v %v", current, err)
+	}
+	t.Setenv("PASEO_AGENT_ID", "unrelated-session")
+	if _, err := f.transition("json"); err == nil {
+		t.Fatal("unrelated session could transition the ticket")
 	}
 }

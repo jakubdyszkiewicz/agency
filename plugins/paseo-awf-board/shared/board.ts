@@ -3,11 +3,19 @@ import { z } from "zod";
 
 export const humanGateSchema = z.object({
   id: z.string().min(1), ticket_id: z.number().int().positive(), stage: z.string(), to: z.string(),
-  check_name: z.string(), attempt_id: z.string(), status: z.enum(["pending", "accepted"]),
+  name: z.string(), attempt_id: z.string(), status: z.enum(["pending", "accepted"]),
   created_at: z.string(), accepted_at: z.string().optional(),
   wakeup: z.object({ status: z.string(), attempts: z.number().int(), error: z.string().optional() }).optional(),
 });
 
+export const agentSessionSchema = z.object({
+ name:z.string().optional(), runtime:z.literal("paseo"), host_id:z.string().min(1),
+ workspace_id:z.string().optional(), agent_id:z.string().min(1), claimed_at:z.string(),
+});
+export const handoffSchema = z.object({
+ id:z.string(),from_agent:z.string(),to_agent:z.string(),stage:z.string(),
+ status:z.string(),attempts:z.number().int(),error:z.string().optional(),agent_id:z.string().optional(),
+});
 export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
@@ -15,19 +23,39 @@ export const ticketSchema = z.object({
   archived_at: z.string().optional(),
   terminal: z.boolean().optional(), next_stages: z.array(z.string()).optional(),
   human_gates: z.array(humanGateSchema).optional(),
-  agent: z.object({ runtime: z.literal("paseo"), host_id: z.string().min(1), workspace_id: z.string().optional(), agent_id: z.string().min(1), claimed_at: z.string() }).optional(),
+  agent:agentSessionSchema.optional(),
+  agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
+});
+const providerSettingsSchema = z.object({
+  model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
+});
+export const agentDefinitionSchema = z.object({
+  name: z.string(), prompt: z.string().optional(),
+  provider: z.discriminatedUnion("kind", [
+    z.object({kind:z.literal("codex"), codex:providerSettingsSchema}),
+    z.object({kind:z.literal("claude"), claude:providerSettingsSchema}),
+    z.object({kind:z.literal("mock"), mock:providerSettingsSchema}),
+    z.object({kind:z.literal("opencode"), opencode:providerSettingsSchema}),
+  ]),
 });
 export const workflowSchema = z.object({
   initialStage: z.string(),
   startStage: z.string().optional(),
-  stages: z.record(z.string(), z.object({ prompt: z.string().optional(), terminal: z.boolean().optional() })),
-  transitions: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
+  stages: z.array(z.object({ name:z.string(), agent:z.string().optional(), prompt: z.string().optional(), terminal: z.boolean().optional() })),
+  transitions: z.array(z.object({
+    from: z.string(), to: z.string(), execution: z.string().optional(),
+    checks: z.array(z.object({name:z.string(), kind:z.literal("command"), command:z.object({
+      run:z.string(), workingDirectory:z.string().optional(), timeout:z.string().optional(),
+    })})).optional(),
+    gates:z.array(z.object({name:z.string()})).optional(),
+  })).optional(),
 });
 export const snapshotSchema = z.object({
   projects: z.array(z.object({
     apiVersion: z.literal("awf/v1"), kind: z.literal("Project"),
     metadata: z.object({ project: z.string() }), spec: z.object({
       agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectKey: z.string() }).optional() }).optional(),
+      agents: z.array(agentDefinitionSchema).optional(),
       workflows: z.record(z.string(), workflowSchema),
     }),
   })),
@@ -74,8 +102,13 @@ export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
 export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
-  const runtime = projects.find(p => p.metadata.project === ticket.project)?.spec.agentRuntime;
-  return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectKey;
+  const project = projects.find(p => p.metadata.project === ticket.project);
+  const runtime = project?.spec.agentRuntime;
+  const workflow = ticket.workflow ? project?.spec.workflows[ticket.workflow] : undefined;
+  const stage = workflow?.stages.find(s => s.name === workflow.startStage);
+  const agent = project?.spec.agents?.find(a => a.name === stage?.agent);
+  return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent &&
+    runtime?.type === "paseo" && !!runtime.paseo?.projectKey && !!agent;
 }
 
 export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverId: string; status: string }[], navigationAvailable: boolean) {
@@ -92,12 +125,12 @@ export function stageOrder(workflow: Workflow): string[] {
   const result: string[] = [], seen = new Set<string>(), queue = [workflow.initialStage];
   while (queue.length) {
     const stage = queue.shift()!;
-    if (seen.has(stage) || !workflow.stages[stage]) continue;
+    if (seen.has(stage) || !workflow.stages.some(s => s.name === stage)) continue;
     seen.add(stage); result.push(stage);
     for (const edge of workflow.transitions ?? []) if (edge.from === stage) queue.push(edge.to);
   }
-  return [...result, ...Object.keys(workflow.stages).filter(stage => !seen.has(stage)).sort((a, b) =>
-    Number(!!workflow.stages[a]?.terminal) - Number(!!workflow.stages[b]?.terminal) || a.localeCompare(b))];
+  return [...result, ...workflow.stages.map(s => s.name).filter(stage => !seen.has(stage)).sort((a, b) =>
+    Number(!!workflow.stages.find(s => s.name === a)?.terminal) - Number(!!workflow.stages.find(s => s.name === b)?.terminal) || a.localeCompare(b))];
 }
 
 export function boardGroups(snapshot: Snapshot, project: string, workflow: string, search: string) {
@@ -107,7 +140,7 @@ export function boardGroups(snapshot: Snapshot, project: string, workflow: strin
   const groups = snapshot.projects.filter(p => !project || p.metadata.project === project).flatMap(p =>
     Object.entries(p.spec.workflows).filter(([name]) => !workflow || name === workflow).map(([name, definition]) => ({
       key: `${p.metadata.project}/${name}`, project: p.metadata.project, workflow: name,
-      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: !!definition.stages[stage]?.terminal })),
+      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: !!definition.stages.find(s => s.name === stage)?.terminal })),
       tickets: visible.filter(t => t.project === p.metadata.project && t.workflow === name),
     })));
   const unassigned = visible.filter(t => !t.project);

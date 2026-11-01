@@ -1,0 +1,71 @@
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectKey: remote:github.com/example/project
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow AGENTS.md. Read the ticket, existing design, and tester findings.
+        When AWF returns next_action: yield, end your turn immediately.
+    - name: tester
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Verify the submitted work independently in the shared ticket worktree.
+        Record findings and evidence as ticket attachments.
+        Never accept a human gate yourself.
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write a design and acceptance criteria in the repository.
+        - name: implement
+          agent: developer
+          prompt: |
+            Implement the design and address any recorded tester findings.
+            Request testing when ready. If the response says yield, end your turn.
+        - name: testing
+          agent: tester
+          prompt: |
+            Read the design and implementation and verify the acceptance criteria.
+            Upload a test report and any relevant evidence as ticket attachments.
+            If fixes are needed, transition back to implement; AWF resumes developer.
+            Otherwise request done and wait for human acceptance.
+        - name: done
+          terminal: true
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: testing
+          execution: worker-workspace
+          checks:
+            - name: tests
+              kind: command
+              command:
+                run: mise run test
+                timeout: 10m
+        - from: testing
+          to: implement
+        - from: testing
+          to: done
+          gates:
+            - name: human-acceptance

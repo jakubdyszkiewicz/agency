@@ -39,6 +39,45 @@ func (e ClaimTicketRuntime) Valid() bool {
 	}
 }
 
+// Defines values for ProviderKind.
+const (
+	Claude   ProviderKind = "claude"
+	Codex    ProviderKind = "codex"
+	Mock     ProviderKind = "mock"
+	Opencode ProviderKind = "opencode"
+)
+
+// Valid indicates whether the value is a known member of the ProviderKind enum.
+func (e ProviderKind) Valid() bool {
+	switch e {
+	case Claude:
+		return true
+	case Codex:
+		return true
+	case Mock:
+		return true
+	case Opencode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TicketNextAction.
+const (
+	Yield TicketNextAction = "yield"
+)
+
+// Valid indicates whether the value is a known member of the TicketNextAction enum.
+func (e TicketNextAction) Valid() bool {
+	switch e {
+	case Yield:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateDispatchStatus.
 const (
 	Failed    UpdateDispatchStatus = "failed"
@@ -71,11 +110,36 @@ type Acceptance struct {
 
 // Agent defines model for Agent.
 type Agent struct {
-	AgentId     string    `json:"agent_id"`
-	ClaimedAt   time.Time `json:"claimed_at"`
-	HostId      string    `json:"host_id"`
-	Runtime     string    `json:"runtime"`
-	WorkspaceId *string   `json:"workspace_id,omitempty"`
+	AgentId   string    `json:"agent_id"`
+	ClaimedAt time.Time `json:"claimed_at"`
+	HostId    string    `json:"host_id"`
+
+	// Name Named project agent represented by this ticket session.
+	Name        *string `json:"name,omitempty"`
+	Runtime     string  `json:"runtime"`
+	WorkspaceId *string `json:"workspace_id,omitempty"`
+}
+
+// AgentDefinition defines model for AgentDefinition.
+type AgentDefinition struct {
+	Name     string   `json:"name"`
+	Prompt   *string  `json:"prompt,omitempty"`
+	Provider Provider `json:"provider"`
+}
+
+// AgentHandoff defines model for AgentHandoff.
+type AgentHandoff struct {
+	// AgentId Destination Paseo session, once provisioned.
+	AgentId   *string `json:"agent_id,omitempty"`
+	Attempts  int     `json:"attempts"`
+	Error     *string `json:"error,omitempty"`
+	FromAgent string  `json:"from_agent"`
+	Id        string  `json:"id"`
+	Stage     string  `json:"stage"`
+
+	// Status pending, delivering, sent, failed, or canceled.
+	Status  string `json:"status"`
+	ToAgent string `json:"to_agent"`
 }
 
 // AgentRuntime defines model for AgentRuntime.
@@ -130,7 +194,6 @@ type Check struct {
 
 // CheckResult defines model for CheckResult.
 type CheckResult struct {
-	ApprovalId       *string `json:"approval_id,omitempty"`
 	Command          string  `json:"command"`
 	DurationMs       int64   `json:"duration_ms"`
 	Error            *string `json:"error,omitempty"`
@@ -202,13 +265,18 @@ type Error struct {
 	Error string `json:"error"`
 }
 
+// Gate defines model for Gate.
+type Gate struct {
+	Name string `json:"name"`
+}
+
 // HumanGate defines model for HumanGate.
 type HumanGate struct {
 	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
 	AttemptId  string     `json:"attempt_id"`
-	CheckName  string     `json:"check_name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	Id         string     `json:"id"`
+	Name       string     `json:"name"`
 	Stage      string     `json:"stage"`
 	Status     string     `json:"status"`
 	TicketId   int64      `json:"ticket_id"`
@@ -225,39 +293,64 @@ type Metadata struct {
 
 // Paseo defines model for Paseo.
 type Paseo struct {
-	Host  *string `json:"host,omitempty"`
-	Mode  *string `json:"mode,omitempty"`
-	Model *string `json:"model,omitempty"`
+	Host *string `json:"host,omitempty"`
 
-	// ProjectKey Paseo cross-host project key used to select a local project when launching an agent.
-	ProjectKey string  `json:"projectKey"`
-	Provider   *string `json:"provider,omitempty"`
-	Thinking   *string `json:"thinking,omitempty"`
+	// ProjectKey Paseo cross-host project key used to select a local project.
+	ProjectKey string `json:"projectKey"`
 }
 
 // Project defines model for Project.
 type Project = Config
 
+// Provider defines model for Provider.
+type Provider struct {
+	Claude   *ProviderSettings `json:"claude,omitempty"`
+	Codex    *ProviderSettings `json:"codex,omitempty"`
+	Kind     ProviderKind      `json:"kind"`
+	Mock     *ProviderSettings `json:"mock,omitempty"`
+	Opencode *ProviderSettings `json:"opencode,omitempty"`
+}
+
+// ProviderKind defines model for Provider.Kind.
+type ProviderKind string
+
+// ProviderSettings defines model for ProviderSettings.
+type ProviderSettings struct {
+	Mode     *string `json:"mode,omitempty"`
+	Model    *string `json:"model,omitempty"`
+	Thinking *string `json:"thinking,omitempty"`
+}
+
 // Spec defines model for Spec.
 type Spec struct {
 	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty"`
+	Agents       *[]AgentDefinition  `json:"agents,omitempty"`
 	Workflows    map[string]Workflow `json:"workflows"`
 }
 
 // Stage defines model for Stage.
 type Stage struct {
+	Agent    *string `json:"agent,omitempty"`
+	Name     string  `json:"name"`
 	Prompt   *string `json:"prompt,omitempty"`
 	Terminal *bool   `json:"terminal,omitempty"`
 }
 
 // Ticket defines model for Ticket.
 type Ticket struct {
-	Agent       *Agent       `json:"agent,omitempty"`
-	ArchivedAt  *time.Time   `json:"archived_at,omitempty"`
-	CreatedAt   time.Time    `json:"created_at"`
-	Description string       `json:"description"`
-	HumanGates  *[]HumanGate `json:"human_gates,omitempty"`
-	Id          int64        `json:"id"`
+	Agent *Agent `json:"agent,omitempty"`
+
+	// Agents Latest session for each named agent on this ticket.
+	Agents      *[]Agent      `json:"agents,omitempty"`
+	ArchivedAt  *time.Time    `json:"archived_at,omitempty"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Description string        `json:"description"`
+	Handoff     *AgentHandoff `json:"handoff,omitempty"`
+	HumanGates  *[]HumanGate  `json:"human_gates,omitempty"`
+	Id          int64         `json:"id"`
+
+	// NextAction When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
+	NextAction *TicketNextAction `json:"next_action,omitempty"`
 
 	// NextStages Stages reachable from the current stage.
 	NextStages    *[]string `json:"next_stages,omitempty"`
@@ -274,15 +367,23 @@ type Ticket struct {
 	Workflow     *string             `json:"workflow,omitempty"`
 }
 
+// TicketNextAction When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
+type TicketNextAction string
+
 // Transition defines model for Transition.
 type Transition struct {
-	From         string        `json:"from"`
-	To           string        `json:"to"`
-	Verification *Verification `json:"verification,omitempty"`
+	Checks    *[]Check `json:"checks,omitempty"`
+	Execution *string  `json:"execution,omitempty"`
+	From      string   `json:"from"`
+	Gates     *[]Gate  `json:"gates,omitempty"`
+	To        string   `json:"to"`
 }
 
 // TransitionTicket defines model for TransitionTicket.
 type TransitionTicket struct {
+	// AgentId Calling runtime session ID. When supplied it must be the active ticket agent.
+	AgentId *string `json:"agent_id,omitempty"`
+
 	// To Target workflow stage.
 	To string `json:"to"`
 }
@@ -300,10 +401,9 @@ type UpdateDispatchStatus string
 
 // Verification defines model for Verification.
 type Verification struct {
-	Checks *[]Check `json:"checks"`
-
-	// Execution Where verification runs.
-	Execution string `json:"execution"`
+	Checks    *[]Check `json:"checks,omitempty"`
+	Execution *string  `json:"execution,omitempty"`
+	Gates     *[]Gate  `json:"gates,omitempty"`
 }
 
 // VerificationError defines model for VerificationError.
@@ -321,6 +421,7 @@ type VerificationResult struct {
 	Error      *string        `json:"error,omitempty"`
 	FinishedAt *time.Time     `json:"finished_at,omitempty"`
 	From       string         `json:"from"`
+	Gates      *[]HumanGate   `json:"gates,omitempty"`
 	Id         string         `json:"id"`
 	StartedAt  time.Time      `json:"started_at"`
 	Status     string         `json:"status"`
@@ -342,8 +443,8 @@ type Wakeup struct {
 // Workflow defines model for Workflow.
 type Workflow struct {
 	// InitialStage Stage assigned to newly created tickets.
-	InitialStage string           `json:"initialStage"`
-	Stages       map[string]Stage `json:"stages"`
+	InitialStage string  `json:"initialStage"`
+	Stages       []Stage `json:"stages"`
 
 	// StartStage Stage entered when work begins.
 	StartStage  string        `json:"startStage"`
@@ -5260,58 +5361,64 @@ func (sh *strictHandler) TransitionTicket(w http.ResponseWriter, r *http.Request
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"5tyWZgAA",
+	"H4sIAAAAAAAC/+xd627jtrZ+FULn/CqUOBdPO0l/pTOnbXCmbdBMmw0Ug4Cmlmw2EqmSVBI3MLBfY7/e",
+	"fpINkqIuNiVLjp09wfjXJBFFLq7Lty5c4jwFhKcZZ8CUDM6fAklmkGLz4wUhkKmPlNyB0r/jKKKKcoaT",
+	"K8EzEIqCDM5jnEgIg6z2p6cAZ5ng9zi5pZH+NQJJBM30y8F5cBkBUzSmIBCPkZoByoBFlE3RLE8xQ+5l",
+	"pDjChobDIAzgEadZAsF5OfnB8clpEAYpZR+ATdUsOD8OAzXP9BipBGXTIAweD6b8QP/xQN7R7IBndgcH",
+	"GadMgQjOlchhsQgDAX/lVEAUnP/RIP9TOSef/AlEBYuw4AxmBDbki/75fwXEwXnwP6NKAKOC+6MfNSN+",
+	"wAr0amSG2RQMIwtKJpwngFnQRndQveQlfwpssET1O4U4mzzWFCaYphDdYjNrzEWqfwoirOBA0RSCcPWd",
+	"GZet8zGcwqre/IxTiFAmuN4HMgQhAZkACUxBhCZzpGZUImU0FkmQknJ26Ftc5MzQ5Vv8gYs7mWECfuqW",
+	"WO5mqjYUVrxqcKZVEu8hpozaTQ6SiWPTyhYywdNMtT26p5FW/G4NvHLjljdsFq3N07qtHzGLeBw/Q8+a",
+	"4n8PUlGG9W/oCkvgTsIh4owAMhTp3yHyyhwrBWlmUa54qCFgqvcYBiAEF16OxYKnt9iZzMrjFhWWCk+h",
+	"7YnK5er+ChAMUQQJvQdhftaqHaIY0wSiEHGBiEadpGWLircSuiRFo5y1ndXedbSXlNZY1yrsXyuDGiDs",
+	"TItxrSaaQQu38rqdmadeOrMsmf8KMk+GYl8HAJuhZoW1hLmBa7BZkBm9h+3TqUo/3sXswts3YBBbkta9",
+	"euNeaG5hRT52hYoLvqW8nFEKk1k63HURnqZUrRrcO/N3hKXkhGLtQR6ompmABJdroYcZMJRnCceRtbpa",
+	"IHI8OSGnkc8SiQA9Y+ERVzGFJtCK3hZRSi9Kmfp6XK1Rw6y0zYVJ+jf0nKPEqSZvPhY+VD99BocE3FN4",
+	"8EKVWeC251596FXNUONnwZSCBQ05dOvUByqNqKiCVK5T9ZoqlrgUYCHwXP/+HcciGoqEFhxkbxLecRZT",
+	"GyzlSYInmt06lF0lx/Kp/8wVBHTP7Ic3GVQr+jj+bgbkbgMDxixazxI7bBEGd5R1R5bdUF2okpmldROb",
+	"QXS1lRXaolyY6ObWyqiH8bYHLfBI1S3hUV8YGMqwehjjeRSBEB2PbpXIGdGG6fdVUkU8V20T8Fytm0B7",
+	"FMqmtxEVQBQX82Eyr4U+TmC+OUtCyy03hehVHZ0QbJZT1yLjbeS8YRBRmWFFZv5wu3iIaJWu5xIik5U7",
+	"h2BcgclxrGfAZSrv5m76A/fXInXflPBZlVo0ib5IEv5gicqF0M7JpolYSjplxlspjiaA9AwQIR7HZj+M",
+	"qxkIO7hBcQP4nIINILRKcrcjslriCixPDfCa+PjT5nN2J7wbllA682KvYVTIOMAoRM68MKHXLiCkqSE/",
+	"4Uea5ikq7Bo5ew0RPGYCpNZwLBFGP/DyWVOHj49SX0BTwMP7/oijafdzwrj2oZUl+jsIWRQRmnu+Kkom",
+	"F1eX6N4O+haluVTaEvBDPLo/9qaTzik0Z/sVJM8FAaQfV/MUi3gnSkHhCCu8zoP/5MZpoM+ArBt/rces",
+	"FsFKTpRwXhJQzOtluwkVN4LmBoOeNjbE1lSy/xSKqgS2BzdaqeOEP2wNFix9PvY7fzOQ9S3llxor+0XR",
+	"w9Lj9nwkqNb27fL/XMQ2YIttUd4SEXaYb1FTSN5KadEXM/lWrOrXA1HMFNYHVpKL6lRrcbqRivebkg4P",
+	"hqeDw+RhKXAYKO7J07GYlnl6cZqiBGbScBzhB0yVDsfcycBSOMaZd/sP+A7ybG3Bx45am5y7cqLiQejC",
+	"7JrM6sF2d7b+U82NDM+t+1fofGtfuVLlgIV15NOFTv8Pc4+zNqVtIriUB3qC8sDjDuZlAC4hMWcgKOEE",
+	"J27Icu0l5QrOp1TN8skh4emoeDaqKpG9+KHJ9LKk4us+UHnBQOWqdoQzpPSQ4DyCvuc+16A0cEiDoDyC",
+	"x01edHJxqYqdKHSkhEHKyV0QBjwDZooVn3wy4bZgNHTxctLB7y7JqbUMtPLmMIGkBXGeHUeQ+F3GjDKd",
+	"ZfixbIXA60I1h1YZaqc5nWXQ+thFkd/1LzQuH356Sqku/uxg7fpDCRPArrJnScrVUj5RXzsHP5SVw+KI",
+	"joNbBSKlDCc92gBaw7LN6069ZNnUgSYYf8AKZHkoj2IuEGAyQ8wc6tsqDWf1A3wN0P31yKc9xWnSsNBv",
+	"k3CxM/9r1qvWbsQdm+vXdBR9O9Wc621Ujc6RdUcDvUNPBo/qFhPl9do3M2BoTiGJQgQsKmSYC/Yturj5",
+	"HunX7vUeTHAa1U7xbbkN/cwRjRJAmNwx/pBANAVTqaMSOa02kU3hRMxKXk9hqDTRpkcBjQXrGTGZaZ6g",
+	"WPC0USo0bzZiqD+qAywTKn+qaeTq6muYnem5eC5v25OF9ki1Dg3Nff2Q0wgzAsakTPhvrOff//yXLHfm",
+	"sM2zxeBS/2srozMwDAepIEL2eNYbJbVvoAukasWJlffyLBpsdPcgaEwJdkrZZRW/18a6c+mu6kZLTqPJ",
+	"b1p7Ay8a+/Dib5mZDT7ZB3I34HDQHLJ5EBEegeStMKUtwvtgGAQ59Fk5iOTrGW1IMEO7+ffsE5SlVgCc",
+	"JDpNLqrWpZu6fH+IDLzJPMsSChGiqkwkzDG4Bjdnc9X5gaczpzV37zLOEn520OTYwuPfjApvWI1rKVX1",
+	"Lzi2NUeVp1E8V4SngHCsQKBMQIZtkf4cJThnZKbFyEXRMlX3G+XjIAzsU73/itf151thcLEXH5N/X8Ku",
+	"zw4KtmHxizUb32Yt9PnuwFtNXZp2nSg3agkYFl9vIv7K462LUapWKU+MW+9S7cvdNa2VlFE5G+j3t+Sl",
+	"GoGyPzD2BT5iaJiy9QKw9+RRO5DbiE5BKh946r+78nDpbyqJ2rqiDSCpRHWdb/ojOJ0ckfH45OxtTI7J",
+	"8fgMx5N4TN6enX0dT85OxiffYBgfw/jr8dnk7HRM8PjszdnZ8eSbt29OJm/fvGk7ODXHz73DsFrfVxku",
+	"1KrIy/xo6G5pQQ1p+gz7piyCDzHmWpPxsxp4WtXG72TW9Oje1CLdIYdrmmk4ufb3CF675kA6ZbYszeAh",
+	"maMiIi6CItnUoAkmdwmftqYV/Q3YUuUxXiPXTppBO22IbOeiVhc0gSllS6RSdpsJPhUgpTekK4PRAb11",
+	"VQIwtL+uIYvGJkvOtUne05W7La87UE1XKdQDKYststn8MLi4+R5dXF1a72tPCoLjw6PDI1fWxRkNzoPT",
+	"w6PD0yAMMqxmhoQRzujo/ng0cQ2YU5si6K0YMLuMdMIMynZo6jcFTkGBkMH5HyufKTGS5BEgV0Vy+owo",
+	"MzhqVkGS4UzOuK9riOpZ/srBdIrZkl9A7aSu0dmcfhnd8Jb1PmkmyowzaeVwcnRkmwiZcm3QOi2xSD36",
+	"U1rfXE3YpYqWB4b/SyaSE6JVfhEG4y2uZ6M9z3qX7B4nNHKlB73um5dZV4FgOEESxD0IZJXcRjq4sJHd",
+	"UlA+WISl7tYbgbPco77mM4ar8gSv4Np3PJpvjWA3+6Jpxa4FbVcaWf9A4/PUy/HR2e7X/cWJGxHO4oQS",
+	"Jau2+1qt0kaue1ORo6fip0UX5lcms4T6Bqa1D6lQOmuYV6X9HrAu/d0usbphkJ+hVYx3v255mM+4QjHP",
+	"bZ//F6z9tc86sqLPpKnzjX7G3TiKxhK9vMXx1taur7o3ib1JVCYxeqLRwqZ+CdgWxKZlvDd/Ly1jvT8w",
+	"tYbnuIKxJxPda+kXpKVha1zykmp4tEffvV6/BPqObCN3e3DSuFtmV7q//YCnQfZLp8fVpTN7s1syu31i",
+	"/vkiQXV7RAsU2AGv0w8u33Wxt8u9Xb4SuyzvsJCtZbMPVKqL2rjXZpzN2z321vnFJ2F+D/SbubumdqnL",
+	"DvQ8XM7/vy+urGnep1DilrtPB03mCuRyV2DGhTpUj5pS3ylj7TqcZ1B402hMXHMLUEvfoo+68nqx/qT0",
+	"uqqp7XImHw1Fo9PGKcRXo6+amlk2e0wow2al5flWjRI/1K9RMoIu90UF4oJOqbacd3bdg4/zDA6DXRZV",
+	"6xcb7dFyKZY5Pt390pUAEDwSgEgiSf8GlFCtrvvwxRe+jJ6qX3rUfXeO855JcH3NfSF5H8PsoJD8qvX6",
+	"aAf+1RlGGMwAR4YVT4Hzpe+pzHj1LU4rCrtQKkT2a2J7OxBDP378eIUKgs1lV8Vkh92BTbn+NZBcUDU/",
+	"uOIJJXPv1+tKmFy27NS3/Yo6sjJXOlREFnSsW/sfB/VI4uCXrGxeXP4MH+61Wrp5zZcPSDIax5RNu1dZ",
+	"7GHoS3bL5i64jp6E2u13r6fqX6f6hYv++3O2fWHxlUGAu+MROnqTvoMpZeU3hi9SVtxeklzSvbfKvVW+",
+	"PqscPbmfF+0GuvQV8IslFFG14n/d7S/xoJfn3+fne0h4LZCw9AGbHwhWrlx4PWH7Cun72H0PCX5IGJ+c",
+	"bI2k1SsOPOTVBxV3VSAu3H1Hcul/QvsiUWux+E8AAAD///kvTI6cbgAA",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

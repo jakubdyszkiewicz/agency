@@ -3,14 +3,10 @@
 /* tslint:disable */
 /* eslint-disable */
 export type Paseo = {
-    host?: string;
-    mode?: string;
-    model?: string;
     /**
-     * Paseo cross-host project key used to select a local project when launching an agent.
+     * Paseo cross-host project key used to select a local project.
      */
     projectKey: string;
-    provider?: string;
-    thinking?: string;
+    host?: string;
 };
 

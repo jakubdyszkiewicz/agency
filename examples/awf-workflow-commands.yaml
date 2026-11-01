@@ -7,34 +7,39 @@ spec:
     type: paseo
     paseo:
       projectKey: remote:github.com/example/project
-      provider: codex
-      thinking: medium
-      mode: auto-review
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          thinking: medium
+          mode: auto-review
   workflows:
     feature:
       initialStage: backlog
       startStage: design
       stages:
-        design:
+        - name: design
+          agent: developer
           prompt: Write the design and acceptance criteria.
-        implement:
+        - name: implement
+          agent: developer
           prompt: |
             Implement the design and tests. Request the transition to done when
             ready; AWF runs the Go race tests in your workspace. If they fail,
             use the returned output to fix the problem and retry.
-        done:
+        - name: done
           terminal: true
       transitions:
         - from: design
           to: implement
         - from: implement
           to: done
-          verification:
-            execution: worker-workspace
-            checks:
-              - name: unit-tests
-                kind: command
-                command:
-                  run: go test -race ./...
-                  workingDirectory: .
-                  timeout: 10m
+          execution: worker-workspace
+          checks:
+            - name: unit-tests
+              kind: command
+              command:
+                run: go test -race ./...
+                workingDirectory: .
+                timeout: 10m

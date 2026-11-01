@@ -18,6 +18,13 @@ import (
 	"awf/internal/tickets"
 )
 
+// Operator tests must not inherit the coding agent running this suite.
+func TestMain(m *testing.M) {
+	os.Unsetenv("PASEO_AGENT_ID")
+	os.Unsetenv("PASEO_AGENT_CWD")
+	os.Exit(m.Run())
+}
+
 // Exercise the complete CLI -> HTTP -> SQLite path, including restarts.
 func TestTicketLifecycle(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "tickets.db")
@@ -135,7 +142,7 @@ func TestInvalidCommands(t *testing.T) {
 		{"serve", "extra"},
 		{"ticket", "create", "--title", "test", "-o", "yaml"},
 		{"ticket", "delete", "1", "--output", "invalid"},
-		{"apply", "-f", "../../examples/awf-workflow.yaml", "-o", "invalid"},
+		{"apply", "-f", "../workflow/testdata/guidance.yaml", "-o", "invalid"},
 		{"project", "show", "example-project", "-o", "invalid"},
 		{"unknown"},
 	} {
@@ -168,11 +175,11 @@ func TestWorkflowCLI(t *testing.T) {
 		}
 		return output.String()
 	}
-	if output := run("apply", "-f", "../../examples/awf-workflow.yaml"); !strings.Contains(output, `"changed":true`) {
+	if output := run("apply", "-f", "../workflow/testdata/guidance.yaml"); !strings.Contains(output, `"changed":true`) {
 		t.Fatal(output)
 	}
 	// Comments and whitespace do not change the applied definition.
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../workflow/testdata/guidance.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,13 +248,13 @@ func TestStagePrompts(t *testing.T) {
 		}
 		return result
 	}
-	run("apply", "-f", "../../examples/awf-workflow.yaml")
+	run("apply", "-f", "../workflow/testdata/guidance.yaml")
 	created := run("ticket", "create", "--project", "example-project", "--workflow", "feature", "--title", "Prompt test")
 	if !strings.Contains(created["prompt"].(string), "backlog") {
 		t.Fatalf("initial prompt: %+v", created)
 	}
 	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
-	expected := "Implement the design and tests.\nRun the tests and record the results before moving to done.\n"
+	expected := "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nImplement the approved design and add tests.\nAddress findings from both reviewers before moving to done."
 	moved := run("ticket", "transition", "--to", "implement", id)
 	if moved["stage"] != "implement" || moved["prompt"] != expected {
 		t.Fatalf("destination prompt: %+v", moved)
@@ -256,17 +263,17 @@ func TestStagePrompts(t *testing.T) {
 		t.Fatalf("resume prompt: %+v", shown)
 	}
 	// Change the server's applied instructions, then resume and retry the same stage.
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../workflow/testdata/guidance.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated := strings.Replace(string(data), "Implement the design and tests.", "Follow the revised implementation plan.", 1)
+	updated := strings.Replace(string(data), "Implement the approved design and add tests.", "Follow the revised implementation plan.", 1)
 	file := filepath.Join(t.TempDir(), "updated.yaml")
 	if err := os.WriteFile(file, []byte(updated), 0600); err != nil {
 		t.Fatal(err)
 	}
 	run("apply", "-f", file)
-	expected = strings.Replace(expected, "Implement the design and tests.", "Follow the revised implementation plan.", 1)
+	expected = strings.Replace(expected, "Implement the approved design and add tests.", "Follow the revised implementation plan.", 1)
 	if shown := run("ticket", "show", id); shown["prompt"] != expected || shown["updated_at"] != moved["updated_at"] {
 		t.Fatalf("updated guidance on resume: %+v", shown)
 	}
@@ -292,7 +299,7 @@ func TestStagePrompts(t *testing.T) {
 	if unassigned := run("ticket", "create", "--title", "Unassigned"); unassigned["prompt"] != nil {
 		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
 	}
-	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != "Write the design and acceptance criteria." {
+	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nWrite the design and acceptance criteria." {
 		t.Fatalf("backwards move prompt: %+v", back)
 	}
 }

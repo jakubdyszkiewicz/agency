@@ -32,6 +32,7 @@ type VerificationResult struct {
 	WorkflowDigest string                     `json:"workflow_digest" yaml:"workflow_digest"`
 	Definition     workflow.Verification      `json:"definition" yaml:"definition"`
 	Agent          *Agent                     `json:"agent,omitempty" yaml:"agent,omitempty"`
+	Gates          []HumanGate                `json:"gates,omitempty" yaml:"gates,omitempty"`
 	Checks         []verification.CheckResult `json:"checks" yaml:"checks"`
 	Error          string                     `json:"error,omitempty" yaml:"error,omitempty"`
 	StartedAt      time.Time                  `json:"started_at" yaml:"started_at"`
@@ -56,6 +57,13 @@ func checkTransitionIdle(ctx context.Context, db querier, id int64) error {
 	}
 	if running > 0 {
 		return ErrVerificationBusy
+	}
+	var delivering int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status='delivering'`, id).Scan(&delivering); err != nil {
+		return err
+	}
+	if delivering > 0 {
+		return fmt.Errorf("%w: agent handoff is being delivered", ErrAgentConflict)
 	}
 	return nil
 }
@@ -126,30 +134,28 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	result.Status = "passed"
 	if err == nil {
 		for _, check := range spec.Checks {
-			var checked verification.CheckResult
-			if check.Kind == "human-approval" {
-				checked = verification.CheckResult{Name: check.Name, Kind: check.Kind, Status: "waiting_for_human"}
-				gate, gateErr := s.humanGate(checkCtx, ticket, result, check.Name)
-				if gateErr != nil {
-					checked.Status, checked.Error = "error", gateErr.Error()
-				} else {
-					checked.ApprovalID = gate.ID
-					if gate.Status == "accepted" {
-						checked.Status = "passed"
-					} else {
-						checked.Error = "Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting."
-					}
-				}
-			} else {
-				checked = verification.Run(checkCtx, result.Workspace, []workflow.Check{check})[0]
-			}
+			checked := verification.Run(checkCtx, result.Workspace, []workflow.Check{check})[0]
 			result.Checks = append(result.Checks, checked)
 			if checked.Status != "passed" {
 				err = fmt.Errorf("check %q %s: %s", check.Name, checked.Status, checked.Error)
-				if checked.Status == "waiting_for_human" {
+				break
+			}
+		}
+		// Gates are decisions, evaluated only after all command checks pass.
+		if err == nil {
+			for _, requirement := range spec.Gates {
+				gate, gateErr := s.humanGate(checkCtx, ticket, result, requirement.Name)
+				if gateErr != nil {
+					err = gateErr
+					break
+				}
+				result.Gates = append(result.Gates, gate)
+				if gate.Status != "accepted" {
 					result.Status = "waiting_for_human"
 				}
-				break
+			}
+			if result.Status == "waiting_for_human" && err == nil {
+				err = errors.New("Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting.")
 			}
 		}
 		if err == nil {
@@ -202,13 +208,21 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 			return Ticket{}, err
 		}
 	}
+	if result.Status == "passed" {
+		ticket.PreviousStage, ticket.Stage, ticket.UpdatedAt, ticket.Verification = ticket.Stage, target, now, &result
+		if err := queueHandoff(finishCtx, finish, &ticket, config); err != nil {
+			return Ticket{}, err
+		}
+		addGuidance(&ticket, config.Spec.Workflows[ticket.Workflow], config.Spec.Agents...)
+		if err := loadExecution(finishCtx, finish, &ticket); err != nil {
+			return Ticket{}, err
+		}
+	}
 	if err := finish.Commit(); err != nil {
 		return Ticket{}, err
 	}
 	if result.Status != "passed" {
 		return Ticket{}, &VerificationFailure{Result: result}
 	}
-	ticket.PreviousStage, ticket.Stage, ticket.UpdatedAt, ticket.Verification = ticket.Stage, target, now, &result
-	addGuidance(&ticket, config.Spec.Workflows[ticket.Workflow])
 	return ticket, nil
 }

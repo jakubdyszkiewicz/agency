@@ -812,6 +812,10 @@ components:
           description: Target workflow stage.
           example: review
           minLength: 1
+        agent_id:
+          type: string
+          description: Calling runtime session ID. When supplied it must be the active ticket
+            agent.
       additionalProperties: false
       required:
       - to
@@ -909,7 +913,7 @@ components:
           type: string
         prompt:
           type: string
-          description: Guidance for the ticket’s current workflow stage.
+          description: "Guidance for the ticket\u2019s current workflow stage."
           example: Implement the requested change.
         stage:
           type: string
@@ -924,6 +928,19 @@ components:
           $ref: '#/components/schemas/VerificationResult'
         workflow:
           type: string
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agent'
+          description: Latest session for each named agent on this ticket.
+        handoff:
+          $ref: '#/components/schemas/AgentHandoff'
+        next_action:
+          type: string
+          enum:
+          - yield
+          description: When yield, end this turn; AWF activates the destination agent. No
+            idle acknowledgement is required.
       required:
       - id
       - title
@@ -1035,6 +1052,9 @@ components:
           type: string
         workspace_id:
           type: string
+        name:
+          type: string
+          description: Named project agent represented by this ticket session.
       required:
       - runtime
       - host_id
@@ -1067,8 +1087,6 @@ components:
       additionalProperties: false
     CheckResult:
       properties:
-        approval_id:
-          type: string
         command:
           type: string
         duration_ms:
@@ -1146,8 +1164,6 @@ components:
           type: string
         attempt_id:
           type: string
-        check_name:
-          type: string
         created_at:
           format: date-time
           type: string
@@ -1166,12 +1182,14 @@ components:
           example: done
         wakeup:
           $ref: '#/components/schemas/Wakeup'
+        name:
+          type: string
       required:
       - id
       - ticket_id
       - stage
       - to
-      - check_name
+      - name
       - attempt_id
       - status
       - created_at
@@ -1186,74 +1204,82 @@ components:
       type: object
       additionalProperties: false
     Paseo:
+      type: object
+      additionalProperties: false
       properties:
-        host:
-          type: string
-        mode:
-          type: string
-        model:
-          type: string
         projectKey:
           type: string
-          description: Paseo cross-host project key used to select a local project when launching an agent.
+          description: Paseo cross-host project key used to select a local project.
           example: remote:github.com/example/project
-        provider:
-          type: string
-        thinking:
+        host:
           type: string
       required:
       - projectKey
+    Spec:
       type: object
       additionalProperties: false
-    Spec:
       properties:
         agentRuntime:
           $ref: '#/components/schemas/AgentRuntime'
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentDefinition'
         workflows:
+          type: object
           additionalProperties:
             $ref: '#/components/schemas/Workflow'
-          type: object
       required:
       - workflows
+    Stage:
       type: object
       additionalProperties: false
-    Stage:
       properties:
+        name:
+          type: string
+        agent:
+          type: string
         prompt:
           type: string
         terminal:
           type: boolean
+      required:
+      - name
+    Transition:
       type: object
       additionalProperties: false
-    Transition:
       properties:
         from:
           type: string
         to:
           type: string
-        verification:
-          $ref: '#/components/schemas/Verification'
+        execution:
+          type: string
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+        gates:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gate'
       required:
       - from
       - to
+    Verification:
       type: object
       additionalProperties: false
-    Verification:
       properties:
-        checks:
-          items:
-            $ref: '#/components/schemas/Check'
-          nullable: true
-          type: array
         execution:
           type: string
-          description: Where verification runs.
-          example: worker-workspace
-      required:
-      - execution
-      - checks
-      type: object
-      additionalProperties: false
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+        gates:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gate'
     VerificationResult:
       properties:
         agent:
@@ -1292,6 +1318,10 @@ components:
           example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
         workspace:
           type: string
+        gates:
+          type: array
+          items:
+            $ref: '#/components/schemas/HumanGate'
       required:
       - id
       - ticket_id
@@ -1325,9 +1355,9 @@ components:
           description: Stage assigned to newly created tickets.
           example: backlog
         stages:
-          additionalProperties:
+          type: array
+          items:
             $ref: '#/components/schemas/Stage'
-          type: object
         startStage:
           type: string
           description: Stage entered when work begins.
@@ -1364,3 +1394,84 @@ components:
         verification:
           $ref: '#/components/schemas/VerificationResult'
       additionalProperties: false
+    AgentDefinition:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        provider:
+          $ref: '#/components/schemas/Provider'
+        prompt:
+          type: string
+      required:
+      - name
+      - provider
+    Provider:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+          - codex
+          - claude
+          - mock
+          - opencode
+        codex:
+          $ref: '#/components/schemas/ProviderSettings'
+        opencode:
+          $ref: '#/components/schemas/ProviderSettings'
+        mock:
+          $ref: '#/components/schemas/ProviderSettings'
+        claude:
+          $ref: '#/components/schemas/ProviderSettings'
+      required:
+      - kind
+    ProviderSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        model:
+          type: string
+        thinking:
+          type: string
+        mode:
+          type: string
+    Gate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+      required:
+      - name
+    AgentHandoff:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - from_agent
+      - to_agent
+      - stage
+      - status
+      - attempts
+      properties:
+        id:
+          type: string
+        from_agent:
+          type: string
+        to_agent:
+          type: string
+        stage:
+          type: string
+        status:
+          type: string
+          description: pending, delivering, sent, failed, or canceled.
+        attempts:
+          type: integer
+        error:
+          type: string
+        agent_id:
+          type: string
+          description: Destination Paseo session, once provisioned.

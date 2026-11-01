@@ -51,3 +51,32 @@ func TestTicketMappingPreservesNestedContract(t *testing.T) {
 	v := tickets.Ticket{ID: 3, Title: "example", Project: "project", Workflow: "feature", Stage: "review", CreatedAt: now, UpdatedAt: now, Agent: &tickets.Agent{Runtime: "paseo", AgentID: "agent", HostID: "host", ClaimedAt: now}, NextStages: []string{"done"}, HumanGates: []tickets.HumanGate{{ID: "gate", TicketID: 3, Status: "pending", CreatedAt: now, Wakeup: &tickets.Wakeup{Status: "failed", Attempts: 2, Error: "unavailable"}}}, Verification: &tickets.VerificationResult{ID: "attempt", TicketID: 3, From: "review", To: "done", Status: "failed", StartedAt: now, Checks: []verification.CheckResult{{Name: "test", Kind: "command", Status: "failed", ExitCode: &exit, DurationMS: 9}}, Definition: workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: "go test ./...", Timeout: "10m"}}}}}}
 	assertSameJSON(t, v, ToTicket(v))
 }
+
+func TestProviderSettingsRoundTrip(t *testing.T) {
+	settings := &workflow.ProviderSettings{Model: "model", Thinking: "medium", Mode: "build"}
+	for _, provider := range []workflow.Provider{
+		{Kind: "codex", Codex: settings},
+		{Kind: "claude", Claude: settings},
+		{Kind: "opencode", Opencode: settings},
+		{Kind: "mock", Mock: settings},
+	} {
+		t.Run(provider.Kind, func(t *testing.T) {
+			config := workflow.Config{
+				APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "providers"},
+				Spec: workflow.Spec{
+					Agents: []workflow.AgentDefinition{{Name: "developer", Provider: provider}},
+					Workflows: map[string]workflow.Workflow{"feature": {
+						InitialStage: "backlog", StartStage: "work",
+						Stages: []workflow.Stage{{Name: "backlog"}, {Name: "work", Agent: "developer"}},
+					}},
+				},
+			}
+			if err := config.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			mapped := ToConfig(config)
+			assertSameJSON(t, config, mapped)
+			assertSameJSON(t, config, FromConfig(mapped))
+		})
+	}
+}

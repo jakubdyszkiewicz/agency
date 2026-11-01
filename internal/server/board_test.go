@@ -41,7 +41,7 @@ func TestBoardSnapshot(t *testing.T) {
 	if board := read(); len(board.Projects) != 0 || len(board.Tickets) != 0 {
 		t.Fatalf("nonempty initial board: %+v", board)
 	}
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../workflow/testdata/guidance.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

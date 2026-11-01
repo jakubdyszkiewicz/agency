@@ -240,27 +240,27 @@ export const test = base.extend<{}, { harness: Harness }>({
               type: "paseo",
               paseo: {
                 projectKey,
-                provider: "mock",
-                model: "e2e-fast-stream",
-                mode: "load-test",
               },
             },
+            agents: [{
+              name: "developer",
+              provider: {kind:"mock", mock:{ model:"e2e-fast-stream", mode:"load-test" }},
+            }],
             workflows: {
               feature: {
                 initialStage: "backlog",
                 startStage: "design",
-                stages: {
-                  design: { prompt: "Design this test ticket." },
-                  implement: { prompt: "Implement this test ticket." },
-                  done: { terminal: true },
-                },
+                stages: [
+                  { name:"design", agent:"developer", prompt: "Design this test ticket." },
+                  { name:"implement", agent:"developer", prompt: "Implement this test ticket." },
+                  { name:"done", terminal: true },
+                ],
                 transitions: [
                   { from: "design", to: "implement" },
                   {
                     from: "implement",
                     to: "done",
-                    verification: {
-                      execution: "worker-workspace",
+                    execution: "worker-workspace",
                       checks: [
                         {
                           name: "artifact",
@@ -271,9 +271,8 @@ export const test = base.extend<{}, { harness: Harness }>({
                             timeout: "5s",
                           },
                         },
-                        { name: "human", kind: "human-approval" },
                       ],
-                    },
+                    gates: [{name:"human"}],
                   },
                 ],
               },

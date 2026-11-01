@@ -30,6 +30,22 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   );
   const ticket = created.body.tickets[0];
   expect(ticket.stage).toBe("backlog");
+  const upload = page.getByLabel("Upload attachment");
+  await upload.setInputFiles({ name: "report.md", mimeType: "text/markdown", buffer: Buffer.from("# Attachment report\n\nEvidence visible.") });
+  await expect(page.getByText(/report.md \(/)).toBeVisible();
+  await page.getByRole("button", { name: "Preview report.md" }).click();
+  await expect(page.getByText("Evidence visible.")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download report.md" }).click();
+  expect((await downloadPromise).suggestedFilename()).toBe("report.md");
+  await upload.setInputFiles({ name: "screenshot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=", "base64") });
+  await page.getByRole("button", { name: "Preview screenshot.png" }).click();
+  await expect(page.getByLabel("Preview of screenshot.png")).toBeVisible();
+  await page.getByRole("button", { name: "Delete screenshot.png" }).click();
+  await expect(page.getByText(/screenshot.png \(/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Delete report.md" }).click();
+  await expect(page.getByText(/report.md \(/)).toHaveCount(0);
+
   await expect(
     page.getByText("board-e2e / feature / backlog", { exact: true }),
   ).toBeVisible();

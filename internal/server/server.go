@@ -15,6 +15,7 @@ import (
 
 func New(store *tickets.Store) http.Handler {
 	mux := http.NewServeMux()
+	attachmentRoutes(mux, store)
 	mux.HandleFunc("POST /api/tickets/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := ticketID(w, r)
 		if !ok {

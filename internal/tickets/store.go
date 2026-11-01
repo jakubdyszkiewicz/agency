@@ -65,6 +65,10 @@ func Open(path string) (*Store, error) {
 	_, err = db.Exec(`
 		PRAGMA busy_timeout = 5000;
 		PRAGMA journal_mode = WAL;
+		CREATE TABLE IF NOT EXISTS ticket_attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL, stage TEXT NOT NULL, commit_hash TEXT NOT NULL, data BLOB NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ticket_attachments_ticket ON ticket_attachments(ticket_id);
 		CREATE TABLE IF NOT EXISTS tickets (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			title TEXT NOT NULL CHECK (length(trim(title)) > 0),
@@ -159,6 +163,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM human_approvals WHERE ticket_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_attachments WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)

@@ -569,3 +569,9 @@ The Paseo board also has [headless browser integration tests](plugins/paseo-awf-
 They start an isolated Paseo daemon and AWF server with temporary repositories,
 worktrees and databases, and use Paseo's development mock provider. Run them with
 `npm run test:e2e` from `plugins/paseo-awf-board`; no desktop session or LLM is required.
+
+### Ticket attachments
+
+Upload reports, screenshots, or logs to a ticket with `awf ticket attachment upload ID FILE`. Optional `--stage` and `--commit` flags record context. Use `attachment list ID`, `attachment download ID ATTACHMENT_ID --file PATH`, and `attachment delete ID ATTACHMENT_ID` to manage them. Uploads are limited to 10 MiB each. The board ticket details also support attachments and previews. Attachment bytes are stored in the AWF SQLite database and removed when the ticket is deleted; include the database in backups.
+
+Attachments are optional evidence, not stage submission requirements or trusted test verdicts. Keep designs, code, and tests in the repository; uploading a report does not run or replace configured checks. Commit context is informational and does not establish check applicability.

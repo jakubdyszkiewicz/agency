@@ -1,3 +1,4 @@
+import { Attachments } from "./attachments";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -347,6 +348,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
       <Modal.Content>
         {selected && <View style={{ gap: 18 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
+          <Attachments key={selected.id} serverUrl={serverUrl} ticketId={selected.id} />
           {agentControl(selected)}
           {humanControl(selected)}
           {archiveControl(selected)}

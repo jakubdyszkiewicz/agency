@@ -23,23 +23,12 @@ repository:
   targetBranch: main
   baseCommit: "1111111111111111111111111111111111111111"
 
-acceptedArtifacts:
-  - stage: reproduce
-    transitionRequest: tr-43-reproduce-1
-    artifacts:
-      - name: reproduction
-        kind: repository-file
-        repository-file:
-          commit: "4444444444444444444444444444444444444444"
-          path: docs/bugs/AWF-43/reproduction.md
-      - name: failure-screenshot
-        kind: upload
-        upload:
-          id: upload-43-reproduction
-          mediaType: image/png
-          # The blob is stored by awf, outside the Git repository.
-          sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          subjectCommit: "4444444444444444444444444444444444444444"
+# Optional evidence is stored by AWF, outside the repository.
+attachments:
+  - filename: report.md
+    mime: text/markdown
+    stage: test
+    commit: "5555555555555555555555555555555555555555"
 
 transitionRequests:
   - id: tr-43-root-cause-1
@@ -50,12 +39,6 @@ transitionRequests:
     workflowRevision: workflow-rev-3
     status: changes-requested
     commit: "5555555555555555555555555555555555555555"
-    artifacts:
-      - name: root-cause
-        kind: repository-file
-        repository-file:
-          commit: "5555555555555555555555555555555555555555"
-          path: docs/bugs/AWF-43/root-cause.md
     verification:
       execution: git-checkout
       checks:

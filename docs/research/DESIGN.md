@@ -122,7 +122,7 @@ The reference uses transition actions with `type: validate` and a named `rule`. 
 - Approval: `approved_for` / `human_approval` rules, plus the separate `require_human_approval` action.
 - External execution: `command_succeeds`, opt-in through `allow_shell: true`, checks a shell command's exit code with a configurable timeout.
 
-These validate the current issue and related state, rather than an immutable Stage Artifact submission. There is no built-in `agent-review` transition action in the inspected action catalog; awf's managed asynchronous reviewer is a separate proposed capability.
+These validate the current issue and related state, rather than an immutable submission. There is no built-in `agent-review` transition action in the inspected action catalog; awf's managed asynchronous reviewer is a separate proposed capability.
 
 Repository inspection exists through two mechanisms:
 
@@ -131,34 +131,11 @@ Repository inspection exists through two mechanisms:
 
 The test-link check does not execute the test or establish that the match is a test definition. Repository inspection here is narrower than an independent review or a trusted test run.
 
-### Stage Artifacts
+### Ticket attachments and repository work
 
-- A workflow state is called a **stage**.
-- The work product associated with a stage is called a **Stage Artifact**, replacing the generic section terminology for awf.
-- When requesting a transition out of a stage, the worker must present that stage's artifact for validation.
-- Artifacts can include repository content and evidence stored outside the repository; they are not limited to ticket text or a single Markdown section.
+Designs, code, and tests belong in the repository. Reports, screenshots and logs can be uploaded as ticket attachments without writing or committing them to the repository. Attachments have stable IDs and may record stage and commit context; they are optional and do not constitute a stage submission manifest. Their contents are untrusted, and an uploaded report is not a test verdict.
 
-### Repository work and external evidence
-
-Requirements established in discussion:
-
-- When a worker starts work, it receives a branch to which it can push. Branch provisioning and naming remain to be designed.
-- Repository artifacts, such as design documents and implementation code, are committed and pushed to that branch.
-- awf fetches the submitted repository revision, verifies the required content, and reviews it.
-- Design can continue to evolve during implementation; an accepted design is not frozen forever.
-- Completion must verify the final branch content, including the design, and merge the work into the target branch (initially `main`).
-- Evidence such as UI screenshots need not be committed to the repository.
-
-Proposed artifact model, pending discussion:
-
-- A Stage Artifact is a submission manifest that can combine repository references, uploaded evidence, and inline structured/text content.
-- Repository references identify the repository, exact commit SHA, and relevant paths or changes. The branch identifies the ongoing work; a commit identifies the immutable snapshot being checked.
-- Uploaded evidence is stored by awf outside the repository and receives an immutable ID and content digest. Storage location and retention policy remain open; SQLite can hold metadata without requiring binary files to live in the database.
-- Evidence records which repository commit it relates to, plus available execution provenance. A worker-supplied screenshot alone does not prove how it was produced.
-- awf verifies that the submitted commit belongs to the ticket's assigned repository/branch when accepting a submission. Review uses that exact commit, not a moving branch head.
-- Earlier approvals remain historical evidence for their submitted revisions. A final check verifies the current design and implementation together; existence of an earlier design commit in the history is insufficient because later commits can alter or remove it.
-- Changes to the design may require renewed review according to workflow policy; the invalidation scope remains open.
-- Completion checks and merge must be tied to an exact final revision. Branch movement or changes to the target branch must not allow unchecked content to be merged. Merge strategy, integration checks, and recovery if merge succeeds before ticket completion is recorded remain to be designed.
+Repository revision checks and the applicability of a review to an exact commit are separate from attachment lifecycle. Final verification should examine the relevant revision; the details of immutable check execution and merging remain future work.
 
 ### Check execution — proposed direction
 
@@ -176,7 +153,7 @@ Reference human-approval handoff: `ai-workflow-engine/docs/agent-dispatch.md` an
 
 Agreed interaction model:
 
-- The worker submits an intention to transition to a target stage, together with the current stage's Stage Artifact.
+- The worker submits an intention to transition to a target stage, with the context needed for evaluation.
 - The server accepts the request for evaluation and returns a stable transition request ID. Accepting a request does not mean the transition has been approved or completed.
 - The worker uses that ID to wait for or retrieve the request's status and eventual result.
 - The awf server judges whether the requested transition is allowed, runs the required checks/reviews, and performs the transition only when accepted.
@@ -224,7 +201,7 @@ Proposed awf boundary:
 
 ## Agent review — proposed execution details
 
-Stage Artifact review acts like CI for intermediate work. The server coordinates review and enforces its result; a reviewer agent evaluates the submission. Asynchronous transition evaluation is agreed; the execution details below remain proposals.
+Review of repository work can act like CI for intermediate work. The server coordinates review and enforces its result; a reviewer agent evaluates the submission. Asynchronous transition evaluation is agreed; the execution details below remain proposals.
 
 - A transition submission captures an immutable artifact revision and the workflow/check configuration used for review, along with relevant context references (such as a repository commit).
 - Cheap structural checks run first. If they pass, the server creates a durable review job and dispatches a fresh reviewer execution.
@@ -291,7 +268,7 @@ Agreed direction:
 
 - A project can define multiple named workflows, such as `feature` and `bugfix`.
 - Each ticket is assigned a workflow within its project.
-- Each workflow defines its own stages, transitions, Stage Artifact requirements, and checks. Workflows do not need to fit into one shared ordered list of stages.
+- Each workflow defines its own stages, transitions, and checks. Workflows do not need to fit into one shared ordered list of stages.
 - Project workflows are managed through the YAML configuration and `awf apply -f` model described above.
 
 Use cases raised in discussion:
@@ -332,19 +309,12 @@ Example requirements:
 
 Proposed semantics illustrated by the file:
 
-- Project configuration contains named workflows. Stage maps declare prompts and artifact requirements; explicit transitions declare checks and acceptance actions.
-- Each stage declares an `artifacts` list. Each entry has an explicit user-defined `name` alongside `kind`; names are unique within a stage and have no built-in semantics. Checks reference these names through their `artifact` field.
-- Artifacts follow the same kind-specific nesting convention as checks and actions: `kind: repository-file` stores `path` inside `repository-file`, and `kind: upload` stores `mediaType` inside `upload`. Artifact-wide fields (`name`, `kind`, `required`, `multiple`) stay at the entry's top level. Artifact kinds without additional settings use an explicit empty object, such as `repository-change: {}`.
-- Declared artifacts are required by default; `required: false` explicitly makes an artifact optional. The server validates required artifact presence and declared kind constraints before running transition checks. A separate `artifact-present` check is redundant and is not part of the proposed schema. For optional artifacts, declared constraints still apply when supplied.
-- Each stage's `prompt` defines instructions supplied to the worker on entry and when resuming work in that stage, alongside ticket context, accepted artifact references, and relevant review results. Transition-request status/result responses should make the resulting stage guidance available to the worker; this does not require awf to launch the worker itself.
+- Each stage's `prompt` defines instructions supplied to the worker on entry and when resuming work in that stage, alongside ticket context and relevant review results. Transition-request status/result responses should make the resulting stage guidance available to the worker; this does not require awf to launch the worker itself.
 - The example Implement prompt tells the worker to use a Sonnet subagent for implementation while remaining the sole ticket writer. This is worker guidance, not a server-executed reviewer job or an enforced model-selection policy. Runtime support and model resolution for worker subagents remain to be designed.
 - `opus` and `codex-sol` are server-configured reviewer aliases, not claims about provider API model IDs. Runtime credentials and alias resolution belong to server configuration.
-- Repository artifact declarations specify what is expected. The transition request supplies the exact commit SHA; upload declarations receive immutable upload IDs from that submission. All repository content in a submission resolves against that commit.
-- A repository-change artifact denotes the ticket's changes against its recorded base revision. How that base is captured/updated remains open.
 - A human approval authorizes a specific transition request and its exact submission. The server then performs the transition; the human does not directly move the ticket. This expands the initial human interaction model to include approval gates.
 - `onAccept` runs only after checks pass. Completion is recorded only after the checked work merges successfully. Merge failure must not mark the ticket Done, and retries must not duplicate a completed merge.
 - The sketch does not yet encode final integration revalidation or upstream review invalidation policy. An approval at one commit must not implicitly approve later code changes. Changed submissions or target-branch updates require applicability checks before completion.
-- Required-by-default artifacts are agreed. Template syntax, remaining check kinds, and the rest of the schema remain proposals.
 - Kind-specific check/action settings are nested under a field matching `kind`: for example, `kind: agent-review` uses an `agent-review` settings object. The example applies the same convention to `repository-file-present` and `merge`. Kinds without settings, such as the current `human-approval` example, need no settings object.
 
 ## Design process

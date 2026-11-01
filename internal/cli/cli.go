@@ -34,6 +34,10 @@ const usage = `Usage:
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
   awf ticket archive [--server URL] ID
+  awf ticket attachment upload ID FILE [--stage STAGE] [--commit COMMIT] [--server URL]
+  awf ticket attachment list ID [--server URL]
+  awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
+  awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
@@ -234,6 +238,9 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim or transition; run awf --help")
 	}
 	action := args[0]
+	if action == "attachment" {
+		return attachmentCommand(ctx, args[1:], out, stderr)
+	}
 	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" && action != "archive" {
 		return fmt.Errorf("unknown ticket command %q", action)
 	}

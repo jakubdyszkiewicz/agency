@@ -17,12 +17,7 @@ spec:
           prompt: |
             Write the feature design, including acceptance criteria, approach,
             and verification plan. Commit and push it to the ticket branch.
-          artifacts:
-            - name: design
-              kind: repository-file
-              repository-file:
-                path: "docs/design/{{ticket.id}}.md"
-
+          # todo verification: verify that design exist and spin up reviewer using a separate model
         implement:
           prompt: |
             The submitted design has passed the required Opus review.
@@ -39,31 +34,12 @@ spec:
             design accurate as the approach evolves. Commit and push the completed
             work to the ticket branch, then submit the exact commit for the
             Implement → Test transition and its Codex Sol review.
-          artifacts:
-            - name: implementation
-              kind: repository-change
-              repository-change: {}
-            - name: design
-              kind: repository-file
-              repository-file:
-                path: "docs/design/{{ticket.id}}.md"
-
         test:
           prompt: |
             Verify the acceptance criteria. Submit a test report and any UI
-            screenshots needed for human verification, tied to the tested commit.
-          artifacts:
-            - name: report
-              kind: upload
-              upload:
-                mediaType: text/markdown
-            - name: screenshots
-              kind: upload
-              multiple: true
-              required: false
-              upload:
-                mediaType: image/png
-
+            screenshots useful for human verification as optional ticket
+            attachments, with the tested commit as context. Uploaded reports
+            do not replace the configured checks.
         done:
           terminal: true
 

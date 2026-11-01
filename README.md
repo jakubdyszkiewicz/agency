@@ -587,3 +587,12 @@ mise run generate
 ```
 
 The Go generator is pinned in `internal/api/generate.go` and the TypeScript generator in the board package. The server validates requests against the embedded contract, and both the CLI and board use generated clients. Do not edit generated files by hand. CI checks that regeneration produces no changes.
+
+### Container integration tests
+
+With Docker running and [mise](https://mise.jdx.dev/) installed, run `mise install` and
+`mise run integration`. The Ginkgo suite builds the AWF image once, then runs
+specs in parallel in isolated containers. Each spec uses the image's CLI against
+its own server and database; no agent runtime is needed. To change parallelism,
+run `ginkgo -p --procs=N --tags=integration ./integration` directly. These tests
+are excluded from ordinary `go test ./...` runs.

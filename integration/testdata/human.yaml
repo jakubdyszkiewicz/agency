@@ -1,0 +1,21 @@
+apiVersion: awf/v1alpha1
+kind: ProjectWorkflows
+metadata:
+  project: integration
+spec:
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        design:
+          prompt: Design the change.
+        done:
+          terminal: true
+      transitions:
+        - from: design
+          to: done
+          verification:
+            checks:
+              - name: review
+                kind: human-approval

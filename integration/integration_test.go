@@ -110,6 +110,18 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--title", "Work", "--project", "integration", "--workflow", "feature", "-o", "json")), &ticket)).To(Succeed())
 		return strconv.FormatInt(ticket.Id, 10)
 	}
+	It("stores the Paseo project key through apply and project show", func() {
+		fixture, err := os.ReadFile("testdata/workflow.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		withRuntime := strings.Replace(string(fixture), "spec:\n", "spec:\n  agentRuntime:\n    type: paseo\n    paseo:\n      projectKey: remote:github.com/example/project\n", 1)
+		Expect(container.CopyToContainer(ctx, []byte(withRuntime), "/tmp/key.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/key.yaml")
+		var project api.Project
+		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
+		Expect(project.Spec.AgentRuntime).NotTo(BeNil())
+		Expect(project.Spec.AgentRuntime.Paseo).NotTo(BeNil())
+		Expect(project.Spec.AgentRuntime.Paseo.ProjectKey).To(Equal("remote:github.com/example/project"))
+	})
 	It("provides instructions and rejects invalid ticket requests", func() {
 		apply("workflow")
 		id := create()

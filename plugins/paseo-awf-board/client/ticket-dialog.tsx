@@ -2,7 +2,7 @@ import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 type TicketKeyEvent = { key: string; preventDefault(): void; stopPropagation(): void };
 declare const document: {
@@ -15,7 +15,7 @@ export function TicketDialog({ title, open, theme, onClose, children }: {
 }) {
   const colors = theme.colors, window = useWindowDimensions(), compact = window.width < 600;
   useEffect(() => {
-    if (!open) return;
+    if (!open || Platform.OS !== "web") return;
     const keydown = (event: TicketKeyEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault(); event.stopPropagation(); onClose();

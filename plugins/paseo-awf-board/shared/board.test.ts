@@ -30,7 +30,7 @@ test("agent links use the exact Paseo host and survive board validation", () => 
 });
 
 test("dispatch is available only for unclaimed backlog tickets with a configured Paseo project", () => {
-  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectId: "project-a" } }, workflows: {} } }], tickets: [] });
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectKey: "project-a" } }, workflows: {} } }], tickets: [] });
   const ticket: Ticket = { id: 1, title: "Backlog", description: "", project: "a", workflow: "feature", stage: "backlog", created_at: "now", updated_at: "now" };
   assert.equal(canDispatch(ticket, snapshot.projects), true);
   assert.equal(canDispatch({ ...ticket, stage: "design" }, snapshot.projects), false);

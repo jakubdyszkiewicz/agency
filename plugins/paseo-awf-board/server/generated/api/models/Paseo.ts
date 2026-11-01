@@ -7,9 +7,9 @@ export type Paseo = {
     mode?: string;
     model?: string;
     /**
-     * Paseo project identifier used when launching an agent.
+     * Paseo cross-host project key used to select a local project when launching an agent.
      */
-    projectId: string;
+    projectKey: string;
     provider?: string;
     thinking?: string;
 };

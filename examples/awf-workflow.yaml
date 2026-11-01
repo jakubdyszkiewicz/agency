@@ -7,7 +7,7 @@ spec:
     type: paseo
     paseo:
       # Replace with your Paseo project ID from `paseo project ls --json`.
-      projectId: prj_replace_me
+      projectKey: remote:github.com/example/project
       provider: codex
       thinking: medium
       mode: auto-review

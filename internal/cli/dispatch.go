@@ -32,7 +32,7 @@ type dispatchReceipt struct {
 func runtimeRequest(config workflow.Config, options dispatchOptions) (agentruntime.Request, agentruntime.Runtime, error) {
 	runtime := config.Spec.AgentRuntime
 	if runtime == nil || runtime.Paseo == nil {
-		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime.paseo.projectId in the project workflow before dispatching")
+		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime.paseo.projectKey in the project workflow before dispatching")
 	}
 	name := options.Runtime
 	if name == "" {
@@ -45,7 +45,7 @@ func runtimeRequest(config workflow.Config, options dispatchOptions) (agentrunti
 		return agentruntime.Request{}, nil, errors.New("remote Paseo dispatch is not supported yet; use a project on the local Paseo daemon")
 	}
 	p := runtime.Paseo
-	in := agentruntime.Request{ProjectID: p.ProjectID, Provider: p.Provider, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode, Base: options.Base}
+	in := agentruntime.Request{ProjectKey: p.ProjectKey, Provider: p.Provider, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode, Base: options.Base}
 	if options.Provider != "" {
 		in.Provider = options.Provider
 	}

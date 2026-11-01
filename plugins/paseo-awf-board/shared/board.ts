@@ -27,7 +27,7 @@ export const snapshotSchema = z.object({
   projects: z.array(z.object({
     apiVersion: z.literal("awf/v1"), kind: z.literal("Project"),
     metadata: z.object({ project: z.string() }), spec: z.object({
-      agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectId: z.string() }).optional() }).optional(),
+      agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectKey: z.string() }).optional() }).optional(),
       workflows: z.record(z.string(), workflowSchema),
     }),
   })),
@@ -75,7 +75,7 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
 
 export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
   const runtime = projects.find(p => p.metadata.project === ticket.project)?.spec.agentRuntime;
-  return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectId;
+  return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent && runtime?.type === "paseo" && !!runtime.paseo?.projectKey;
 }
 
 export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverId: string; status: string }[], navigationAvailable: boolean) {

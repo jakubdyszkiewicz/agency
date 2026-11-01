@@ -273,15 +273,11 @@ func addGuidance(t *Ticket, w workflow.Workflow) {
 	}
 }
 
-// decodeStoredProject upgrades project definitions persisted before API v1.
+// decodeStoredProject reads a stored project definition.
 func decodeStoredProject(raw string) (workflow.Config, error) {
 	var config workflow.Config
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		return config, err
-	}
-	if config.APIVersion == "awf/v1alpha1" && config.Kind == "ProjectWorkflows" {
-		config.APIVersion = "awf/v1"
-		config.Kind = "Project"
 	}
 	return config.Normalized(), nil
 }

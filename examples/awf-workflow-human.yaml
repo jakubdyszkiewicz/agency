@@ -6,7 +6,7 @@ spec:
   agentRuntime:
     type: paseo
     paseo:
-      projectId: prj_replace_me
+      projectKey: remote:github.com/example/project
       provider: codex
       thinking: medium
       mode: auto-review

@@ -10,7 +10,7 @@ type Request struct {
 	Base       string
 	ServerURL  string
 	Prompt     string
-	ProjectID  string
+	ProjectKey string
 	Provider   string
 	Model      string
 	Thinking   string

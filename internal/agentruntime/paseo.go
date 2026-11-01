@@ -180,6 +180,7 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	}
 	var status struct {
 		ServerID string `json:"serverId"`
+		Home     string `json:"home"`
 	}
 	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
 		return Workspace{}, err
@@ -194,15 +195,38 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	if err := paseoCommand(ctx, &projects, "project", "ls", "--json"); err != nil {
 		return Workspace{}, err
 	}
-	var source string
-	for _, project := range projects {
-		if project.ID == in.ProjectID {
-			source = project.Path
-			break
+	if !filepath.IsAbs(status.Home) {
+		return Workspace{}, errors.New("Paseo status did not return an absolute local home directory")
+	}
+	data, err := os.ReadFile(filepath.Join(status.Home, "projects", "projects.json"))
+	if err != nil {
+		return Workspace{}, fmt.Errorf("read Paseo project registry: %w", err)
+	}
+	var registry []struct {
+		ID         string  `json:"projectId"`
+		Key        string  `json:"projectKey"`
+		ArchivedAt *string `json:"archivedAt"`
+	}
+	if err := json.Unmarshal(data, &registry); err != nil {
+		return Workspace{}, fmt.Errorf("decode Paseo project registry: %w", err)
+	}
+	var source, projectID string
+	for _, record := range registry {
+		if record.Key != in.ProjectKey || record.ArchivedAt != nil {
+			continue
+		}
+		for _, project := range projects {
+			if project.ID != record.ID {
+				continue
+			}
+			if projectID != "" {
+				return Workspace{}, fmt.Errorf("Paseo project key %q matches multiple active projects on this host", in.ProjectKey)
+			}
+			projectID, source = project.ID, project.Path
 		}
 	}
-	if source == "" {
-		return Workspace{}, fmt.Errorf("Paseo project %q is not registered on this host", in.ProjectID)
+	if projectID == "" || source == "" {
+		return Workspace{}, fmt.Errorf("Paseo project key %q is not registered on this host", in.ProjectKey)
 	}
 	if !filepath.IsAbs(source) {
 		return Workspace{}, errors.New("Paseo project must identify an absolute local repository path")
@@ -216,7 +240,7 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 		ID        string `json:"workspaceId"`
 		Directory string `json:"cwd"`
 	}
-	if err := paseoCommand(ctx, &created, "workspace", "create", "--project", in.ProjectID, "--path", source, "--isolation", "worktree", "--mode", "branch-off", "--new-branch", branch, "--base", in.Base, "--title", title, "--no-background", "--json"); err != nil {
+	if err := paseoCommand(ctx, &created, "workspace", "create", "--project", projectID, "--path", source, "--isolation", "worktree", "--mode", "branch-off", "--new-branch", branch, "--base", in.Base, "--title", title, "--no-background", "--json"); err != nil {
 		return Workspace{}, err
 	}
 	w := Workspace{ID: created.ID, Directory: created.Directory, Branch: branch, HostID: status.ServerID}

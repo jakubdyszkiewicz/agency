@@ -9,7 +9,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "../shared/board";
 
 type Theme = PluginSurfaceProps["theme"];
@@ -132,7 +132,7 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
       </View>
     </View>;
     return <View style={styles.row}>
-      <Action label={`Download ${attachment.filename}`} icon="Download" disabled={busyId !== null} onPress={() => void download(attachment)} theme={theme} />
+      {Platform.OS === "web" && <Action label={`Download ${attachment.filename}`} icon="Download" disabled={busyId !== null} onPress={() => void download(attachment)} theme={theme} />}
       <Action label={`Delete ${attachment.filename}`} icon="Trash2" disabled={busyId !== null} onPress={() => setDeletingId(attachment.id)} theme={theme} />
     </View>;
   }
@@ -144,7 +144,7 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>Attachments</Text>
         {!!attachments.length && <View style={[styles.count, { backgroundColor: colors.surface2 }]}><Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{attachments.length}</Text></View>}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add attachments" disabled={uploading} accessibilityState={{ disabled: uploading, busy: uploading }}
+      {Platform.OS === "web" && <><Pressable accessibilityRole="button" accessibilityLabel="Add attachments" disabled={uploading} accessibilityState={{ disabled: uploading, busy: uploading }}
         onPress={() => input.current?.click()} style={({ pressed }) => [styles.uploadButton, { borderColor: colors.border, backgroundColor: colors.surface2, opacity: pressed || uploading ? 0.65 : 1 }]}>
         {uploading ? <ActivityIndicator size="small" color={colors.accent} /> : <Icon name="Plus" size={14} color={colors.foreground} />}
         <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600" }}>{uploading ? "Uploading…" : "Add files"}</Text>
@@ -152,8 +152,9 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
       <input ref={element => { input.current = element as unknown as { click(): void } | null; }} aria-label="Upload attachment" type="file" multiple style={{ display: "none" }} onChange={event => {
         const element = event.currentTarget as unknown as { files?: ArrayLike<File>; value: string };
         const selected = Array.from(element.files ?? []); element.value = ""; void uploadFiles(selected);
-      }} />
+      }} /></>}
     </View>
+    {Platform.OS !== "web" && <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Open the board in a browser to upload or download files.</Text>}
     {(error || query.error) && <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: 13 }}>{error || message(query.error)}</Text>}
     {query.isPending ? <ActivityIndicator color={colors.foregroundMuted} /> : !attachments.length && !query.error ?
       <View style={[styles.empty, { borderColor: colors.border, backgroundColor: colors.surface0 }]}>
@@ -166,7 +167,7 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
           <View style={styles.cardDetails}>{fileDetails(attachment)}{fileActions(attachment)}</View>
         </View>)}</View>}
         {!!files.length && <View style={[styles.fileList, { borderColor: colors.border }]}>{files.map((attachment, index) => <View key={attachment.id} style={[styles.fileRow, { backgroundColor: colors.surface1, borderTopColor: colors.border, borderTopWidth: index ? 1 : 0 }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${canPreview(attachment) ? "Preview" : "Download file"} ${attachment.filename}`} onPress={() => canPreview(attachment) ? openPreview(attachment) : void download(attachment)} style={styles.fileOpen}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${canPreview(attachment) ? "Preview" : "Download file"} ${attachment.filename}`} disabled={!canPreview(attachment) && Platform.OS !== "web"} onPress={() => canPreview(attachment) ? openPreview(attachment) : void download(attachment)} style={styles.fileOpen}>
             <View style={[styles.fileIcon, { backgroundColor: colors.surface2 }]}><Icon name="FileText" size={20} color={colors.foregroundMuted} /></View>
             {fileDetails(attachment)}
           </Pressable>
@@ -192,6 +193,7 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
   const imageHeight = Math.max(1, window.height - 180);
 
   useEffect(() => {
+    if (Platform.OS !== "web") return;
     const keydown = (event: PreviewKeyEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault(); event.stopPropagation(); onClose();
@@ -220,7 +222,7 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
             <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>{preview?.filename}</Text>
             <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{preview ? `${fileSize(preview.size)}${preview.stage ? ` · ${preview.stage}` : ""} · ${previewIndex + 1} of ${previewable.length}` : ""}</Text>
           </View>
-          {preview && <Action label={`Download preview ${preview.filename}`} icon="Download" theme={theme} disabled={busyId !== null} onPress={() => void download(preview)} />}
+          {preview && Platform.OS === "web" && <Action label={`Download preview ${preview.filename}`} icon="Download" theme={theme} disabled={busyId !== null} onPress={() => void download(preview)} />}
           <Action label="Close attachment preview" icon="X" theme={theme} onPress={onClose} />
         </View>
         {!!error && <Text accessibilityRole="alert" style={{ color: colors.statusDanger, padding: 12 }}>{error}</Text>}

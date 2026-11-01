@@ -228,6 +228,9 @@ export const test = base.extend<{}, { harness: Harness }>({
           throw new Error(
             `Unexpected project response: ${JSON.stringify(registered)}`,
           );
+        const records = JSON.parse(await readFile(path.join(home, "projects", "projects.json"), "utf8"));
+        const projectKey = records.find((record: { projectId: string }) => record.projectId === projectId)?.projectKey;
+        if (!projectKey) throw new Error("Paseo project key missing");
         const workflow = {
           apiVersion: "awf/v1",
           kind: "Project",
@@ -236,7 +239,7 @@ export const test = base.extend<{}, { harness: Harness }>({
             agentRuntime: {
               type: "paseo",
               paseo: {
-                projectId,
+                projectKey,
                 provider: "mock",
                 model: "e2e-fast-stream",
                 mode: "load-test",

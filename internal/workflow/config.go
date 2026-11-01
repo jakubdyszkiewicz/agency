@@ -34,12 +34,12 @@ type AgentRuntime struct {
 }
 
 type Paseo struct {
-	ProjectID string `json:"projectId" yaml:"projectId"`
-	Provider  string `json:"provider,omitempty" yaml:"provider,omitempty"`
-	Model     string `json:"model,omitempty" yaml:"model,omitempty"`
-	Thinking  string `json:"thinking,omitempty" yaml:"thinking,omitempty"`
-	Mode      string `json:"mode,omitempty" yaml:"mode,omitempty"`
-	Host      string `json:"host,omitempty" yaml:"host,omitempty"`
+	ProjectKey string `json:"projectKey" yaml:"projectKey"`
+	Provider   string `json:"provider,omitempty" yaml:"provider,omitempty"`
+	Model      string `json:"model,omitempty" yaml:"model,omitempty"`
+	Thinking   string `json:"thinking,omitempty" yaml:"thinking,omitempty"`
+	Mode       string `json:"mode,omitempty" yaml:"mode,omitempty"`
+	Host       string `json:"host,omitempty" yaml:"host,omitempty"`
 }
 
 type Workflow struct {
@@ -187,8 +187,8 @@ func (c Config) Validate() error {
 		return errors.New("spec.workflows must contain at least one workflow")
 	}
 	if runtime := c.Spec.AgentRuntime; runtime != nil {
-		if runtime.Type != "paseo" || runtime.Paseo == nil || strings.TrimSpace(runtime.Paseo.ProjectID) == "" {
-			return errors.New("agentRuntime requires type paseo and paseo.projectId")
+		if runtime.Type != "paseo" || runtime.Paseo == nil || strings.TrimSpace(runtime.Paseo.ProjectKey) == "" {
+			return errors.New("agentRuntime requires type paseo and paseo.projectKey")
 		}
 	}
 	for name, w := range c.Spec.Workflows {

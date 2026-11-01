@@ -58,8 +58,9 @@ New workflow tickets always start in **backlog**. Dispatch launches an independe
 agent in a new worktree; the agent claims the ticket and transitions it to the
 workflow's `startStage` before doing that stage's work.
 
-Configure the Paseo project in the applied workflow. Find its ID with
-`paseo project ls --json`, then replace `prj_replace_me` in
+Configure the Paseo project in the applied workflow. Find its `projectKey` in
+the local Paseo project registry (`$PASEO_HOME/projects/projects.json`, usually
+`~/.paseo/projects/projects.json`), then replace the example key in
 [examples/awf-workflow.yaml](examples/awf-workflow.yaml):
 
 ```yaml
@@ -67,7 +68,7 @@ spec:
   agentRuntime:
     type: paseo
     paseo:
-      projectId: prj_replace_me
+      projectKey: remote:github.com/example/project
       provider: codex
       thinking: medium
   workflows:

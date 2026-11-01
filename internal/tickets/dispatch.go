@@ -42,7 +42,7 @@ func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
 		return Dispatch{}, err
 	}
 	if config.Spec.AgentRuntime == nil || config.Spec.AgentRuntime.Paseo == nil {
-		return Dispatch{}, invalid("configure spec.agentRuntime.paseo.projectId before dispatching")
+		return Dispatch{}, invalid("configure spec.agentRuntime.paseo.projectKey before dispatching")
 	}
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {

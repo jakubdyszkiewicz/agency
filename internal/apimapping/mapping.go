@@ -58,7 +58,7 @@ func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
 }
 func toRuntime(v workflow.AgentRuntime) api.AgentRuntime {
 	return api.AgentRuntime{Type: v.Type, Paseo: mapPtr(v.Paseo, func(p workflow.Paseo) api.Paseo {
-		return api.Paseo{ProjectId: p.ProjectID, Provider: Opt(p.Provider), Model: Opt(p.Model), Thinking: Opt(p.Thinking), Mode: Opt(p.Mode), Host: Opt(p.Host)}
+		return api.Paseo{ProjectKey: p.ProjectKey, Provider: Opt(p.Provider), Model: Opt(p.Model), Thinking: Opt(p.Thinking), Mode: Opt(p.Mode), Host: Opt(p.Host)}
 	})}
 }
 func toWorkflow(v workflow.Workflow) api.Workflow {
@@ -99,7 +99,7 @@ func value[T any](v *T) T {
 }
 func fromRuntime(v api.AgentRuntime) workflow.AgentRuntime {
 	return workflow.AgentRuntime{Type: v.Type, Paseo: mapPtr(v.Paseo, func(p api.Paseo) workflow.Paseo {
-		return workflow.Paseo{ProjectID: p.ProjectId, Provider: value(p.Provider), Model: value(p.Model), Thinking: value(p.Thinking), Mode: value(p.Mode), Host: value(p.Host)}
+		return workflow.Paseo{ProjectKey: p.ProjectKey, Provider: value(p.Provider), Model: value(p.Model), Thinking: value(p.Thinking), Mode: value(p.Mode), Host: value(p.Host)}
 	})}
 }
 func fromWorkflow(v api.Workflow) workflow.Workflow {

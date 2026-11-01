@@ -44,14 +44,20 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	t.Setenv("PASEO_AGENT_ID", "must-not-become-parent")
 	t.Setenv("PASEO_AGENT_CWD", "must-not-be-inherited")
 	t.Setenv("FAKE_PASEO_PATH", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "projects", "projects.json"), []byte(`[{"projectId":"prj_local","projectKey":"remote:github.com/example/project","archivedAt":null}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	log := filepath.Join(dir, "calls")
 	t.Setenv("FAKE_PASEO_LOG", log)
 	script := `#!/bin/sh
 if [ -n "$PASEO_AGENT_ID" ] || [ -n "$PASEO_AGENT_CWD" ]; then echo 'inherited parent' >&2; exit 9; fi
 printf '%s\n' "$@" >> "$FAKE_PASEO_LOG"
 case "$1/$2" in
-  status/--json) printf '%s' '{"serverId":"host-test"}' ;;
-  project/ls) if [ "$FAKE_MISSING_PROJECT" = 1 ]; then printf '[]'; else printf '[{"projectId":"prj_replace_me","path":"%s"}]' "$FAKE_PASEO_PATH"; fi ;;
+  status/--json) printf '{"serverId":"host-test","home":"%s"}' "$FAKE_PASEO_PATH" ;;
+  project/ls) if [ "$FAKE_MISSING_PROJECT" = 1 ]; then printf '[]'; elif [ "$FAKE_DUPLICATE_PROJECT" = 1 ]; then printf '[{"projectId":"prj_local","path":"%s"},{"projectId":"prj_local2","path":"%s"}]' "$FAKE_PASEO_PATH" "$FAKE_PASEO_PATH"; else printf '[{"projectId":"prj_local","path":"%s"}]' "$FAKE_PASEO_PATH"; fi ;;
   workspace/create) printf '{"workspaceId":"workspace-test","cwd":"%s"}' "$FAKE_PASEO_PATH" ;;
   run/*) if [ "$FAKE_BAD_LAUNCH" = 1 ]; then printf 'unconfirmed'; else printf '{"agentId":"agent-test","status":"running"}'; fi ;;
   *) echo 'unexpected command' >&2; exit 8 ;;
@@ -107,7 +113,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "--\n---\naction: instructions", "awf ticket transition --to design"} {
+	for _, want := range []string{"--project\nprj_local", "--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "--\n---\naction: instructions", "awf ticket transition --to design"} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("launch missing %q:\n%s", want, calls)
 		}
@@ -126,6 +132,15 @@ esac
 		t.Fatalf("preparation failure: %v", err)
 	}
 	t.Setenv("FAKE_MISSING_PROJECT", "")
+	registry := filepath.Join(dir, "projects", "projects.json")
+	if err := os.WriteFile(registry, []byte(`[{"projectId":"prj_local","projectKey":"remote:github.com/example/project"},{"projectId":"prj_local2","projectKey":"remote:github.com/example/project"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_DUPLICATE_PROJECT", "1")
+	if _, err := run(second.ID); err == nil || !strings.Contains(err.Error(), "multiple active projects") {
+		t.Fatalf("ambiguous project: %v", err)
+	}
+	t.Setenv("FAKE_DUPLICATE_PROJECT", "")
 	t.Setenv("FAKE_BAD_LAUNCH", "1")
 	if _, err := run(second.ID); err == nil || !strings.Contains(err.Error(), "outcome could not be confirmed") {
 		t.Fatalf("uncertain launch: %v", err)

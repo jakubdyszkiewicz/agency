@@ -1193,16 +1193,16 @@ components:
           type: string
         model:
           type: string
-        projectId:
+        projectKey:
           type: string
-          description: Paseo project identifier used when launching an agent.
-          example: project-123
+          description: Paseo cross-host project key used to select a local project when launching an agent.
+          example: remote:github.com/example/project
         provider:
           type: string
         thinking:
           type: string
       required:
-      - projectId
+      - projectKey
       type: object
       additionalProperties: false
     Spec:

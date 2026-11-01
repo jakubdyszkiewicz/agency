@@ -1,4 +1,5 @@
-import { Attachments } from "./attachments";
+import { Attachments, AttachmentViewer, type Attachment } from "./attachments";
+import { TicketDialog } from "./ticket-dialog";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -50,6 +51,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [workflow, setWorkflow] = useState("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
   const [creating, setCreating] = useState(false);
   const [createProject, setCreateProject] = useState("");
   const [createWorkflow, setCreateWorkflow] = useState("");
@@ -344,21 +346,20 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         </View>
       </Modal.Content>
     </Modal>
-    <Modal title={selected ? `#${selected.id} ${selected.title}` : "Ticket"} open={!!selected} onOpenChange={open => { if (!open) setSelectedId(null); }}>
-      <Modal.Content>
+    <TicketDialog title={selected ? `#${selected.id} ${selected.title}` : "Ticket"} open={!!selected && !previewAttachment} theme={theme} onClose={() => setSelectedId(null)}>
         {selected && <View style={{ gap: 18 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
-          <Attachments key={selected.id} serverUrl={serverUrl} ticketId={selected.id} />
           {agentControl(selected)}
           {humanControl(selected)}
           {archiveControl(selected)}
+          <Attachments key={`${serverUrl}:${selected.id}`} serverUrl={serverUrl} ticketId={selected.id} theme={theme} onPreview={setPreviewAttachment} />
           <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
           {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
           <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>
           <Text selectable style={{ color: c.foregroundMuted, fontSize: 12 }}>Created {new Date(selected.created_at).toLocaleString()}{"\n"}Updated {new Date(selected.updated_at).toLocaleString()}</Text>
         </View>}
-      </Modal.Content>
-    </Modal>
+    </TicketDialog>
+    {selected && previewAttachment && <AttachmentViewer serverUrl={serverUrl} ticketId={selected.id} theme={theme} attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />}
   </View>;
 }
 

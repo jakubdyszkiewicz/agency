@@ -9,10 +9,14 @@ npm run test:e2e
 ```
 
 No desktop app, installed Paseo CLI, LLM credentials, or running AWF server is
-needed. The suite pins Paseo server/CLI 0.13.0 and uses its bundled web app and
+needed. The suite pins Paseo server/CLI 0.14.0 and uses its bundled web app and
 built-in development `mock` provider (`e2e-fast-stream`, `load-test` mode).
 Playwright runs Chromium headlessly on macOS or Linux. The Board GitHub Actions
 job runs these commands on Ubuntu and uploads failure artifacts.
+
+CI also runs the suite against Paseo 0.13.0 to check compatibility with both
+supported minor versions. The fixture verifies the isolated daemon's version
+matches the locally installed server package; it never upgrades the live daemon.
 
 The main scenario creates a ticket through the board, dispatches a real Paseo
 worktree/agent, opens its thread and checks the handoff, exercises a failing

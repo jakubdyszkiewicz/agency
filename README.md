@@ -211,7 +211,8 @@ npm test
 paseo plugin reload awf-board
 ```
 
-The plugin requires Paseo 0.13.x. Rebuild and restart an older AWF server to
+The plugin supports Paseo 0.13.x and 0.14.x, with browser integration tests for
+both versions. Rebuild and restart an older AWF server to
 enable `/api/board`; otherwise the plugin shows an update message.
 
 ## Project workflows

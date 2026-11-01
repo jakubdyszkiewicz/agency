@@ -6,6 +6,10 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        paseo: ["0.13.0", "0.14.0"]
     defaults:
       run:
         working-directory: plugins/paseo-awf-board
@@ -20,6 +24,8 @@ jobs:
           cache: npm
           cache-dependency-path: plugins/paseo-awf-board/package-lock.json
       - run: npm ci
+      - if: matrix.paseo != '0.14.0'
+        run: npm install --no-save --package-lock=false @getpaseo/cli@${{ matrix.paseo }} @getpaseo/plugin@${{ matrix.paseo }} @getpaseo/server@${{ matrix.paseo }}
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
@@ -27,6 +33,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: board-browser-failure
+          name: board-browser-failure-paseo-${{ matrix.paseo }}
           path: plugins/paseo-awf-board/test-results/
           retention-days: 7

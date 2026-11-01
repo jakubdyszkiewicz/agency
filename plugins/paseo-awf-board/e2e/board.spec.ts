@@ -32,25 +32,32 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   expect(ticket.stage).toBe("backlog");
   const upload = page.getByLabel("Upload attachment");
   await upload.setInputFiles({ name: "report.md", mimeType: "text/markdown", buffer: Buffer.from("# Attachment report\n\nEvidence visible.") });
-  await expect(page.getByText(/report.md \(/)).toBeVisible();
+  await expect(page.getByText("report.md", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Preview report.md" }).click();
   await expect(page.getByText("Evidence visible.")).toBeVisible();
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download report.md" }).click();
   expect((await downloadPromise).suggestedFilename()).toBe("report.md");
   await upload.setInputFiles({ name: "screenshot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=", "base64") });
   await page.getByRole("button", { name: "Preview screenshot.png" }).click();
   await expect(page.getByLabel("Preview of screenshot.png")).toBeVisible();
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
   await page.getByRole("button", { name: "Delete screenshot.png" }).click();
-  await expect(page.getByText(/screenshot.png \(/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Confirm delete screenshot.png" }).click();
+  await expect(page.getByText("screenshot.png", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Delete report.md" }).click();
-  await expect(page.getByText(/report.md \(/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Keep report.md" }).click();
+  await expect(page.getByText("report.md", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Delete report.md" }).click();
+  await page.getByRole("button", { name: "Confirm delete report.md" }).click();
+  await expect(page.getByText("report.md", { exact: true })).toHaveCount(0);
 
   await expect(
     page.getByText("board-e2e / feature / backlog", { exact: true }),
   ).toBeVisible();
   await page
-    .locator("#overlay-root")
+    .getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true })
     .getByRole("button", {
       name: `Dispatch agent for ticket ${ticket.id}`,
       exact: true,
@@ -71,7 +78,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   const inspected = await harness.paseo("inspect", agent.agent_id);
   expect(inspected.Provider).toBe("mock");
   await page
-    .locator("#overlay-root")
+    .getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true })
     .getByRole("button", {
       name: `Open agent thread for ticket ${ticket.id}`,
       exact: true,
@@ -198,6 +205,60 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
       exact: true,
     }),
   ).toHaveCount(0);
+});
+
+test("attachment gallery and full-window previews stay usable on desktop and mobile", async ({ page, harness }, testInfo) => {
+  const seeded = await harness.api("/api/tickets", {
+    project: "board-e2e", workflow: "feature", title: "Review UI screenshots", description: "Review screenshots and the testing report before accepting.",
+  });
+  expect(seeded.status).toBe(201);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  const image = await page.screenshot();
+  await page.getByRole("button", { name: `Open ticket ${seeded.body.id}: Review UI screenshots`, exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add attachments" })).toBeVisible();
+  const upload = page.getByLabel("Upload attachment");
+  await expect(upload).toBeHidden();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add attachments" }).click();
+  await (await chooser).setFiles([
+    { name: "desktop-en.png", mimeType: "image/png", buffer: image },
+    { name: "mobile-en.png", mimeType: "image/png", buffer: image },
+    { name: "mobile-pl.png", mimeType: "image/png", buffer: image },
+    { name: "testing.md", mimeType: "text/markdown", buffer: Buffer.from("# Testing report\n\nAll acceptance criteria passed.\n\n<img src=x onerror=alert(1)>") },
+  ]);
+  await expect(page.getByLabel("Thumbnail of mobile-pl.png")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview testing.md" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("attachment-gallery-desktop.png") });
+  await page.getByRole("button", { name: "Preview desktop-en.png" }).click();
+  const preview = page.getByLabel("Preview of desktop-en.png");
+  await expect(preview).toBeVisible();
+  expect((await preview.boundingBox())!.width).toBeGreaterThan(1200);
+  await page.getByRole("button", { name: "Zoom in on image" }).click();
+  await expect(page.getByRole("button", { name: "Fit image to window" })).toBeVisible();
+  await page.getByRole("button", { name: "Fit image to window" }).click();
+  await page.getByRole("button", { name: "Next attachment" }).click();
+  await expect(page.getByLabel("Preview of mobile-en.png")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("attachment-viewer-desktop.png") });
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Preview mobile-pl.png" }).click();
+  await expect(page.getByLabel("Preview of mobile-pl.png")).toBeVisible();
+  expect((await page.getByLabel("Preview of mobile-pl.png").boundingBox())!.width).toBeLessThanOrEqual(390);
+  await expect(page.getByRole("button", { name: "Close attachment preview" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("attachment-viewer-mobile.png") });
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
+  await page.getByRole("button", { name: "Preview testing.md" }).click();
+  await expect(page.getByText("All acceptance criteria passed.")).toBeVisible();
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Close attachment preview" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Preview testing.md" }).click();
+  await expect(page.getByText("All acceptance criteria passed.")).toBeVisible();
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toHaveCount(0);
 });
 
 test("connection validation, search and saved dispatch settings", async ({

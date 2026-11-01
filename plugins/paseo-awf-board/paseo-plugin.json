@@ -3,6 +3,6 @@
   "name": "AWF Board",
   "description": "Create AWF tickets, dispatch Paseo agents, and follow their progress by workflow stage.",
   "requirements": {
-    "paseo": ">=0.13.0 <0.14.0"
+    "paseo": ">=0.13.0 <0.15.0"
   }
 }

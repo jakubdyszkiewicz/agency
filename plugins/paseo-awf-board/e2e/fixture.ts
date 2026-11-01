@@ -1,7 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, mkdir, writeFile, rm, copyFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, copyFile, readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir, homedir } from "node:os";
 import path from "node:path";
@@ -197,6 +197,8 @@ export const test = base.extend<{}, { harness: Harness }>({
           60_000,
         );
         const status = await paseo("status");
+        const paseoVersion = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
+        expect(status.daemonVersion).toBe(paseoVersion);
         expect(status.relay.enabled).toBe(false);
         expect(
           status.providers.some(
@@ -279,7 +281,7 @@ export const test = base.extend<{}, { harness: Harness }>({
         await writeFile(file, JSON.stringify(workflow));
         await execute(awf, ["apply", "-f", file, "--server", awfUrl], { env });
         await paseo("plugin", "install", plugin);
-        console.log(`Isolated Paseo ${url}; AWF ${awfUrl}; home ${home}`);
+        console.log(`Isolated Paseo ${paseoVersion} ${url}; AWF ${awfUrl}; home ${home}`);
         await use({
           root,
           url,

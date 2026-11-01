@@ -10,26 +10,18 @@ jobs:
       fail-fast: false
       matrix:
         paseo: ["0.13.0", "0.14.0"]
-    defaults:
-      run:
-        working-directory: plugins/paseo-awf-board
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: plugins/paseo-awf-board/package-lock.json
-      - run: npm ci
+      - uses: jdx/mise-action@v2
+      - run: mise run board:install
       - if: matrix.paseo != '0.14.0'
-        run: npm install --no-save --package-lock=false @getpaseo/cli@${{ matrix.paseo }} @getpaseo/plugin@${{ matrix.paseo }} @getpaseo/server@${{ matrix.paseo }}
-      - run: npx playwright install --with-deps chromium
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:e2e
+        run: mise run board:install:compat
+        env:
+          PASEO_VERSION: ${{ matrix.paseo }}
+      - run: mise run board:test:e2e:deps
+      - run: mise run board:check
+      - run: mise run board:test
+      - run: mise run board:test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

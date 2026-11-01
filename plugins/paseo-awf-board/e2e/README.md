@@ -1,11 +1,12 @@
 # Board browser tests
 
-Run from `plugins/paseo-awf-board` with Node 24+, Go 1.26+, and Git:
+Run from the repository root with mise and Git installed:
 
 ```sh
-npm ci
-npx playwright install --with-deps chromium
-npm run test:e2e
+mise install
+mise run board:install
+mise run board:test:e2e:deps
+mise run board:test:e2e
 ```
 
 No desktop app, installed Paseo CLI, LLM credentials, or running AWF server is
@@ -61,7 +62,7 @@ Failure screenshots, traces, approval timeline attachments and daemon logs live
 under `test-results/` (Git-ignored). For example:
 
 ```sh
-npx playwright show-trace test-results/<failed-test>/trace.zip
-npm run test:e2e -- --headed
-npm run test:e2e -- --grep 'create, dispatch'
+mise run board:test:e2e:trace -- test-results/<failed-test>/trace.zip
+mise run board:test:e2e -- --headed
+mise run board:test:e2e -- --grep 'create, dispatch'
 ```

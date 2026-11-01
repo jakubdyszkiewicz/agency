@@ -1,100 +1,114 @@
 package server
 
 import (
+	"bytes"
+	"context"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode"
 
+	"awf/internal/api"
+	"awf/internal/apimapping"
 	"awf/internal/tickets"
 )
 
 const maxAttachmentSize = 10 << 20
 
-func attachmentRoutes(mux *http.ServeMux, store *tickets.Store) {
-	mux.HandleFunc("POST /api/tickets/{id}/attachments", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		name := r.URL.Query().Get("filename")
-		if (name == "" || name == "." || name == "..") || len(name) > 255 || name != filepath.Base(name) || strings.ContainsAny(name, "\\/") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			writeError(w, 400, "invalid filename")
-			return
-		}
-		contentType := r.Header.Get("Content-Type")
-		mediaType, _, err := mime.ParseMediaType(contentType)
-		if err != nil || len(contentType) > 255 {
-			writeError(w, 400, "invalid content type")
-			return
-		}
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAttachmentSize))
-		if err != nil {
-			writeError(w, http.StatusRequestEntityTooLarge, "attachment exceeds size limit")
-			return
-		}
-		stage, commit := r.URL.Query().Get("stage"), r.URL.Query().Get("commit")
-		if len(stage) > 255 || len(commit) > 255 || strings.IndexFunc(stage+commit, unicode.IsControl) >= 0 {
-			writeError(w, 400, "invalid attachment context")
-			return
-		}
-		a, err := store.AddAttachment(r.Context(), tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Stage: stage, Commit: commit}, data)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, a)
-	})
-	mux.HandleFunc("GET /api/tickets/{id}/attachments", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		a, err := store.Attachments(r.Context(), id)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, 200, a)
-	})
-	mux.HandleFunc("GET /api/tickets/{id}/attachments/{attachment}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		aid, err := strconv.ParseInt(r.PathValue("attachment"), 10, 64)
-		if err != nil || aid <= 0 {
-			writeError(w, 400, "invalid attachment id")
-			return
-		}
-		a, data, err := store.Attachment(r.Context(), id, aid)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", a.MIME)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.Filename}))
-		w.Write(data)
-	})
-	mux.HandleFunc("DELETE /api/tickets/{id}/attachments/{attachment}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		aid, err := strconv.ParseInt(r.PathValue("attachment"), 10, 64)
-		if err != nil || aid <= 0 {
-			writeError(w, 400, "invalid attachment id")
-			return
-		}
-		if err = store.DeleteAttachment(r.Context(), id, aid); err != nil {
-			storeError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
+type attachmentTooLarge struct{}
+
+func (attachmentTooLarge) Error() string { return "attachment exceeds size limit" }
+func optional(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+func (s *handler) UploadAttachment(ctx context.Context, r api.UploadAttachmentRequestObject) (api.UploadAttachmentResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	name := r.Params.Filename
+	if name == "" || name == "." || name == ".." || len(name) > 255 || name != filepath.Base(name) || strings.ContainsAny(name, "\\/") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return nil, fmt.Errorf("%w: invalid filename", tickets.ErrInvalid)
+	}
+	contentType := r.ContentType
+	mediaType, _, e := mime.ParseMediaType(contentType)
+	if e != nil || len(contentType) > 255 {
+		return nil, fmt.Errorf("%w: invalid content type", tickets.ErrInvalid)
+	}
+	data, e := io.ReadAll(io.LimitReader(r.Body, maxAttachmentSize+1))
+	if e != nil {
+		return nil, e
+	}
+	if len(data) > maxAttachmentSize {
+		return nil, attachmentTooLarge{}
+	}
+	stage, commit := optional(r.Params.Stage), optional(r.Params.Commit)
+	if len(stage) > 255 || len(commit) > 255 || strings.IndexFunc(stage+commit, unicode.IsControl) >= 0 {
+		return nil, fmt.Errorf("%w: invalid attachment context", tickets.ErrInvalid)
+	}
+	v, e := s.store.AddAttachment(ctx, tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Stage: stage, Commit: commit}, data)
+	if e != nil {
+		return nil, e
+	}
+	return api.UploadAttachment201JSONResponse(apimapping.ToAttachment(v)), nil
+}
+func (s *handler) ListAttachments(ctx context.Context, r api.ListAttachmentsRequestObject) (api.ListAttachmentsResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Attachments(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.ListAttachments200JSONResponse(apimapping.MapSlice(v, apimapping.ToAttachment)), nil
+}
+
+type attachmentResponse struct {
+	attachment tickets.Attachment
+	data       []byte
+}
+
+func (a attachmentResponse) VisitGetAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", a.attachment.MIME)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.attachment.Filename}))
+	_, e := io.Copy(w, bytes.NewReader(a.data))
+	return e
+}
+func (s *handler) GetAttachment(ctx context.Context, r api.GetAttachmentRequestObject) (api.GetAttachmentResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	aid, e := positiveID(r.Attachment, "invalid attachment id")
+	if e != nil {
+		return nil, e
+	}
+	a, data, e := s.store.Attachment(ctx, id, aid)
+	if e != nil {
+		return nil, e
+	}
+	return attachmentResponse{a, data}, nil
+}
+func (s *handler) DeleteAttachment(ctx context.Context, r api.DeleteAttachmentRequestObject) (api.DeleteAttachmentResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	aid, e := positiveID(r.Attachment, "invalid attachment id")
+	if e != nil {
+		return nil, e
+	}
+	if e = s.store.DeleteAttachment(ctx, id, aid); e != nil {
+		return nil, e
+	}
+	return api.DeleteAttachment204Response{}, nil
 }

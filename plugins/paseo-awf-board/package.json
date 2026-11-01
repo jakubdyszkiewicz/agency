@@ -16,8 +16,9 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test server/*.test.ts shared/*.test.ts",
-    "test:e2e": "playwright test"
+    "test": "tsx --test server/*.test.ts shared/*.test.ts",
+    "test:e2e": "playwright test",
+    "api:generate": "openapi --input ../../openapi/openapi.yaml --output server/generated/api --client fetch --useOptions --exportCore true --exportServices true --exportModels true --name AwfClient && node scripts/fix-generated-imports.cjs"
   },
   "devDependencies": {
     "@getpaseo/cli": "0.14.0",
@@ -27,8 +28,10 @@
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.5",
     "@types/react": "~19.2.0",
+    "openapi-typescript-codegen": "0.31.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
+    "tsx": "4.20.6",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },

@@ -1,0 +1,26 @@
+name: API generation
+on:
+  push:
+  pull_request:
+jobs:
+  generated-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: plugins/paseo-awf-board/package-lock.json
+      - run: npm ci
+        working-directory: plugins/paseo-awf-board
+      - run: go generate ./internal/api
+      - run: npm run api:generate
+        working-directory: plugins/paseo-awf-board
+      - name: Check generated files are up to date
+        run: |
+          git diff --exit-code -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated
+          test -z "$(git ls-files --others --exclude-standard -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated)"

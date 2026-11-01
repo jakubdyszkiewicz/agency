@@ -1,16 +1,13 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -135,57 +132,6 @@ func serverFlag(fs *flag.FlagSet) *string {
 	return fs.String("server", defaultServer, "awf server URL")
 }
 
-func request(ctx context.Context, baseURL, method, path string, input any, expectedStatus int, output any) error {
-	u, err := url.Parse(baseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("server must be an http or https URL without a query or fragment")
-	}
-	var body io.Reader
-	if input != nil {
-		data, err := json.Marshal(input)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(baseURL, "/")+path, body)
-	if err != nil {
-		return err
-	}
-	if input != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	if method == http.MethodPost && strings.HasSuffix(path, "/transitions") {
-		client.Timeout = workflow.MaxVerificationDuration + 30*time.Second
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("contact awf server: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != expectedStatus {
-		var failure struct {
-			Error        string                      `json:"error"`
-			Verification *tickets.VerificationResult `json:"verification"`
-		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&failure); err == nil && failure.Error != "" {
-			if failure.Verification != nil {
-				return &tickets.VerificationFailure{Result: *failure.Verification}
-			}
-			return fmt.Errorf("server returned %s: %s", resp.Status, failure.Error)
-		}
-		return fmt.Errorf("server returned %s", resp.Status)
-	}
-	if output == nil {
-		return nil
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(output); err != nil {
-		return fmt.Errorf("decode server response: %w", err)
-	}
-	return nil
-}
-
 func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 	fs := flags("apply", stderr)
 	file := fs.String("f", "", "project workflow YAML file (required)")
@@ -207,7 +153,7 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	}
 	var result tickets.ApplyResult
-	if err := request(ctx, *baseURL, http.MethodPost, "/api/projects/apply", config, http.StatusOK, &result); err != nil {
+	if err := apiCall(ctx, *baseURL, "apply", "", "", config, http.StatusOK, &result); err != nil {
 		return err
 	}
 	return printApply(out, *format, result)
@@ -227,7 +173,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return errors.New("usage: awf project show [--server URL] PROJECT")
 	}
 	var config workflow.Config
-	if err := request(ctx, *baseURL, http.MethodGet, "/api/projects/"+url.PathEscape(fs.Arg(0)), nil, http.StatusOK, &config); err != nil {
+	if err := apiCall(ctx, *baseURL, "project", fs.Arg(0), "", nil, http.StatusOK, &config); err != nil {
 		return err
 	}
 	return printProject(out, *format, config)
@@ -283,8 +229,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
-	path := "/api/tickets"
-	method, status := http.MethodPost, http.StatusCreated
+	operation, status := "create", http.StatusCreated
 	var input any
 	var id int64
 	if action == "create" {
@@ -304,11 +249,11 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		if err != nil || id <= 0 {
 			return errors.New("ticket ID must be a positive integer")
 		}
-		path += "/" + strconv.FormatInt(id, 10)
+		ticketID := strconv.FormatInt(id, 10)
 		switch action {
 		case "archive":
 			var result tickets.ArchiveResult
-			if err := request(ctx, *baseURL, http.MethodPost, path+"/archive", nil, http.StatusOK, &result); err != nil {
+			if err := apiCall(ctx, *baseURL, "archive", ticketID, "", nil, http.StatusOK, &result); err != nil {
 				return err
 			}
 			return printArchive(out, *format, result)
@@ -321,31 +266,29 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			path += "/claim"
+			operation = "claim"
 			input, status = claim, http.StatusOK
 		case "delete":
-			method, status = http.MethodDelete, http.StatusNoContent
+			operation, status = "delete", http.StatusNoContent
 		case "show", "instructions":
-			method, status = http.MethodGet, http.StatusOK
+			operation, status = "get", http.StatusOK
 		case "transition":
 			if strings.TrimSpace(target) == "" {
 				return errors.New("--to stage is required")
 			}
-			path += "/transitions"
-			input = struct {
-				To string `json:"to"`
-			}{To: target}
+			operation = "transition"
+			input = map[string]string{"to": target}
 			status = http.StatusOK
 		}
 	}
 	if action == "delete" {
-		if err := request(ctx, *baseURL, method, path, input, status, nil); err != nil {
+		if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), "", input, status, nil); err != nil {
 			return err
 		}
 		return printDelete(out, *format, id)
 	}
 	var result tickets.Ticket
-	if err := request(ctx, *baseURL, method, path, input, status, &result); err != nil {
+	if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), "", input, status, &result); err != nil {
 		var failure *tickets.VerificationFailure
 		if errors.As(err, &failure) {
 			if printErr := printVerificationFailure(out, *format, failure.Result); printErr != nil {

@@ -1,0 +1,449 @@
+/* generated using openapi-typescript-codegen -- do not edit */
+/* istanbul ignore file */
+/* tslint:disable */
+/* eslint-disable */
+import type { Acceptance } from '../models/Acceptance.ts';
+import type { AcceptTicket } from '../models/AcceptTicket.ts';
+import type { ApplyResult } from '../models/ApplyResult.ts';
+import type { ArchiveResult } from '../models/ArchiveResult.ts';
+import type { Attachment } from '../models/Attachment.ts';
+import type { AttachmentList } from '../models/AttachmentList.ts';
+import type { Board } from '../models/Board.ts';
+import type { ClaimTicket } from '../models/ClaimTicket.ts';
+import type { Config } from '../models/Config.ts';
+import type { CreateTicket } from '../models/CreateTicket.ts';
+import type { Dispatch } from '../models/Dispatch.ts';
+import type { Error } from '../models/Error.ts';
+import type { Ticket } from '../models/Ticket.ts';
+import type { TransitionTicket } from '../models/TransitionTicket.ts';
+import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
+import type { CancelablePromise } from '../core/CancelablePromise.ts';
+import type { BaseHttpRequest } from '../core/BaseHttpRequest.ts';
+export class DefaultService {
+    constructor(public readonly httpRequest: BaseHttpRequest) {}
+    /**
+     * @returns Board Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getBoard({
+        includeArchived,
+    }: {
+        /**
+         * Include archived tickets in the board snapshot.
+         */
+        includeArchived?: boolean,
+    }): CancelablePromise<Board | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/board',
+            query: {
+                'include_archived': includeArchived,
+            },
+            errors: {
+                400: `Invalid request`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @returns Ticket Success
+     * @throws ApiError
+     */
+    public createTicket({
+        requestBody,
+    }: {
+        requestBody: CreateTicket,
+    }): CancelablePromise<Error | Ticket> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Ticket Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getTicket({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Ticket | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/tickets/{id}',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public deleteTicket({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Error> {
+        return this.httpRequest.request({
+            method: 'DELETE',
+            url: '/api/tickets/{id}',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns ArchiveResult Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public archiveTicket({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<ArchiveResult | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/archive',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Acceptance Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public acceptTicket({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: AcceptTicket,
+    }): CancelablePromise<Acceptance | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/accept',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Ticket Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public claimTicket({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: ClaimTicket,
+    }): CancelablePromise<Ticket | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/claim',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @returns Dispatch Success
+     * @throws ApiError
+     */
+    public beginDispatch({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Error | Dispatch> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/dispatches',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public updateDispatch({
+        id,
+        dispatch,
+        requestBody,
+    }: {
+        id: string,
+        dispatch: string,
+        requestBody: UpdateDispatch,
+    }): CancelablePromise<Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/dispatches/{dispatch}',
+            path: {
+                'id': id,
+                'dispatch': dispatch,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Ticket Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public transitionTicket({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: TransitionTicket,
+    }): CancelablePromise<Ticket | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/transitions',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                422: `Verification failed or requires human approval`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns ApplyResult Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public applyProject({
+        requestBody,
+    }: {
+        requestBody: Config,
+    }): CancelablePromise<ApplyResult | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/projects/apply',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Config Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getProject({
+        project,
+    }: {
+        project: string,
+    }): CancelablePromise<Config | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/projects/{project}',
+            path: {
+                'project': project,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns AttachmentList Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listAttachments({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<AttachmentList | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/tickets/{id}/attachments',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @returns Attachment Success
+     * @throws ApiError
+     */
+    public uploadAttachment({
+        id,
+        filename,
+        stage,
+        commit,
+        requestBody,
+    }: {
+        id: string,
+        /**
+         * Filename to associate with the uploaded bytes.
+         */
+        filename: string,
+        /**
+         * Workflow stage associated with the attachment.
+         */
+        stage?: string,
+        /**
+         * Commit associated with the attachment.
+         */
+        commit?: string,
+        /**
+         * Raw attachment bytes with their original Content-Type.
+         */
+        requestBody?: Blob,
+    }): CancelablePromise<Error | Attachment> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/tickets/{id}/attachments',
+            path: {
+                'id': id,
+            },
+            query: {
+                'filename': filename,
+                'stage': stage,
+                'commit': commit,
+            },
+            body: requestBody,
+            mediaType: '*/*',
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                413: `Attachment exceeds size limit`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns binary Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getAttachment({
+        id,
+        attachment,
+    }: {
+        id: string,
+        attachment: string,
+    }): CancelablePromise<Blob | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/tickets/{id}/attachments/{attachment}',
+            path: {
+                'id': id,
+                'attachment': attachment,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public deleteAttachment({
+        id,
+        attachment,
+    }: {
+        id: string,
+        attachment: string,
+    }): CancelablePromise<Error> {
+        return this.httpRequest.request({
+            method: 'DELETE',
+            url: '/api/tickets/{id}/attachments/{attachment}',
+            path: {
+                'id': id,
+                'attachment': attachment,
+            },
+            errors: {
+                400: `Invalid request`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+}

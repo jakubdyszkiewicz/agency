@@ -1,0 +1,104 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"awf/internal/api"
+	"awf/internal/apimapping"
+	"awf/internal/tickets"
+	"awf/internal/workflow"
+)
+
+func newAPI(base string, timeout time.Duration) (*api.Client, error) {
+	u, e := url.Parse(base)
+	if e != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("server must be an http or https URL without a query or fragment")
+	}
+	return api.NewClient(strings.TrimRight(base, "/"), api.WithHTTPClient(&http.Client{Timeout: timeout}))
+}
+func apiCall(ctx context.Context, base, op, id, extra string, input any, status int, output any) error {
+	timeout := 10 * time.Second
+	if op == "transition" {
+		timeout = workflow.MaxVerificationDuration + 30*time.Second
+	}
+	c, e := newAPI(base, timeout)
+	if e != nil {
+		return e
+	}
+	var resp *http.Response
+	switch op {
+	case "apply":
+		body := apimapping.ToConfig(input.(workflow.Config))
+		resp, e = c.ApplyProject(ctx, body)
+	case "project":
+		resp, e = c.GetProject(ctx, id)
+	case "create":
+		body := func() api.CreateTicket {
+			v := input.(tickets.CreateInput)
+			return api.CreateTicket{Title: v.Title, Description: v.Description, Project: v.Project, Workflow: v.Workflow}
+		}()
+		resp, e = c.CreateTicket(ctx, body)
+	case "get":
+		resp, e = c.GetTicket(ctx, id)
+	case "delete":
+		resp, e = c.DeleteTicket(ctx, id)
+	case "archive":
+		resp, e = c.ArchiveTicket(ctx, id)
+	case "accept":
+		body := api.AcceptTicket{ApprovalId: input.(map[string]string)["approval_id"]}
+		resp, e = c.AcceptTicket(ctx, id, body)
+	case "claim":
+		body := func() api.ClaimTicket {
+			v := input.(tickets.ClaimInput)
+			return api.ClaimTicket{Runtime: api.ClaimTicketRuntime(v.Runtime), HostId: v.HostID, AgentId: v.AgentID, WorkspaceId: v.WorkspaceID, Handoff: v.Handoff, DispatchId: v.DispatchID}
+		}()
+		resp, e = c.ClaimTicket(ctx, id, body)
+	case "transition":
+		body := api.TransitionTicket{To: input.(map[string]string)["to"]}
+		resp, e = c.TransitionTicket(ctx, id, body)
+	case "beginDispatch":
+		resp, e = c.BeginDispatch(ctx, id)
+	case "updateDispatch":
+		body := func() api.UpdateDispatch {
+			v := input.(map[string]string)
+			return api.UpdateDispatch{Status: api.UpdateDispatchStatus(v["status"]), Error: v["error"]}
+		}()
+		resp, e = c.UpdateDispatch(ctx, id, extra, body)
+	default:
+		return fmt.Errorf("unknown API operation %q", op)
+	}
+	if e != nil {
+		return fmt.Errorf("contact awf server: %w", e)
+	}
+	defer resp.Body.Close()
+	return decodeAPIResponse(resp, status, output)
+}
+func decodeAPIResponse(resp *http.Response, status int, output any) error {
+	if resp.StatusCode != status {
+		var failure struct {
+			Error        string                      `json:"error"`
+			Verification *tickets.VerificationResult `json:"verification"`
+		}
+		if e := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&failure); e == nil && failure.Error != "" {
+			if failure.Verification != nil {
+				return &tickets.VerificationFailure{Result: *failure.Verification}
+			}
+			return fmt.Errorf("server returned %s: %s", resp.Status, failure.Error)
+		}
+		return fmt.Errorf("server returned %s", resp.Status)
+	}
+	if output != nil {
+		if e := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(output); e != nil {
+			return fmt.Errorf("decode server response: %w", e)
+		}
+	}
+	return nil
+}

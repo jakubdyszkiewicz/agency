@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -72,16 +71,16 @@ func runtimeRequest(config workflow.Config, options dispatchOptions) (agentrunti
 }
 
 func dispatchTicket(ctx context.Context, id int64, serverURL string, options dispatchOptions, format outputFormat, out, stderr io.Writer) error {
-	path := "/api/tickets/" + strconv.FormatInt(id, 10)
+	ticketID := strconv.FormatInt(id, 10)
 	var ticket tickets.Ticket
-	if err := request(ctx, serverURL, http.MethodGet, path, nil, http.StatusOK, &ticket); err != nil {
+	if err := apiCall(ctx, serverURL, "get", ticketID, "", nil, http.StatusOK, &ticket); err != nil {
 		return err
 	}
 	if ticket.Project == "" || ticket.Stage != "backlog" || ticket.Agent != nil {
 		return errors.New("dispatch requires an unclaimed backlog ticket with a project workflow")
 	}
 	var config workflow.Config
-	if err := request(ctx, serverURL, http.MethodGet, "/api/projects/"+url.PathEscape(ticket.Project), nil, http.StatusOK, &config); err != nil {
+	if err := apiCall(ctx, serverURL, "project", ticket.Project, "", nil, http.StatusOK, &config); err != nil {
 		return err
 	}
 	if _, _, err := runtimeRequest(config, options); err != nil {
@@ -91,7 +90,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 		return fmt.Errorf("Paseo CLI is required for dispatch: %w", err)
 	}
 	var dispatch tickets.Dispatch
-	if err := request(ctx, serverURL, http.MethodPost, path+"/dispatches", nil, http.StatusCreated, &dispatch); err != nil {
+	if err := apiCall(ctx, serverURL, "beginDispatch", ticketID, "", nil, http.StatusCreated, &dispatch); err != nil {
 		return err
 	}
 	preparing := true
@@ -99,7 +98,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 		if preparing {
 			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			_ = request(cleanup, serverURL, http.MethodPost, path+"/dispatches/"+dispatch.ID, map[string]string{"status": "failed", "error": "dispatch preparation did not complete"}, http.StatusNoContent, nil)
+			_ = apiCall(cleanup, serverURL, "updateDispatch", ticketID, dispatch.ID, map[string]string{"status": "failed", "error": "dispatch preparation did not complete"}, http.StatusNoContent, nil)
 		}
 	}()
 	in, runtime, err := runtimeRequest(dispatch.Project, options)
@@ -117,7 +116,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 	if err != nil {
 		return fmt.Errorf("prepare dispatch: %w (created workspace, if any: %s)", err, workspace.ID)
 	}
-	if err := request(ctx, serverURL, http.MethodPost, path+"/dispatches/"+dispatch.ID, map[string]string{"status": "launching"}, http.StatusNoContent, nil); err != nil {
+	if err := apiCall(ctx, serverURL, "updateDispatch", ticketID, dispatch.ID, map[string]string{"status": "launching"}, http.StatusNoContent, nil); err != nil {
 		return err
 	}
 	preparing = false
@@ -129,7 +128,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var linked tickets.Ticket
-	err = request(claimCtx, serverURL, http.MethodPost, path+"/claim", tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID}, http.StatusOK, &linked)
+	err = apiCall(claimCtx, serverURL, "claim", ticketID, "", tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID}, http.StatusOK, &linked)
 	if err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stopCancel()

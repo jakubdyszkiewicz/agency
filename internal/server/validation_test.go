@@ -1,0 +1,54 @@
+package server
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"awf/internal/api"
+	"awf/internal/tickets"
+)
+
+func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
+	spec, err := api.GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate(t.Context()); err != nil {
+		t.Fatalf("invalid OpenAPI contract: %v", err)
+	}
+	store, err := tickets.Open(t.TempDir() + "/awf.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ticket, err := store.Create(t.Context(), tickets.CreateInput{Title: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(store)
+	r := httptest.NewRequest(http.MethodPost, "/api/tickets", bytes.NewBufferString(`{"title":"test","extra":1}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatalf("unknown property: got %d: %s", w.Code, w.Body.String())
+	}
+	if ticket.ID != 1 {
+		t.Fatal(ticket.ID)
+	}
+	r = httptest.NewRequest(http.MethodPost, "/api/tickets/1/attachments?filename=data.json", bytes.NewBufferString("not-json"))
+	r.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 201 {
+		t.Fatalf("binary upload: got %d: %s", w.Code, w.Body.String())
+	}
+	r = httptest.NewRequest(http.MethodGet, "/api/tickets/1/attachments/1", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != "not-json" {
+		t.Fatalf("download: %d %s %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+}

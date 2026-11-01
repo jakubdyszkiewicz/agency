@@ -1,246 +1,203 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"awf/internal/api"
+	"awf/internal/apimapping"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
 )
 
+type handler struct{ store *tickets.Store }
+
+var _ api.StrictServerInterface = (*handler)(nil)
+
 func New(store *tickets.Store) http.Handler {
-	mux := http.NewServeMux()
-	attachmentRoutes(mux, store)
-	mux.HandleFunc("POST /api/tickets/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		result, err := store.Archive(r.Context(), id)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, result)
-	})
-	mux.HandleFunc("POST /api/tickets/{id}/accept", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		var input struct {
-			ApprovalID string `json:"approval_id"`
-		}
-		if !decodeJSON(w, r, &input) {
-			return
-		}
-		accepted, err := store.Accept(r.Context(), id, input.ApprovalID)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, accepted)
-	})
-	mux.HandleFunc("POST /api/tickets/{id}/dispatches", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		dispatch, err := store.BeginDispatch(r.Context(), id)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, dispatch)
-	})
-	mux.HandleFunc("POST /api/tickets/{id}/dispatches/{dispatch}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		var in struct {
-			Status string `json:"status"`
-			Error  string `json:"error"`
-		}
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		if err := store.UpdateDispatch(r.Context(), id, r.PathValue("dispatch"), in.Status, in.Error); err != nil {
-			storeError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /api/tickets/{id}/claim", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		var in tickets.ClaimInput
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		ticket, err := store.Claim(r.Context(), id, in)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, ticket)
-	})
-	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
-		includeArchived := false
-		if value := r.URL.Query().Get("include_archived"); value != "" {
-			var err error
-			includeArchived, err = strconv.ParseBool(value)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "include_archived must be true or false")
-				return
+	middleware := func(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
+		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+			if operation == "TransitionTicket" {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 			}
+			return next(ctx, w, r, request)
 		}
-		board, err := store.BoardWithArchived(r.Context(), includeArchived)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, board)
+	}
+	strict := api.NewStrictHandlerWithOptions(&handler{store}, []api.StrictMiddlewareFunc{middleware}, api.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeError(w, 400, "invalid JSON: "+err.Error())
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) { storeError(w, err) },
 	})
-	mux.HandleFunc("POST /api/tickets", func(w http.ResponseWriter, r *http.Request) {
-		var in tickets.CreateInput
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		if err := in.Validate(); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		ticket, err := store.Create(r.Context(), in)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, ticket)
-	})
-	mux.HandleFunc("DELETE /api/tickets/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		if err := store.Delete(r.Context(), id); err != nil {
-			storeError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /api/projects/apply", func(w http.ResponseWriter, r *http.Request) {
-		var config workflow.Config
-		if !decodeJSON(w, r, &config) {
-			return
-		}
-		result, err := store.Apply(r.Context(), config)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, result)
-	})
-	mux.HandleFunc("GET /api/projects/{project}", func(w http.ResponseWriter, r *http.Request) {
-		config, err := store.Project(r.Context(), r.PathValue("project"))
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, config)
-	})
-	mux.HandleFunc("GET /api/tickets/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		ticket, err := store.Get(r.Context(), id)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, ticket)
-	})
-	mux.HandleFunc("POST /api/tickets/{id}/transitions", func(w http.ResponseWriter, r *http.Request) {
-		// Command verification can outlast the server's normal short write timeout.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
-		id, ok := ticketID(w, r)
-		if !ok {
-			return
-		}
-		var in struct {
-			To string `json:"to"`
-		}
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		ticket, err := store.Transition(r.Context(), id, in.To)
-		if err != nil {
-			storeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, ticket)
-	})
-	return mux
+	return api.HandlerWithOptions(strict, api.StdHTTPServerOptions{Middlewares: []api.MiddlewareFunc{requestValidation()}, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+		writeError(w, http.StatusBadRequest, err.Error())
+	}})
 }
 
-func ticketID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+func positiveID(value, message string) (int64, error) {
+	id, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "ticket ID must be a positive integer")
-		return 0, false
+		return 0, fmt.Errorf("%w: %s", tickets.ErrInvalid, message)
 	}
-	return id, true
+	return id, nil
 }
-
-func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(value); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
-		return false
+func ticketID(value string) (int64, error) {
+	return positiveID(value, "ticket ID must be a positive integer")
+}
+func (s *handler) GetBoard(ctx context.Context, r api.GetBoardRequestObject) (api.GetBoardResponseObject, error) {
+	archived := r.Params.IncludeArchived != nil && *r.Params.IncludeArchived
+	v, e := s.store.BoardWithArchived(ctx, archived)
+	if e != nil {
+		return nil, e
 	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		writeError(w, http.StatusBadRequest, "expected one JSON object")
-		return false
+	return api.GetBoard200JSONResponse(api.Board{Projects: apimapping.PtrSlice(apimapping.MapSlice(v.Projects, apimapping.ToConfig)), Tickets: apimapping.PtrSlice(apimapping.MapSlice(v.Tickets, apimapping.ToTicket))}), nil
+}
+func (s *handler) ApplyProject(ctx context.Context, r api.ApplyProjectRequestObject) (api.ApplyProjectResponseObject, error) {
+	config := apimapping.FromConfig(*r.Body)
+	v, e := s.store.Apply(ctx, config)
+	if e != nil {
+		return nil, e
 	}
-	return true
+	return api.ApplyProject200JSONResponse(api.ApplyResult{Project: v.Project, Changed: v.Changed}), nil
+}
+func (s *handler) GetProject(ctx context.Context, r api.GetProjectRequestObject) (api.GetProjectResponseObject, error) {
+	v, e := s.store.Project(ctx, r.Project)
+	if e != nil {
+		return nil, e
+	}
+	return api.GetProject200JSONResponse(apimapping.ToConfig(v)), nil
+}
+func (s *handler) CreateTicket(ctx context.Context, r api.CreateTicketRequestObject) (api.CreateTicketResponseObject, error) {
+	in := tickets.CreateInput{Title: r.Body.Title, Description: r.Body.Description, Project: r.Body.Project, Workflow: r.Body.Workflow}
+	if e := in.Validate(); e != nil {
+		return nil, e
+	}
+	v, e := s.store.Create(ctx, in)
+	if e != nil {
+		return nil, e
+	}
+	return api.CreateTicket201JSONResponse(apimapping.ToTicket(v)), nil
+}
+func (s *handler) DeleteTicket(ctx context.Context, r api.DeleteTicketRequestObject) (api.DeleteTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	if e = s.store.Delete(ctx, id); e != nil {
+		return nil, e
+	}
+	return api.DeleteTicket204Response{}, nil
+}
+func (s *handler) GetTicket(ctx context.Context, r api.GetTicketRequestObject) (api.GetTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Get(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.GetTicket200JSONResponse(apimapping.ToTicket(v)), nil
+}
+func (s *handler) AcceptTicket(ctx context.Context, r api.AcceptTicketRequestObject) (api.AcceptTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Accept(ctx, id, r.Body.ApprovalId)
+	if e != nil {
+		return nil, e
+	}
+	return api.AcceptTicket200JSONResponse(api.Acceptance{Approval: apimapping.ToGate(v.Approval), Changed: v.Changed}), nil
+}
+func (s *handler) ArchiveTicket(ctx context.Context, r api.ArchiveTicketRequestObject) (api.ArchiveTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Archive(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.ArchiveTicket200JSONResponse(api.ArchiveResult{Ticket: apimapping.ToTicket(v.Ticket), Changed: v.Changed, WorkspaceArchive: api.WorkspaceArchiveResult{Status: v.WorkspaceArchive.Status, Error: apimapping.Opt(v.WorkspaceArchive.Error)}}), nil
+}
+func (s *handler) ClaimTicket(ctx context.Context, r api.ClaimTicketRequestObject) (api.ClaimTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	in := r.Body
+	v, e := s.store.Claim(ctx, id, tickets.ClaimInput{Runtime: string(in.Runtime), HostID: in.HostId, WorkspaceID: in.WorkspaceId, AgentID: in.AgentId, Handoff: in.Handoff, DispatchID: in.DispatchId})
+	if e != nil {
+		return nil, e
+	}
+	return api.ClaimTicket200JSONResponse(apimapping.ToTicket(v)), nil
+}
+func (s *handler) BeginDispatch(ctx context.Context, r api.BeginDispatchRequestObject) (api.BeginDispatchResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.BeginDispatch(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.BeginDispatch201JSONResponse(api.Dispatch{Id: v.ID, Ticket: apimapping.ToTicket(v.Ticket), Project: apimapping.ToConfig(v.Project)}), nil
+}
+func (s *handler) UpdateDispatch(ctx context.Context, r api.UpdateDispatchRequestObject) (api.UpdateDispatchResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	if e = s.store.UpdateDispatch(ctx, id, r.Dispatch, string(r.Body.Status), r.Body.Error); e != nil {
+		return nil, e
+	}
+	return api.UpdateDispatch204Response{}, nil
+}
+func (s *handler) TransitionTicket(ctx context.Context, r api.TransitionTicketRequestObject) (api.TransitionTicketResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Transition(ctx, id, r.Body.To)
+	if e != nil {
+		return nil, e
+	}
+	return api.TransitionTicket200JSONResponse(apimapping.ToTicket(v)), nil
 }
 
 func storeError(w http.ResponseWriter, err error) {
+	var tooLarge attachmentTooLarge
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
 	var failure *tickets.VerificationFailure
 	if errors.As(err, &failure) {
-		writeJSON(w, http.StatusUnprocessableEntity, struct {
-			Error        string                     `json:"error"`
-			Verification tickets.VerificationResult `json:"verification"`
-		}{failure.Error(), failure.Result})
+		writeJSON(w, http.StatusUnprocessableEntity, api.VerificationError{Error: failure.Error(), Verification: apimapping.ToVerificationResult(failure.Result)})
 		return
 	}
 	switch {
 	case errors.Is(err, tickets.ErrInvalid):
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, 400, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
+		writeError(w, 404, err.Error())
 	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict), errors.Is(err, tickets.ErrVerificationBusy):
-		writeError(w, http.StatusConflict, err.Error())
+		writeError(w, 409, err.Error())
 	default:
 		slog.Error("database operation", "error", err)
-		writeError(w, http.StatusInternalServerError, "database operation failed")
+		writeError(w, 500, "database operation failed")
 	}
 }
-
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	writeJSON(w, status, api.Error{Error: message})
 }
-
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

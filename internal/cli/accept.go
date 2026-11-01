@@ -13,10 +13,10 @@ import (
 )
 
 func acceptTicket(ctx context.Context, id int64, approvalID, serverURL string, format outputFormat, out io.Writer) error {
-	path := "/api/tickets/" + strconv.FormatInt(id, 10)
+	ticketID := strconv.FormatInt(id, 10)
 	if approvalID == "" {
 		var ticket tickets.Ticket
-		if err := request(ctx, serverURL, http.MethodGet, path, nil, http.StatusOK, &ticket); err != nil {
+		if err := apiCall(ctx, serverURL, "get", ticketID, "", nil, http.StatusOK, &ticket); err != nil {
 			return err
 		}
 		var candidates []tickets.HumanGate
@@ -37,7 +37,7 @@ func acceptTicket(ctx context.Context, id int64, approvalID, serverURL string, f
 		approvalID = candidates[0].ID
 	}
 	var result tickets.Acceptance
-	if err := request(ctx, serverURL, http.MethodPost, path+"/accept", map[string]string{"approval_id": approvalID}, http.StatusOK, &result); err != nil {
+	if err := apiCall(ctx, serverURL, "accept", ticketID, "", map[string]string{"approval_id": approvalID}, http.StatusOK, &result); err != nil {
 		return err
 	}
 	return printAcceptance(out, format, result)

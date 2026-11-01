@@ -1,0 +1,1364 @@
+openapi: 3.0.3
+info:
+  title: AWF API
+  version: 1.0.0
+paths:
+  /api/board:
+    get:
+      operationId: getBoard
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: include_archived
+        in: query
+        schema:
+          type: boolean
+        description: Include archived tickets in the board snapshot.
+        example: true
+  /api/tickets:
+    post:
+      operationId: createTicket
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTicket'
+  /api/tickets/{id}:
+    get:
+      operationId: getTicket
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: deleteTicket
+      responses:
+        '204':
+          description: Success
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/tickets/{id}/archive:
+    post:
+      operationId: archiveTicket
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchiveResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/tickets/{id}/accept:
+    post:
+      operationId: acceptTicket
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Acceptance'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptTicket'
+  /api/tickets/{id}/claim:
+    post:
+      operationId: claimTicket
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimTicket'
+  /api/tickets/{id}/dispatches:
+    post:
+      operationId: beginDispatch
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispatch'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/tickets/{id}/dispatches/{dispatch}:
+    post:
+      operationId: updateDispatch
+      responses:
+        '204':
+          description: Success
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: dispatch
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDispatch'
+  /api/tickets/{id}/transitions:
+    post:
+      operationId: transitionTicket
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '422':
+          description: Verification failed or requires human approval
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationError'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitionTicket'
+  /api/projects/apply:
+    post:
+      operationId: applyProject
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Project'
+  /api/projects/{project}:
+    get:
+      operationId: getProject
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/tickets/{id}/attachments:
+    get:
+      operationId: listAttachments
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: uploadAttachment
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Attachment exceeds size limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: filename
+        in: query
+        required: true
+        schema:
+          type: string
+        description: Filename to associate with the uploaded bytes.
+        example: report.txt
+      - name: stage
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Workflow stage associated with the attachment.
+        example: review
+      - name: commit
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Commit associated with the attachment.
+        example: a1b2c3d
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+        description: Raw attachment bytes with their original Content-Type.
+  /api/tickets/{id}/attachments/{attachment}:
+    get:
+      operationId: getAttachment
+      responses:
+        '200':
+          description: Success
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Disposition:
+              description: Attachment filename, encoded as an HTTP content disposition.
+              schema:
+                type: string
+            X-Content-Type-Options:
+              description: Prevents content-type sniffing.
+              schema:
+                type: string
+            Content-Security-Policy:
+              description: Restricts execution when viewing attachment content.
+              schema:
+                type: string
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: attachment
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: deleteAttachment
+      responses:
+        '204':
+          description: Success
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: attachment
+        in: path
+        required: true
+        schema:
+          type: string
+components:
+  schemas:
+    CreateTicket:
+      type: object
+      properties:
+        title:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          minLength: 1
+        description:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        project:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        workflow:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+      - title
+      additionalProperties: false
+    AcceptTicket:
+      type: object
+      properties:
+        approval_id:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          description: Identifier of the pending human approval to accept.
+          example: approval-123
+          minLength: 1
+      additionalProperties: false
+      required:
+      - approval_id
+    UpdateDispatch:
+      type: object
+      properties:
+        status:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          description: 'Dispatch outcome after preparation: launching or failed.'
+          example: launching
+          enum:
+          - launching
+          - failed
+        error:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      additionalProperties: false
+      required:
+      - status
+    TransitionTicket:
+      type: object
+      properties:
+        to:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          description: Target workflow stage.
+          example: review
+          minLength: 1
+      additionalProperties: false
+      required:
+      - to
+    ClaimTicket:
+      type: object
+      properties:
+        runtime:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          enum:
+          - paseo
+        host_id:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          minLength: 1
+        workspace_id:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        agent_id:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          minLength: 1
+        handoff:
+          type: boolean
+          description: Allow the current agent assignment to be handed off to another agent.
+          example: true
+          x-go-type-skip-optional-pointer: true
+        dispatch_id:
+          type: string
+          description: Dispatch identifier used to associate the claim with a pending dispatch.
+          example: dispatch-123
+          x-go-type-skip-optional-pointer: true
+      required:
+      - runtime
+      - host_id
+      - agent_id
+      additionalProperties: false
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+      - error
+      additionalProperties: false
+    Board:
+      properties:
+        projects:
+          items:
+            $ref: '#/components/schemas/Config'
+          nullable: true
+          type: array
+        tickets:
+          items:
+            $ref: '#/components/schemas/Ticket'
+          nullable: true
+          type: array
+      required:
+      - projects
+      - tickets
+      type: object
+      additionalProperties: false
+    Ticket:
+      properties:
+        agent:
+          $ref: '#/components/schemas/Agent'
+        archived_at:
+          format: date-time
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        human_gates:
+          items:
+            $ref: '#/components/schemas/HumanGate'
+          nullable: true
+          type: array
+        id:
+          format: int64
+          type: integer
+        next_stages:
+          items:
+            type: string
+          nullable: true
+          type: array
+          description: Stages reachable from the current stage.
+          example:
+          - review
+          - done
+        previous_stage:
+          type: string
+        project:
+          type: string
+        prompt:
+          type: string
+          description: Guidance for the ticket’s current workflow stage.
+          example: Implement the requested change.
+        stage:
+          type: string
+        terminal:
+          type: boolean
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        verification:
+          $ref: '#/components/schemas/VerificationResult'
+        workflow:
+          type: string
+      required:
+      - id
+      - title
+      - description
+      - created_at
+      - updated_at
+      type: object
+      additionalProperties: false
+    ArchiveResult:
+      properties:
+        changed:
+          type: boolean
+        ticket:
+          $ref: '#/components/schemas/Ticket'
+        workspace_archive:
+          $ref: '#/components/schemas/WorkspaceArchiveResult'
+      required:
+      - ticket
+      - changed
+      - workspace_archive
+      type: object
+      additionalProperties: false
+    Acceptance:
+      properties:
+        approval:
+          $ref: '#/components/schemas/HumanGate'
+        changed:
+          type: boolean
+      required:
+      - approval
+      - changed
+      type: object
+      additionalProperties: false
+    Dispatch:
+      properties:
+        id:
+          type: string
+        project:
+          $ref: '#/components/schemas/Config'
+        ticket:
+          $ref: '#/components/schemas/Ticket'
+      required:
+      - id
+      - ticket
+      - project
+      type: object
+      additionalProperties: false
+    Project:
+      $ref: '#/components/schemas/Config'
+    ApplyResult:
+      properties:
+        changed:
+          type: boolean
+        project:
+          type: string
+      required:
+      - project
+      - changed
+      type: object
+      additionalProperties: false
+    Attachment:
+      properties:
+        commit:
+          type: string
+          description: Commit associated with the attachment when uploaded.
+          example: a1b2c3d
+        created_at:
+          type: string
+        filename:
+          type: string
+        id:
+          format: int64
+          type: integer
+        mime:
+          type: string
+        size:
+          format: int64
+          type: integer
+        stage:
+          type: string
+          description: Ticket stage associated with the attachment when uploaded.
+          example: review
+        ticket_id:
+          format: int64
+          type: integer
+      required:
+      - id
+      - ticket_id
+      - filename
+      - mime
+      - size
+      - created_at
+      type: object
+      additionalProperties: false
+    AttachmentList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Attachment'
+    Agent:
+      properties:
+        agent_id:
+          type: string
+        claimed_at:
+          format: date-time
+          type: string
+        host_id:
+          type: string
+        runtime:
+          type: string
+        workspace_id:
+          type: string
+      required:
+      - runtime
+      - host_id
+      - agent_id
+      - claimed_at
+      type: object
+      additionalProperties: false
+    AgentRuntime:
+      properties:
+        paseo:
+          $ref: '#/components/schemas/Paseo'
+        type:
+          type: string
+      required:
+      - type
+      type: object
+      additionalProperties: false
+    Check:
+      properties:
+        command:
+          $ref: '#/components/schemas/Command'
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - kind
+      type: object
+      additionalProperties: false
+    CheckResult:
+      properties:
+        approval_id:
+          type: string
+        command:
+          type: string
+        duration_ms:
+          format: int64
+          type: integer
+        error:
+          type: string
+        exit_code:
+          format: int64
+          type: integer
+        kind:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        stderr:
+          type: string
+        stderr_truncated:
+          type: boolean
+        stdout:
+          type: string
+        stdout_truncated:
+          type: boolean
+        working_directory:
+          type: string
+      required:
+      - name
+      - kind
+      - status
+      - command
+      - working_directory
+      - stdout
+      - stderr
+      - duration_ms
+      type: object
+      additionalProperties: false
+    Command:
+      properties:
+        run:
+          type: string
+        timeout:
+          type: string
+          description: Maximum command duration, expressed as a Go duration.
+          example: 10m
+        workingDirectory:
+          type: string
+      required:
+      - run
+      type: object
+      additionalProperties: false
+    Config:
+      properties:
+        apiVersion:
+          type: string
+        kind:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+        spec:
+          $ref: '#/components/schemas/Spec'
+      required:
+      - apiVersion
+      - kind
+      - metadata
+      - spec
+      type: object
+      additionalProperties: false
+    HumanGate:
+      properties:
+        accepted_at:
+          format: date-time
+          type: string
+        attempt_id:
+          type: string
+        check_name:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        stage:
+          type: string
+        status:
+          type: string
+        ticket_id:
+          format: int64
+          type: integer
+        to:
+          type: string
+          description: Target stage of the transition awaiting approval.
+          example: done
+        wakeup:
+          $ref: '#/components/schemas/Wakeup'
+      required:
+      - id
+      - ticket_id
+      - stage
+      - to
+      - check_name
+      - attempt_id
+      - status
+      - created_at
+      type: object
+      additionalProperties: false
+    Metadata:
+      properties:
+        project:
+          type: string
+      required:
+      - project
+      type: object
+      additionalProperties: false
+    Paseo:
+      properties:
+        host:
+          type: string
+        mode:
+          type: string
+        model:
+          type: string
+        projectId:
+          type: string
+          description: Paseo project identifier used when launching an agent.
+          example: project-123
+        provider:
+          type: string
+        thinking:
+          type: string
+      required:
+      - projectId
+      type: object
+      additionalProperties: false
+    Spec:
+      properties:
+        agentRuntime:
+          $ref: '#/components/schemas/AgentRuntime'
+        workflows:
+          additionalProperties:
+            $ref: '#/components/schemas/Workflow'
+          type: object
+      required:
+      - workflows
+      type: object
+      additionalProperties: false
+    Stage:
+      properties:
+        prompt:
+          type: string
+        terminal:
+          type: boolean
+      type: object
+      additionalProperties: false
+    Transition:
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        verification:
+          $ref: '#/components/schemas/Verification'
+      required:
+      - from
+      - to
+      type: object
+      additionalProperties: false
+    Verification:
+      properties:
+        checks:
+          items:
+            $ref: '#/components/schemas/Check'
+          nullable: true
+          type: array
+        execution:
+          type: string
+          description: Where verification runs.
+          example: worker-workspace
+      required:
+      - execution
+      - checks
+      type: object
+      additionalProperties: false
+    VerificationResult:
+      properties:
+        agent:
+          $ref: '#/components/schemas/Agent'
+        checks:
+          items:
+            $ref: '#/components/schemas/CheckResult'
+          nullable: true
+          type: array
+        commit:
+          type: string
+        definition:
+          $ref: '#/components/schemas/Verification'
+        error:
+          type: string
+        finished_at:
+          format: date-time
+          type: string
+        from:
+          type: string
+        id:
+          type: string
+        started_at:
+          format: date-time
+          type: string
+        status:
+          type: string
+        ticket_id:
+          format: int64
+          type: integer
+        to:
+          type: string
+        workflow_digest:
+          type: string
+          description: Digest of the workflow definition used for this verification.
+          example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        workspace:
+          type: string
+      required:
+      - id
+      - ticket_id
+      - from
+      - to
+      - status
+      - workflow_digest
+      - definition
+      - checks
+      - started_at
+      type: object
+      additionalProperties: false
+    Wakeup:
+      properties:
+        attempts:
+          format: int64
+          type: integer
+        error:
+          type: string
+        status:
+          type: string
+      required:
+      - status
+      - attempts
+      type: object
+      additionalProperties: false
+    Workflow:
+      properties:
+        initialStage:
+          type: string
+          description: Stage assigned to newly created tickets.
+          example: backlog
+        stages:
+          additionalProperties:
+            $ref: '#/components/schemas/Stage'
+          type: object
+        startStage:
+          type: string
+          description: Stage entered when work begins.
+          example: in_progress
+        transitions:
+          items:
+            $ref: '#/components/schemas/Transition'
+          nullable: true
+          type: array
+      required:
+      - initialStage
+      - startStage
+      - stages
+      type: object
+      additionalProperties: false
+    WorkspaceArchiveResult:
+      properties:
+        error:
+          type: string
+        status:
+          type: string
+      required:
+      - status
+      type: object
+      additionalProperties: false
+    VerificationError:
+      type: object
+      required:
+      - error
+      - verification
+      properties:
+        error:
+          type: string
+        verification:
+          $ref: '#/components/schemas/VerificationResult'
+      additionalProperties: false

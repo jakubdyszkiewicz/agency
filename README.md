@@ -576,3 +576,14 @@ worktrees and databases, and use Paseo's development mock provider. Run them wit
 Upload reports, screenshots, or logs to a ticket with `awf ticket attachment upload ID FILE`. Optional `--stage` and `--commit` flags record context. Use `attachment list ID`, `attachment download ID ATTACHMENT_ID --file PATH`, and `attachment delete ID ATTACHMENT_ID` to manage them. Uploads are limited to 10 MiB each. The board ticket details also support attachments and previews. Attachment bytes are stored in the AWF SQLite database and removed when the ticket is deleted; include the database in backups.
 
 Attachments are optional evidence, not stage submission requirements or trusted test verdicts. Keep designs, code, and tests in the repository; uploading a report does not run or replace configured checks. Commit context is informational and does not establish check applicability.
+
+### Server API contract
+
+The server's OpenAPI contract is in [`openapi/openapi.yaml`](openapi/openapi.yaml).
+After changing it, regenerate the checked-in Go server code and board client with (run `npm ci` in `plugins/paseo-awf-board` first):
+
+```sh
+mise run generate
+```
+
+The Go generator is pinned in `internal/api/generate.go` and the TypeScript generator in the board package. The server validates requests against the embedded contract, and both the CLI and board use generated clients. Do not edit generated files by hand. CI checks that regeneration produces no changes.

@@ -1,0 +1,11 @@
+[tasks.'api:generate']
+description = "Generate Go API code from the OpenAPI contract"
+run = "go generate ./internal/api"
+
+[tasks.'board:generate']
+description = "Generate the board API client from the OpenAPI contract"
+run = "cd plugins/paseo-awf-board && npm run api:generate"
+
+[tasks.generate]
+description = "Generate server and board API code"
+depends = ["api:generate", "board:generate"]

@@ -8,12 +8,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
+
+	"awf/internal/api"
 )
 
 func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -37,14 +37,13 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	if err != nil || id <= 0 {
 		return errors.New("ticket ID must be a positive integer")
 	}
-	u, err := url.Parse(*base)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("invalid server URL")
+	client, err := newAPI(*base, 30*time.Second)
+	if err != nil {
+		return err
 	}
-	path := fmt.Sprintf("%s/api/tickets/%d/attachments", strings.TrimRight(*base, "/"), id)
-	method := http.MethodGet
+	ticketID := strconv.FormatInt(id, 10)
 	var body io.Reader
-	contentType := ""
+	var contentType, attachmentID, filename string
 	switch action {
 	case "upload":
 		if fs.NArg() != 2 {
@@ -63,13 +62,11 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 			return errors.New("file must be regular and at most 10 MiB")
 		}
 		body = f
-		method = http.MethodPost
 		contentType = mime.TypeByExtension(filepath.Ext(info.Name()))
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}
-		q := url.Values{"filename": {info.Name()}, "stage": {*stage}, "commit": {*commit}}
-		path += "?" + q.Encode()
+		filename = info.Name()
 	case "list":
 		if fs.NArg() != 1 {
 			return errors.New("usage: awf ticket attachment list ID")
@@ -82,31 +79,31 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 		if err != nil || aid <= 0 {
 			return errors.New("attachment ID must be a positive integer")
 		}
-		path += fmt.Sprintf("/%d", aid)
-		if action == "delete" {
-			method = http.MethodDelete
-		}
+		attachmentID = strconv.FormatInt(aid, 10)
 		if action == "download" && *dest == "" {
 			return errors.New("--file destination is required")
 		}
 	default:
 		return fmt.Errorf("unknown attachment command %q", action)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, path, body)
-	if err != nil {
-		return err
+	var resp *http.Response
+	switch action {
+	case "upload":
+		resp, err = client.UploadAttachmentWithBody(ctx, ticketID, &api.UploadAttachmentParams{Filename: filename, Stage: stage, Commit: commit}, contentType, body)
+	case "list":
+		resp, err = client.ListAttachments(ctx, ticketID)
+	case "download":
+		resp, err = client.GetAttachment(ctx, ticketID, attachmentID)
+	case "delete":
+		resp, err = client.DeleteAttachment(ctx, ticketID, attachmentID)
 	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("server returned %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		return fmt.Errorf("server returned %s: %s", resp.Status, string(b))
 	}
 	if action == "download" {
 		f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)

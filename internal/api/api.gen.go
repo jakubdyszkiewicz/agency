@@ -856,7 +856,7 @@ func NewApplyProjectRequestWithBody(server string, contentType string, body io.R
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/projects/apply")
+	operationPath := fmt.Sprintf("/api/projects")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -866,7 +866,7 @@ func NewApplyProjectRequestWithBody(server string, contentType string, body io.R
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", queryURL.String(), body)
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -3089,7 +3089,7 @@ type ServerInterface interface {
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
 
-	// (POST /api/projects/apply)
+	// (PUT /api/projects)
 	ApplyProject(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/projects/{project})
@@ -3706,7 +3706,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc("GET "+options.BaseURL+"/api/board", wrapper.GetBoard)
-	m.HandleFunc("POST "+options.BaseURL+"/api/projects/apply", wrapper.ApplyProject)
+	m.HandleFunc("PUT "+options.BaseURL+"/api/projects", wrapper.ApplyProject)
 	m.HandleFunc("GET "+options.BaseURL+"/api/projects/{project}", wrapper.GetProject)
 	m.HandleFunc("POST "+options.BaseURL+"/api/tickets", wrapper.CreateTicket)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/tickets/{id}", wrapper.DeleteTicket)
@@ -4718,7 +4718,7 @@ type StrictServerInterface interface {
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
 
-	// (POST /api/projects/apply)
+	// (PUT /api/projects)
 	ApplyProject(ctx context.Context, request ApplyProjectRequestObject) (ApplyProjectResponseObject, error)
 
 	// (GET /api/projects/{project})
@@ -5294,19 +5294,19 @@ var swaggerSpec = []string{
 	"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",
-	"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",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

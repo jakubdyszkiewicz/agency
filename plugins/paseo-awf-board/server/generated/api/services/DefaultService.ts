@@ -287,8 +287,8 @@ export class DefaultService {
         requestBody: Config,
     }): CancelablePromise<ApplyResult | Error> {
         return this.httpRequest.request({
-            method: 'POST',
-            url: '/api/projects/apply',
+            method: 'PUT',
+            url: '/api/projects',
             body: requestBody,
             mediaType: 'application/json',
             errors: {

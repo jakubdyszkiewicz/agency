@@ -460,8 +460,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/TransitionTicket'
-  /api/projects/apply:
-    post:
+  /api/projects:
+    put:
       operationId: applyProject
       responses:
         '200':

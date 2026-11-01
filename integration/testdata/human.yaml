@@ -1,5 +1,5 @@
 apiVersion: awf/v1alpha1
-kind: ProjectWorkflows
+kind: Project
 metadata:
   project: integration
 spec:

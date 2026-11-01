@@ -236,7 +236,7 @@ or use `AWF_SERVER`. A minimal definition looks like:
 
 ```yaml
 apiVersion: awf/v1alpha1
-kind: ProjectWorkflows
+kind: Project
 metadata:
   project: my-project
 spec:
@@ -532,7 +532,7 @@ and completed work.
 | POST | `/api/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
 | POST | `/api/tickets/{id}/dispatches/{dispatch}` | `{"status":"launching"}` or a preparation failure | `204` |
 | POST | `/api/tickets/{id}/claim` | `{"runtime":"paseo","host_id":"srv_…","agent_id":"…","workspace_id":"wks_…","handoff":false}` | `200`, ticket JSON with `agent` |
-| POST | `/api/projects/apply` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
+| PUT | `/api/projects` | Project workflow definition as JSON | `200`, `{"project":"my-project","changed":true}` |
 | GET | `/api/projects/{project}` | No body | `200`, applied workflow definition |
 
 Tickets have a positive integer ID, title, description, and UTC `created_at` and

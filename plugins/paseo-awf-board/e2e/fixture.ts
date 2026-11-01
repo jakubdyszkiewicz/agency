@@ -230,7 +230,7 @@ export const test = base.extend<{}, { harness: Harness }>({
           );
         const workflow = {
           apiVersion: "awf/v1alpha1",
-          kind: "ProjectWorkflows",
+          kind: "Project",
           metadata: { project: "board-e2e" },
           spec: {
             agentRuntime: {

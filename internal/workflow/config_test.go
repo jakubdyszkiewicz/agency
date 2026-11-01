@@ -23,7 +23,7 @@ func TestParse(t *testing.T) {
 	}
 	for name, input := range map[string]string{
 		"wrong version":         strings.Replace(valid, "awf/v1alpha1", "awf/v99", 1),
-		"wrong kind":            strings.Replace(valid, "ProjectWorkflows", "Other", 1),
+		"wrong kind":            strings.Replace(valid, "Project", "Other", 1),
 		"missing project":       strings.Replace(valid, "project: example-project", "project: ''", 1),
 		"invalid name":          strings.Replace(valid, "project: example-project", "project: a/b", 1),
 		"invalid workflow name": strings.Replace(valid, "feature:", "bad/name:", 1),
@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 		"unsupported checks":    strings.Replace(valid, "to: implement", "to: implement\n          verification: {}", 1),
 		"duplicate key":         strings.Replace(valid, "project: example-project", "project: example-project\n  project: other", 1),
 		"multiple documents":    valid + "\n---\n" + valid,
-		"no workflows":          "apiVersion: awf/v1alpha1\nkind: ProjectWorkflows\nmetadata: {project: test}\nspec: {workflows: {}}",
+		"no workflows":          "apiVersion: awf/v1alpha1\nkind: Project\nmetadata: {project: test}\nspec: {workflows: {}}",
 		"empty":                 "",
 		"null":                  "null",
 	} {
@@ -47,7 +47,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestLegacyWorkflowGainsBacklog(t *testing.T) {
-	legacy := "apiVersion: awf/v1alpha1\nkind: ProjectWorkflows\nmetadata: {project: old}\nspec:\n  workflows:\n    feature:\n      initialStage: design\n      stages:\n        design: {prompt: Write a design}\n        done: {terminal: true}\n"
+	legacy := "apiVersion: awf/v1alpha1\nkind: Project\nmetadata: {project: old}\nspec:\n  workflows:\n    feature:\n      initialStage: design\n      stages:\n        design: {prompt: Write a design}\n        done: {terminal: true}\n"
 	c, err := workflow.Parse(strings.NewReader(legacy))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestLegacyWorkflowGainsBacklog(t *testing.T) {
 
 func TestCommandVerificationSchema(t *testing.T) {
 	valid := `apiVersion: awf/v1alpha1
-kind: ProjectWorkflows
+kind: Project
 metadata: {project: checks}
 spec:
   workflows:

@@ -1,7 +1,17 @@
 # Per-worker sandboxing with Paseo
 
-Research and prototype date: 2026-11-02. The Git lifecycle prototype was tested;
-containers, provider wrappers, and terminal routing remain proposed.
+Research and prototype date: 2026-11-02. The Git lifecycle prototype was tested.
+
+A subsequent container prototype became the separate Go-based `agency-sandbox`
+tool. It uses Dev Containers, a private Git checkout at the host workspace path,
+and a Codex provider that runs inside the container. Worker tools are injected
+as a local Feature; project tools are installed with mise. GitHub CLI credentials
+are available to workers for HTTPS pushes and pull requests. Terminal routing
+and automatic merge-back remain unresolved. Docker workers have direct outbound
+network access; the restricted-network design below is historical. Copied Codex
+credentials can encounter refresh-token rotation conflicts between workers.
+
+The original Git-only example and the research below record the earlier work.
 
 ## Architecture
 

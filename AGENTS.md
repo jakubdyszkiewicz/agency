@@ -6,7 +6,8 @@ Important tasks (run from the repository root):
 
 - `mise run build` — build the AWF CLI into `bin/awf`.
 - `mise run run -- <args>` — run the AWF CLI with arguments.
-- `mise run generate` — run code generation.
+- `mise run generate` — regenerate API code and CLI reference docs.
+- `mise run docs:generate` — regenerate `docs/cli.md` from CLI help; include this diff with command or flag changes.
 - `mise run fmt` — format Go source.
 - `mise run check` — check Go formatting and vet, and type-check the board.
 - `mise run test` — run Go race tests and board unit tests.

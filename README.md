@@ -4,6 +4,8 @@ A Go server and CLI for an agentic workflow board. Define project workflows in
 YAML, create tickets, and move them between stages. The server owns SQLite;
 every CLI operation goes through HTTP.
 
+See the generated [CLI reference](docs/cli.md) for command syntax, flags, and defaults.
+
 ## Run
 
 ```sh
@@ -635,6 +637,14 @@ worktrees and databases, and use Paseo's development mock provider. Run them wit
 Upload reports, screenshots, or logs to a ticket with `awf ticket attachment upload ID FILE`. Optional `--stage` and `--commit` flags record context. Use `attachment list ID`, `attachment download ID ATTACHMENT_ID --file PATH`, and `attachment delete ID ATTACHMENT_ID` to manage them. Uploads are limited to 10 MiB each. The board ticket details also support attachments and previews. Attachment bytes are stored in the AWF SQLite database and removed when the ticket is deleted; include the database in backups.
 
 Attachments are optional evidence, not stage submission requirements or trusted test verdicts. Keep designs, code, and tests in the repository; uploading a report does not run or replace configured checks. Commit context is informational and does not establish check applicability.
+
+### CLI reference
+
+Run `mise run docs:generate` to regenerate [docs/cli.md](docs/cli.md) from the
+CLI command synopsis and live flag help. Include the generated diff with CLI
+changes so reviewers can inspect the public interface without reading Go code.
+`mise run generate` also updates this reference; Go tests and CI reject stale docs.
+Keep command synopses in the CLI help up to date when adding commands.
 
 ### Server API contract
 

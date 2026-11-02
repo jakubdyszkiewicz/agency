@@ -1,4 +1,4 @@
-name: API generation
+name: API and CLI docs generation
 on:
   push:
   pull_request:
@@ -12,5 +12,5 @@ jobs:
       - run: mise run generate
       - name: Check generated files are up to date
         run: |
-          git diff --exit-code -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated
-          test -z "$(git ls-files --others --exclude-standard -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated)"
+          git diff --exit-code -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated docs/cli.md
+          test -z "$(git ls-files --others --exclude-standard -- internal/api/api.gen.go plugins/paseo-awf-board/server/generated docs/cli.md)"

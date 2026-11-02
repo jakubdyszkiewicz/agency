@@ -1,0 +1,58 @@
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectKey: PROJECT_KEY
+  agents:
+    - name: developer
+      provider:
+        kind: mock
+        mock:
+          model: e2e-fast-stream
+          mode: load-test
+      prompt: Developer standing instructions.
+    - name: tester
+      provider:
+        kind: mock
+        mock:
+          model: e2e-fast-stream
+          mode: load-test
+      prompt: Independent tester standing instructions.
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: design
+      stages:
+        - name: design
+          agent: developer
+          prompt: Design the change.
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+        - name: testing
+          agent: tester
+          prompt: DESTINATION-TESTER-PROMPT inspect the implementation.
+        - name: done
+          terminal: true
+      transitions:
+        - from: design
+          to: implement
+        - from: implement
+          to: testing
+          execution: worker-workspace
+          checks:
+            - name: artifact
+              kind: command
+              command:
+                run: test -f ready.txt && printf 'artifact verified\n'
+                timeout: 5s
+        - from: testing
+          to: implement
+        - from: testing
+          to: done
+          gates:
+            - name: acceptance

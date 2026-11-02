@@ -12,14 +12,17 @@ Important tasks (run from the repository root):
 - `mise run check` — check Go formatting and vet, and type-check the board.
 - `mise run test` — run Go race tests and board unit tests.
 - `mise run go:check` / `mise run go:test` — run Go checks or tests separately.
-- `mise run integration` — run the parallel Docker-based server and CLI integration tests.
+- `mise run integration` — run parallel Docker-based AWF, CLI and Paseo mock-provider integration tests.
 - `mise run board:check` / `mise run board:test` — run board checks or unit tests separately.
 - `mise run board:test:e2e:deps` — install Chromium and its system dependencies.
 - `mise run board:test:e2e` — run the board browser integration tests. Pass Playwright arguments after `--`.
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
 
-Extend `integration/` for new server and CLI behavior that can be exercised without an agent runtime. Specs use isolated containers and the real CLI; use generated OpenAPI Go models for API-shaped output. Docker is required.
+Extend `integration/` for server/CLI contracts and runtime lifecycle coverage.
+Specs use isolated containers with AWF, Paseo's mock provider and the real CLI;
+use generated OpenAPI Go models for API-shaped output. Docker is required.
+Real-model E2E tests are not part of this suite.
 
 ## API changes
 

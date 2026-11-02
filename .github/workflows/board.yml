@@ -1,23 +1,22 @@
-name: Board
+name: Integration tests
 on:
   push:
   pull_request:
 jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: mise run integration
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        paseo: ["0.13.0", "0.14.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - run: mise run board:install
-      - if: matrix.paseo != '0.14.0'
-        run: mise run board:install:compat
-        env:
-          PASEO_VERSION: ${{ matrix.paseo }}
       - run: mise run board:test:e2e:deps
       - run: mise run board:check
       - run: mise run board:test
@@ -25,6 +24,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: board-browser-failure-paseo-${{ matrix.paseo }}
+          name: board-browser-failure-paseo-0.14.0
           path: plugins/paseo-awf-board/test-results/
           retention-days: 7

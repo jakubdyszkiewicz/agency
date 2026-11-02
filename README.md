@@ -222,8 +222,8 @@ mise run board:test
 paseo plugin reload awf-board
 ```
 
-The plugin supports Paseo 0.13.x and 0.14.x, with browser integration tests for
-both versions. Rebuild and restart an older AWF server to
+The plugin's browser integration tests run against Paseo 0.14.0.
+Rebuild and restart an older AWF server to
 enable `/api/v1/board`; otherwise the plugin shows an update message.
 
 ## Project workflows
@@ -628,9 +628,11 @@ Artifact checks, asynchronous reviews, worker ownership, full history APIs, and
 a web board are future increments.
 
 The Paseo board also has [headless browser integration tests](plugins/paseo-awf-board/e2e/README.md).
-They start an isolated Paseo daemon and AWF server with temporary repositories,
-worktrees and databases, and use Paseo's development mock provider. Run them with
-`mise run board:test:e2e` from the repository root; no desktop session or LLM is required.
+They run an isolated Paseo daemon and AWF server together in Docker with temporary
+repositories, worktrees and databases, using Paseo's development mock provider.
+Playwright and Chromium run on the host and connect through Docker-assigned
+loopback ports. Run `mise run board:test:e2e` from the repository root with Docker
+running; no desktop session or LLM is required.
 
 ### Ticket attachments
 
@@ -660,8 +662,16 @@ The Go generator is pinned in `internal/api/generate.go` and the TypeScript gene
 ### Container integration tests
 
 With Docker running and [mise](https://mise.jdx.dev/) installed, run `mise install` and
-`mise run integration`. The Ginkgo suite builds the AWF image once, then runs
-specs in parallel in isolated containers. Each spec uses the image's CLI against
-its own server and database; no agent runtime is needed. To change parallelism,
-run `ginkgo -p --procs=N --tags=integration ./integration` directly. These tests
-are excluded from ordinary `go test ./...` runs.
+`mise run integration`. The Ginkgo suite builds `integration/Dockerfile` once,
+then runs specs in parallel in isolated containers. Each spec has its own AWF
+server, database, Paseo daemon, Git project and worktrees. The real CLI runs
+inside the same container; no host ports are published. Paseo uses its scripted
+mock provider, so no real model, credentials or model charges are involved.
+Runtime scenarios cover dispatch, workspace verification, named-agent handoffs
+and resumption, approval wake-ups, restart persistence and workspace archive.
+The minimal production `Dockerfile` remains separate from this test image.
+
+The test image and CI target Paseo `0.14.0`. Set `GINKGO_FLAGS` for extra runner options,
+for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests
+are excluded from ordinary `go test ./...` runs. Real-provider E2E tests are not
+part of either suite.

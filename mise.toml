@@ -87,5 +87,5 @@ description = "Run Go and board unit tests"
 depends = ["go:test", "board:test"]
 
 [tasks.integration]
-description = "Run containerized server and CLI integration tests in parallel"
-run = "ginkgo -p --procs=4 --tags=integration ./integration"
+description = "Run containerized AWF, CLI and Paseo mock-provider integration tests"
+run = "ginkgo -p --procs=4 --tags=integration ${GINKGO_FLAGS:-} ./integration"

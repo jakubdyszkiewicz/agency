@@ -1,5 +1,4 @@
 import { test, expect, poll, isolatedEndpoint } from "./fixture";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
 test("create, dispatch, open thread, approve and archive a real Paseo workspace", async ({
@@ -74,7 +73,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   const workspace = workspaces.find(
     (w: any) => w.workspaceId === agent.workspace_id,
   );
-  expect(workspace.cwd).not.toBe(path.join(harness.root, "project"));
+  expect(workspace.cwd).not.toBe(path.posix.join(harness.root, "project"));
   const inspected = await harness.paseo("inspect", agent.agent_id);
   expect(inspected.Provider).toBe("mock");
   await page
@@ -117,7 +116,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   expect((await harness.api(`/api/v1/tickets/${ticket.id}`)).body.stage).toBe(
     "implement",
   );
-  await writeFile(path.join(workspace.cwd, "ready.txt"), "ready\n");
+  await harness.writeFile(path.posix.join(workspace.cwd, "ready.txt"), "ready\n");
   let waiting = "";
   try {
     await transition("done");
@@ -356,8 +355,8 @@ test("automatically creates a second agent and resumes both named sessions", asy
       ],
     },
   };
-  const configFile=path.join(harness.root,"handoff-workflow.json");
-  await writeFile(configFile,JSON.stringify(config));
+  const configFile=path.posix.join(harness.root,"handoff-workflow.json");
+  await harness.writeFile(configFile,JSON.stringify(config));
   await harness.command("apply","-f",configFile);
   const ticket=JSON.parse((await harness.command("ticket","create","--project","handoff-e2e","--workflow","feature","--title","Two named agents","-o","json")).stdout);
   await harness.command("ticket","dispatch",String(ticket.id),"-o","json");
@@ -372,7 +371,7 @@ test("automatically creates a second agent and resumes both named sessions", asy
   const before=(await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
   expect(before.handoff).toBeUndefined();
   const source=await harness.paseo("inspect",developer);
-  await writeFile(path.join(source.Cwd,"ready.txt"),"ready\n");
+  await harness.writeFile(path.posix.join(source.Cwd,"ready.txt"),"ready\n");
   const yielded=await transition("testing");
   expect(yielded.next_action).toBe("yield");
   expect(yielded.prompt).toBeUndefined();

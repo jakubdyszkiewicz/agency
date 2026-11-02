@@ -1,64 +1,41 @@
 import { test as base, expect } from "@playwright/test";
-import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { mkdtemp, mkdir, writeFile, rm, copyFile, readFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
-import { tmpdir, homedir } from "node:os";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
-import net from "node:net";
 import { fileURLToPath } from "node:url";
 
 const execute = promisify(execFile);
 const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repo = path.resolve(plugin, "../..");
-const cli = path.join(plugin, "node_modules/@getpaseo/cli/dist/index.js");
-const daemon = path.join(
-  plugin,
-  "node_modules/@getpaseo/server/dist/scripts/supervisor-entrypoint.js",
-);
 const forbiddenPorts = new Set([6767, 6768, 8080]);
-export async function freePort(): Promise<number> {
-  const port = await new Promise<number>((resolve, reject) => {
-    const s = net.createServer();
-    s.on("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const a = s.address() as net.AddressInfo;
-      s.close(() => resolve(a.port));
-    });
-  });
-  return forbiddenPorts.has(port) ? freePort() : port;
-}
+
 export function isolatedEndpoint(url: string, allowedPorts: number[]) {
-  const u = new URL(url);
+  const endpoint = new URL(url);
   if (
-    !["127.0.0.1", "localhost"].includes(u.hostname) ||
-    forbiddenPorts.has(Number(u.port)) ||
-    !allowedPorts.includes(Number(u.port))
+    !["127.0.0.1", "localhost"].includes(endpoint.hostname) ||
+    forbiddenPorts.has(Number(endpoint.port)) ||
+    !allowedPorts.includes(Number(endpoint.port))
   ) {
     throw new Error(`Refusing non-test endpoint: ${url}`);
   }
 }
-export async function poll<T>(
-  fn: () => Promise<T>,
-  ready: (value: T) => boolean,
-  timeout = 30_000,
-): Promise<T> {
-  const end = Date.now() + timeout;
+
+export async function poll<T>(fn: () => Promise<T>, ready: (value: T) => boolean, timeout = 30_000): Promise<T> {
+  const deadline = Date.now() + timeout;
   let last: unknown;
-  while (Date.now() < end) {
+  while (Date.now() < deadline) {
     try {
-      const result = await fn();
-      if (ready(result)) return result;
-      last = result;
-    } catch (error) {
-      last = error;
-    }
-    await new Promise((r) => setTimeout(r, 200));
+      const value = await fn();
+      if (ready(value)) return value;
+      last = value;
+    } catch (error) { last = error; }
+    await new Promise(resolve => setTimeout(resolve, 200));
   }
-  throw new Error(
-    `Timed out: ${JSON.stringify(last, Object.getOwnPropertyNames(last ?? {}))}`,
-  );
+  throw new Error(`Timed out: ${JSON.stringify(last, Object.getOwnPropertyNames(last ?? {}))}`);
 }
+
 export type Harness = {
   root: string;
   url: string;
@@ -68,321 +45,138 @@ export type Harness = {
   paseo: (...args: string[]) => Promise<any>;
   command: (...args: string[]) => Promise<{ stdout: string; stderr: string }>;
   api: (pathname: string, body?: unknown) => Promise<any>;
+  writeFile: (filename: string, content: string) => Promise<void>;
 };
+
 export const test = base.extend<{}, { harness: Harness }>({
   harness: [
     async ({}, use, worker) => {
-      const root = await mkdtemp(path.join(tmpdir(), "awf-board-e2e-"));
-      const home = path.join(root, "paseo");
-      const bin = path.join(root, "bin");
-      const project = path.join(root, "project");
-      const port = await freePort();
-      let awfPort = await freePort();
-      while (awfPort === port) awfPort = await freePort();
-      const url = `http://127.0.0.1:${port}`,
-        awfUrl = `http://127.0.0.1:${awfPort}`;
-      isolatedEndpoint(url, [port]);
-      isolatedEndpoint(awfUrl, [awfPort]);
-      const processes: ChildProcess[] = [];
+      const image = `awf-ui-test:${randomUUID()}`;
       const logs: string[] = [];
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PASEO_HOME: home,
-        PASEO_LISTEN: `127.0.0.1:${port}`,
-        PASEO_RELAY_ENABLED: "0",
-        PASEO_WEB_UI_ENABLED: "true",
-        PASEO_DICTATION_ENABLED: "false",
-        PASEO_VOICE_MODE_ENABLED: "false",
-        PASEO_SERVICE_PROXY_ENABLED: "false",
-        NODE_ENV: "development",
-        PASEO_NODE_ENV: "development",
-        PATH: bin + path.delimiter + process.env.PATH,
-        AWF_SERVER: awfUrl,
-      };
-      delete env.PASEO_AGENT_ID;
-      delete env.PASEO_AGENT_CWD;
-      const start = (file: string, args: string[]) => {
-        const p = spawn(file, args, {
-          cwd: repo,
-          env,
-          detached: true,
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        processes.push(p);
-        p.stdout?.on("data", (x) => logs.push(x.toString()));
-        p.stderr?.on("data", (x) => logs.push(x.toString()));
-        p.on("error", (x) => logs.push(String(x)));
-        return p;
-      };
-      const paseo = async (...args: string[]) => {
-        const { stdout } = await execute(
-          process.execPath,
-          [cli, "--home", home, ...args, "--json"],
-          { env, timeout: 60_000, maxBuffer: 4_000_000 },
-        );
-        // Paseo 0.13 logs emits a text transcript even with --json.
-        if (args[0] === "logs") return stdout;
-        const result = JSON.parse(stdout);
-        if (result.error) throw new Error(JSON.stringify(result.error));
-        return result;
-      };
-      const awf = path.join(bin, "awf");
-      const api = async (pathname: string, body?: unknown) => {
-        isolatedEndpoint(awfUrl, [awfPort]);
-        const r = await fetch(
-          awfUrl + pathname,
-          body === undefined
-            ? undefined
-            : {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body),
-              },
-        );
-        return { status: r.status, body: await r.json() };
-      };
+      let container = "";
+      let built = false;
+      const docker = (...args: string[]) => execute("docker", args, { timeout: 60_000, maxBuffer: 8_000_000 });
       try {
-        await Promise.all([mkdir(home), mkdir(bin), mkdir(project)]);
-        // Force *every* AWF subprocess to the owned daemon. Never discover a default host.
-        await writeFile(
-          path.join(bin, "paseo"),
-          `#!${process.execPath}\nimport {spawnSync} from 'node:child_process';\nconst r=spawnSync(${JSON.stringify(process.execPath)},[${JSON.stringify(cli)},'--home',${JSON.stringify(home)},...process.argv.slice(2)],{stdio:'inherit',env:process.env});process.exit(r.status??1);\n`,
-          { mode: 0o755 },
+        const version = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
+        const build = await execute("docker", [
+          "build", "-f", path.join(repo, "integration/Dockerfile"), "--build-arg", `PASEO_VERSION=${version}`, "-t", image, repo,
+        ], { timeout: 600_000, maxBuffer: 8_000_000 });
+        logs.push(build.stdout, build.stderr);
+        built = true;
+        const created = await docker("create", "--label", "awf.test=board",
+          "--env", "AWF_TEST_BOARD=1", "--publish", "127.0.0.1::6767", "--publish", "127.0.0.1::8080", image);
+        container = created.stdout.trim();
+        if (!/^[a-f0-9]{64}$/.test(container)) throw new Error("Docker returned an invalid test container ID");
+        await docker("start", container);
+        const runtime = await poll(
+          async () => JSON.parse((await docker("exec", container, "cat", "/test/ready.json")).stdout),
+          value => !!value.projectKey,
+          120_000,
         );
-        await writeFile(path.join(bin, "package.json"), '{"type":"module"}');
-        await writeFile(
-          path.join(home, "config.json"),
-          JSON.stringify({
-            version: 1,
-            pluginsEnabled: true,
-            worktrees: { root: path.join(root, "worktrees") },
-            agents: {
-              providers: Object.fromEntries(
-                ["claude", "codex", "copilot", "opencode", "pi", "omp"].map(
-                  (id) => [id, { enabled: false }],
-                ),
-              ),
-            },
-          }),
-        );
-        const settings = path.join(home, "plugin-settings/awf-board");
-        await mkdir(settings, { recursive: true });
-        // Seed before the plugin loads: its production default must never contact port 8080.
-        await writeFile(
-          path.join(settings, "connection.json"),
-          JSON.stringify({
-            version: 1,
-            values: { serverUrl: awfUrl, awfExecutable: awf, base: "main" },
-          }),
-        );
-        await execute("go", ["build", "-o", awf, "./cmd/awf"], {
-          cwd: repo,
-          timeout: 180_000,
-        });
-        start(awf, [
-          "serve",
-          "--addr",
-          `127.0.0.1:${awfPort}`,
-          "--db",
-          path.join(root, "awf.db"),
-        ]);
-        await poll(
-          () => api("/api/v1/board"),
-          (r) => r.status === 200,
-        );
-        start(process.execPath, [daemon]);
-        await poll(
-          () => paseo("status"),
-          (s) => s.connectedDaemon === "reachable",
-          60_000,
-        );
+        expect(runtime.paseoVersion).toBe(version);
+        const inspected = JSON.parse((await docker("inspect", container)).stdout)[0];
+        const published = (port: string) => {
+          const bindings = inspected.NetworkSettings.Ports[port];
+          if (bindings?.length !== 1 || bindings[0].HostIp !== "127.0.0.1") throw new Error("Test port must be published only on loopback");
+          return `http://127.0.0.1:${bindings[0].HostPort}`;
+        };
+        const url = published("6767/tcp"), apiUrl = published("8080/tcp");
+        const allowed = [Number(new URL(url).port), Number(new URL(apiUrl).port)];
+        isolatedEndpoint(url, allowed);
+        isolatedEndpoint(apiUrl, allowed);
+        const awfUrl = "http://127.0.0.1:8080", awf = "/usr/local/bin/awf";
+        const writeContainerFile = async (filename: string, content: string) => {
+          if (!path.posix.resolve(filename).startsWith("/test/")) throw new Error("Refusing write outside the test directory");
+          await docker("exec", container, "node", "-e",
+            "require('node:fs').writeFileSync(process.argv[1],Buffer.from(process.argv[2],'base64'))",
+            filename, Buffer.from(content).toString("base64"));
+        };
+        const command = (...args: string[]) => docker("exec", container, awf, ...args, "--server", awfUrl);
+        const paseo = async (...args: string[]) => {
+          const { stdout } = await docker("exec", container, "paseo", "--home", runtime.home, ...args, "--json");
+          if (args[0] === "logs") return stdout;
+          const value = JSON.parse(stdout);
+          if (value.error) throw new Error(JSON.stringify(value.error));
+          return value;
+        };
         const status = await paseo("status");
-        const paseoVersion = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
-        expect(status.daemonVersion).toBe(paseoVersion);
         expect(status.relay.enabled).toBe(false);
-        expect(
-          status.providers.some(
-            (p: any) => p.provider === "mock" && p.available,
-          ),
-        ).toBe(true);
-        await execute("git", ["init", "-b", "main", project]);
-        await writeFile(
-          path.join(project, "README.md"),
-          "Isolated AWF board test\n",
-        );
-        await execute("git", ["-C", project, "add", "."]);
-        await execute("git", [
-          "-C",
-          project,
-          "-c",
-          "user.name=AWF Test",
-          "-c",
-          "user.email=test@example.invalid",
-          "commit",
-          "-m",
-          "test fixture",
-        ]);
-        const registered = await paseo("project", "create", project);
-        const projectId = registered.projectId;
-        if (!projectId)
-          throw new Error(
-            `Unexpected project response: ${JSON.stringify(registered)}`,
-          );
-        const records = JSON.parse(await readFile(path.join(home, "projects", "projects.json"), "utf8"));
-        const projectKey = records.find((record: { projectId: string }) => record.projectId === projectId)?.projectKey;
-        if (!projectKey) throw new Error("Paseo project key missing");
+        expect(status.providers.some((provider: any) => provider.provider === "mock" && provider.available)).toBe(true);
         const workflow = {
-          apiVersion: "awf/v1",
-          kind: "Project",
-          metadata: { project: "board-e2e" },
+          apiVersion: "awf/v1", kind: "Project", metadata: { project: "board-e2e" },
           spec: {
-            agentRuntime: {
-              type: "paseo",
-              paseo: {
-                projectKey,
-              },
-            },
-            agents: [{
-              name: "developer",
-              provider: {kind:"mock", mock:{ model:"e2e-fast-stream", mode:"load-test" }},
-            }],
+            agentRuntime: { type: "paseo", paseo: { projectKey: runtime.projectKey } },
+            agents: [{ name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } } }],
             workflows: {
               feature: {
-                initialStage: "backlog",
-                startStage: "design",
+                initialStage: "backlog", startStage: "design",
                 stages: [
-                  { name:"design", agent:"developer", prompt: "Design this test ticket." },
-                  { name:"implement", agent:"developer", prompt: "Implement this test ticket." },
-                  { name:"done", terminal: true },
+                  { name: "design", agent: "developer", prompt: "Design this test ticket." },
+                  { name: "implement", agent: "developer", prompt: "Implement this test ticket." },
+                  { name: "done", terminal: true },
                 ],
                 transitions: [
                   { from: "design", to: "implement" },
                   {
-                    from: "implement",
-                    to: "done",
-                    execution: "worker-workspace",
-                      checks: [
-                        {
-                          name: "artifact",
-                          kind: "command",
-                          command: {
-                            run: 'test -f ready.txt && printf "artifact verified\\n"',
-                            workingDirectory: ".",
-                            timeout: "5s",
-                          },
-                        },
-                      ],
-                    gates: [{name:"human"}],
+                    from: "implement", to: "done", execution: "worker-workspace",
+                    checks: [{ name: "artifact", kind: "command", command: {
+                      run: 'test -f ready.txt && printf "artifact verified\\n"', workingDirectory: ".", timeout: "5s",
+                    } }],
+                    gates: [{ name: "human" }],
                   },
                 ],
               },
             },
           },
         };
-        const file = path.join(root, "workflow.json");
-        await writeFile(file, JSON.stringify(workflow));
-        await execute(awf, ["apply", "-f", file, "--server", awfUrl], { env });
-        await paseo("plugin", "install", plugin);
-        console.log(`Isolated Paseo ${paseoVersion} ${url}; AWF ${awfUrl}; home ${home}`);
-        await use({
-          root,
-          url,
-          awfUrl,
-          awf,
-          projectId,
-          paseo,
-          api,
-          command: (...args) =>
-            execute(awf, [...args, "--server", awfUrl], {
-              env,
-              timeout: 60_000,
-            }),
-        });
-      } finally {
-        // Stop through the same home, then reap only process groups created by this fixture.
-        await execute(
-          process.execPath,
-          [cli, "daemon", "stop", "--home", home, "--force"],
-          { env, timeout: 30_000 },
-        ).catch((e) => logs.push(String(e)));
-        for (const p of processes.reverse())
-          if (p.pid) {
-            try {
-              process.kill(-p.pid, "SIGTERM");
-            } catch {}
-          }
-        await Promise.all(
-          processes.map((p) =>
-            p.exitCode !== null || p.signalCode !== null
-              ? Promise.resolve()
-              : new Promise<void>((r) => {
-                  const timer = setTimeout(() => {
-                    try {
-                      if (p.pid) process.kill(-p.pid, "SIGKILL");
-                    } catch {}
-                    r();
-                  }, 5000);
-                  p.once("exit", () => {
-                    clearTimeout(timer);
-                    r();
-                  });
-                }),
-          ),
-        );
-        await mkdir(worker.project.outputDir, { recursive: true });
-        await writeFile(
-          path.join(
-            worker.project.outputDir,
-            `daemon-${worker.workerIndex}.log`,
-          ),
-          logs.join(""),
-        );
-        await copyFile(
-          path.join(home, "daemon.log"),
-          path.join(worker.project.outputDir, `daemon-${worker.workerIndex}.jsonl`),
-        ).catch(() => {});
-        // Remove only dispatch caches named by this test database, never a shared cache root.
-        try {
-          const db = new DatabaseSync(path.join(root, "awf.db"), {
-            readOnly: true,
-          });
-          const rows = db.prepare("SELECT id FROM ticket_dispatches").all();
-          db.close();
-          for (const row of rows) {
-            const id = String(row.id);
-            if (!/^[a-zA-Z0-9-]+$/.test(id)) continue;
-            const cache =
-              process.platform === "darwin"
-                ? path.join(homedir(), "Library/Caches")
-                : (process.env.XDG_CACHE_HOME ??
-                  path.join(homedir(), ".cache"));
-            await rm(path.join(cache, "awf/dispatch", id), {
-              recursive: true,
-              force: true,
+        await writeContainerFile("/test/workflow.json", JSON.stringify(workflow));
+        await command("apply", "-f", "/test/workflow.json");
+        const api = async (pathname: string, body?: unknown) => {
+          isolatedEndpoint(apiUrl, allowed);
+          const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);
+          try {
+            const response = await fetch(apiUrl + pathname, {
+              ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+              signal: controller.signal, redirect: "error",
             });
-          }
-        } catch {}
-        await rm(root, { recursive: true, force: true });
+            return { status: response.status, body: await response.json() };
+          } finally { clearTimeout(timer); }
+        };
+        console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; container ${container.slice(0, 12)}`);
+        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, paseo, command, api, writeFile: writeContainerFile });
+      } catch (error) {
+        if (error && typeof error === "object") {
+          if ("stdout" in error) logs.push(String(error.stdout));
+          if ("stderr" in error) logs.push(String(error.stderr));
+        }
+        throw error;
+      } finally {
+        await mkdir(worker.project.outputDir, { recursive: true });
+        if (container) {
+          const output = await docker("logs", container).catch(error => ({ stdout: "", stderr: String(error) }));
+          logs.push(output.stdout, output.stderr);
+          await docker("cp", `${container}:/test/paseo/daemon.log`,
+            path.join(worker.project.outputDir, `daemon-${worker.workerIndex}.jsonl`)).catch(() => {});
+        }
+        await writeFile(path.join(worker.project.outputDir, `daemon-${worker.workerIndex}.log`), logs.join("\n"));
+        try {
+          if (container) await docker("rm", "--force", "--volumes", container);
+        } finally {
+          if (built) await docker("image", "rm", image);
+        }
       }
     },
-    { scope: "worker", timeout: 300_000 },
+    { scope: "worker", timeout: 900_000 },
   ],
   context: async ({ context, harness }, use) => {
-    const allowed = [
-      Number(new URL(harness.url).port),
-      Number(new URL(harness.awfUrl).port),
-    ];
-    await context.route("**/*", async (route) => {
-      try {
-        isolatedEndpoint(route.request().url(), allowed);
-        await route.continue();
-      } catch {
-        await route.abort();
-      }
+    const allowed = [Number(new URL(harness.url).port)];
+    await context.route("**/*", async route => {
+      try { isolatedEndpoint(route.request().url(), allowed); await route.continue(); }
+      catch { await route.abort(); }
     });
-    await context.routeWebSocket(/.*/, (ws) => {
-      isolatedEndpoint(ws.url(), allowed);
-      ws.connectToServer();
+    await context.routeWebSocket(/.*/, socket => {
+      isolatedEndpoint(socket.url(), allowed);
+      socket.connectToServer();
     });
     await use(context);
   },

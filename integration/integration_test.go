@@ -30,7 +30,11 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	root, err := filepath.Abs("..")
 	Expect(err).NotTo(HaveOccurred())
 	tag := fmt.Sprintf("awf-integration:%d", time.Now().UnixNano())
-	cmd := exec.Command("docker", "build", "-t", tag, root)
+	version := os.Getenv("PASEO_VERSION")
+	if version == "" {
+		version = "0.14.0"
+	}
+	cmd := exec.Command("docker", "build", "-f", filepath.Join(root, "integration", "Dockerfile"), "--build-arg", "PASEO_VERSION="+version, "-t", tag, root)
 	output, err := cmd.CombinedOutput()
 	Expect(err).NotTo(HaveOccurred(), string(output))
 	return []byte(tag)
@@ -48,10 +52,21 @@ var _ = Describe("the CLI against a running server", func() {
 		ctx = context.Background()
 		var err error
 		container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-			ContainerRequest: testcontainers.ContainerRequest{Image: image, WaitingFor: wait.ForLog("awf listening on").WithStartupTimeout(30 * time.Second)}, Started: true,
+			ContainerRequest: testcontainers.ContainerRequest{Image: image, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 		})
+		if container != nil {
+			DeferCleanup(func() {
+				if CurrentSpecReport().Failed() {
+					logs, logErr := container.Logs(context.Background())
+					if logErr == nil {
+						_, _ = io.Copy(GinkgoWriter, logs)
+						_ = logs.Close()
+					}
+				}
+				Expect(container.Terminate(context.Background())).To(Succeed())
+			})
+		}
 		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(func() { Expect(container.Terminate(context.Background())).To(Succeed()) })
 	})
 	run := func(args ...string) (int, string) {
 		code, reader, err := container.Exec(ctx, append([]string{"awf"}, args...), tc_exec.Multiplexed())
@@ -65,6 +80,146 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(code).To(Equal(0), output)
 		return output
 	}
+	runtimeCommand := func(args ...string) string {
+		code, reader, err := container.Exec(ctx, args, tc_exec.Multiplexed())
+		Expect(err).NotTo(HaveOccurred())
+		output, err := io.ReadAll(reader)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), string(output))
+		return string(output)
+	}
+	getTicket := func(id string) api.Ticket {
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "show", id, "-o", "json")), &ticket)).To(Succeed())
+		return ticket
+	}
+	dispatchRuntime := func() string {
+		var ready struct {
+			ProjectKey string `json:"projectKey"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("cat", "/test/ready.json")), &ready)).To(Succeed())
+		Expect(ready.ProjectKey).NotTo(BeEmpty())
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(container.CopyToContainer(ctx, []byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", ready.ProjectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Runtime integration", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "dispatch", id, "-o", "json")
+		return id
+	}
+	It("dispatches real Paseo sessions, verifies workspaces, resumes named agents and delivers approval wakeups", func() {
+		id := dispatchRuntime()
+		initial := getTicket(id)
+		Expect(initial.Agent).NotTo(BeNil())
+		Expect(initial.Agent.Name).To(HaveValue(Equal("developer")))
+		Expect(initial.Agent.WorkspaceId).NotTo(BeNil())
+		developer, workspace := initial.Agent.AgentId, *initial.Agent.WorkspaceId
+		var source struct {
+			Cwd           string
+			Provider      string
+			ParentAgentId *string
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", developer, "--json")), &source)).To(Succeed())
+		Expect(source.Provider).To(Equal("mock"))
+		Expect(source.ParentAgentId).To(BeNil())
+		Expect(source.Cwd).To(HavePrefix("/test/worktrees/"))
+		Expect(source.Cwd).NotTo(Equal("/test/project"))
+		code, _ := run("ticket", "dispatch", id)
+		Expect(code).NotTo(Equal(0))
+		command("ticket", "transition", id, "--to", "design")
+		command("ticket", "transition", id, "--to", "implement")
+		Expect(getTicket(id).Agent.AgentId).To(Equal(developer))
+		code, output := run("ticket", "transition", id, "--to", "testing", "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		var failure api.VerificationError
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed(), output)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(getTicket(id).Handoff).To(BeNil())
+		Expect(container.CopyToContainer(ctx, []byte("ready\n"), source.Cwd+"/ready.txt", 0644)).To(Succeed())
+		var yielded api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", id, "--to", "testing", "-o", "json")), &yielded)).To(Succeed())
+		Expect(yielded.NextAction).To(HaveValue(Equal(api.TicketNextAction("yield"))))
+		Expect(yielded.Prompt).To(BeNil())
+		var assigned api.Ticket
+		Eventually(func() bool {
+			assigned = getTicket(id)
+			return assigned.Handoff != nil && assigned.Handoff.Status == "sent"
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		Expect(assigned.Agent.Name).To(HaveValue(Equal("tester")))
+		tester := assigned.Agent.AgentId
+		Expect(tester).NotTo(Equal(developer))
+		Expect(assigned.Agent.WorkspaceId).To(HaveValue(Equal(workspace)))
+		Expect(assigned.Agents).To(HaveValue(HaveLen(2)))
+		Expect(assigned.Prompt).To(HaveValue(ContainSubstring("DESTINATION-TESTER-PROMPT")))
+		var destination struct {
+			Cwd           string
+			Provider      string
+			ParentAgentId *string
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", tester, "--json")), &destination)).To(Succeed())
+		Expect(destination.Cwd).To(Equal(source.Cwd))
+		Expect(destination.Provider).To(Equal("mock"))
+		Expect(destination.ParentAgentId).To(BeNil())
+		command("ticket", "transition", id, "--to", "implement")
+		Eventually(func() bool {
+			ticket := getTicket(id)
+			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == developer
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		command("ticket", "transition", id, "--to", "testing")
+		Eventually(func() bool {
+			ticket := getTicket(id)
+			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == tester
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		var sessions []struct {
+			ID string `json:"id"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "ls", "--global", "--label", "awf-ticket="+id, "--json")), &sessions)).To(Succeed())
+		Expect(sessions).To(HaveLen(2))
+		code, output = run("ticket", "transition", id, "--to", "done", "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("waiting_for_human"))
+		gated := getTicket(id)
+		Expect(gated.HumanGates).To(HaveValue(HaveLen(1)))
+		gate := (*gated.HumanGates)[0]
+		command("ticket", "accept", id, "--approval", gate.Id)
+		Eventually(func() string {
+			ticket := getTicket(id)
+			if ticket.HumanGates == nil || len(*ticket.HumanGates) != 1 || (*ticket.HumanGates)[0].Wakeup == nil {
+				return ""
+			}
+			return (*ticket.HumanGates)[0].Wakeup.Status
+		}, 45*time.Second, 200*time.Millisecond).Should(Equal("sent"))
+		Eventually(func() string {
+			return runtimeCommand("paseo", "logs", tester, "--tail", "100", "--json")
+		}, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF human approval " + gate.Id + " was accepted"))
+		command("ticket", "transition", id, "--to", "done")
+		var archived api.ArchiveResult
+		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &archived)).To(Succeed())
+		Expect(archived.WorkspaceArchive.Status).To(Equal("archived"))
+		var workspaces []struct {
+			WorkspaceID string `json:"workspaceId"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--background", "--json")), &workspaces)).To(Succeed())
+		for _, active := range workspaces {
+			Expect(active.WorkspaceID).NotTo(Equal(workspace))
+		}
+	})
+	It("retains its real Paseo assignment and workspace across a dependency container restart", func() {
+		id := dispatchRuntime()
+		command("ticket", "transition", id, "--to", "design")
+		before := getTicket(id)
+		Expect(container.Stop(ctx, nil)).To(Succeed())
+		Expect(container.Start(ctx)).To(Succeed())
+		after := getTicket(id)
+		Expect(after.Agent.AgentId).To(Equal(before.Agent.AgentId))
+		Expect(after.Agent.WorkspaceId).To(Equal(before.Agent.WorkspaceId))
+		Expect(after.Stage).To(HaveValue(Equal("design")))
+		Expect(runtimeCommand("paseo", "inspect", after.Agent.AgentId, "--json")).To(ContainSubstring(after.Agent.AgentId))
+		command("ticket", "transition", id, "--to", "implement")
+		Expect(getTicket(id).Agent.AgentId).To(Equal(before.Agent.AgentId))
+	})
 	It("creates, shows and deletes a ticket", func() {
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--title", "Integration ticket", "-o", "json")), &ticket)).To(Succeed())

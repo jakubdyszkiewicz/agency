@@ -1,6 +1,6 @@
 # Board browser tests
 
-Run from the repository root with mise and Git installed:
+Run from the repository root with mise, Git and a local Docker daemon:
 
 ```sh
 mise install
@@ -9,57 +9,60 @@ mise run board:test:e2e:deps
 mise run board:test:e2e
 ```
 
-No desktop app, installed Paseo CLI, LLM credentials, or running AWF server is
-needed. The suite pins Paseo server/CLI 0.14.0 and uses its bundled web app and
-built-in development `mock` provider (`e2e-fast-stream`, `load-test` mode).
-Playwright runs Chromium headlessly on macOS or Linux. The Board GitHub Actions
-job runs these commands on Ubuntu and uploads failure artifacts.
+Playwright and Chromium run on the host. Each Playwright worker builds the shared
+`integration/Dockerfile` test image and starts its own disposable container with
+AWF and Paseo. Docker build layers are reused between workers and suites. The
+minimal production Dockerfile is not changed by the test harness.
 
-CI also runs the suite against Paseo 0.13.0 to check compatibility with both
-supported minor versions. The fixture verifies the isolated daemon's version
-matches the locally installed server package; it never upgrades the live daemon.
+No desktop app, host Paseo installation, LLM credentials or existing AWF server
+is needed. The test image runs the same Paseo version as the locally installed
+server package (0.14.0). CI runs only against 0.14.0. Startup verifies
+the actual daemon version, disabled relay and available mock provider.
+
+## Coverage
 
 The main scenario creates a ticket through the board, dispatches a real Paseo
-worktree/agent, opens its thread and checks the handoff, exercises a failing
-command verification, fixes the artifact in that worker's directory, waits at
-a human gate, accepts through the board, observes the actual AWF wake-up in
-Paseo's timeline, retries the transition, and archives from the board. It
-checks both Paseo's active workspace list and the rendered sidebar, then opens
-the archived ticket. Other cases cover connection validation/recovery, search,
-settings persistence and isolation guards.
+worktree/agent, opens its thread, exercises command verification and human
+approval, checks delivery of the wake-up, and archives the linked workspace.
+Other scenarios cover screenshot/report upload and previews, desktop/mobile
+attachment review, connection recovery, settings, search, isolation guards, and
+navigation between named agents after a handoff. Go integration tests cover the
+runtime lifecycle independently of the browser.
 
-The mock provider emits synthetic conversation events; it does **not** execute
-AWF commands or reason about the workflow. The test driver invokes the real
-AWF CLI for stage transitions. It retries the final transition only after the
-real approval message reaches the assigned Paseo thread. These tests cover UI,
-RPC, CLI, database, daemon and workspace integration. A real-provider smoke test
-is still useful for evaluating whether an LLM follows the instructions.
+The mock provider emits scripted conversation events; it does not execute shell
+commands or follow workflow instructions. The test driver invokes the real AWF
+CLI through `docker exec` for stage transitions. No real-provider E2E tests or
+model calls are included.
 
-## Isolation
+## Ports and filesystem isolation
 
-Each Playwright worker owns a fresh temporary directory containing:
+Inside each container, AWF listens on port 8080 and Paseo on port 6767. The board
+plugin connects to `http://127.0.0.1:8080` from inside that container. Docker
+allocates and reserves the published host ports; the harness reads their
+mappings through `docker inspect`. There is no free-port probe or socket
+release/rebind window. Both host mappings bind only to 127.0.0.1.
 
-- A Paseo home, configuration, plugin settings and worktrees.
-- A Git repository with its own initial commit and project registration.
-- A compiled AWF binary, SQLite database and server.
-- Separate random loopback ports for AWF and Paseo.
+The browser connects only to the published Paseo endpoint, including WebSocket
+traffic. Direct test API calls use the separately published AWF endpoint. Browser
+requests outside its allocated endpoint are blocked. Normal host ports 6767,
+6768 and 8080 are rejected, even though those port numbers are safe inside the
+container's network namespace.
 
-Relay, speech and real built-in agent providers are disabled. The plugin is
-installed only in that temporary Paseo home. All CLI calls explicitly select
-that home; an executable wrapper gives AWF's subprocesses the same target.
-The real desktop CLI is never invoked. Settings are seeded before the plugin
-loads, avoiding its normal AWF default on port 8080. Fresh browser contexts
-block HTTP/WebSocket connections outside the allocated test ports. Ports 6767,
-6768 and 8080 are explicitly rejected. The test cannot be pointed at an existing
-Paseo installation through an environment option.
+All CLI commands, provider processes, projects, worktrees, databases, homes and
+dispatch caches stay inside the owned container. The harness copies fixture
+files into it rather than mounting the developer's repository or home. Neither
+host credentials nor the Docker socket are mounted into the container. Tests
+cannot select an existing Paseo installation or arbitrary dependency container.
+Multiple workers get independent containers and host-port mappings.
 
-Teardown stops only the owned daemon/process groups and removes temporary data
-and this run's individual AWF dispatch binary caches. It also runs on test
-failure and normal Playwright interruption. As with any process, SIGKILL or a
-machine crash cannot run teardown.
+## Cleanup and diagnostics
 
-Failure screenshots, traces, approval timeline attachments and daemon logs live
-under `test-results/` (Git-ignored). For example:
+Worker teardown saves container stdout/stderr and Paseo's daemon log beneath
+`plugins/paseo-awf-board/test-results/`, then removes its container, anonymous
+volumes and image tag. Browser screenshots, traces and downloads stay on the
+host. Teardown runs after test failure and normal Playwright interruption;
+SIGKILL or a machine crash cannot run teardown. Leftover UI containers can be
+identified with `docker ps -a --filter label=awf.test=board`.
 
 ```sh
 mise run board:test:e2e:trace -- test-results/<failed-test>/trace.zip

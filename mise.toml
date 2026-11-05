@@ -17,6 +17,7 @@ run = "go generate ./..."
 
 [tasks.'board:generate']
 description = "Generate the board API client from the OpenAPI contract"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npm run api:generate"
 
 [tasks.'docs:generate']
@@ -30,10 +31,6 @@ depends = ["api:generate", "board:generate", "docs:generate"]
 [tasks.fmt]
 description = "Format Go source files"
 run = "gofmt -w $(git ls-files '*.go')"
-
-[tasks.'research:sandbox:test']
-description = "Test the independent-checkout research prototype in disposable Git repositories"
-run = "node --test docs/research/examples/independent-checkout/swap.test.mjs"
 
 [tasks.'go:check']
 description = "Check Go formatting and run go vet"
@@ -52,34 +49,33 @@ run = "go test -race ./..."
 
 [tasks.'board:install']
 description = "Install board dependencies"
+sources = ["plugins/paseo-awf-board/package.json", "plugins/paseo-awf-board/package-lock.json"]
+outputs = ["plugins/paseo-awf-board/node_modules"]
 run = "cd plugins/paseo-awf-board && npm ci"
-
-[tasks.'board:install:compat']
-description = "Install a different Paseo version (set PASEO_VERSION)"
-run = '''
-: "${PASEO_VERSION:?Set PASEO_VERSION}"
-cd plugins/paseo-awf-board
-npm install --no-save --package-lock=false "@getpaseo/cli@$PASEO_VERSION" "@getpaseo/plugin@$PASEO_VERSION" "@getpaseo/server@$PASEO_VERSION"
-'''
 
 [tasks.'board:check']
 description = "Type-check the board plugin"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npm run typecheck"
 
 [tasks.'board:test']
 description = "Run board unit tests"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npm test"
 
 [tasks.'board:test:e2e:deps']
 description = "Install Chromium and its system dependencies"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npx playwright install --with-deps chromium"
 
 [tasks.'board:test:e2e']
 description = "Run board browser tests"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npm run test:e2e --"
 
 [tasks.'board:test:e2e:trace']
 description = "Open a Playwright trace"
+depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npx playwright show-trace"
 
 [tasks.check]

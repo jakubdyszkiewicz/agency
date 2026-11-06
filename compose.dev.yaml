@@ -1,36 +1,14 @@
 name: awf-dev
 services:
-  init:
-    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
-    pull_policy: never
-    user: "0:0"
-    entrypoint: ["/bin/sh", "/src/dev/init.sh"]
-    environment:
-      AWF_DEV_UID: ${AWF_DEV_UID:-0}
-      AWF_DEV_GID: ${AWF_DEV_GID:-0}
-    volumes:
-      - .:/src:ro
-      - awf-state:/state
-      - awf-server-state:/awf-state
-      - board-node-modules:/board-modules
   paseo:
     build:
       context: .
       dockerfile: dev/Dockerfile
-    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
-    user: "${AWF_DEV_UID:-0}:${AWF_DEV_GID:-0}"
-    depends_on:
-      init:
-        condition: service_completed_successfully
-    init: false
-    command: ["node", "/src/dev/paseo.mjs"]
+    command: ["paseo", "daemon", "run", "--home", "/state/home/.paseo"]
     environment:
       - AWF_WORKSPACE=${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
       - HOME=/state/home
       - PASEO_HOME=/state/home/.paseo
-      - XDG_CACHE_HOME=/state/cache
-      - GOCACHE=/state/go-cache
-      - GOPATH=/state/go
       - PASEO_LISTEN=0.0.0.0:6767
       - PASEO_HOSTNAMES=paseo
       - PASEO_RELAY_ENABLED=0
@@ -46,12 +24,12 @@ services:
     ports:
       - "0.0.0.0:${AWF_DEV_PASEO_PORT:-16767}:6767"
     volumes:
-      - .:/src
+      - ./bin:/opt/awf-bin:ro
+      - ./.dev/board:/opt/awf-board:ro
+      - ./.dev/paseo-home:/state/home/.paseo
       - type: bind
         source: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
         target: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
-      - awf-state:/state
-      - board-node-modules:/src/plugins/paseo-awf-board/node_modules
       - type: bind
         source: ${AWF_DEV_CODEX_HOME:?Run via dev/compose.sh}
         target: /state/home/.codex
@@ -63,42 +41,33 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD", "node", "/src/dev/health.mjs", "paseo"]
+      test: ["CMD", "node", "/opt/awf-dev/health.mjs"]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 15s
   awf:
-    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
-    pull_policy: never
-    user: "${AWF_DEV_UID:-0}:${AWF_DEV_GID:-0}"
+    build:
+      context: .
+      dockerfile: Dockerfile
     depends_on:
       paseo:
         condition: service_healthy
     environment:
-      - HOME=/state/home
-      - XDG_CACHE_HOME=/state/cache
-      - GOCACHE=/state/go-cache
-      - GOPATH=/state/go
       - AWF_SERVER_ADDR=0.0.0.0:8080
-      - AWF_SERVER_DB_PATH=/state/awf/awf.db
+      - AWF_SERVER_DB_PATH=/state/awf.db
       - AWF_SERVER_PASEO_HOST=paseo:6767
       - AWF_SERVER_ADVERTISED_URL=http://awf:8080
     ports:
       - "127.0.0.1:${AWF_DEV_SERVER_PORT:-18080}:8080"
     volumes:
-      - .:/src
       - awf-server-state:/state
-    command: ["/src/dev/run-awf.sh"]
-    working_dir: /src
     healthcheck:
-      test: ["CMD", "node", "/src/dev/health.mjs", "awf"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/v1/board"]
       interval: 10s
       timeout: 8s
       retries: 60
       start_period: 10s
     restart: unless-stopped
 volumes:
-  awf-state:
   awf-server-state:
-  board-node-modules:

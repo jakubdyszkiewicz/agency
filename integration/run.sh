@@ -6,6 +6,7 @@ set -euo pipefail
 run_dir="$(mktemp -d "${TMPDIR:-/tmp}/awf-integration-XXXXXXXXXX")"
 run_name="$(basename "$run_dir" | tr '[:upper:]' '[:lower:]')"
 export AWF_INTEGRATION_IMAGE="awf-integration:${run_name}"
+export AWF_INTEGRATION_AWF_IMAGE="awf-integration-server:${run_name}"
 compose=(docker compose -p "$run_name" -f integration/compose.yaml)
 
 cleanup() {
@@ -15,6 +16,9 @@ cleanup() {
   "${compose[@]}" down --volumes --remove-orphans || cleanup_status=1
   if docker image inspect "$AWF_INTEGRATION_IMAGE" >/dev/null 2>&1; then
     docker image rm "$AWF_INTEGRATION_IMAGE" || cleanup_status=1
+  fi
+  if docker image inspect "$AWF_INTEGRATION_AWF_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$AWF_INTEGRATION_AWF_IMAGE" || cleanup_status=1
   fi
   rmdir "$run_dir" || cleanup_status=1
   if [ "$status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then status=1; fi

@@ -117,6 +117,8 @@ AWF resolves projects through Paseo's API. For a password-protected daemon,
 set `AWF_SERVER_PASEO_PASSWORD` on the AWF server so it can authenticate.
 Set `AWF_SERVER_PASEO_HOST` to the daemon's address; it defaults to
 `127.0.0.1:6767`. AWF does not use `PASEO_HOME` for server operations.
+The main Docker image includes Node and the Paseo CLI (version 0.14.0 by
+default); override the `PASEO_VERSION` build argument to select another version.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
 execution approvals are handled automatically. Set `provider.codex.mode` on the named agent
@@ -594,10 +596,11 @@ Artifact checks, asynchronous reviews, worker ownership, full history APIs, and
 a web board are future increments.
 
 The Paseo board also has [headless browser integration tests](plugins/paseo-awf-board/e2e/README.md).
-They run an isolated Paseo daemon and AWF server together in Docker with temporary
+They run an isolated Paseo daemon and AWF server in separate Docker containers with temporary
 repositories, worktrees and databases, using Paseo's development mock provider.
 Playwright and Chromium run on the host and connect through Docker-assigned
-loopback ports. Run `mise run board:test:e2e` from the repository root with Docker
+loopback ports. They use the same Compose definition as the container integration
+suite, but start a separate stack. Run `mise run board:test:e2e` from the repository root with Docker
 running; no desktop session or LLM is required.
 
 ### Ticket attachments
@@ -628,8 +631,8 @@ The Go generator is pinned in `internal/api/generate.go` and the TypeScript gene
 ### Container integration tests
 
 With Docker and Docker Compose running and [mise](https://mise.jdx.dev/) installed,
-run `mise install` and `mise run integration`. The mise task builds one
-integration image and starts one disposable, uniquely named Compose stack for
+run `mise install` and `mise run integration`. The mise task builds the main AWF
+image and an integration Paseo image, then starts a disposable, uniquely named Compose stack for
 the Ginkgo run, then removes it even if the tests fail. AWF and Paseo run in
 separate containers with separate filesystems. Parallel specs share the AWF
 server, SQLite database and Paseo daemon;
@@ -643,7 +646,7 @@ Specs that restart a service use their own disposable pair of containers built
 from the same image so they cannot interrupt parallel tests. Runtime coverage includes
 dispatch, concurrent project isolation, disabled command checks, named-agent
 handoffs and resumption, approval wake-ups, restart persistence and workspace
-archive. The minimal production `Dockerfile` and browser test image are separate.
+archive. Browser tests use the same stack with a UI-enabled Compose override.
 
 The test image and CI target Paseo `0.14.0`. Set `GINKGO_FLAGS` for extra runner options,
 for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests

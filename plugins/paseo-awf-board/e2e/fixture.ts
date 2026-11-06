@@ -51,40 +51,42 @@ export type Harness = {
 export const test = base.extend<{}, { harness: Harness }>({
   harness: [
     async ({}, use, worker) => {
-      const image = `awf-ui-test:${randomUUID()}`;
+      const project = `awf-board-${randomUUID()}`;
+      const image = `awf-board-paseo:${project}`;
+      const awfImage = `awf-board-server:${project}`;
       const logs: string[] = [];
       let container = "";
-      let built = false;
-      const docker = (...args: string[]) => execute("docker", args, { timeout: 60_000, maxBuffer: 8_000_000 });
+      let awfContainer = "";
+      const env: NodeJS.ProcessEnv = { ...process.env, AWF_INTEGRATION_IMAGE: image, AWF_INTEGRATION_AWF_IMAGE: awfImage };
+      const docker = (...args: string[]) => execute("docker", args, { timeout: 60_000, maxBuffer: 8_000_000, env });
+      const composeArgs = ["compose", "-p", project, "-f", path.join(repo, "integration/compose.yaml"), "-f", path.join(repo, "integration/compose.board.yaml")];
+      const compose = (...args: string[]) => docker(...composeArgs, ...args);
       try {
         const version = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
-        const build = await execute("docker", [
-          "build", "-f", path.join(repo, "integration/Dockerfile"), "--build-arg", `PASEO_VERSION=${version}`, "-t", image, repo,
-        ], { timeout: 600_000, maxBuffer: 8_000_000 });
-        logs.push(build.stdout, build.stderr);
-        built = true;
-        const created = await docker("create", "--label", "awf.test=board",
-          "--env", "AWF_TEST_BOARD=1", "--publish", "127.0.0.1::6767", "--publish", "127.0.0.1::8080", image);
-        container = created.stdout.trim();
-        if (!/^[a-f0-9]{64}$/.test(container)) throw new Error("Docker returned an invalid test container ID");
-        await docker("start", container);
+        env.PASEO_VERSION = version;
+        const startup = await execute("docker", [...composeArgs, "up", "-d", "--build", "--wait"], { timeout: 600_000, maxBuffer: 8_000_000, env });
+        logs.push(startup.stdout, startup.stderr);
+        container = (await compose("ps", "-q", "paseo")).stdout.trim();
+        awfContainer = (await compose("ps", "-q", "awf")).stdout.trim();
+        if (![container, awfContainer].every(id => /^[a-f0-9]{64}$/.test(id))) throw new Error("Compose returned an invalid test container ID");
         const runtime = await poll(
           async () => JSON.parse((await docker("exec", container, "cat", "/test/ready.json")).stdout),
           value => !!value.projectKey,
           120_000,
         );
         expect(runtime.paseoVersion).toBe(version);
-        const inspected = JSON.parse((await docker("inspect", container)).stdout)[0];
-        const published = (port: string) => {
+        const paseoInfo = JSON.parse((await docker("inspect", container)).stdout)[0];
+        const awfInfo = JSON.parse((await docker("inspect", awfContainer)).stdout)[0];
+        const published = (inspected: any, port: string) => {
           const bindings = inspected.NetworkSettings.Ports[port];
           if (bindings?.length !== 1 || bindings[0].HostIp !== "127.0.0.1") throw new Error("Test port must be published only on loopback");
           return `http://127.0.0.1:${bindings[0].HostPort}`;
         };
-        const url = published("6767/tcp"), apiUrl = published("8080/tcp");
+        const url = published(paseoInfo, "6767/tcp"), apiUrl = published(awfInfo, "8080/tcp");
         const allowed = [Number(new URL(url).port), Number(new URL(apiUrl).port)];
         isolatedEndpoint(url, allowed);
         isolatedEndpoint(apiUrl, allowed);
-        const awfUrl = "http://127.0.0.1:8080", awf = "/usr/local/bin/awf";
+        const awfUrl = "http://awf:8080", awf = "/usr/local/bin/awf";
         const writeContainerFile = async (filename: string, content: string) => {
           if (!path.posix.resolve(filename).startsWith("/test/")) throw new Error("Refusing write outside the test directory");
           await docker("exec", container, "node", "-e",
@@ -139,7 +141,7 @@ export const test = base.extend<{}, { harness: Harness }>({
             return { status: response.status, body: await response.json() };
           } finally { clearTimeout(timer); }
         };
-        console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; container ${container.slice(0, 12)}`);
+        console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; Compose project ${project}`);
         await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, paseo, command, api, writeFile: writeContainerFile });
       } catch (error) {
         if (error && typeof error === "object") {
@@ -149,17 +151,21 @@ export const test = base.extend<{}, { harness: Harness }>({
         throw error;
       } finally {
         await mkdir(worker.project.outputDir, { recursive: true });
-        if (container) {
-          const output = await docker("logs", container).catch(error => ({ stdout: "", stderr: String(error) }));
+        {
+          const output = await compose("logs", "--no-color").catch(error => ({ stdout: "", stderr: String(error) }));
           logs.push(output.stdout, output.stderr);
+        }
+        if (container) {
           await docker("cp", `${container}:/test/paseo/daemon.log`,
             path.join(worker.project.outputDir, `daemon-${worker.workerIndex}.jsonl`)).catch(() => {});
         }
         await writeFile(path.join(worker.project.outputDir, `daemon-${worker.workerIndex}.log`), logs.join("\n"));
         try {
-          if (container) await docker("rm", "--force", "--volumes", container);
+          await compose("down", "--volumes", "--remove-orphans");
         } finally {
-          if (built) await docker("image", "rm", image);
+          for (const builtImage of [image, awfImage]) {
+            if (await docker("image", "inspect", builtImage).then(() => true, () => false)) await docker("image", "rm", builtImage);
+          }
         }
       }
     },

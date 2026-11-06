@@ -1,3 +1,3 @@
 #!/bin/sh
-# The AWF server publishes its current Linux executable in shared state.
-exec /state/bin/awf "$@"
+# The host builds the executable mounted for agent commands.
+exec /opt/awf-bin/awf "$@"

@@ -1,0 +1,14 @@
+services:
+  paseo:
+    environment:
+      AWF_TEST_BOARD: "1"
+      PASEO_WEB_UI_ENABLED: "true"
+    ports:
+      - "127.0.0.1::6767"
+    labels:
+      awf.test: board
+  awf:
+    ports:
+      - "127.0.0.1::8080"
+    labels:
+      awf.test: board

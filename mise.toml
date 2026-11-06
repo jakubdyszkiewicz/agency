@@ -1,5 +1,6 @@
 [tools]
 go = "1.26.0"
+jq = "1.8.1"
 node = "24"
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.33.1"
 
@@ -53,6 +54,11 @@ sources = ["plugins/paseo-awf-board/package.json", "plugins/paseo-awf-board/pack
 outputs = ["plugins/paseo-awf-board/node_modules"]
 run = "cd plugins/paseo-awf-board && npm ci"
 
+[tasks.'board:build']
+description = "Build the Paseo board into .dev/board"
+depends = ["board:install"]
+run = "node plugins/paseo-awf-board/scripts/build-dev.mjs"
+
 [tasks.'board:check']
 description = "Type-check the board plugin"
 depends = ["board:install"]
@@ -92,7 +98,11 @@ run = "./integration/run.sh"
 
 [tasks.'dev:up']
 description = "Build and start the local AWF and Paseo development environment"
-run = ["./dev/compose.sh build paseo", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo node /src/dev/demo.mjs"]
+run = ["./dev/compose.sh build", "mise run build", "mise run board:build", "mise run dev:prepare", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload awf-board", "./dev/compose.sh exec -T paseo node /opt/awf-dev/demo.mjs"]
+
+[tasks.'dev:prepare']
+description = "Prepare Paseo configuration for the local development stack"
+run = "bash dev/prepare.sh"
 
 [tasks.'dev:down']
 description = "Stop the local development environment (preserves state)"
@@ -104,19 +114,19 @@ run = "./dev/compose.sh logs -f"
 
 [tasks.'dev:restart']
 description = "Restart the AWF development server after Go changes"
-run = ["./dev/compose.sh restart awf", "./dev/compose.sh up -d --no-build --wait awf"]
+run = ["mise run build", "./dev/compose.sh build awf", "./dev/compose.sh up -d --no-build --wait --no-deps --force-recreate awf"]
 
 [tasks.'dev:run']
 description = "Run the host AWF CLI against the development server"
-run = "AWF_SERVER=http://127.0.0.1:${AWF_DEV_SERVER_PORT:-18080} go run ./cmd/awf"
+run = "AWF_SERVER=http://127.0.0.1:${AWF_DEV_SERVER_PORT:-18080} ./bin/awf"
 
 [tasks.'dev:board:reload']
 description = "Reload the board plugin in the development daemon"
-run = "./dev/compose.sh exec paseo paseo --home /state/home/.paseo plugin reload awf-board"
+run = ["mise run board:build", "./dev/compose.sh exec paseo paseo --home /state/home/.paseo plugin reload awf-board"]
 
 [tasks.'dev:demo']
 description = "Create or register the disposable AWF demo project"
-run = "./dev/compose.sh exec -T paseo node /src/dev/demo.mjs"
+run = "./dev/compose.sh exec -T paseo node /opt/awf-dev/demo.mjs"
 
 [tasks.'dev:codex:login']
 description = "Authenticate Codex inside the development container"
@@ -135,9 +145,9 @@ description = "Run Paseo CLI commands in the development container"
 run = "./dev/compose.sh exec -T paseo paseo"
 
 [tasks.'dev:board:install']
-description = "Reinstall container board dependencies after package changes"
-run = ["./dev/compose.sh exec -T paseo npm ci --prefix /src/plugins/paseo-awf-board", "./dev/compose.sh exec -T paseo paseo plugin reload awf-board"]
+description = "Rebuild and reload the board plugin"
+run = ["mise run board:build", "./dev/compose.sh exec -T paseo paseo plugin reload awf-board"]
 
 [tasks.'dev:cli:build']
-description = "Build the shared AWF executable for development agents"
-run = "./dev/compose.sh exec -T paseo /src/dev/build-awf.sh"
+description = "Build the host AWF executable for development agents"
+run = "mise run build"

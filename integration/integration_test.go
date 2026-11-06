@@ -109,6 +109,24 @@ var _ = Describe("the CLI against a running server", func() {
 		command("ticket", "dispatch", id, "-o", "json")
 		return id
 	}
+	It("launches a Paseo agent through the server API", func() {
+		var ready struct {
+			ProjectKey string `json:"projectKey"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("cat", "/test/ready.json")), &ready)).To(Succeed())
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(container.CopyToContainer(ctx, []byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", ready.ProjectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "API dispatch", "-o", "json")), &ticket)).To(Succeed())
+		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/dispatch", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({server_url:process.env.AWF_SERVER,base:"main"})}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, strconv.FormatInt(ticket.Id, 10))), &receipt)).To(Succeed())
+		Expect(receipt.TicketId).To(Equal(ticket.Id))
+		Expect(receipt.AgentId).NotTo(BeEmpty())
+		Expect(getTicket(strconv.FormatInt(ticket.Id, 10)).Agent.AgentId).To(Equal(receipt.AgentId))
+	})
 	It("dispatches real Paseo sessions, verifies workspaces, resumes named agents and delivers approval wakeups", func() {
 		id := dispatchRuntime()
 		initial := getTicket(id)

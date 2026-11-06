@@ -60,7 +60,6 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [notice, setNotice] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [awfExecutable, setAwfExecutable] = useState(settings.values.awfExecutable);
   const [base, setBase] = useState(settings.values.base);
   const createGuard = useRef(false), dispatchGuard = useRef(false);
   useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
@@ -249,7 +248,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
           {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
           {button("Refresh", () => void board.refetch(), false, board.isFetching)}
           {button(includeArchived ? "Hide archived" : "Show archived", () => { setIncludeArchived(!includeArchived); setSelectedId(null); }, includeArchived)}
-          {button("Dispatch settings", () => { setAwfExecutable(settings.values.awfExecutable); setBase(settings.values.base); setShowSettings(true); })}
+          {button("Dispatch settings", () => { setBase(settings.values.base); setShowSettings(true); })}
         </View>
       </View>
       {(agentError || archiveError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
@@ -349,15 +348,12 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         <Text style={{ color: c.foregroundMuted }}>Launches run on {host.label}. Provider, model, and thinking settings come from the ticket's workflow.</Text>
         <Text style={[s.label, { color: c.foregroundMuted }]}>BASE BRANCH</Text>
         <TextInput accessibilityLabel="Dispatch base branch" value={base} onChangeText={setBase} autoCapitalize="none" autoCorrect={false} editable={!settings.saving} style={input} />
-        <Text style={[s.label, { color: c.foregroundMuted }]}>AWF EXECUTABLE</Text>
-        <TextInput accessibilityLabel="AWF executable path" value={awfExecutable} onChangeText={setAwfExecutable} autoCapitalize="none" autoCorrect={false} editable={!settings.saving} style={input} />
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Use awf when installed on the host's PATH, or enter the full path to its executable.</Text>
         {!!settings.saveError && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{settings.saveError}</Text>}
         <View style={[s.row, { justifyContent: "flex-end" }]}>
           {button("Cancel", () => setShowSettings(false), false, settings.saving)}
           {button(settings.saving ? "Saving…" : "Save settings", () => {
-            void settings.save({ ...settings.values, awfExecutable: awfExecutable.trim(), base: base.trim() }, settings.revision).then(saved => { if (saved) setShowSettings(false); }).catch(() => {});
-          }, true, settings.saving || !awfExecutable.trim() || !base.trim())}
+            void settings.save({ ...settings.values, base: base.trim() }, settings.revision).then(saved => { if (saved) setShowSettings(false); }).catch(() => {});
+          }, true, settings.saving || !base.trim())}
         </View>
       </Modal.Content>
     </Modal>

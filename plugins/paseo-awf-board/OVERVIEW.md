@@ -21,17 +21,14 @@ separately. `awf ticket dispatch` launches the agent in a new worktree using the
 Paseo project configured in the applied workflow.
 
 Unclaimed backlog tickets include a Dispatch agent action on their cards and in
-their details. This runs the existing AWF dispatch CLI on the plugin's Paseo
-host, creates a new independent worktree agent, and links its thread to the
-ticket. Provider, model, thinking, and mode come from the applied workflow.
+their details. The board asks the AWF server to create a new independent Paseo
+worktree agent and link its thread to the ticket. Provider, model, thinking, and mode come from the applied workflow.
 Codex workers use Auto-review (`auto-review`) when no mode override is configured.
 The button changes to Open agent thread once the association is recorded.
 
-Open Dispatch settings to set the base branch (main by default) and AWF
-executable. Use awf if it is on the Paseo host's PATH, or enter the absolute path
-to a built binary, such as /path/to/awf/bin/awf. The Paseo CLI must also be on
-that host's PATH. Settings are shared per Paseo host. Dispatch returns after
-launch, without waiting for the agent to finish. Normal provider execution
+Open Dispatch settings to set the base branch (main by default). The Paseo CLI
+must be on the AWF server host's PATH. Settings are shared per Paseo host.
+Dispatch returns after launch, without waiting for the agent to finish. Normal provider execution
 approvals still apply in the agent thread.
 
 Creation and dispatch are never automatically retried. If a connection is lost,
@@ -67,7 +64,7 @@ timestamps while keeping active/done counts separate. Archived records remain
 readable, including their history, and cannot be transitioned or reassigned.
 
 Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/v1/board support, and
-the current AWF CLI on the Paseo host for dispatch. Deletion and manual stage transitions
+an AWF server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions
 remain CLI operations. AWF server authentication is not implemented yet.
 
 Named sessions appear in ticket details with links to both the current and previous

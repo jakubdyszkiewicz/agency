@@ -16,20 +16,26 @@ import (
 	"awf/internal/workflow"
 )
 
-type handler struct{ store *tickets.Store }
+type handler struct {
+	store          *tickets.Store
+	agentServerURL string
+}
 
 var _ api.StrictServerInterface = (*handler)(nil)
 
-func New(store *tickets.Store) http.Handler {
+func New(store *tickets.Store) http.Handler { return NewWithAgentURL(store, "") }
+
+// NewWithAgentURL configures the AWF URL passed to dispatched agents.
+func NewWithAgentURL(store *tickets.Store, agentServerURL string) http.Handler {
 	middleware := func(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-			if operation == "TransitionTicket" {
+			if operation == "TransitionTicket" || operation == "LaunchDispatch" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 			}
 			return next(ctx, w, r, request)
 		}
 	}
-	strict := api.NewStrictHandlerWithOptions(&handler{store}, []api.StrictMiddlewareFunc{middleware}, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&handler{store: store, agentServerURL: agentServerURL}, []api.StrictMiddlewareFunc{middleware}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, 400, "invalid JSON: "+err.Error())
 		},
@@ -181,6 +187,11 @@ func storeError(w http.ResponseWriter, err error) {
 	var tooLarge attachmentTooLarge
 	if errors.As(err, &tooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
+	var dispatchFailure *dispatchError
+	if errors.As(err, &dispatchFailure) {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	var failure *tickets.VerificationFailure

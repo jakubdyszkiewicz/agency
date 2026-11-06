@@ -6,6 +6,9 @@ every CLI operation goes through HTTP.
 
 See the generated [CLI reference](docs/cli.md) for command syntax, flags, and defaults.
 
+For a containerized local play environment with the Paseo UI and board, see
+[local Compose development](dev/README.md).
+
 ## Run
 
 ```sh
@@ -22,6 +25,12 @@ In another terminal:
 ./bin/awf ticket delete 1
 # Deleted ticket 1
 ```
+
+When dispatched agents cannot reach the same URL as the CLI, start the server
+with `AWF_AGENT_SERVER_URL` set to the HTTP URL those agents can reach. The
+server uses it for dispatch instructions, handoffs, and approval notifications;
+without it, existing local defaults apply. The value must be an HTTP or HTTPS URL
+without a query or fragment.
 
 The server defaults to `127.0.0.1:8080`. To connect to another server:
 
@@ -102,7 +111,7 @@ start stage’s named agent configuration. Optional overrides are `--agent-runti
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
 and branch are derived or generated automatically. This first adapter uses the
-local Paseo daemon and requires the `paseo` CLI on PATH. It copies the current AWF
+local Paseo daemon on the AWF server host and requires the `paseo` CLI on its PATH. It copies the server’s AWF
 executable into a dispatch-specific cache directory for the agent, so the target
 repository does not need to contain AWF source or a preinstalled AWF binary.
 
@@ -113,8 +122,7 @@ the same default.
 
 Dispatch returns after launch and association, without waiting for completion.
 The Markdown receipt (or `-o json`) identifies the ticket, runtime, generated
-workspace, branch, and agent. It prints progress to stderr. The AWF server remains
-authoritative for ticket data; the CLI performs runtime launch on its machine.
+workspace, branch, and agent. The AWF server performs the runtime launch and remains authoritative for ticket data.
 The board's agent-thread link is available as soon as the association is stored.
 The launcher leaves the stage in backlog; the agent makes the first transition.
 
@@ -194,13 +202,11 @@ using the runtime settings from the applied workflow, and refreshes the board.
 Once linked, the button becomes **Open agent thread**. Dispatch returns after
 launch; provider execution approvals still happen in the agent thread.
 
-In **Dispatch settings**, set the base branch (default `main`) and AWF executable
-on the Paseo host. Use `awf` when available on that host's PATH, or a full path
-such as `/path/to/awf/bin/awf`. The host also needs `paseo` on PATH. These settings
-are saved per Paseo host and preserved when switching AWF servers. The plugin
-passes the selected server explicitly to the CLI. Neither creation nor dispatch
-automatically retries; connection or launch errors are shown with recovery
-guidance, and the existing server reservation protects against duplicate launches.
+In **Dispatch settings**, set the base branch (default `main`). The AWF server
+needs `paseo` on its PATH and access to the local Paseo daemon and workspace.
+Neither creation nor dispatch automatically retries; connection or launch errors
+are shown with recovery guidance, and the server reservation protects against
+duplicate launches.
 Deletion and manual transitions remain CLI operations.
 
 Completed cards and ticket details have **Archive ticket**. This hides the ticket

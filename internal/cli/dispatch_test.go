@@ -38,7 +38,7 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	if _, err := store.Apply(context.Background(), config); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(server.NewWithAgentURL(store, "http://127.0.0.1:4321"))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	t.Setenv("PASEO_AGENT_ID", "must-not-become-parent")
@@ -113,7 +113,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--project\nprj_local", "--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "---\naction: instructions", "awf ticket transition --to design"} {
+	for _, want := range []string{"--project\nprj_local", "--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_SERVER=http://127.0.0.1:4321", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "---\naction: instructions", "awf ticket transition --to design"} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("launch missing %q:\n%s", want, calls)
 		}

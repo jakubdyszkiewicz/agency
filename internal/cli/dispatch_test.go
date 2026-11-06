@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/websocket"
+
 	"awf/internal/cli"
 	"awf/internal/server"
 	"awf/internal/tickets"
@@ -44,12 +46,26 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	t.Setenv("PASEO_AGENT_ID", "must-not-become-parent")
 	t.Setenv("PASEO_AGENT_CWD", "must-not-be-inherited")
 	t.Setenv("FAKE_PASEO_PATH", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "projects", "projects.json"), []byte(`[{"projectId":"prj_local","projectKey":"remote:github.com/example/project","archivedAt":null}]`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	paseoAPI := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		var hello, request map[string]any
+		if websocket.JSON.Receive(ws, &hello) != nil {
+			return
+		}
+		_ = websocket.JSON.Send(ws, map[string]any{"type": "session", "message": map[string]any{"type": "status", "payload": map[string]any{"status": "server_info", "serverId": "host-test"}}})
+		if websocket.JSON.Receive(ws, &request) != nil {
+			return
+		}
+		projects := []map[string]string{}
+		if os.Getenv("FAKE_MISSING_PROJECT") != "1" {
+			projects = append(projects, map[string]string{"projectId": "prj_local", "projectKey": "remote:github.com/example/project", "projectRootPath": "/paseo-only/project"})
+			if os.Getenv("FAKE_DUPLICATE_PROJECT") == "1" {
+				projects = append(projects, map[string]string{"projectId": "prj_local2", "projectKey": "remote:github.com/example/project", "projectRootPath": "/paseo-only/other"})
+			}
+		}
+		_ = websocket.JSON.Send(ws, map[string]any{"type": "session", "message": map[string]any{"type": "project.list.response", "payload": map[string]any{"requestId": "awf-project-list", "projects": projects}}})
+	}))
+	defer paseoAPI.Close()
+	t.Setenv("AWF_SERVER_PASEO_HOST", strings.TrimPrefix(paseoAPI.URL, "http://"))
 	log := filepath.Join(dir, "calls")
 	t.Setenv("FAKE_PASEO_LOG", log)
 	script := `#!/bin/sh
@@ -132,10 +148,6 @@ esac
 		t.Fatalf("preparation failure: %v", err)
 	}
 	t.Setenv("FAKE_MISSING_PROJECT", "")
-	registry := filepath.Join(dir, "projects", "projects.json")
-	if err := os.WriteFile(registry, []byte(`[{"projectId":"prj_local","projectKey":"remote:github.com/example/project"},{"projectId":"prj_local2","projectKey":"remote:github.com/example/project"}]`), 0600); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("FAKE_DUPLICATE_PROJECT", "1")
 	if _, err := run(second.ID); err == nil || !strings.Contains(err.Error(), "multiple active projects") {
 		t.Fatalf("ambiguous project: %v", err)

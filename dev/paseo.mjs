@@ -1,6 +1,6 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, writeFile, access, rm } from "node:fs/promises";
+import { mkdir, writeFile, readFile, access, rm } from "node:fs/promises";
 
 const run = promisify(execFile);
 const home = process.env.PASEO_HOME;
@@ -20,7 +20,16 @@ if (!await exists(config)) {
 const settings = `${home}/plugin-settings/awf-board`;
 await mkdir(settings, { recursive: true });
 const connection = `${settings}/connection.json`;
-if (!await exists(connection)) await writeFile(connection, JSON.stringify({ version: 1, values: { serverUrl: "http://127.0.0.1:8080", base: "main" } }));
+if (!await exists(connection)) await writeFile(connection, JSON.stringify({ version: 1, values: { serverUrl: process.env.AWF_SERVER, base: "main" } }));
+else {
+  const current = JSON.parse(await readFile(connection, "utf8"));
+  if (current.values?.serverUrl === "http://127.0.0.1:8080") {
+    current.values.serverUrl = process.env.AWF_SERVER;
+    await writeFile(connection, JSON.stringify(current));
+  }
+}
+// Agents run in this container, so publish its own CLI independently of AWF's state.
+await run("/src/dev/build-awf.sh", [], { cwd: "/src", timeout: 300000, maxBuffer: 8000000 });
 const marker = `${home}/.awf-dev-board-installed`;
 await rm(marker, { force: true });
 let child;

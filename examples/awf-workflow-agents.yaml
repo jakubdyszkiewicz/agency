@@ -56,13 +56,6 @@ spec:
           to: implement
         - from: implement
           to: testing
-          execution: worker-workspace
-          checks:
-            - name: tests
-              kind: command
-              command:
-                run: mise run test
-                timeout: 10m
         - from: testing
           to: implement
         - from: testing

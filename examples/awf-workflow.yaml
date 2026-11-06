@@ -71,14 +71,6 @@ spec:
           #     followUpRounds: 2
         - from: implement
           to: done
-          execution: worker-workspace
-          checks:
-            - name: unit-tests
-              kind: command
-              command:
-                run: mise run test
-                workingDirectory: .
-                timeout: 10m
           # Both reviews must approve. Each entry owns one initial evaluation
           # and up to two follow-ups; resubmission does not reset its budget.
           # TODO: implement bounded agent review cycles.

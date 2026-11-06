@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,11 +139,22 @@ func independentEnvironment() []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if key != "PASEO_AGENT_ID" && key != "PASEO_AGENT_CWD" {
+		if key != "PASEO_AGENT_ID" && key != "PASEO_AGENT_CWD" && key != "PASEO_HOME" && key != "PASEO_HOST" && key != "PASEO_PASSWORD" {
 			env = append(env, entry)
 		}
 	}
+	env = append(env, "PASEO_HOST="+paseoHost())
+	if password := os.Getenv("AWF_SERVER_PASEO_PASSWORD"); password != "" {
+		env = append(env, "PASEO_PASSWORD="+password)
+	}
 	return env
+}
+
+func paseoHost() string {
+	if host := os.Getenv("AWF_SERVER_PASEO_HOST"); host != "" {
+		return host
+	}
+	return "127.0.0.1:6767"
 }
 
 func paseoCommand(ctx context.Context, output any, args ...string) error {
@@ -180,7 +190,6 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	}
 	var status struct {
 		ServerID string `json:"serverId"`
-		Home     string `json:"home"`
 	}
 	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
 		return Workspace{}, err
@@ -188,51 +197,25 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	if status.ServerID == "" {
 		return Workspace{}, errors.New("Paseo did not return a stable host ID")
 	}
-	var projects []struct {
-		ID   string `json:"projectId"`
-		Path string `json:"path"`
-	}
-	if err := paseoCommand(ctx, &projects, "project", "ls", "--json"); err != nil {
+	projects, err := paseoProjects(ctx, status.ServerID)
+	if err != nil {
 		return Workspace{}, err
 	}
-	if !filepath.IsAbs(status.Home) {
-		return Workspace{}, errors.New("Paseo status did not return an absolute local home directory")
-	}
-	data, err := os.ReadFile(filepath.Join(status.Home, "projects", "projects.json"))
-	if err != nil {
-		return Workspace{}, fmt.Errorf("read Paseo project registry: %w", err)
-	}
-	var registry []struct {
-		ID         string  `json:"projectId"`
-		Key        string  `json:"projectKey"`
-		ArchivedAt *string `json:"archivedAt"`
-	}
-	if err := json.Unmarshal(data, &registry); err != nil {
-		return Workspace{}, fmt.Errorf("decode Paseo project registry: %w", err)
-	}
 	var source, projectID string
-	for _, record := range registry {
-		if record.Key != in.ProjectKey || record.ArchivedAt != nil {
+	for _, project := range projects {
+		if project.Key != in.ProjectKey {
 			continue
 		}
-		for _, project := range projects {
-			if project.ID != record.ID {
-				continue
-			}
-			if projectID != "" {
-				return Workspace{}, fmt.Errorf("Paseo project key %q matches multiple active projects on this host", in.ProjectKey)
-			}
-			projectID, source = project.ID, project.Path
+		if projectID != "" {
+			return Workspace{}, fmt.Errorf("Paseo project key %q matches multiple active projects on this host", in.ProjectKey)
 		}
+		projectID, source = project.ID, project.Path
 	}
 	if projectID == "" || source == "" {
 		return Workspace{}, fmt.Errorf("Paseo project key %q is not registered on this host", in.ProjectKey)
 	}
 	if !filepath.IsAbs(source) {
 		return Workspace{}, errors.New("Paseo project must identify an absolute local repository path")
-	}
-	if info, err := os.Stat(source); err != nil || !info.IsDir() {
-		return Workspace{}, errors.New("Paseo project repository is not available locally")
 	}
 	branch := fmt.Sprintf("awf/%s-%d-%s", in.Project, in.TicketID, strings.ToLower(in.DispatchID[:8]))
 	title := fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title)
@@ -247,39 +230,11 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	if w.ID == "" || !filepath.IsAbs(w.Directory) {
 		return w, errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")
 	}
-	// Copy the current CLI outside the checkout. Target projects need not contain AWF source.
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return w, err
-	}
-	w.BinDirectory = filepath.Join(cache, "awf", "dispatch", in.DispatchID, "bin")
-	if err := os.MkdirAll(w.BinDirectory, 0700); err != nil {
-		return w, err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return w, err
-	}
-	src, err := os.Open(executable)
-	if err != nil {
-		return w, err
-	}
-	defer src.Close()
-	dst, err := os.OpenFile(filepath.Join(w.BinDirectory, "awf"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
-	if err != nil {
-		return w, err
-	}
-	_, copyErr := io.Copy(dst, src)
-	closeErr := dst.Close()
-	if copyErr != nil {
-		return w, copyErr
-	}
-	return w, closeErr
+	return w, nil
 }
 
 func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error) {
-	args := []string{"run", "--workspace", w.ID, "--cwd", w.Directory, "--provider", in.Provider, "--title", fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title),
-		"--env", "PATH=" + w.BinDirectory + string(os.PathListSeparator) + os.Getenv("PATH"),
+	args := []string{"run", "--workspace", w.ID, "--provider", in.Provider, "--title", fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title),
 		"--env", "AWF_SERVER=" + in.ServerURL, "--env", "AWF_PASEO_HOST_ID=" + w.HostID, "--env", "AWF_PASEO_WORKSPACE_ID=" + w.ID, "--env", "AWF_DISPATCH_ID=" + in.DispatchID,
 		"--label", "awf-ticket=" + strconv.FormatInt(in.TicketID, 10), "--label", "awf-project=" + in.Project, "--label", "awf-dispatch=" + in.DispatchID, "--label", "awf-server=" + in.ServerURL,
 		"--no-wait", "--json"}
@@ -338,22 +293,25 @@ func (Paseo) FindHandoffAgent(ctx context.Context, hostID, handoffID string) (st
 	return "", nil
 }
 
-func (p Paseo) CreateHandoffAgent(ctx context.Context, in Request, hostID, workspaceID, sourceID string) (string, error) {
-	directory, err := p.ResolveWorkspace(ctx, hostID, workspaceID, sourceID)
-	if err != nil {
+func (p Paseo) CreateHandoffAgent(ctx context.Context, in Request, hostID, workspaceID string) (string, error) {
+	var status struct {
+		ID string `json:"serverId"`
+	}
+	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
 		return "", err
 	}
-	executable, err := prepareHandoffCLI(in.HandoffID)
-	if err != nil {
-		return "", err
+	if hostID == "" || status.ID != hostID {
+		return "", errors.New("handoff workspace is on another Paseo host")
 	}
-	bin := filepath.Dir(executable)
+	if workspaceID == "" {
+		return "", errors.New("handoff requires a workspace ID")
+	}
 	in.Prompt = "AWF is preparing a ticket handoff for you. Do not claim a ticket, run commands, or change files yet. End this turn. AWF will send your assignment after recording ownership."
 	if in.Mode == "" && in.Provider == "codex" {
 		in.Mode = "auto-review"
 	}
 	in.Title = in.AgentName + ": " + in.Title
-	a, err := p.Launch(ctx, in, Workspace{ID: workspaceID, HostID: hostID, Directory: directory, BinDirectory: bin})
+	a, err := p.Launch(ctx, in, Workspace{ID: workspaceID, HostID: hostID})
 	return a.ID, err
 }
 
@@ -361,58 +319,10 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-// prepareHandoffCLI refreshes atomically, including when resuming an old session
-// whose original PATH/environment was not retained by its provider.
-func prepareHandoffCLI(id string) (string, error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	bin := filepath.Join(cache, "awf", "handoffs", id, "bin")
-	if err := os.MkdirAll(bin, 0700); err != nil {
-		return "", err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	src, err := os.Open(executable)
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
-	dst, err := os.CreateTemp(bin, "awf-next-")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(dst.Name())
-	if err := dst.Chmod(0700); err != nil {
-		dst.Close()
-		return "", err
-	}
-	_, copyErr := io.Copy(dst, src)
-	closeErr := dst.Close()
-	if copyErr != nil {
-		return "", copyErr
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	path := filepath.Join(bin, "awf")
-	if err := os.Rename(dst.Name(), path); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
 // NotifyWithCLI supplies executable, endpoint, and caller identity explicitly;
 // resumed providers need not preserve the environment from their initial run.
 func (p Paseo) NotifyWithCLI(ctx context.Context, hostID, agentID, id, serverURL, message string) error {
-	path, err := prepareHandoffCLI(id)
-	if err != nil {
-		return err
-	}
-	command := "AWF_SERVER=" + shellQuote(serverURL) + " PASEO_AGENT_ID=" + shellQuote(agentID) + " " + shellQuote(path)
-	message = "Your AWF session ID is " + agentID + ". Use the exact AWF commands below; the executable is provided for this assignment. Do not search for or copy an AWF executable from Docker or another checkout. This remains valid even if awf is not on PATH.\n\n" + strings.ReplaceAll(message, "awf ticket", command+" ticket")
+	command := "AWF_SERVER=" + shellQuote(serverURL) + " PASEO_AGENT_ID=" + shellQuote(agentID) + " awf"
+	message = "Your AWF session ID is " + agentID + ". Use the AWF CLI installed on this host with the commands below.\n\n" + strings.ReplaceAll(message, "awf ticket", command+" ticket")
 	return p.Notify(ctx, hostID, agentID, message)
 }

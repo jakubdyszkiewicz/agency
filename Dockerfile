@@ -8,4 +8,5 @@ RUN CGO_ENABLED=0 go build -o /awf ./cmd/awf
 FROM alpine:3.22
 COPY --from=build /awf /usr/local/bin/awf
 ENTRYPOINT ["awf"]
-CMD ["serve", "--addr", "0.0.0.0:8080", "--db", "/tmp/awf.db"]
+ENV AWF_SERVER_ADDR=0.0.0.0:8080 AWF_SERVER_DB_PATH=/tmp/awf.db
+CMD ["serve"]

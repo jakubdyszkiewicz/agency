@@ -20,8 +20,10 @@ Important tasks (run from the repository root):
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
 
 Extend `integration/` for server/CLI contracts and runtime lifecycle coverage.
-Specs use isolated containers with AWF, Paseo's mock provider and the real CLI;
-use generated OpenAPI Go models for API-shaped output. Docker is required.
+Specs use a disposable Compose stack with AWF, Paseo's mock provider and the real
+CLI; each spec has isolated project and repository data. Restart tests use
+separate containers. Use generated OpenAPI Go models for API-shaped output.
+Docker is required.
 Real-model E2E tests are not part of this suite.
 
 ## API changes

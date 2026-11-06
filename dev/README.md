@@ -13,7 +13,7 @@ mise run dev:up
 The first start builds the image, installs board dependencies and Go modules, and
 creates a small `awf-demo` Git project and workflow. Open the Paseo UI at
 http://127.0.0.1:16767 and select **AWF Board**. The board connects to
-`http://127.0.0.1:8080` *inside the containers*. Run commands from the host:
+`http://awf:8080` on the Compose network. Run commands from the host:
 
 ```sh
 mise run dev:run -- ticket create --project awf-demo --workflow feature --title "Try AWF" -o json
@@ -43,9 +43,8 @@ streams a simulated response and does not actually perform the work.
 The services and CLI tools:
 
 - `mise run dev:restart` rebuilds and restarts the AWF server after Go changes.
-  The server and agents use the resulting executable from shared state; the
-  container exposes it as `awf` on the standard PATH. Run `mise run dev:cli:build`
-  to update the agent executable without restarting the server.
+  The Paseo container builds its own agent executable on startup. Run
+  `mise run dev:cli:build` to update it after Go changes.
 - `mise run dev:board:reload` reloads the mounted board source after changes.
   Run `mise run dev:board:install` if its package dependencies change.
 - `mise run dev:paseo -- status` runs the container's Paseo CLI. Use
@@ -55,10 +54,11 @@ The services and CLI tools:
 - `mise run dev:logs` follows service logs; `mise run dev:down` stops containers
   without deleting state. Run `mise run dev:up` to start them again.
 
-The AWF database, Paseo home, and caches live in the Compose `awf-state`
-volume. Codex and OpenCode data live in the mounted host directories. The demo project and worktrees are on the host under
-`.dev/workspace`; the same absolute path is mounted in both containers so Git
-can also resolve worktrees on the host. Set `AWF_DEV_WORKSPACE` to an **absolute**
+The AWF database lives in the `awf-server-state` volume. Paseo's home and
+caches live in `awf-state`. On first startup after upgrading, an existing AWF
+database is backed up into the new volume. Codex and OpenCode data live in the
+mounted host directories. The demo project and worktrees are on the host under
+`.dev/workspace`, mounted into Paseo. Set `AWF_DEV_WORKSPACE` to an **absolute**
 host directory to use a different location, consistently for all dev tasks.
 The Compose project name is fixed, so use one such workspace per environment.
 Do not move a populated workspace without updating its registered paths. The
@@ -70,21 +70,20 @@ separate Compose volume, independent of the host's dependencies.
 The default host ports are `16767` (Paseo) and `18080` (AWF). Override them with
 `AWF_DEV_PASEO_PORT` and `AWF_DEV_SERVER_PORT` when running dev tasks; both are
 Paseo is published on all host interfaces, and AWF is published only on loopback.
-The two containers share network and PID namespaces
-so the local Paseo CLI can discover the daemon, and share the state and workspace
-mounts. AWF's `AWF_AGENT_SERVER_URL` is set to the internal address so agents
+The services communicate over the Compose network and have separate state and
+process namespaces. AWF's `AWF_SERVER_ADVERTISED_URL` is set to the internal address so agents
 receive a working URL even when dispatch was requested through the host port.
 
-Paseo, the board plugin, providers, and workflow verification run as the invoking
+Paseo, the board plugin, and providers run as the invoking
 user inside the containers and have write access to the mounted workspace and
 source. A short initialization container adjusts the ownership of the named state
 and board dependency volumes when needed. The server has no
 authentication; Paseo is reachable on all host interfaces. Use this setup on a
-trusted network or restrict access to port 16767 with a firewall. Verification runs in the AWF container, so project
-checks need their toolchains and dependencies there. The image includes Go,
-Node, Git, and mise; install other project tools as needed. For a project that
+trusted network or restrict access to port 16767 with a firewall. Command
+verification is temporarily disabled. The image includes Go, Node, Git, and
+mise; install other project tools as needed. For a project that
 uses mise, enter `mise run dev:shell`, change to its workspace, and run
-`mise trust` and `mise install`. Both containers share the resulting mise home.
+`mise trust` and `mise install`.
 
 To register another project, clone or create it inside the workspace, then run
 `mise run dev:paseo -- project create <absolute-path>`. Find its project key with

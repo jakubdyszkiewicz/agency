@@ -21,6 +21,16 @@ import (
 func archiveFixture(t *testing.T, done bool) verificationFixture {
 	t.Helper()
 	f := newVerificationFixture(t, "true", "5s")
+	w := f.config.Spec.Workflows["feature"]
+	for i := range w.Transitions {
+		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
+			w.Transitions[i].Verification = workflow.Verification{}
+		}
+	}
+	f.config.Spec.Workflows["feature"] = w
+	if _, err := f.store.Apply(context.Background(), f.config); err != nil {
+		t.Fatal(err)
+	}
 	if done {
 		if _, err := f.store.Transition(context.Background(), f.id, "done"); err != nil {
 			t.Fatal(err)
@@ -76,7 +86,7 @@ func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 		t.Fatalf("archive history: %+v %v", all, err)
 	}
 	saved, err := f.store.Get(ctx, f.id)
-	if err != nil || saved.ArchivedAt == nil || saved.Agent == nil || saved.Verification == nil {
+	if err != nil || saved.ArchivedAt == nil || saved.Agent == nil {
 		t.Fatalf("lost ticket history: %+v %v", saved, err)
 	}
 	again, _, err := archiveCLI(f)

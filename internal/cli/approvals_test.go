@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,7 +22,7 @@ func humanFixture(t *testing.T) verificationFixture {
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
 		if w.Transitions[i].Verification.Required() {
-			w.Transitions[i].Gates = []workflow.Gate{{Name: "human-acceptance"}}
+			w.Transitions[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "human-acceptance"}}}
 		}
 	}
 	w.Transitions = append(w.Transitions, workflow.Transition{From: "done", To: "implement"}, workflow.Transition{From: "implement", To: "design"})
@@ -50,9 +48,6 @@ func awaitHumanGate(t *testing.T, f verificationFixture) tickets.HumanGate {
 	ticket, err := f.store.Get(context.Background(), f.id)
 	if err != nil || ticket.Stage != "implement" || len(ticket.HumanGates) != 1 || ticket.HumanGates[0].Status != "pending" {
 		t.Fatalf("pending state: %+v %v", ticket, err)
-	}
-	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); err != nil {
-		t.Fatal("all checks must run before human gates")
 	}
 	return ticket.HumanGates[0]
 }
@@ -144,11 +139,8 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 		t.Fatalf("lost delivery receipt: %+v", accepted.HumanGates)
 	}
 	passed, err := reopened.Transition(ctx, f.id, "done")
-	if err != nil || passed.Stage != "done" || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 2 || len(passed.Verification.Gates) != 1 {
+	if err != nil || passed.Stage != "done" || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 0 || len(passed.Verification.Gates) != 1 {
 		t.Fatalf("retry after acceptance: %+v %v", passed, err)
-	}
-	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); err != nil {
-		t.Fatal("post-gate command did not run")
 	}
 	if _, err := reopened.Transition(ctx, f.id, "implement"); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,32 @@
+services:
+  paseo:
+    image: ${AWF_INTEGRATION_IMAGE:?AWF_INTEGRATION_IMAGE is required}
+    build:
+      context: ..
+      dockerfile: integration/Dockerfile.integration
+      args:
+        PASEO_VERSION: ${PASEO_VERSION:-0.14.0}
+    environment:
+      AWF_TEST_PASEO_ONLY: "1"
+      AWF_SERVER: http://awf:8080
+      PASEO_HOSTNAMES: paseo
+    healthcheck:
+      test: ["CMD", "test", "-f", "/test/ready.json"]
+      interval: 1s
+      timeout: 3s
+      retries: 120
+  awf:
+    image: ${AWF_INTEGRATION_IMAGE:?AWF_INTEGRATION_IMAGE is required}
+    pull_policy: never
+    entrypoint: ["/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"]
+    command: ["serve"]
+    environment:
+      AWF_SERVER_ADDR: 0.0.0.0:8080
+      AWF_SERVER_DB_PATH: /tmp/awf.db
+      AWF_SERVER_PASEO_HOST: paseo:6767
+      AWF_SERVER_ADVERTISED_URL: http://awf:8080
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/board').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 1s
+      timeout: 3s
+      retries: 120

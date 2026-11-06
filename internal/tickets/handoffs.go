@@ -262,14 +262,14 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	j.Definition, _ = c.Agent(j.ToAgent)
 	var preflightErr error
 	if j.AgentID == "" {
-		var host, workspace, sessionID string
-		err := tx.QueryRowContext(ctx, `SELECT agent_id,host_id,workspace_id FROM ticket_agents WHERE ticket_id=? AND name=? ORDER BY id DESC LIMIT 1`, t.ID, j.ToAgent).Scan(&sessionID, &host, &workspace)
+		var host, sessionID string
+		err := tx.QueryRowContext(ctx, `SELECT agent_id,host_id FROM ticket_agents WHERE ticket_id=? AND name=? ORDER BY id DESC LIMIT 1`, t.ID, j.ToAgent).Scan(&sessionID, &host)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if err == nil {
-			if host != j.Source.HostID || workspace != j.Source.WorkspaceID {
-				preflightErr = fmt.Errorf("named agent %s belongs to a different ticket workspace", j.ToAgent)
+			if host != j.Source.HostID {
+				preflightErr = fmt.Errorf("named agent %s belongs to a different Paseo host", j.ToAgent)
 			} else {
 				j.AgentID = sessionID
 			}
@@ -382,12 +382,9 @@ func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, e
 	return (agentruntime.Paseo{}).CreateHandoffAgent(ctx, agentruntime.Request{
 		DispatchID: j.ID, AgentName: j.ToAgent, HandoffID: j.ID, TicketID: j.Ticket.ID, Project: j.Ticket.Project,
 		Title: j.Ticket.Title, ServerURL: j.ServerURL, Provider: j.Definition.Provider.Kind, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode,
-	}, j.Source.HostID, j.Source.WorkspaceID, j.Source.AgentID)
+	}, j.Source.HostID, j.Source.WorkspaceID)
 }
 func (paseoHandoffExecutor) Send(ctx context.Context, j HandoffJob, a Agent, message string) error {
-	if _, err := (agentruntime.Paseo{}).ResolveWorkspace(ctx, a.HostID, a.WorkspaceID, a.AgentID); err != nil {
-		return err
-	}
 	return (agentruntime.Paseo{}).NotifyWithCLI(ctx, a.HostID, a.AgentID, j.ID, j.ServerURL, message)
 }
 func (s *Store) RunHandoffs(ctx context.Context, serverURL string) {

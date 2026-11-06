@@ -8,7 +8,7 @@ import (
 
 func TestReferenceIsCurrent(t *testing.T) {
 	// Simulate an agent shell, ensuring personal defaults never leak into docs.
-	for _, name := range []string{"AWF_SERVER", "PASEO_AGENT_ID", "AWF_PASEO_HOST_ID", "AWF_PASEO_WORKSPACE_ID"} {
+	for _, name := range []string{"AWF_SERVER", "AWF_SERVER_ADDR", "AWF_SERVER_DB_PATH", "PASEO_AGENT_ID", "AWF_PASEO_HOST_ID", "AWF_PASEO_WORKSPACE_ID"} {
 		t.Setenv(name, "personal-default-must-not-appear")
 	}
 	got, err := reference()

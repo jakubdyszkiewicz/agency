@@ -31,6 +31,8 @@ export type { Dispatch } from './models/Dispatch.ts';
 export type { Error } from './models/Error.ts';
 export type { Gate } from './models/Gate.ts';
 export type { HumanGate } from './models/HumanGate.ts';
+export type { LaunchDispatchReceipt } from './models/LaunchDispatchReceipt.ts';
+export type { LaunchDispatchRequest } from './models/LaunchDispatchRequest.ts';
 export type { Metadata } from './models/Metadata.ts';
 export type { Paseo } from './models/Paseo.ts';
 export type { Project } from './models/Project.ts';

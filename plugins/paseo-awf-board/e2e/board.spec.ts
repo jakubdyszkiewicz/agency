@@ -269,7 +269,6 @@ test("connection validation, search and saved dispatch settings", async ({
   await page
     .getByRole("button", { name: "Dispatch settings", exact: true })
     .click();
-  await expect(page.getByLabel("AWF executable path")).toHaveValue(harness.awf);
   await page.getByLabel("Dispatch base branch").fill("");
   await expect(
     page.getByRole("button", { name: "Save settings", exact: true }),

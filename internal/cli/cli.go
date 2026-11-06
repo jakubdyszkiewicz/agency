@@ -83,6 +83,12 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if fs.NArg() != 0 {
 		return errors.New("serve takes no positional arguments")
 	}
+	agentServerURL := os.Getenv("AWF_AGENT_SERVER_URL")
+	if agentServerURL != "" {
+		if _, err := newAPI(agentServerURL, time.Second); err != nil {
+			return fmt.Errorf("invalid AWF_AGENT_SERVER_URL: %w", err)
+		}
+	}
 	store, err := tickets.Open(*dbPath)
 	if err != nil {
 		return err
@@ -97,13 +103,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		handoffHost = "127.0.0.1"
 	}
 	serverURL := "http://" + net.JoinHostPort(handoffHost, handoffPort)
+	if agentServerURL != "" {
+		serverURL = agentServerURL
+	}
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
 	notificationsDone, handoffsDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx, serverURL) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
 	defer func() { stopNotifications(); <-handoffsDone; <-notificationsDone }()
 	srv := &http.Server{
-		Handler: server.New(store), ReadHeaderTimeout: 5 * time.Second,
+		Handler: server.NewWithAgentURL(store, agentServerURL), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	finished := make(chan struct{})

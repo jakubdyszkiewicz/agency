@@ -26,7 +26,7 @@ func newAPI(base string, timeout time.Duration) (*api.Client, error) {
 }
 func apiCall(ctx context.Context, base, op, id, extra string, input any, status int, output any) error {
 	timeout := 10 * time.Second
-	if op == "transition" {
+	if op == "transition" || op == "launchDispatch" {
 		timeout = workflow.MaxVerificationDuration + 30*time.Second
 	}
 	c, e := newAPI(base, timeout)
@@ -64,6 +64,8 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 	case "transition":
 		body := api.TransitionTicket{To: input.(map[string]string)["to"], AgentId: apimapping.Opt(input.(map[string]string)["agent_id"])}
 		resp, e = c.TransitionTicket(ctx, id, body)
+	case "launchDispatch":
+		resp, e = c.LaunchDispatch(ctx, id, input.(api.LaunchDispatchRequest))
 	case "beginDispatch":
 		resp, e = c.BeginDispatch(ctx, id)
 	case "updateDispatch":

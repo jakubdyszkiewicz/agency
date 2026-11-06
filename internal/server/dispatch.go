@@ -1,0 +1,159 @@
+package server
+
+import (
+	"awf/internal/agentruntime"
+	"awf/internal/api"
+	"awf/internal/ticketoutput"
+	"awf/internal/tickets"
+	"awf/internal/workflow"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+type dispatchError struct{ message string }
+
+func (e *dispatchError) Error() string { return e.message }
+func dispatchFailure(format string, args ...any) error {
+	return &dispatchError{fmt.Sprintf(format, args...)}
+}
+
+func value(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+func runtimeRequest(config workflow.Config, workflowName string, options api.LaunchDispatchRequest) (agentruntime.Request, agentruntime.Runtime, error) {
+	runtime := config.Spec.AgentRuntime
+	if runtime == nil || runtime.Paseo == nil {
+		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime.paseo.projectKey in the project workflow before dispatching")
+	}
+	name := value(options.Runtime)
+	if name == "" {
+		name = runtime.Type
+	}
+	if name != "paseo" {
+		return agentruntime.Request{}, nil, fmt.Errorf("unsupported agent runtime %q; available: paseo", name)
+	}
+	if runtime.Paseo.Host != "" {
+		return agentruntime.Request{}, nil, errors.New("remote Paseo dispatch is not supported yet; use a project on the local Paseo daemon")
+	}
+	p := runtime.Paseo
+	w, ok := config.Spec.Workflows[workflowName]
+	if !ok {
+		return agentruntime.Request{}, nil, fmt.Errorf("workflow %q does not exist", workflowName)
+	}
+	stage := w.StageDefinition(w.StartStage)
+	a, ok := config.Agent(stage.Agent)
+	if !ok {
+		return agentruntime.Request{}, nil, fmt.Errorf("start stage %q must reference a configured agent before dispatching", w.StartStage)
+	}
+	settings := a.Provider.Settings()
+	in := agentruntime.Request{ProjectKey: p.ProjectKey, AgentName: a.Name, Provider: a.Provider.Kind, Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
+	if value(options.Provider) != "" {
+		in.Provider = value(options.Provider)
+	}
+	if value(options.Model) != "" {
+		in.Model = value(options.Model)
+	}
+	if value(options.Thinking) != "" {
+		in.Thinking = value(options.Thinking)
+	}
+	if value(options.Mode) != "" {
+		in.Mode = value(options.Mode)
+	}
+	if in.Provider == "" {
+		in.Provider = "codex"
+	}
+	if in.Mode == "" && strings.Split(in.Provider, "/")[0] == "codex" {
+		in.Mode = "auto-review"
+	}
+	if in.Base == "" {
+		return in, nil, errors.New("--base must name a Git revision")
+	}
+	return in, agentruntime.Paseo{}, nil
+}
+
+func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (api.LaunchDispatchResponseObject, error) {
+	id, err := ticketID(r.Id)
+	if err != nil {
+		return nil, err
+	}
+	options := *r.Body
+	if s.agentServerURL != "" {
+		options.ServerUrl = s.agentServerURL
+	}
+	ticket, err := s.store.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if ticket.Project == "" || ticket.Stage != "backlog" || ticket.Agent != nil {
+		return nil, fmt.Errorf("%w: dispatch requires an unclaimed backlog ticket with a project workflow", tickets.ErrInvalid)
+	}
+	config, err := s.store.Project(ctx, ticket.Project)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err = runtimeRequest(config, ticket.Workflow, options); err != nil {
+		return nil, fmt.Errorf("%w: %v", tickets.ErrInvalid, err)
+	}
+	if _, err = exec.LookPath("paseo"); err != nil {
+		return nil, dispatchFailure("Paseo CLI is required for dispatch: %v", err)
+	}
+	dispatch, err := s.store.BeginDispatch(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	preparing := true
+	defer func() {
+		if preparing {
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.store.UpdateDispatch(cleanup, id, dispatch.ID, "failed", "dispatch preparation did not complete")
+		}
+	}()
+	in, runtime, err := runtimeRequest(dispatch.Project, dispatch.Ticket.Workflow, options)
+	if err != nil {
+		return nil, err
+	}
+	in.DispatchID, in.TicketID, in.Project, in.Title, in.ServerURL = dispatch.ID, id, dispatch.Ticket.Project, dispatch.Ticket.Title, options.ServerUrl
+	var instructions bytes.Buffer
+	if err = ticketoutput.PrintTicket(&instructions, "markdown", "instructions", options.ServerUrl, dispatch.Ticket); err != nil {
+		return nil, err
+	}
+	in.Prompt = instructions.String()
+	start := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StartStage
+	worker := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StageDefinition(start)
+	if a, ok := dispatch.Project.Agent(worker.Agent); ok && a.Prompt != "" {
+		in.Prompt = a.Prompt + "\n\n" + in.Prompt
+	}
+	workspace, err := runtime.Prepare(ctx, in)
+	if err != nil {
+		return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
+	}
+	if err = s.store.UpdateDispatch(ctx, id, dispatch.ID, "launching", ""); err != nil {
+		return nil, err
+	}
+	preparing = false
+	agent, err := runtime.Launch(ctx, in, workspace)
+	if err != nil {
+		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; inspect Paseo workspace %s before retrying", err, dispatch.ID, workspace.ID)
+	}
+	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_, err = s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID})
+	if err != nil {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stopCancel()
+		stopErr := runtime.Stop(stopCtx, agent.ID)
+		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
+	}
+	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
+	receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID
+	return api.LaunchDispatch200JSONResponse(receipt), nil
+}

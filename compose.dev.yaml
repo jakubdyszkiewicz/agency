@@ -1,0 +1,97 @@
+name: awf-dev
+services:
+  init:
+    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/src/dev/init.sh"]
+    environment:
+      AWF_DEV_UID: ${AWF_DEV_UID:-0}
+      AWF_DEV_GID: ${AWF_DEV_GID:-0}
+    volumes:
+      - .:/src:ro
+      - awf-state:/state
+      - board-node-modules:/board-modules
+  paseo:
+    build:
+      context: .
+      dockerfile: dev/Dockerfile
+    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
+    user: "${AWF_DEV_UID:-0}:${AWF_DEV_GID:-0}"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    init: false
+    command: ["node", "/src/dev/paseo.mjs"]
+    environment: &runtime_env
+      - AWF_WORKSPACE=${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+      - HOME=/state/home
+      - PASEO_HOME=/state/home/.paseo
+      - XDG_CACHE_HOME=/state/cache
+      - GOCACHE=/state/go-cache
+      - GOPATH=/state/go
+      - PASEO_LISTEN=0.0.0.0:6767
+      - PASEO_RELAY_ENABLED=0
+      - PASEO_WEB_UI_ENABLED=true
+      - PASEO_DICTATION_ENABLED=false
+      - PASEO_VOICE_MODE_ENABLED=false
+      - PASEO_SERVICE_PROXY_ENABLED=false
+      - NODE_ENV=development
+      - PASEO_NODE_ENV=development
+      - AWF_SERVER=http://127.0.0.1:8080
+      - AWF_AGENT_SERVER_URL=http://127.0.0.1:8080
+      - OPENAI_API_KEY
+      - ANTHROPIC_API_KEY
+    ports:
+      - "0.0.0.0:${AWF_DEV_PASEO_PORT:-16767}:6767"
+      - "127.0.0.1:${AWF_DEV_SERVER_PORT:-18080}:8080"
+    volumes:
+      - .:/src
+      - type: bind
+        source: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+        target: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+      - awf-state:/state
+      - board-node-modules:/src/plugins/paseo-awf-board/node_modules
+      - type: bind
+        source: ${AWF_DEV_CODEX_HOME:?Run via dev/compose.sh}
+        target: /state/home/.codex
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AWF_DEV_OPENCODE_DATA:?Run via dev/compose.sh}
+        target: /state/home/.local/share/opencode
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "/src/dev/health.mjs", "paseo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+  awf:
+    image: ${AWF_DEV_IMAGE:-awf-dev-runtime}
+    user: "${AWF_DEV_UID:-0}:${AWF_DEV_GID:-0}"
+    network_mode: service:paseo
+    pid: service:paseo
+    depends_on:
+      paseo:
+        condition: service_healthy
+    environment: *runtime_env
+    volumes:
+      - .:/src
+      - type: bind
+        source: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+        target: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+      - awf-state:/state
+      - board-node-modules:/src/plugins/paseo-awf-board/node_modules
+    command: ["/src/dev/run-awf.sh"]
+    working_dir: /src
+    healthcheck:
+      test: ["CMD", "node", "/src/dev/health.mjs", "awf"]
+      interval: 10s
+      timeout: 8s
+      retries: 60
+      start_period: 10s
+    restart: unless-stopped
+volumes:
+  awf-state:
+  board-node-modules:

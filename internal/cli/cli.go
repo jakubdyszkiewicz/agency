@@ -19,7 +19,7 @@ import (
 )
 
 const usage = `Usage:
-  awf serve [--addr 127.0.0.1:8080] [--db awf.db]
+  awf serve
   awf apply -f FILE [--server URL]
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
@@ -75,26 +75,26 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flags("serve", stderr)
-	addr := fs.String("addr", "127.0.0.1:8080", "HTTP listen address")
-	dbPath := fs.String("db", "awf.db", "SQLite database file")
+	addr := serverEnv("AWF_SERVER_ADDR", "127.0.0.1:8080")
+	dbPath := serverEnv("AWF_SERVER_DB_PATH", "awf.db")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("serve takes no positional arguments")
 	}
-	agentServerURL := os.Getenv("AWF_AGENT_SERVER_URL")
+	agentServerURL := os.Getenv("AWF_SERVER_ADVERTISED_URL")
 	if agentServerURL != "" {
 		if _, err := newAPI(agentServerURL, time.Second); err != nil {
-			return fmt.Errorf("invalid AWF_AGENT_SERVER_URL: %w", err)
+			return fmt.Errorf("invalid AWF_SERVER_ADVERTISED_URL: %w", err)
 		}
 	}
-	store, err := tickets.Open(*dbPath)
+	store, err := tickets.Open(dbPath)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-	listener, err := net.Listen("tcp", *addr)
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		case <-finished:
 		}
 	}()
-	fmt.Fprintf(stderr, "awf listening on http://%s (database: %s)\n", listener.Addr(), *dbPath)
+	fmt.Fprintf(stderr, "awf listening on http://%s (database: %s)\n", listener.Addr(), dbPath)
 	err = srv.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		if err := <-shutdown; err != nil {
@@ -137,6 +137,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return nil
 	}
 	return err
+}
+
+func serverEnv(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func serverFlag(fs *flag.FlagSet) *string {

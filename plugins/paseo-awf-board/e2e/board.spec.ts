@@ -106,17 +106,6 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     );
   await transition("design");
   await transition("implement");
-  let failure = "";
-  try {
-    await transition("done");
-  } catch (e: any) {
-    failure = e.stdout + e.stderr;
-  }
-  expect(failure).toContain("artifact");
-  expect((await harness.api(`/api/v1/tickets/${ticket.id}`)).body.stage).toBe(
-    "implement",
-  );
-  await harness.writeFile(path.posix.join(workspace.cwd, "ready.txt"), "ready\n");
   let waiting = "";
   try {
     await transition("done");
@@ -348,7 +337,7 @@ test("automatically creates a second agent and resumes both named sessions", asy
       ],
       transitions:[
         {from:"design",to:"implement"},
-        {from:"implement",to:"testing",execution:"worker-workspace",checks:[{name:"artifact",kind:"command",command:{run:"test -f ready.txt",timeout:"5s"}}]},
+        {from:"implement",to:"testing"},
         {from:"testing",to:"implement"},
         {from:"testing",to:"done",gates:[{name:"acceptance"}]},
       ],
@@ -364,13 +353,7 @@ test("automatically creates a second agent and resumes both named sessions", asy
   const transition=async(to:string)=>JSON.parse((await harness.command("ticket","transition",String(ticket.id),"--to",to,"-o","json")).stdout);
   expect((await transition("design")).next_action).toBeUndefined();
   expect((await transition("implement")).agent.agent_id).toBe(developer);
-  let failure="";
-  try {await transition("testing");}catch(e:any){failure=e.stdout+e.stderr;}
-  expect(failure).toContain("artifact");
-  const before=(await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
-  expect(before.handoff).toBeUndefined();
   const source=await harness.paseo("inspect",developer);
-  await harness.writeFile(path.posix.join(source.Cwd,"ready.txt"),"ready\n");
   const yielded=await transition("testing");
   expect(yielded.next_action).toBe("yield");
   expect(yielded.prompt).toBeUndefined();

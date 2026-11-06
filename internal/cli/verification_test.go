@@ -3,7 +3,6 @@ package cli_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"awf/internal/cli"
 	"awf/internal/server"
@@ -105,157 +103,41 @@ func (f verificationFixture) transition(format string) (string, error) {
 	return out.String(), err
 }
 
-func TestServerCommandChecksFailWithLogsThenPassOnRetry(t *testing.T) {
-	f := newVerificationFixture(t, "printf 'checking worker directory\\n'; pwd; if ! test -f ready.txt; then printf 'missing ready.txt\\n' >&2; exit 7; fi; printf 'ready\\n'", "5s")
-	before, _ := f.store.Get(context.Background(), f.id)
-	output, err := f.transition("markdown")
-	var failure *tickets.VerificationFailure
-	if !errors.As(err, &failure) {
-		t.Fatalf("expected failed verification: %s %v", output, err)
-	}
-	for _, want := range []string{"transition blocked", "stage: implement", "requested_stage: done", "#### stdout", "#### stderr", "missing ready.txt", "Exit code: 7", filepath.Join(f.root, "subdir")} {
-		if !strings.Contains(output, want) {
-			t.Fatalf("missing %q in %s", want, output)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(f.root, "second-ran")); !os.IsNotExist(err) {
-		t.Fatal("checks did not stop at the first failure")
-	}
-	saved, _ := f.store.Get(context.Background(), f.id)
-	if saved.Stage != "implement" || !saved.UpdatedAt.Equal(before.UpdatedAt) || saved.Verification == nil || saved.Verification.Status != "failed" || len(saved.Verification.Checks) != 1 {
-		t.Fatalf("failed attempt changed stage or lost evidence: %+v", saved)
-	}
-	jsonOutput, err := f.transition("json")
-	if err == nil {
-		t.Fatal("failed command returned success")
-	}
-	var envelope struct {
-		Verification tickets.VerificationResult `json:"verification"`
-	}
-	if err := json.Unmarshal([]byte(jsonOutput), &envelope); err != nil || len(envelope.Verification.Checks) != 1 || *envelope.Verification.Checks[0].ExitCode != 7 || envelope.Verification.Checks[0].Stderr != "missing ready.txt\n" {
-		t.Fatalf("structured failure: %s %v", jsonOutput, err)
-	}
-	if err := os.WriteFile(filepath.Join(f.root, "subdir", "ready.txt"), []byte("ready"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	passedOutput, err := f.transition("json")
-	if err != nil {
-		t.Fatalf("retry: %s %v", passedOutput, err)
-	}
-	var passed tickets.Ticket
-	if err := json.Unmarshal([]byte(passedOutput), &passed); err != nil {
-		t.Fatal(err)
-	}
-	if passed.Stage != "done" || passed.Verification == nil || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 2 {
-		t.Fatalf("passing checks: %+v", passed)
-	}
-	db, err := sql.Open("sqlite", f.dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var attempts, moves int
-	if err := db.QueryRow(`SELECT count(*) FROM transition_attempts WHERE ticket_id = ?`, f.id).Scan(&attempts); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM ticket_transitions WHERE ticket_id = ? AND to_stage = 'done'`, f.id).Scan(&moves); err != nil {
-		t.Fatal(err)
-	}
-	if attempts != 3 || moves != 1 {
-		t.Fatalf("attempts=%d, stage moves=%d", attempts, moves)
-	}
-}
-
-func awaitFile(t *testing.T, path string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("command did not start")
-}
-
-func TestVerificationDoesNotHoldDatabaseAndRejectsConflictingWrites(t *testing.T) {
-	f := newVerificationFixture(t, "touch started; while test ! -f continue; do sleep 0.02; done", "5s")
-	result := make(chan error, 1)
-	go func() { _, err := f.store.Transition(context.Background(), f.id, "done"); result <- err }()
-	awaitFile(t, filepath.Join(f.root, "subdir", "started"))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	saved, err := f.store.Get(ctx, f.id)
-	if err != nil || saved.Stage != "implement" || saved.Verification == nil || saved.Verification.Status != "running" {
-		t.Fatalf("reads blocked during verification: %+v %v", saved, err)
-	}
-	if _, err := f.store.Transition(ctx, f.id, "done"); !errors.Is(err, tickets.ErrVerificationBusy) {
-		t.Fatalf("duplicate transition: %v", err)
-	}
-	if err := f.store.Delete(ctx, f.id); !errors.Is(err, tickets.ErrVerificationBusy) {
-		t.Fatalf("delete: %v", err)
-	}
-	if _, err := f.store.Claim(ctx, f.id, tickets.ClaimInput{Runtime: "paseo", HostID: "local-host", AgentID: "other", Handoff: true}); !errors.Is(err, tickets.ErrVerificationBusy) {
-		t.Fatalf("handoff: %v", err)
-	}
+func TestCommandVerificationIsDisabledWithoutAdvancing(t *testing.T) {
+	f := newVerificationFixture(t, "touch should-not-run", "5s")
 	w := f.config.Spec.Workflows["feature"]
-	w.StartStage = "implement"
+	for i := range w.Transitions {
+		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
+			w.Transitions[i].Gates = []workflow.Gate{{Name: "human"}}
+		}
+	}
 	f.config.Spec.Workflows["feature"] = w
-	if _, err := f.store.Apply(ctx, f.config); !errors.Is(err, tickets.ErrConflict) {
-		t.Fatalf("workflow change: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(f.root, "subdir", "continue"), nil, 0600); err != nil {
+	if _, err := f.store.Apply(context.Background(), f.config); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-result; err != nil {
+	before, err := f.store.Get(context.Background(), f.id)
+	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestVerificationTimesOutAndCannotUseAnotherHostOrSkipRoutes(t *testing.T) {
-	f := newVerificationFixture(t, "printf 'before timeout\\n'; sleep 10", "100ms")
-	start := time.Now()
-	output, err := f.transition("json")
-	if err == nil || !strings.Contains(output, "timed_out") || !strings.Contains(output, "before timeout") || time.Since(start) > 3*time.Second {
-		t.Fatalf("timeout: %s %v", output, err)
+	for _, format := range []string{"markdown", "json"} {
+		output, err := f.transition(format)
+		var failure *tickets.VerificationFailure
+		if !errors.As(err, &failure) || !strings.Contains(output, "command verification is temporarily unavailable") {
+			t.Fatalf("expected unavailable verification: %s %v", output, err)
+		}
+		saved, err := f.store.Get(context.Background(), f.id)
+		if err != nil || saved.Stage != "implement" || !saved.UpdatedAt.Equal(before.UpdatedAt) || saved.Verification == nil || saved.Verification.Status != "failed" || len(saved.Verification.Checks) != 0 {
+			t.Fatalf("verification changed ticket or lost result: %+v %v", saved, err)
+		}
+		if len(saved.HumanGates) != 0 {
+			t.Fatal("disabled checks allowed human gate to open")
+		}
 	}
-	if err := os.WriteFile(filepath.Join(f.directory, "status.json"), []byte(`{"serverId":"another-host"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	output, err = f.transition("json")
-	if err == nil || !strings.Contains(output, "another Paseo host") {
-		t.Fatalf("remote workspace: %s %v", output, err)
+	if _, err := os.Stat(filepath.Join(f.root, "subdir", "should-not-run")); !os.IsNotExist(err) {
+		t.Fatal("disabled command ran")
 	}
 	if _, err := f.store.Transition(context.Background(), f.id, "design"); !errors.Is(err, tickets.ErrInvalid) {
-		t.Fatalf("undeclared route bypassed checks: %v", err)
-	}
-	saved, _ := f.store.Get(context.Background(), f.id)
-	if saved.Stage != "implement" {
-		t.Fatal("failed checks advanced the stage")
-	}
-}
-
-func TestCanceledVerificationIsSavedWithoutAdvancing(t *testing.T) {
-	f := newVerificationFixture(t, "touch started; sleep 10", "5s")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { _, err := f.store.Transition(ctx, f.id, "done"); done <- err }()
-	awaitFile(t, filepath.Join(f.root, "subdir", "started"))
-	cancel()
-	var failure *tickets.VerificationFailure
-	if err := <-done; !errors.As(err, &failure) {
-		t.Fatalf("canceled verification returned %v", err)
-	}
-	f.store.Close()
-	reopened, err := tickets.Open(f.dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-	saved, err := reopened.Get(context.Background(), f.id)
-	if err != nil || saved.Stage != "implement" || saved.Verification == nil || saved.Verification.Status != "failed" || saved.Verification.Checks[0].Status != "canceled" {
-		t.Fatalf("lost canceled attempt: %+v %v", saved, err)
+		t.Fatalf("undeclared route: %v", err)
 	}
 }
 
@@ -264,6 +146,11 @@ func TestAgentSwitchResponseYieldsWithoutDestinationPrompt(t *testing.T) {
 	c := f.config
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}})
 	w := c.Spec.Workflows["feature"]
+	for i := range w.Transitions {
+		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
+			w.Transitions[i].Verification = workflow.Verification{}
+		}
+	}
 	for i := range w.Stages {
 		if w.Stages[i].Name == "done" {
 			w.Stages[i].Terminal = false

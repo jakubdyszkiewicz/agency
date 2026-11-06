@@ -290,7 +290,7 @@ func TestHandoffLeaseExcludesConcurrentDispatchers(t *testing.T) {
 	}
 }
 
-func TestHandoffReportsIncompatibleSavedWorkspace(t *testing.T) {
+func TestHandoffDoesNotCheckSavedWorkspace(t *testing.T) {
 	f := newHandoffFixture(t, false)
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", f.path)
@@ -307,6 +307,32 @@ func TestHandoffReportsIncompatibleSavedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &handoffRuntime{}
+	if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.store.Get(ctx, f.ticket.ID)
+	if err != nil || current.Handoff.Status != "sent" || current.Agent.AgentID != "old-tester" || r.creates != 0 {
+		t.Fatalf("saved session was not resumed: %+v %v", current, err)
+	}
+}
+
+func TestHandoffRejectsSavedAgentOnAnotherHost(t *testing.T) {
+	f := newHandoffFixture(t, false)
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO ticket_agents(ticket_id,name,runtime,host_id,workspace_id,agent_id,claimed_at,released_at)
+ VALUES(?, 'tester','paseo','other-host','workspace','old-tester',?,?)`, f.ticket.ID, time.Now().UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano))
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
+		t.Fatal(err)
+	}
+	r := &handoffRuntime{}
 	for range 3 {
 		retryNow(t, f.path)
 		if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
@@ -314,7 +340,7 @@ func TestHandoffReportsIncompatibleSavedWorkspace(t *testing.T) {
 		}
 	}
 	current, err := f.store.Get(ctx, f.ticket.ID)
-	if err != nil || current.Handoff.Status != "failed" || !strings.Contains(current.Handoff.Error, "different ticket workspace") || current.Agent.AgentID != "developer-session" || r.creates != 0 {
-		t.Fatalf("incompatible session silently activated: %+v %v", current, err)
+	if err != nil || current.Handoff.Status != "failed" || !strings.Contains(current.Handoff.Error, "different Paseo host") || current.Agent.AgentID != "developer-session" || r.creates != 0 {
+		t.Fatalf("cross-host session was activated: %+v %v", current, err)
 	}
 }

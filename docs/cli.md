@@ -8,7 +8,7 @@ Regenerate this file with `mise run docs:generate` after changing CLI commands o
 
 ```text
 Usage:
-  awf serve [--addr 127.0.0.1:8080] [--db awf.db]
+  awf serve
   awf apply -f FILE [--server URL]
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
@@ -36,7 +36,12 @@ Options may appear before or after positional arguments.
 
 | Variable | Behavior |
 | --- | --- |
-| `AWF_SERVER` | Default server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
+| `AWF_SERVER_ADDR` | Server listen address. Defaults to `127.0.0.1:8080`. |
+| `AWF_SERVER_DB_PATH` | Server database path. Defaults to `awf.db`. |
+| `AWF_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
+| `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
+| `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
+| `AWF_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
 | `PASEO_AGENT_ID` | Default claim agent ID; also identifies the agent requesting a transition. |
 | `AWF_PASEO_HOST_ID` | Default claim host ID; otherwise discovered from the local daemon. |
 | `AWF_PASEO_WORKSPACE_ID` | Default optional claim workspace ID. |
@@ -64,17 +69,13 @@ Options may appear before or after positional arguments.
 ### awf serve
 
 ```text
-awf serve [--addr 127.0.0.1:8080] [--db awf.db]
+awf serve
 ```
 
 Flags (from command help; single and double dashes are accepted):
 
 ```text
 Usage of serve:
-  -addr string
-    	HTTP listen address (default "127.0.0.1:8080")
-  -db string
-    	SQLite database file (default "awf.db")
 ```
 
 ### awf apply

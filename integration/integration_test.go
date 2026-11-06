@@ -5,11 +5,12 @@ package integration_test
 import (
 	"awf/internal/api"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,40 +21,93 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/testcontainers/testcontainers-go"
 	tc_exec "github.com/testcontainers/testcontainers-go/exec"
+	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 func TestIntegration(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF integration suite") }
 
-var image string
-var _ = SynchronizedBeforeSuite(func() []byte {
-	root, err := filepath.Abs("..")
-	Expect(err).NotTo(HaveOccurred())
-	tag := fmt.Sprintf("awf-integration:%d", time.Now().UnixNano())
-	version := os.Getenv("PASEO_VERSION")
-	if version == "" {
-		version = "0.14.0"
+type suiteState struct{ Image, Container, ContainerID, AWFContainer, AWFContainerID string }
+
+var suite suiteState
+
+// The mise integration task starts one disposable stack and gives each Ginkgo
+// worker its identity. Tests only attach after checking the exact container ID.
+var _ = BeforeSuite(func() {
+	suite = suiteState{
+		Image:          os.Getenv("AWF_INTEGRATION_IMAGE"),
+		Container:      os.Getenv("AWF_INTEGRATION_CONTAINER"),
+		ContainerID:    os.Getenv("AWF_INTEGRATION_CONTAINER_ID"),
+		AWFContainer:   os.Getenv("AWF_INTEGRATION_AWF_CONTAINER"),
+		AWFContainerID: os.Getenv("AWF_INTEGRATION_AWF_CONTAINER_ID"),
 	}
-	cmd := exec.Command("docker", "build", "-f", filepath.Join(root, "integration", "Dockerfile"), "--build-arg", "PASEO_VERSION="+version, "-t", tag, root)
-	output, err := cmd.CombinedOutput()
-	Expect(err).NotTo(HaveOccurred(), string(output))
-	return []byte(tag)
-}, func(data []byte) { image = string(data) })
-var _ = SynchronizedAfterSuite(func() {}, func() {
-	cmd := exec.Command("docker", "image", "rm", image)
-	output, err := cmd.CombinedOutput()
-	Expect(err).NotTo(HaveOccurred(), string(output))
+	Expect(suite.Image).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.Container).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.ContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AWFContainer).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AWFContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
 })
 
 var _ = Describe("the CLI against a running server", func() {
 	var container testcontainers.Container
+	var awfContainer testcontainers.Container
 	var ctx context.Context
+	var testDir, projectName, runtimeName, paseoProjectID, projectKey string
+	var ticketIDs []string
+	isolated := false
 	BeforeEach(func() {
 		ctx = context.Background()
-		var err error
-		container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-			ContainerRequest: testcontainers.ContainerRequest{Image: image, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
-		})
+		bytes := make([]byte, 8)
+		_, err := rand.Read(bytes)
+		Expect(err).NotTo(HaveOccurred())
+		suffix := hex.EncodeToString(bytes)
+		projectName, runtimeName = "integration-"+suffix, "runtime-"+suffix
+		testDir = "/test/specs/" + suffix
+		ticketIDs = nil
+		paseoProjectID, projectKey = "", ""
+		isolated = false
+		for _, label := range CurrentSpecReport().Labels() {
+			if label == "restart" {
+				isolated = true
+			}
+		}
+		container = nil
+		awfContainer = nil
+		if isolated {
+			nw, networkErr := network.New(ctx)
+			Expect(networkErr).NotTo(HaveOccurred())
+			DeferCleanup(func() { Expect(nw.Remove(context.Background())).To(Succeed()) })
+			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{
+					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
+					Env:      map[string]string{"AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080"},
+					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
+					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
+				}, Started: true,
+			})
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func() { Expect(awfContainer.Terminate(context.Background())).To(Succeed()) })
+			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_TEST_PASEO_ONLY": "1", "AWF_SERVER": "http://awf:8080", "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
+			})
+		} else {
+			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+				ContainerRequest: testcontainers.ContainerRequest{Name: suite.Container, Image: suite.Image}, Reuse: true,
+			})
+			if err == nil {
+				awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+					ContainerRequest: testcontainers.ContainerRequest{Name: suite.AWFContainer, Image: suite.Image}, Reuse: true,
+				})
+				if err == nil && awfContainer.GetContainerID() != suite.AWFContainerID {
+					err = fmt.Errorf("shared AWF container changed: expected %s, got %s", suite.AWFContainerID, awfContainer.GetContainerID())
+				}
+			}
+		}
+		if !isolated && container != nil && container.GetContainerID() != suite.ContainerID {
+			// Never run per-spec cleanup against an unexpected container.
+			err = fmt.Errorf("shared runtime changed: expected %s, got %s", suite.ContainerID, container.GetContainerID())
+			container = nil
+		}
 		if container != nil {
 			DeferCleanup(func() {
 				if CurrentSpecReport().Failed() {
@@ -63,16 +117,100 @@ var _ = Describe("the CLI against a running server", func() {
 						_ = logs.Close()
 					}
 				}
-				Expect(container.Terminate(context.Background())).To(Succeed())
+				if isolated {
+					Expect(container.Terminate(context.Background())).To(Succeed())
+					return
+				}
+				var cleanupErrors []string
+				// Recover the project by its unique path if setup failed after
+				// registration but before returning or parsing the project ID.
+				if err := deleteOwnedProject(context.Background(), container, testDir+"/project", paseoProjectID); err != nil {
+					cleanupErrors = append(cleanupErrors, fmt.Sprintf("Paseo project: %v", err))
+				}
+				for _, id := range ticketIDs {
+					code, output, err := execInContainer(context.Background(), container, "awf", "ticket", "delete", id)
+					if err != nil || (code != 0 && !strings.Contains(output, "404")) {
+						cleanupErrors = append(cleanupErrors, fmt.Sprintf("ticket %s: %v %s", id, err, output))
+					}
+				}
+				for _, repo := range []string{testDir + "/project", testDir + "/other/project"} {
+					if err := removeOwnedWorktrees(context.Background(), container, repo); err != nil {
+						cleanupErrors = append(cleanupErrors, fmt.Sprintf("worktree cleanup: %v", err))
+					}
+				}
+				code, output, err := execInContainer(context.Background(), container, "rm", "-rf", testDir)
+				if err != nil || code != 0 {
+					cleanupErrors = append(cleanupErrors, fmt.Sprintf("temporary files: %v %s", err, output))
+				}
+				Expect(cleanupErrors).To(BeEmpty(), "test-owned resource cleanup failed")
 			})
 		}
 		Expect(err).NotTo(HaveOccurred())
+		if !isolated {
+			Expect(container.GetContainerID()).To(Equal(suite.ContainerID), "must attach to the Compose-owned runtime")
+		}
+		script := `set -eu; mkdir -p "$1/project"; git init -q -b main "$1/project"; printf 'integration fixture\n' > "$1/project/README.md"; git -C "$1/project" add README.md; git -C "$1/project" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm fixture`
+		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", testDir)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output, err = execInContainer(ctx, container, "paseo", "project", "create", testDir+"/project", "--json")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		var registered struct {
+			ProjectID string `json:"projectId"`
+		}
+		Expect(json.Unmarshal([]byte(output), &registered)).To(Succeed())
+		paseoProjectID = registered.ProjectID
+		Expect(paseoProjectID).NotTo(BeEmpty())
+		script = `const fs=require("fs");const r=JSON.parse(fs.readFileSync(process.env.PASEO_HOME+"/projects/projects.json"));const p=r.find(x=>x.projectId===process.argv[1]);if(!p?.projectKey)process.exit(1);console.log(p.projectKey)`
+		code, output, err = execInContainer(ctx, container, "node", "-e", script, paseoProjectID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		projectKey = strings.TrimSpace(output)
 	})
+	sandboxPath := func(path string) string {
+		if strings.HasPrefix(path, "/tmp/") {
+			return testDir + "/" + strings.TrimPrefix(path, "/tmp/")
+		}
+		if path == "/test/runtime.yaml" {
+			return testDir + "/runtime.yaml"
+		}
+		return path
+	}
+	copyData := func(data []byte, path string, mode int64) error {
+		if strings.HasSuffix(path, ".yaml") {
+			data = []byte(strings.ReplaceAll(strings.ReplaceAll(string(data), "project: integration\n", "project: "+projectName+"\n"), "project: runtime\n", "project: "+runtimeName+"\n"))
+		}
+		return container.CopyToContainer(ctx, data, sandboxPath(path), mode)
+	}
+	copyFile := func(hostPath, path string, mode int64) error {
+		data, err := os.ReadFile(hostPath)
+		if err != nil {
+			return err
+		}
+		return copyData(data, path, mode)
+	}
 	run := func(args ...string) (int, string) {
+		for i, arg := range args {
+			switch arg {
+			case "integration":
+				args[i] = projectName
+			case "runtime":
+				args[i] = runtimeName
+			default:
+				args[i] = sandboxPath(arg)
+			}
+		}
 		code, reader, err := container.Exec(ctx, append([]string{"awf"}, args...), tc_exec.Multiplexed())
 		Expect(err).NotTo(HaveOccurred())
 		output, err := io.ReadAll(reader)
 		Expect(err).NotTo(HaveOccurred())
+		if code == 0 && len(args) >= 2 && args[0] == "ticket" && args[1] == "create" {
+			var t api.Ticket
+			if json.Unmarshal(output, &t) == nil && t.Id > 0 {
+				ticketIDs = append(ticketIDs, strconv.FormatInt(t.Id, 10))
+			}
+		}
 		return code, string(output)
 	}
 	command := func(args ...string) string {
@@ -94,14 +232,10 @@ var _ = Describe("the CLI against a running server", func() {
 		return ticket
 	}
 	dispatchRuntime := func() string {
-		var ready struct {
-			ProjectKey string `json:"projectKey"`
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("cat", "/test/ready.json")), &ready)).To(Succeed())
-		Expect(ready.ProjectKey).NotTo(BeEmpty())
+		Expect(projectKey).NotTo(BeEmpty())
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(container.CopyToContainer(ctx, []byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", ready.ProjectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		Expect(copyData([]byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Runtime integration", "-o", "json")), &ticket)).To(Succeed())
@@ -109,14 +243,132 @@ var _ = Describe("the CLI against a running server", func() {
 		command("ticket", "dispatch", id, "-o", "json")
 		return id
 	}
-	It("launches a Paseo agent through the server API", func() {
-		var ready struct {
-			ProjectKey string `json:"projectKey"`
+	It("isolates concurrent projects, tickets and Paseo workspaces", func() {
+		otherPath := testDir + "/other/project"
+		otherID := ""
+		DeferCleanup(func() {
+			Expect(deleteOwnedProject(context.Background(), container, otherPath, otherID)).To(Succeed())
+		})
+		script := `set -eu; mkdir -p "$1"; git init -q -b main "$1"; printf 'second fixture\n' > "$1/README.md"; git -C "$1" add README.md; git -C "$1" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm fixture`
+		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", otherPath)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output, err = execInContainer(ctx, container, "paseo", "project", "create", otherPath, "--json")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		var registered struct {
+			ProjectID string `json:"projectId"`
 		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("cat", "/test/ready.json")), &ready)).To(Succeed())
+		Expect(json.Unmarshal([]byte(output), &registered)).To(Succeed())
+		otherID = registered.ProjectID
+		Expect(otherID).NotTo(BeEmpty())
+		Expect(otherID).NotTo(Equal(paseoProjectID))
+		script = `const fs=require("fs");const r=JSON.parse(fs.readFileSync(process.env.PASEO_HOME+"/projects/projects.json"));const p=r.find(x=>x.projectId===process.argv[1]);if(!p?.projectKey)process.exit(1);console.log(p.projectKey)`
+		code, output, err = execInContainer(ctx, container, "node", "-e", script, otherID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		otherKey := strings.TrimSpace(output)
+		Expect(otherKey).NotTo(Equal(projectKey))
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(container.CopyToContainer(ctx, []byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", ready.ProjectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		otherName := runtimeName + "-other"
+		for _, project := range []struct{ name, key, filename string }{{runtimeName, projectKey, "first.yaml"}, {otherName, otherKey, "second.yaml"}} {
+			data := strings.ReplaceAll(string(fixture), "project: runtime", "project: "+project.name)
+			data = strings.ReplaceAll(data, "PROJECT_KEY", project.key)
+			Expect(copyData([]byte(data), "/tmp/"+project.filename, 0644)).To(Succeed())
+			command("apply", "-f", "/tmp/"+project.filename)
+		}
+		type result struct {
+			index, code int
+			output      string
+			err         error
+		}
+		createResults := make(chan result, 2)
+		for i, name := range []string{runtimeName, otherName} {
+			go func(i int, name string) {
+				code, output, err := execInContainer(ctx, container, "awf", "ticket", "create", "--project", name, "--workflow", "feature", "--title", "Concurrent project", "-o", "json")
+				createResults <- result{i, code, output, err}
+			}(i, name)
+		}
+		tickets := make([]api.Ticket, 2)
+		var creates []result
+		for range 2 {
+			creates = append(creates, <-createResults)
+		}
+		for _, r := range creates {
+			if r.err == nil && r.code == 0 && json.Unmarshal([]byte(r.output), &tickets[r.index]) == nil && tickets[r.index].Id > 0 {
+				ticketIDs = append(ticketIDs, strconv.FormatInt(tickets[r.index].Id, 10))
+			}
+		}
+		for _, r := range creates {
+			Expect(r.err).NotTo(HaveOccurred())
+			Expect(r.code).To(Equal(0), r.output)
+			Expect(tickets[r.index].Id).To(BeNumerically(">", 0))
+		}
+		Expect(tickets[0].Id).NotTo(Equal(tickets[1].Id))
+		dispatchResults := make(chan result, 2)
+		for i, ticket := range tickets {
+			go func(i int, id int64) {
+				code, output, err := execInContainer(ctx, container, "awf", "ticket", "dispatch", strconv.FormatInt(id, 10), "-o", "json")
+				dispatchResults <- result{i, code, output, err}
+			}(i, ticket.Id)
+		}
+		receipts := make([]api.LaunchDispatchReceipt, 2)
+		var dispatches []result
+		for range 2 {
+			dispatches = append(dispatches, <-dispatchResults)
+		}
+		for _, r := range dispatches {
+			Expect(r.err).NotTo(HaveOccurred())
+			Expect(r.code).To(Equal(0), r.output)
+			Expect(json.Unmarshal([]byte(r.output), &receipts[r.index])).To(Succeed())
+		}
+		Expect(receipts[0].Workspace.WorkspaceId).NotTo(Equal(receipts[1].Workspace.WorkspaceId))
+		Expect(receipts[0].Workspace.Directory).NotTo(Equal(receipts[1].Workspace.Directory))
+		Expect(receipts[0].AgentId).NotTo(Equal(receipts[1].AgentId))
+		for i, name := range []string{runtimeName, otherName} {
+			ticket := getTicket(strconv.FormatInt(tickets[i].Id, 10))
+			Expect(ticket.Agent).NotTo(BeNil())
+			Expect(ticket.Project).To(HaveValue(Equal(name)))
+			Expect(ticket.Agent.AgentId).To(Equal(receipts[i].AgentId))
+			Expect(ticket.Agent.WorkspaceId).To(HaveValue(Equal(receipts[i].Workspace.WorkspaceId)))
+		}
+		// Simulate setup losing its project-create response: cleanup must find
+		// and remove only the project at this spec's unique path.
+		Expect(deleteOwnedProject(ctx, container, otherPath, "")).To(Succeed())
+		Expect(removeOwnedWorktrees(ctx, container, otherPath)).To(Succeed())
+		code, _, err = execInContainer(ctx, container, "test", "-e", receipts[1].Workspace.Directory)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0), "second project's worktree should be removed")
+		code, _, err = execInContainer(ctx, container, "test", "-d", receipts[0].Workspace.Directory)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), "first project's worktree must remain")
+		remaining, err := projectIDForPath(ctx, container, otherPath)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(remaining).To(BeEmpty())
+		otherID = ""
+	})
+	It("blocks transitions with disabled command checks", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		workflow = strings.Replace(workflow, "          to: testing\n", "          to: testing\n          execution: worker-workspace\n          checks:\n            - name: tests\n              kind: command\n              command: {run: 'touch /tmp/awf-disabled-check', timeout: 5s}\n", 1)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Disabled checks", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "transition", id, "--to", "design")
+		command("ticket", "transition", id, "--to", "implement")
+		code, output := run("ticket", "transition", id, "--to", "testing", "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("command verification is temporarily unavailable"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+	})
+	It("launches a Paseo agent through the server API", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(copyData([]byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "API dispatch", "-o", "json")), &ticket)).To(Succeed())
@@ -127,7 +379,41 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(receipt.AgentId).NotTo(BeEmpty())
 		Expect(getTicket(strconv.FormatInt(ticket.Id, 10)).Agent.AgentId).To(Equal(receipt.AgentId))
 	})
-	It("dispatches real Paseo sessions, verifies workspaces, resumes named agents and delivers approval wakeups", func() {
+	It("dispatches and hands off through Paseo without access to its filesystem", func() {
+		code, output, err := execInContainer(ctx, awfContainer, "test", "!", "-e", testDir+"/project")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output, err = execInContainer(ctx, awfContainer, "test", "!", "-e", "/test/paseo/projects/projects.json")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		id := dispatchRuntime()
+		initial := getTicket(id)
+		Expect(initial.Agent).NotTo(BeNil())
+		developer := initial.Agent.AgentId
+		command("ticket", "transition", id, "--to", "design")
+		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id, "--to", "testing")
+		var tester string
+		Eventually(func() bool {
+			current := getTicket(id)
+			if current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId != developer {
+				tester = current.Agent.AgentId
+				return true
+			}
+			return false
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		command("ticket", "transition", id, "--to", "implement")
+		Eventually(func() bool {
+			current := getTicket(id)
+			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId == developer
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		command("ticket", "transition", id, "--to", "testing")
+		Eventually(func() bool {
+			current := getTicket(id)
+			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId == tester
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+	})
+	It("dispatches real Paseo sessions, resumes named agents and delivers approval wakeups", func() {
 		id := dispatchRuntime()
 		initial := getTicket(id)
 		Expect(initial.Agent).NotTo(BeNil())
@@ -149,13 +435,7 @@ var _ = Describe("the CLI against a running server", func() {
 		command("ticket", "transition", id, "--to", "design")
 		command("ticket", "transition", id, "--to", "implement")
 		Expect(getTicket(id).Agent.AgentId).To(Equal(developer))
-		code, output := run("ticket", "transition", id, "--to", "testing", "-o", "json")
-		Expect(code).NotTo(Equal(0))
-		var failure api.VerificationError
-		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed(), output)
-		Expect(failure.Verification.Status).To(Equal("failed"))
-		Expect(getTicket(id).Handoff).To(BeNil())
-		Expect(container.CopyToContainer(ctx, []byte("ready\n"), source.Cwd+"/ready.txt", 0644)).To(Succeed())
+		var output string
 		var yielded api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "transition", id, "--to", "testing", "-o", "json")), &yielded)).To(Succeed())
 		Expect(yielded.NextAction).To(HaveValue(Equal(api.TicketNextAction("yield"))))
@@ -224,7 +504,7 @@ var _ = Describe("the CLI against a running server", func() {
 			Expect(active.WorkspaceID).NotTo(Equal(workspace))
 		}
 	})
-	It("retains its real Paseo assignment and workspace across a dependency container restart", func() {
+	It("retains its real Paseo assignment and workspace across a dependency container restart", Label("restart"), func() {
 		id := dispatchRuntime()
 		command("ticket", "transition", id, "--to", "design")
 		before := getTicket(id)
@@ -253,10 +533,10 @@ var _ = Describe("the CLI against a running server", func() {
 	It("applies a workflow and transitions a ticket without an agent", func() {
 		fixture, err := filepath.Abs("testdata/workflow.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(container.CopyFileToContainer(ctx, fixture, "/tmp/workflow.yaml", 0644)).To(Succeed())
+		Expect(copyFile(fixture, "/tmp/workflow.yaml", 0644)).To(Succeed())
 		var applied api.ApplyResult
 		Expect(json.Unmarshal([]byte(command("apply", "-f", "/tmp/workflow.yaml", "-o", "json")), &applied)).To(Succeed())
-		Expect(applied.Project).To(Equal("integration"))
+		Expect(applied.Project).To(Equal(projectName))
 		Expect(applied.Changed).To(BeTrue())
 		var project api.Project
 		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
@@ -275,7 +555,7 @@ var _ = Describe("the CLI against a running server", func() {
 	apply := func(name string) {
 		fixture, err := filepath.Abs("testdata/" + name + ".yaml")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(container.CopyFileToContainer(ctx, fixture, "/tmp/"+name+".yaml", 0644)).To(Succeed())
+		Expect(copyFile(fixture, "/tmp/"+name+".yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/"+name+".yaml")
 	}
 	create := func() string {
@@ -287,7 +567,7 @@ var _ = Describe("the CLI against a running server", func() {
 		fixture, err := os.ReadFile("testdata/workflow.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		withRuntime := strings.Replace(string(fixture), "spec:\n", "spec:\n  agentRuntime:\n    type: paseo\n    paseo:\n      projectKey: remote:github.com/example/project\n", 1)
-		Expect(container.CopyToContainer(ctx, []byte(withRuntime), "/tmp/key.yaml", 0644)).To(Succeed())
+		Expect(copyData([]byte(withRuntime), "/tmp/key.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/key.yaml")
 		var project api.Project
 		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
@@ -336,19 +616,19 @@ var _ = Describe("the CLI against a running server", func() {
 			strings.Replace(string(fixture), "agent: developer", "agent: missing", 1),
 			strings.Replace(string(fixture), "kind: codex", "kind: claude", 1),
 		} {
-			Expect(container.CopyToContainer(ctx, []byte(invalid), "/tmp/invalid.yaml", 0644)).To(Succeed())
+			Expect(copyData([]byte(invalid), "/tmp/invalid.yaml", 0644)).To(Succeed())
 			code, _ := run("apply", "-f", "/tmp/invalid.yaml")
 			Expect(code).NotTo(Equal(0))
 		}
 		Expect(command("project", "show", "integration")).To(ContainSubstring("gpt-6.1"))
 	})
 
-	It("atomically queues a named-agent switch and returns yield without destination work", func() {
+	It("atomically queues a named-agent switch and returns yield without destination work", Label("restart"), func() {
 		fixture, err := os.ReadFile("testdata/agents.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		data := strings.Replace(string(fixture), "        - name: done", "        - name: verify\n          agent: reviewer\n          prompt: DESTINATION-ONLY-INSTRUCTIONS\n        - name: done", 1)
 		data = strings.Replace(data, "          to: done", "          to: verify", 1)
-		Expect(container.CopyToContainer(ctx, []byte(data), "/tmp/two-agents.yaml", 0644)).To(Succeed())
+		Expect(copyData([]byte(data), "/tmp/two-agents.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/two-agents.yaml")
 		id := create()
 		command("ticket", "claim", id, "--host-id", "host", "--workspace-id", "workspace", "--agent-id", "developer-session")
@@ -367,8 +647,8 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(moved.Handoff.ToAgent).To(Equal("reviewer"))
 		Expect(moved.Agent.Name).To(HaveValue(Equal("developer")))
 		Expect(command("ticket", "show", id)).NotTo(ContainSubstring("DESTINATION-ONLY-INSTRUCTIONS"))
-		Expect(container.Stop(ctx, nil)).To(Succeed())
-		Expect(container.Start(ctx)).To(Succeed())
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
 		var saved api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "show", id, "-o", "json")), &saved)).To(Succeed())
 		Expect(saved.Stage).To(HaveValue(Equal("verify")))
@@ -399,7 +679,7 @@ var _ = Describe("the CLI against a running server", func() {
 	It("uploads, lists, downloads and deletes attachments", func() {
 		id := createStandalone(command)
 		data := []byte("A report with binary content\x00and a newline\n")
-		Expect(container.CopyToContainer(ctx, data, "/tmp/report.txt", 0644)).To(Succeed())
+		Expect(copyData(data, "/tmp/report.txt", 0644)).To(Succeed())
 		var attachment api.Attachment
 		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/report.txt", "--stage", "design", "--commit", "abc123", "-o", "json")), &attachment)).To(Succeed())
 		Expect(attachment.Filename).To(Equal("report.txt"))
@@ -412,7 +692,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(list[0].Id).To(Equal(attachment.Id))
 		aid := strconv.FormatInt(attachment.Id, 10)
 		command("ticket", "attachment", "download", id, aid, "--file", "/tmp/download.txt")
-		reader, err := container.CopyFileFromContainer(ctx, "/tmp/download.txt")
+		reader, err := container.CopyFileFromContainer(ctx, sandboxPath("/tmp/download.txt"))
 		Expect(err).NotTo(HaveOccurred())
 		got, err := io.ReadAll(reader)
 		Expect(err).NotTo(HaveOccurred())
@@ -426,7 +706,7 @@ var _ = Describe("the CLI against a running server", func() {
 		code, _ = run("ticket", "attachment", "download", id, aid, "--file", "/tmp/missing.txt")
 		Expect(code).NotTo(Equal(0))
 	})
-	It("archives only completed tickets and keeps their history across a server restart", func() {
+	It("archives only completed tickets and keeps their history across a server restart", Label("restart"), func() {
 		apply("workflow")
 		id := create()
 		code, _ := run("ticket", "archive", id)
@@ -437,8 +717,8 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(result.Changed).To(BeTrue())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())
 		Expect(result.WorkspaceArchive.Status).To(Equal("not_linked"))
-		Expect(container.Stop(ctx, nil)).To(Succeed())
-		Expect(container.Start(ctx)).To(Succeed())
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &result)).To(Succeed())
 		Expect(result.Changed).To(BeFalse())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())
@@ -453,11 +733,11 @@ var _ = Describe("the CLI against a running server", func() {
 		fixture, err := os.ReadFile("testdata/workflow.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		updated := strings.Replace(string(fixture), "Design the change.", "Write a detailed design.", 1)
-		Expect(container.CopyToContainer(ctx, []byte(updated), "/tmp/updated.yaml", 0644)).To(Succeed())
+		Expect(copyData([]byte(updated), "/tmp/updated.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/updated.yaml")
 		command("ticket", "transition", "--to", "design", id)
 		Expect(command("ticket", "instructions", id)).To(ContainSubstring("Write a detailed design."))
-		Expect(container.CopyToContainer(ctx, []byte("invalid: ["), "/tmp/invalid.yaml", 0644)).To(Succeed())
+		Expect(copyData([]byte("invalid: ["), "/tmp/invalid.yaml", 0644)).To(Succeed())
 		code, _ := run("apply", "-f", "/tmp/invalid.yaml")
 		Expect(code).NotTo(Equal(0))
 		Expect(command("project", "show", "integration")).To(ContainSubstring("Write a detailed design."))
@@ -476,7 +756,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(code).NotTo(Equal(0))
 	})
 
-	It("blocks for human approval and completes after acceptance", func() {
+	It("blocks for human approval and completes after acceptance", Label("restart"), func() {
 		apply("human")
 		id := create()
 		command("ticket", "transition", "--to", "design", id)
@@ -488,8 +768,8 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(ticket.Stage).To(HaveValue(Equal("design")))
 		Expect(ticket.HumanGates).NotTo(BeNil())
 		Expect(*ticket.HumanGates).To(HaveLen(1))
-		Expect(container.Stop(ctx, nil)).To(Succeed())
-		Expect(container.Start(ctx)).To(Succeed())
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
 		gate := (*ticket.HumanGates)[0]
 		Expect(gate.Status).To(Equal("pending"))
 		code, _ = run("ticket", "transition", "--to", "done", id)
@@ -514,4 +794,105 @@ func createStandalone(command func(...string) string) string {
 	var ticket api.Ticket
 	Expect(json.Unmarshal([]byte(command("ticket", "create", "--title", "Attachment ticket", "-o", "json")), &ticket)).To(Succeed())
 	return strconv.FormatInt(ticket.Id, 10)
+}
+
+func execInContainer(ctx context.Context, container testcontainers.Container, args ...string) (int, string, error) {
+	code, reader, err := container.Exec(ctx, args, tc_exec.Multiplexed())
+	if err != nil {
+		return code, "", err
+	}
+	output, err := io.ReadAll(reader)
+	return code, string(output), err
+}
+
+func projectIDForPath(ctx context.Context, container testcontainers.Container, path string) (string, error) {
+	code, output, err := execInContainer(ctx, container, "paseo", "project", "ls", "--json")
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("project list exited %d: %s", code, output)
+	}
+	var projects []struct {
+		ProjectID string `json:"projectId"`
+		Path      string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(output), &projects); err != nil {
+		return "", err
+	}
+	for _, p := range projects {
+		if p.Path == path {
+			return p.ProjectID, nil
+		}
+	}
+	return "", nil
+}
+
+// deleteOwnedProject also handles partial setup where project creation succeeded
+// but its response was lost. The path must be a test-owned, per-spec location.
+func deleteOwnedProject(ctx context.Context, container testcontainers.Container, path, id string) error {
+	if id == "" {
+		var err error
+		id, err = projectIDForPath(ctx, container, path)
+		if err != nil {
+			return err
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	code, output, err := execInContainer(ctx, container, "paseo", "project", "delete", id, "--json")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("project delete exited %d: %s", code, output)
+	}
+	return nil
+}
+
+// removeOwnedWorktrees only removes worktrees recorded by a spec-owned Git
+// repository and beneath the test runtime's dedicated worktree root.
+func removeOwnedWorktrees(ctx context.Context, container testcontainers.Container, repo string) error {
+	code, _, err := execInContainer(ctx, container, "test", "-d", repo+"/.git")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return nil
+	} // setup failed before git init
+	code, output, err := execInContainer(ctx, container, "git", "-C", repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("worktree list exited %d: %s", code, output)
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.HasPrefix(line, "worktree ") {
+			continue
+		}
+		path := strings.TrimPrefix(line, "worktree ")
+		if path == repo {
+			continue
+		}
+		if !strings.HasPrefix(filepath.Clean(path), "/test/worktrees/") {
+			return fmt.Errorf("refusing to remove non-test worktree %q", path)
+		}
+		code, _, err := execInContainer(ctx, container, "test", "-e", path)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			continue
+		}
+		code, output, err = execInContainer(ctx, container, "git", "-C", repo, "worktree", "remove", "--force", path)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("worktree remove exited %d: %s", code, output)
+		}
+	}
+	return nil
 }

@@ -11,8 +11,8 @@ async function exists(filename) {
   try { await access(filename); return true; } catch { return false; }
 }
 
-function start(command, args) {
-  const child = spawn(command, args, { stdio: "inherit" });
+function start(command, args, env = process.env) {
+  const child = spawn(command, args, { stdio: "inherit", env });
   children.push(child);
   child.on("error", error => { console.error(error); void stop(1); });
   child.on("exit", () => { if (!stopping) void stop(1); });
@@ -65,7 +65,9 @@ try {
       serverUrl: process.env.AWF_SERVER, base: "main",
     } }));
   }
-  start("awf", ["serve", "--addr", "0.0.0.0:8080", "--db", `${root}/awf.db`]);
+  if (process.env.AWF_TEST_PASEO_ONLY !== "1") {
+    start("awf", ["serve"], { ...process.env, AWF_SERVER_ADDR: "0.0.0.0:8080", AWF_SERVER_DB_PATH: `${root}/awf.db` });
+  }
   start("paseo", ["daemon", "run", "--home", home]);
   await poll(async () => {
     const response = await fetch(`${process.env.AWF_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000) });

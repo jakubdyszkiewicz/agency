@@ -118,10 +118,7 @@ export const test = base.extend<{}, { harness: Harness }>({
                 transitions: [
                   { from: "design", to: "implement" },
                   {
-                    from: "implement", to: "done", execution: "worker-workspace",
-                    checks: [{ name: "artifact", kind: "command", command: {
-                      run: 'test -f ready.txt && printf "artifact verified\\n"', workingDirectory: ".", timeout: "5s",
-                    } }],
+                    from: "implement", to: "done",
                     gates: [{ name: "human" }],
                   },
                 ],

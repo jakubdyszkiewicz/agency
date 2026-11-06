@@ -9,12 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"reflect"
-	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
 	"awf/internal/verification"
 	"awf/internal/workflow"
 )
@@ -112,35 +109,10 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		hasCommands = hasCommands || check.Kind == "command"
 	}
 	if hasCommands {
-		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
-			err = errors.New("command verification requires a claimed ticket with a registered Paseo worker workspace")
-		} else {
-			result.Workspace, err = (agentruntime.Paseo{}).ResolveWorkspace(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID)
-		}
-		if err == nil {
-			data, _ := json.Marshal(result)
-			if _, lockErr := s.db.ExecContext(checkCtx, `UPDATE transition_attempts SET workspace = ?, result = ? WHERE id = ? AND status = 'running'`, result.Workspace, string(data), result.ID); lockErr != nil {
-				err = fmt.Errorf("worker workspace could not be reserved for verification (it may already be checking another ticket): %w", lockErr)
-			}
-		}
-		if err == nil {
-			gitCtx, gitCancel := context.WithTimeout(checkCtx, 3*time.Second)
-			if head, err := exec.CommandContext(gitCtx, "git", "-C", result.Workspace, "rev-parse", "HEAD").Output(); err == nil {
-				result.Commit = strings.TrimSpace(string(head))
-			}
-			gitCancel()
-		}
+		err = errors.New("command verification is temporarily unavailable while remote workspace execution is being implemented")
 	}
 	result.Status = "passed"
 	if err == nil {
-		for _, check := range spec.Checks {
-			checked := verification.Run(checkCtx, result.Workspace, []workflow.Check{check})[0]
-			result.Checks = append(result.Checks, checked)
-			if checked.Status != "passed" {
-				err = fmt.Errorf("check %q %s: %s", check.Name, checked.Status, checked.Error)
-				break
-			}
-		}
 		// Gates are decisions, evaluated only after all command checks pass.
 		if err == nil {
 			for _, requirement := range spec.Gates {

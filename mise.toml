@@ -88,7 +88,7 @@ depends = ["go:test", "board:test"]
 
 [tasks.integration]
 description = "Run containerized AWF, CLI and Paseo mock-provider integration tests"
-run = "ginkgo -p --procs=4 --tags=integration ${GINKGO_FLAGS:-} ./integration"
+run = "./integration/run.sh"
 
 [tasks.'dev:up']
 description = "Build and start the local AWF and Paseo development environment"
@@ -140,4 +140,4 @@ run = ["./dev/compose.sh exec -T paseo npm ci --prefix /src/plugins/paseo-awf-bo
 
 [tasks.'dev:cli:build']
 description = "Build the shared AWF executable for development agents"
-run = "./dev/compose.sh exec -T awf /src/dev/build-awf.sh"
+run = "./dev/compose.sh exec -T paseo /src/dev/build-awf.sh"

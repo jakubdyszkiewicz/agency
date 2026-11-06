@@ -14,7 +14,7 @@ For a containerized local play environment with the Paseo UI and board, see
 ```sh
 mise install
 mise run build
-./bin/awf serve --db awf.db
+./bin/awf serve
 ```
 
 In another terminal:
@@ -27,7 +27,7 @@ In another terminal:
 ```
 
 When dispatched agents cannot reach the same URL as the CLI, start the server
-with `AWF_AGENT_SERVER_URL` set to the HTTP URL those agents can reach. The
+with `AWF_SERVER_ADVERTISED_URL` set to the HTTP URL those agents can reach. The
 server uses it for dispatch instructions, handoffs, and approval notifications;
 without it, existing local defaults apply. The value must be an HTTP or HTTPS URL
 without a query or fragment.
@@ -110,10 +110,13 @@ Use the ID returned by creation instead of `8`. Runtime settings default to the
 start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
-and branch are derived or generated automatically. This first adapter uses the
-local Paseo daemon on the AWF server host and requires the `paseo` CLI on its PATH. It copies the server’s AWF
-executable into a dispatch-specific cache directory for the agent, so the target
-repository does not need to contain AWF source or a preinstalled AWF binary.
+and branch are derived or generated automatically. The server requires the
+`paseo` CLI on its PATH. Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
+handoffs; the target repository does not need to contain AWF source.
+AWF resolves projects through Paseo's API. For a password-protected daemon,
+set `AWF_SERVER_PASEO_PASSWORD` on the AWF server so it can authenticate.
+Set `AWF_SERVER_PASEO_HOST` to the daemon's address; it defaults to
+`127.0.0.1:6767`. AWF does not use `PASEO_HOME` for server operations.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
 execution approvals are handled automatically. Set `provider.codex.mode` on the named agent
@@ -320,7 +323,7 @@ using the `awf-handoff=HANDOFF_ID` Paseo label; AWF never blindly launches a sec
 session after losing a create response.
 
 See [the two-agent workflow](examples/awf-workflow-agents.yaml) for developer →
-tester → developer reuse with command checks and human acceptance.
+tester → developer reuse with human acceptance.
 
 Each project may define multiple named workflows with independent stage lists.
 Project, workflow, and stage names contain letters, digits, underscores, or
@@ -390,8 +393,8 @@ with verification offer and accept only declared routes.
 Prompts come from the latest applied workflow; edit the YAML and reapply it to
 update guidance. Markdown output preserves multiline prompts. Stages without prompts
 still show next-step guidance. Setting the current stage again says no transition
-was made and returns the current guidance. Failed command verification returns
-captured stdout, stderr, and exit status without moving the ticket.
+was made and returns the current guidance. Disabled command verification blocks
+the transition without moving the ticket.
 
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
 include `prompt` when defined, `next_stages` when there are next-stage choices,
@@ -425,65 +428,22 @@ are rejected, including future artifact, agent-review, and acceptance-action
 fields in the archived research sketch. Runnable examples are in `examples/`;
 `docs/research/examples/` remains illustrative research.
 
-Use `awf serve --addr 0.0.0.0:8080` to listen on all interfaces. This initial API
+Set `AWF_SERVER_ADDR=0.0.0.0:8080` to listen on all interfaces. This initial API
 has no authentication or TLS; use it on a trusted network. Ctrl-C or SIGTERM
 gracefully stops the server. The database file is created automatically in an
 existing directory and persists across restarts.
 
 ## Command verification
 
-[examples/awf-workflow-commands.yaml](examples/awf-workflow-commands.yaml) implements
-the command-check subset of the research format:
+Command verification is temporarily unavailable while remote workspace execution
+is being implemented. Workflows containing command checks remain valid and can be
+applied, but attempting a transition with checks fails explicitly and leaves the
+ticket in its current stage. No commands run and no human gates are opened for
+that attempt. The failed verification is recorded with the ticket.
 
-```yaml
-- from: implement
-  to: done
-  execution: worker-workspace
-  checks:
-    - name: unit-tests
-      kind: command
-      command:
-        run: mise run test:unit
-        workingDirectory: .
-        timeout: 10m
-```
-
-`awf ticket transition --to done ID` asks the server to run these checks. The
-server resolves the recorded agent's workspace using its local Paseo daemon and
-verifies the saved host, workspace, and agent identity. It never accepts a cwd or
-passing verdict from the transition request and never falls back to the server's
-working directory. AWF and the worker must share the machine for this execution
-mode. The server needs Paseo, the project toolchain, and dependencies available.
-
-Commands run through the system shell in the current worker directory, with the
-AWF server's environment. `workingDirectory` defaults to `.`; relative
-subdirectories are supported, with traversal and symlink escapes rejected.
-Checks execute in order and stop at the first nonzero exit, timeout, cancellation,
-or execution error. Every retry runs the checks again. The default per-command
-timeout is 10 minutes; the maximum command and overall verification duration is
-30 minutes. Transition HTTP requests allow this longer duration.
-
-While checks run, the ticket keeps its stage and board reads stay available.
-Conflicting transitions, handoffs, deletion, and workflow changes are rejected.
-Checks cannot execute concurrently in the same registered workspace. Workers
-must pause filesystem writes while awaiting the result; this is cooperative
-coordination, not filesystem isolation. Commands inspect the live worktree,
-including uncommitted files, rather than an immutable submitted artifact. The
-current Git HEAD is recorded when available; it does not identify dirty content.
-
-Success atomically stores the result and stage transition. Failure returns HTTP
-`422` with `error` and `verification`, and the CLI exits nonzero. Default Markdown
-separates check names, command, directory, exit code, stdout, and stderr; `-o json`
-keeps those streams in separate fields. Each stream retains its first 32 KiB and
-marks truncation. `ticket show` includes the latest attempt, including failures.
-All attempts are saved in SQLite with their workflow digest, check definition,
-worker identity, location, timing, and results; stale results cannot authorize a
-changed ticket or configuration. A server crash leaves an unfinished attempt
-reserved for manual inspection rather than automatically rerunning commands.
-
-Command execution remains synchronous. Git-checkout execution, immutable artifact
-validation, agent reviews, and a general asynchronous request API remain research
-work. Human gates use the persisted decision and wake-up flow below.
+[examples/awf-workflow-commands.yaml](examples/awf-workflow-commands.yaml)
+illustrates the retained configuration format; its checked transition is blocked
+until command verification is restored. Human-only gates remain available.
 
 ## Human approval gates
 
@@ -497,10 +457,10 @@ Add a human gate to a transition’s `gates` list:
 ```
 
 See [examples/awf-workflow-human.yaml](examples/awf-workflow-human.yaml) for a
-complete workflow with command verification followed by human acceptance. A
+complete workflow with human acceptance. A
 transition with only gates may omit `execution`; gates do not require a workspace.
 
-When the worker requests the transition, all command checks run first. Reaching an
+When the worker requests the transition, reaching an
 unaccepted human gate returns HTTP `422` with verification status
 `waiting_for_human`, gate records containing stable `id` values, and instructions to end the turn.
 The ticket stays in its stage and releases its verification/workspace reservation.
@@ -526,14 +486,14 @@ SQLite. It does **not** move the ticket. The server's background sender then
 messages the assigned Paseo agent with the approval ID and retry command. It uses
 `paseo send --behavior steer --no-wait`, preserving an active turn rather than
 interrupting it. On wake-up the worker reads the ticket, confirms its assignment,
-and retries the transition. Required command checks run again. Multiple human
+and retries the transition. Multiple human
 gates are exposed together and each requires acceptance.
 
 Approvals are scoped to the ticket, current stage visit, target transition,
 named gate, workflow digest, and assigned worker. They are not reusable after
 stage re-entry, workflow changes, or reassignment. Current gates are exposed in
 `human_gates` on ticket and board responses. Historical acceptance records remain
-in SQLite. As with current command checks, this stage approval does not pin an
+in SQLite. This stage approval does not pin an
 immutable artifact: workers must leave files unchanged while awaiting approval.
 
 Repeated acceptance is idempotent. Wake-up failures leave acceptance intact and
@@ -667,15 +627,23 @@ The Go generator is pinned in `internal/api/generate.go` and the TypeScript gene
 
 ### Container integration tests
 
-With Docker running and [mise](https://mise.jdx.dev/) installed, run `mise install` and
-`mise run integration`. The Ginkgo suite builds `integration/Dockerfile` once,
-then runs specs in parallel in isolated containers. Each spec has its own AWF
-server, database, Paseo daemon, Git project and worktrees. The real CLI runs
-inside the same container; no host ports are published. Paseo uses its scripted
-mock provider, so no real model, credentials or model charges are involved.
-Runtime scenarios cover dispatch, workspace verification, named-agent handoffs
-and resumption, approval wake-ups, restart persistence and workspace archive.
-The minimal production `Dockerfile` remains separate from this test image.
+With Docker and Docker Compose running and [mise](https://mise.jdx.dev/) installed,
+run `mise install` and `mise run integration`. The mise task builds one
+integration image and starts one disposable, uniquely named Compose stack for
+the Ginkgo run, then removes it even if the tests fail. AWF and Paseo run in
+separate containers with separate filesystems. Parallel specs share the AWF
+server, SQLite database and Paseo daemon;
+each gets unique AWF projects, a registered Git repository and temporary files.
+The real CLI runs inside the container, no host ports or credentials are mounted,
+and Paseo uses its scripted mock provider. Test-owned tickets, Paseo projects,
+workspaces and temporary files are cleaned up per spec. AWF project records
+remain in the shared database until the disposable stack is removed after the run.
+
+Specs that restart a service use their own disposable pair of containers built
+from the same image so they cannot interrupt parallel tests. Runtime coverage includes
+dispatch, concurrent project isolation, disabled command checks, named-agent
+handoffs and resumption, approval wake-ups, restart persistence and workspace
+archive. The minimal production `Dockerfile` and browser test image are separate.
 
 The test image and CI target Paseo `0.14.0`. Set `GINKGO_FLAGS` for extra runner options,
 for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests

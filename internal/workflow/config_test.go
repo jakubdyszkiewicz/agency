@@ -125,7 +125,7 @@ func TestNamedAgentsStagesAndGatesValidation(t *testing.T) {
 		"extra provider":           strings.Replace(valid, "kind: codex", "kind: codex\n        claude: {}", 1),
 		"duplicate gate":           strings.Replace(valid, "- name: human-acceptance", "- name: human-acceptance\n            - name: human-acceptance", 1),
 		"gate kind removed":        strings.Replace(valid, "- name: human-acceptance", "- name: human-acceptance\n              kind: human-approval", 1),
-		"human check removed":      strings.Replace(valid, "kind: command", "kind: human-approval", 1),
+		"human check removed":      strings.Replace(valid, "          gates:", "          execution: worker-workspace\n          checks:\n            - name: invalid\n              kind: human-approval\n          gates:", 1),
 		"runtime provider removed": strings.Replace(valid, "projectKey:", "provider: codex\n      projectKey:", 1),
 	} {
 		t.Run(name, func(t *testing.T) {

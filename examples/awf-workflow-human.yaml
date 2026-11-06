@@ -36,13 +36,5 @@ spec:
           to: implement
         - from: implement
           to: done
-          execution: worker-workspace
-          checks:
-            - name: unit-tests
-              kind: command
-              command:
-                run: go test -race ./...
-                workingDirectory: .
-                timeout: 10m
           gates:
             - name: human-acceptance

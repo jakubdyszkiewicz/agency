@@ -7,7 +7,7 @@ test("the opt-in Compose environment serves the AWF board", async ({ page }) => 
   const port = Number(process.env.AWF_DEV_PASEO_PORT || "16767");
   await page.goto(`http://127.0.0.1:${port}`);
   await page.getByText("AWF Board", { exact: true }).first().click();
-  await expect(page.getByLabel("AWF server URL")).toHaveValue("http://127.0.0.1:8080");
+  await expect(page.getByLabel("AWF server URL")).toHaveValue("http://awf:8080");
   await expect(page.getByRole("button", { name: "New ticket", exact: true })).toBeVisible();
   await expect(page.getByText("awf-demo", { exact: false }).first()).toBeVisible();
 });

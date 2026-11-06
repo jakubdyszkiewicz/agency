@@ -25,6 +25,35 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestServerEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	envDB := filepath.Join(dir, "env.db")
+	t.Setenv("AWF_SERVER_ADDR", "127.0.0.1:0")
+	t.Setenv("AWF_SERVER_DB_PATH", envDB)
+	t.Setenv("AWF_SERVER_ADVERTISED_URL", "http://agent.example:8080")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(envDB); err != nil {
+		t.Fatalf("database environment not used: %v", err)
+	}
+	for _, flag := range []string{"--addr", "--db"} {
+		if err := cli.Run(ctx, []string{"serve", flag, "unused"}, io.Discard, io.Discard); err == nil {
+			t.Fatalf("removed flag %s accepted", flag)
+		}
+	}
+	t.Setenv("AWF_SERVER_ADDR", "invalid-address")
+	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err == nil {
+		t.Fatal("invalid environment address was ignored")
+	}
+	t.Setenv("AWF_SERVER_ADVERTISED_URL", "invalid-url")
+	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "AWF_SERVER_ADVERTISED_URL") {
+		t.Fatalf("invalid advertised URL: %v", err)
+	}
+}
+
 // Exercise the complete CLI -> HTTP -> SQLite path, including restarts.
 func TestTicketLifecycle(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "tickets.db")

@@ -20,11 +20,10 @@ type Request struct {
 }
 
 type Workspace struct {
-	ID           string `json:"workspace_id" yaml:"workspace_id"`
-	Directory    string `json:"directory" yaml:"directory"`
-	Branch       string `json:"branch" yaml:"branch"`
-	HostID       string `json:"host_id" yaml:"host_id"`
-	BinDirectory string `json:"-" yaml:"-"`
+	ID        string `json:"workspace_id" yaml:"workspace_id"`
+	Directory string `json:"directory" yaml:"directory"`
+	Branch    string `json:"branch" yaml:"branch"`
+	HostID    string `json:"host_id" yaml:"host_id"`
 }
 
 type Agent struct {

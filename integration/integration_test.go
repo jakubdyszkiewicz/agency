@@ -27,7 +27,7 @@ import (
 
 func TestIntegration(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF integration suite") }
 
-type suiteState struct{ Image, Container, ContainerID, AWFContainer, AWFContainerID string }
+type suiteState struct{ Image, AWFImage, Container, ContainerID, AWFContainer, AWFContainerID string }
 
 var suite suiteState
 
@@ -36,12 +36,14 @@ var suite suiteState
 var _ = BeforeSuite(func() {
 	suite = suiteState{
 		Image:          os.Getenv("AWF_INTEGRATION_IMAGE"),
+		AWFImage:       os.Getenv("AWF_INTEGRATION_AWF_IMAGE"),
 		Container:      os.Getenv("AWF_INTEGRATION_CONTAINER"),
 		ContainerID:    os.Getenv("AWF_INTEGRATION_CONTAINER_ID"),
 		AWFContainer:   os.Getenv("AWF_INTEGRATION_AWF_CONTAINER"),
 		AWFContainerID: os.Getenv("AWF_INTEGRATION_AWF_CONTAINER_ID"),
 	}
 	Expect(suite.Image).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AWFImage).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.Container).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.ContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.AWFContainer).NotTo(BeEmpty(), "run the suite with mise run integration")
@@ -88,7 +90,7 @@ var _ = Describe("the CLI against a running server", func() {
 			Expect(err).NotTo(HaveOccurred())
 			DeferCleanup(func() { Expect(awfContainer.Terminate(context.Background())).To(Succeed()) })
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_TEST_PASEO_ONLY": "1", "AWF_SERVER": "http://awf:8080", "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
+				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 			})
 		} else {
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -96,7 +98,7 @@ var _ = Describe("the CLI against a running server", func() {
 			})
 			if err == nil {
 				awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-					ContainerRequest: testcontainers.ContainerRequest{Name: suite.AWFContainer, Image: suite.Image}, Reuse: true,
+					ContainerRequest: testcontainers.ContainerRequest{Name: suite.AWFContainer, Image: suite.AWFImage}, Reuse: true,
 				})
 				if err == nil && awfContainer.GetContainerID() != suite.AWFContainerID {
 					err = fmt.Errorf("shared AWF container changed: expected %s, got %s", suite.AWFContainerID, awfContainer.GetContainerID())

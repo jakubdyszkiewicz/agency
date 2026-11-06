@@ -1,7 +1,5 @@
 #!/bin/sh
 set -eu
-export AWF_DEV_UID="${AWF_DEV_UID:-$(id -u)}"
-export AWF_DEV_GID="${AWF_DEV_GID:-$(id -g)}"
 export AWF_DEV_WORKSPACE="${AWF_DEV_WORKSPACE:-$PWD/.dev/workspace}"
 export AWF_DEV_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export AWF_DEV_OPENCODE_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"

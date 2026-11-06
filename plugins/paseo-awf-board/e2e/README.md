@@ -9,10 +9,12 @@ mise run board:test:e2e:deps
 mise run board:test:e2e
 ```
 
-Playwright and Chromium run on the host. Each Playwright worker builds the shared
-`integration/Dockerfile` test image and starts its own disposable container with
-AWF and Paseo. Docker build layers are reused between workers and suites. The
-minimal production Dockerfile is not changed by the test harness.
+Playwright and Chromium run on the host. Each Playwright worker starts its own
+disposable instance of the same `integration/compose.yaml` stack used by
+`mise run integration`, with `integration/compose.board.yaml` enabling the UI,
+board plugin, and published ports. AWF and Paseo run in separate containers.
+Each suite starts and removes its own stack; only the Compose definition and
+Docker build layers are shared, not running containers or test data.
 
 No desktop app, host Paseo installation, LLM credentials or existing AWF server
 is needed. The test image runs the same Paseo version as the locally installed
@@ -36,8 +38,8 @@ model calls are included.
 
 ## Ports and filesystem isolation
 
-Inside each container, AWF listens on port 8080 and Paseo on port 6767. The board
-plugin connects to `http://127.0.0.1:8080` from inside that container. Docker
+Inside the Compose network, AWF listens on port 8080 and Paseo on port 6767. The
+board plugin connects to `http://awf:8080`. Docker
 allocates and reserves the published host ports; the harness reads their
 mappings through `docker inspect`. There is no free-port probe or socket
 release/rebind window. Both host mappings bind only to 127.0.0.1.
@@ -48,18 +50,18 @@ requests outside its allocated endpoint are blocked. Normal host ports 6767,
 6768 and 8080 are rejected, even though those port numbers are safe inside the
 container's network namespace.
 
-All CLI commands, provider processes, projects, worktrees, databases, homes and
-dispatch caches stay inside the owned container. The harness copies fixture
-files into it rather than mounting the developer's repository or home. Neither
-host credentials nor the Docker socket are mounted into the container. Tests
-cannot select an existing Paseo installation or arbitrary dependency container.
-Multiple workers get independent containers and host-port mappings.
+CLI commands, provider processes, projects and worktrees stay in the owned
+Paseo container; the AWF database stays in its own container. The harness copies
+fixture files into the stack rather than mounting the developer's repository or
+home. Neither host credentials nor the Docker socket are mounted. Tests cannot
+select an existing Paseo installation or arbitrary dependency container.
+Multiple workers get independent stacks and host-port mappings.
 
 ## Cleanup and diagnostics
 
-Worker teardown saves container stdout/stderr and Paseo's daemon log beneath
-`plugins/paseo-awf-board/test-results/`, then removes its container, anonymous
-volumes and image tag. Browser screenshots, traces and downloads stay on the
+Worker teardown saves both services' stdout/stderr and Paseo's daemon log beneath
+`plugins/paseo-awf-board/test-results/`, then removes its stack, volumes and image
+tags. Browser screenshots, traces and downloads stay on the
 host. Teardown runs after test failure and normal Playwright interruption;
 SIGKILL or a machine crash cannot run teardown. Leftover UI containers can be
 identified with `docker ps -a --filter label=awf.test=board`.

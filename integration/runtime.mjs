@@ -65,9 +65,6 @@ try {
       serverUrl: process.env.AWF_SERVER, base: "main",
     } }));
   }
-  if (process.env.AWF_TEST_PASEO_ONLY !== "1") {
-    start("awf", ["serve"], { ...process.env, AWF_SERVER_ADDR: "0.0.0.0:8080", AWF_SERVER_DB_PATH: `${root}/awf.db` });
-  }
   start("paseo", ["daemon", "run", "--home", home]);
   await poll(async () => {
     const response = await fetch(`${process.env.AWF_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000) });

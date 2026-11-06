@@ -1,8 +1,9 @@
 # Local Compose development
 
-This environment runs AWF and Paseo in separate containers. The board is loaded
-from the checked-out source, and the AWF CLI runs on the host. It requires Linux
-Docker Engine with Compose, Git, and mise. The image pins Paseo 0.14.0, Codex
+This environment runs AWF and Paseo in separate containers. The AWF server uses
+the main image; agents use the host-built AWF binary mounted into Paseo. The
+board is also built on the host and mounted into Paseo. It requires Linux
+Docker Engine with Compose, Git, and mise. The Paseo image pins Paseo 0.14.0, Codex
 0.167.0, OpenCode 1.19.5, Go 1.26, Node 24, and mise 2026.11.1.
 
 ```sh
@@ -10,8 +11,11 @@ mise install
 mise run dev:up
 ```
 
-The first start builds the image, installs board dependencies and Go modules, and
-creates a small `awf-demo` Git project and workflow. Open the Paseo UI at
+The task builds both images, the host AWF binary, and the board, then runs
+`mise run dev:prepare` before starting Compose. Preparation uses the jq version
+configured in mise to update Paseo's local configuration. Paseo loads the mounted
+board and compiles its entry points. The task
+then creates a small `awf-demo` Git project and workflow. Open the Paseo UI at
 http://127.0.0.1:16767 and select **AWF Board**. The board connects to
 `http://awf:8080` on the Compose network. Run commands from the host:
 
@@ -42,42 +46,40 @@ streams a simulated response and does not actually perform the work.
 
 The services and CLI tools:
 
-- `mise run dev:restart` rebuilds and restarts the AWF server after Go changes.
-  The Paseo container builds its own agent executable on startup. Run
-  `mise run dev:cli:build` to update it after Go changes.
-- `mise run dev:board:reload` reloads the mounted board source after changes.
-  Run `mise run dev:board:install` if its package dependencies change.
+- `mise run dev:restart` rebuilds the host binary and the AWF server image.
+  Run `mise run dev:cli:build` to update the agent binary
+  without restarting the server.
+- `mise run dev:board:reload` rebuilds and reloads the board after changes.
 - `mise run dev:paseo -- status` runs the container's Paseo CLI. Use
   `mise run dev:shell` for an interactive container shell and Git configuration.
   Configure `git config --global user.name` and `user.email` there if agents
-  should create commits; those settings persist in the container home.
+  should create commits; those settings last until the container is recreated.
 - `mise run dev:logs` follows service logs; `mise run dev:down` stops containers
   without deleting state. Run `mise run dev:up` to start them again.
 
-The AWF database lives in the `awf-server-state` volume. Paseo's home and
-caches live in `awf-state`. On first startup after upgrading, an existing AWF
-database is backed up into the new volume. Codex and OpenCode data live in the
-mounted host directories. The demo project and worktrees are on the host under
+The AWF database lives in the `awf-server-state` volume. Paseo's home lives in
+`.dev/paseo-home`. Other files in the container home, including caches, global
+Git configuration, and mise-installed tools, are lost when it is recreated.
+Codex and OpenCode data live in the mounted host directories. The demo project
+and worktrees are on the host under
 `.dev/workspace`, mounted into Paseo. Set `AWF_DEV_WORKSPACE` to an **absolute**
 host directory to use a different location, consistently for all dev tasks.
 The Compose project name is fixed, so use one such workspace per environment.
 Do not move a populated workspace without updating its registered paths. The
 startup task preserves an existing demo workflow and fails with guidance if its
 Paseo project key no longer matches.
-The source checkout is mounted at `/src`; the board's `node_modules` lives in a
-separate Compose volume, independent of the host's dependencies.
+The board artifact is built under `.dev/board`; its dependencies are installed
+on the host. The source checkout is not mounted into the services.
 
 The default host ports are `16767` (Paseo) and `18080` (AWF). Override them with
-`AWF_DEV_PASEO_PORT` and `AWF_DEV_SERVER_PORT` when running dev tasks; both are
-Paseo is published on all host interfaces, and AWF is published only on loopback.
+`AWF_DEV_PASEO_PORT` and `AWF_DEV_SERVER_PORT` when running dev tasks. Paseo is
+published on all host interfaces, and AWF is published only on loopback.
 The services communicate over the Compose network and have separate state and
 process namespaces. AWF's `AWF_SERVER_ADVERTISED_URL` is set to the internal address so agents
 receive a working URL even when dispatch was requested through the host port.
 
-Paseo, the board plugin, and providers run as the invoking
-user inside the containers and have write access to the mounted workspace and
-source. A short initialization container adjusts the ownership of the named state
-and board dependency volumes when needed. The server has no
+Paseo, the board plugin, and providers run as root inside the containers and
+have write access to the mounted workspace. The server has no
 authentication; Paseo is reachable on all host interfaces. Use this setup on a
 trusted network or restrict access to port 16767 with a firewall. Command
 verification is temporarily disabled. The image includes Go, Node, Git, and

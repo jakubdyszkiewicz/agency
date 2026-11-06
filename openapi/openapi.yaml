@@ -303,6 +303,34 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ClaimTicket'
+  /api/v1/tickets/{id}/dispatch:
+    post:
+      operationId: launchDispatch
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchDispatchRequest'
+      responses:
+        '200':
+          description: Agent launched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchDispatchReceipt'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/tickets/{id}/dispatches:
     post:
       operationId: beginDispatch
@@ -786,6 +814,34 @@ components:
       additionalProperties: false
       required:
       - approval_id
+    LaunchDispatchRequest:
+      type: object
+      required: [server_url, base]
+      properties:
+        server_url: {type: string}
+        base: {type: string, minLength: 1}
+        runtime: {type: string}
+        provider: {type: string}
+        model: {type: string}
+        thinking: {type: string}
+        mode: {type: string}
+    LaunchDispatchReceipt:
+      type: object
+      required: [ticket_id, dispatch_id, agent_runtime, status, agent_id, workspace]
+      properties:
+        ticket_id: {type: integer, format: int64}
+        dispatch_id: {type: string}
+        agent_runtime: {type: string}
+        status: {type: string}
+        agent_id: {type: string}
+        workspace:
+          type: object
+          required: [workspace_id, directory, branch, host_id]
+          properties:
+            workspace_id: {type: string}
+            directory: {type: string}
+            branch: {type: string}
+            host_id: {type: string}
     UpdateDispatch:
       type: object
       properties:

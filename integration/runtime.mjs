@@ -62,7 +62,7 @@ try {
   await mkdir(settings, { recursive: true });
   if (!await exists(`${settings}/connection.json`)) {
     await writeFile(`${settings}/connection.json`, JSON.stringify({ version: 1, values: {
-      serverUrl: process.env.AWF_SERVER, awfExecutable: "/usr/local/bin/awf", base: "main",
+      serverUrl: process.env.AWF_SERVER, base: "main",
     } }));
   }
   start("awf", ["serve", "--addr", "0.0.0.0:8080", "--db", `${root}/awf.db`]);

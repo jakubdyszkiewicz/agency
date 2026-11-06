@@ -286,6 +286,32 @@ type HumanGate struct {
 	Wakeup *Wakeup `json:"wakeup,omitempty"`
 }
 
+// LaunchDispatchReceipt defines model for LaunchDispatchReceipt.
+type LaunchDispatchReceipt struct {
+	AgentId      string `json:"agent_id"`
+	AgentRuntime string `json:"agent_runtime"`
+	DispatchId   string `json:"dispatch_id"`
+	Status       string `json:"status"`
+	TicketId     int64  `json:"ticket_id"`
+	Workspace    struct {
+		Branch      string `json:"branch"`
+		Directory   string `json:"directory"`
+		HostId      string `json:"host_id"`
+		WorkspaceId string `json:"workspace_id"`
+	} `json:"workspace"`
+}
+
+// LaunchDispatchRequest defines model for LaunchDispatchRequest.
+type LaunchDispatchRequest struct {
+	Base      string  `json:"base"`
+	Mode      *string `json:"mode,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	Provider  *string `json:"provider,omitempty"`
+	Runtime   *string `json:"runtime,omitempty"`
+	ServerUrl string  `json:"server_url"`
+	Thinking  *string `json:"thinking,omitempty"`
+}
+
 // Metadata defines model for Metadata.
 type Metadata struct {
 	Project string `json:"project"`
@@ -487,6 +513,9 @@ type AcceptTicketJSONRequestBody = AcceptTicket
 // ClaimTicketJSONRequestBody defines body for ClaimTicket for application/json ContentType.
 type ClaimTicketJSONRequestBody = ClaimTicket
 
+// LaunchDispatchJSONRequestBody defines body for LaunchDispatch for application/json ContentType.
+type LaunchDispatchJSONRequestBody = LaunchDispatchRequest
+
 // UpdateDispatchJSONRequestBody defines body for UpdateDispatch for application/json ContentType.
 type UpdateDispatchJSONRequestBody = UpdateDispatch
 
@@ -612,6 +641,11 @@ type ClientInterface interface {
 	ClaimTicketWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ClaimTicket(ctx context.Context, id string, body ClaimTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// LaunchDispatchWithBody request with any body
+	LaunchDispatchWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	LaunchDispatch(ctx context.Context, id string, body LaunchDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BeginDispatch request
 	BeginDispatch(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -821,6 +855,30 @@ func (c *Client) ClaimTicketWithBody(ctx context.Context, id string, contentType
 
 func (c *Client) ClaimTicket(ctx context.Context, id string, body ClaimTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClaimTicketRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) LaunchDispatchWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewLaunchDispatchRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) LaunchDispatch(ctx context.Context, id string, body LaunchDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewLaunchDispatchRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1452,6 +1510,53 @@ func NewClaimTicketRequestWithBody(server string, id string, contentType string,
 	return req, nil
 }
 
+// NewLaunchDispatchRequest calls the generic LaunchDispatch builder with application/json body
+func NewLaunchDispatchRequest(server string, id string, body LaunchDispatchJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewLaunchDispatchRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewLaunchDispatchRequestWithBody generates requests for LaunchDispatch with any type of body
+func NewLaunchDispatchRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/dispatch", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewBeginDispatchRequest generates requests for BeginDispatch
 func NewBeginDispatchRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -1676,6 +1781,11 @@ type ClientWithResponsesInterface interface {
 	ClaimTicketWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClaimTicketResponse, error)
 
 	ClaimTicketWithResponse(ctx context.Context, id string, body ClaimTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*ClaimTicketResponse, error)
+
+	// LaunchDispatchWithBodyWithResponse request with any body
+	LaunchDispatchWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*LaunchDispatchResponse, error)
+
+	LaunchDispatchWithResponse(ctx context.Context, id string, body LaunchDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*LaunchDispatchResponse, error)
 
 	// BeginDispatchWithResponse request
 	BeginDispatchWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*BeginDispatchResponse, error)
@@ -2029,6 +2139,29 @@ func (r ClaimTicketResponse) StatusCode() int {
 	return 0
 }
 
+type LaunchDispatchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LaunchDispatchReceipt
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r LaunchDispatchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r LaunchDispatchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type BeginDispatchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2257,6 +2390,23 @@ func (c *ClientWithResponses) ClaimTicketWithResponse(ctx context.Context, id st
 		return nil, err
 	}
 	return ParseClaimTicketResponse(rsp)
+}
+
+// LaunchDispatchWithBodyWithResponse request with arbitrary body returning *LaunchDispatchResponse
+func (c *ClientWithResponses) LaunchDispatchWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*LaunchDispatchResponse, error) {
+	rsp, err := c.LaunchDispatchWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLaunchDispatchResponse(rsp)
+}
+
+func (c *ClientWithResponses) LaunchDispatchWithResponse(ctx context.Context, id string, body LaunchDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*LaunchDispatchResponse, error) {
+	rsp, err := c.LaunchDispatch(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLaunchDispatchResponse(rsp)
 }
 
 // BeginDispatchWithResponse request returning *BeginDispatchResponse
@@ -3004,6 +3154,39 @@ func ParseClaimTicketResponse(rsp *http.Response) (*ClaimTicketResponse, error) 
 	return response, nil
 }
 
+// ParseLaunchDispatchResponse parses an HTTP response from a LaunchDispatchWithResponse call
+func ParseLaunchDispatchResponse(rsp *http.Response) (*LaunchDispatchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &LaunchDispatchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LaunchDispatchReceipt
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseBeginDispatchResponse parses an HTTP response from a BeginDispatchWithResponse call
 func ParseBeginDispatchResponse(rsp *http.Response) (*BeginDispatchResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3228,6 +3411,9 @@ type ServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/claim)
 	ClaimTicket(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/tickets/{id}/dispatch)
+	LaunchDispatch(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/tickets/{id}/dispatches)
 	BeginDispatch(w http.ResponseWriter, r *http.Request, id string)
@@ -3605,6 +3791,31 @@ func (siw *ServerInterfaceWrapper) ClaimTicket(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// LaunchDispatch operation middleware
+func (siw *ServerInterfaceWrapper) LaunchDispatch(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LaunchDispatch(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BeginDispatch operation middleware
 func (siw *ServerInterfaceWrapper) BeginDispatch(w http.ResponseWriter, r *http.Request) {
 
@@ -3822,6 +4033,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tickets/{id}/attachments/{attachment}", wrapper.DeleteAttachment)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/attachments/{attachment}", wrapper.GetAttachment)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/claim", wrapper.ClaimTicket)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatch", wrapper.LaunchDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches", wrapper.BeginDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/transitions", wrapper.TransitionTicket)
@@ -4610,6 +4822,36 @@ func (response ClaimTicketdefaultJSONResponse) VisitClaimTicketResponse(w http.R
 	return json.NewEncoder(w).Encode(response.Body)
 }
 
+type LaunchDispatchRequestObject struct {
+	Id   string `json:"id"`
+	Body *LaunchDispatchJSONRequestBody
+}
+
+type LaunchDispatchResponseObject interface {
+	VisitLaunchDispatchResponse(w http.ResponseWriter) error
+}
+
+type LaunchDispatch200JSONResponse LaunchDispatchReceipt
+
+func (response LaunchDispatch200JSONResponse) VisitLaunchDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LaunchDispatchdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response LaunchDispatchdefaultJSONResponse) VisitLaunchDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
 type BeginDispatchRequestObject struct {
 	Id string `json:"id"`
 }
@@ -4857,6 +5099,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/claim)
 	ClaimTicket(ctx context.Context, request ClaimTicketRequestObject) (ClaimTicketResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/dispatch)
+	LaunchDispatch(ctx context.Context, request LaunchDispatchRequestObject) (LaunchDispatchResponseObject, error)
 
 	// (POST /api/v1/tickets/{id}/dispatches)
 	BeginDispatch(ctx context.Context, request BeginDispatchRequestObject) (BeginDispatchResponseObject, error)
@@ -5265,6 +5510,39 @@ func (sh *strictHandler) ClaimTicket(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
+// LaunchDispatch operation middleware
+func (sh *strictHandler) LaunchDispatch(w http.ResponseWriter, r *http.Request, id string) {
+	var request LaunchDispatchRequestObject
+
+	request.Id = id
+
+	var body LaunchDispatchJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LaunchDispatch(ctx, request.(LaunchDispatchRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LaunchDispatch")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LaunchDispatchResponseObject); ok {
+		if err := validResponse.VisitLaunchDispatchResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // BeginDispatch operation middleware
 func (sh *strictHandler) BeginDispatch(w http.ResponseWriter, r *http.Request, id string) {
 	var request BeginDispatchRequestObject
@@ -5361,64 +5639,67 @@ func (sh *strictHandler) TransitionTicket(w http.ResponseWriter, r *http.Request
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"H4sIAAAAAAAC/+xd627jtrZ+FULn/CqUOBdPO0l/pTOnbXCmbdBMmw0Ug4Cmlmw2EqmSVBI3MLBfY7/e",
-	"fpINkqIuNiVLjp09wfjXJBFFLq7Lty5c4jwFhKcZZ8CUDM6fAklmkGLz4wUhkKmPlNyB0r/jKKKKcoaT",
-	"K8EzEIqCDM5jnEgIg6z2p6cAZ5ng9zi5pZH+NQJJBM30y8F5cBkBUzSmIBCPkZoByoBFlE3RLE8xQ+5l",
-	"pDjChobDIAzgEadZAsF5OfnB8clpEAYpZR+ATdUsOD8OAzXP9BipBGXTIAweD6b8QP/xQN7R7IBndgcH",
-	"GadMgQjOlchhsQgDAX/lVEAUnP/RIP9TOSef/AlEBYuw4AxmBDbki/75fwXEwXnwP6NKAKOC+6MfNSN+",
-	"wAr0amSG2RQMIwtKJpwngFnQRndQveQlfwpssET1O4U4mzzWFCaYphDdYjNrzEWqfwoirOBA0RSCcPWd",
-	"GZet8zGcwqre/IxTiFAmuN4HMgQhAZkACUxBhCZzpGZUImU0FkmQknJ26Ftc5MzQ5Vv8gYs7mWECfuqW",
-	"WO5mqjYUVrxqcKZVEu8hpozaTQ6SiWPTyhYywdNMtT26p5FW/G4NvHLjljdsFq3N07qtHzGLeBw/Q8+a",
-	"4n8PUlGG9W/oCkvgTsIh4owAMhTp3yHyyhwrBWlmUa54qCFgqvcYBiAEF16OxYKnt9iZzMrjFhWWCk+h",
-	"7YnK5er+ChAMUQQJvQdhftaqHaIY0wSiEHGBiEadpGWLircSuiRFo5y1ndXedbSXlNZY1yrsXyuDGiDs",
-	"TItxrSaaQQu38rqdmadeOrMsmf8KMk+GYl8HAJuhZoW1hLmBa7BZkBm9h+3TqUo/3sXswts3YBBbkta9",
-	"euNeaG5hRT52hYoLvqW8nFEKk1k63HURnqZUrRrcO/N3hKXkhGLtQR6ompmABJdroYcZMJRnCceRtbpa",
-	"IHI8OSGnkc8SiQA9Y+ERVzGFJtCK3hZRSi9Kmfp6XK1Rw6y0zYVJ+jf0nKPEqSZvPhY+VD99BocE3FN4",
-	"8EKVWeC251596FXNUONnwZSCBQ05dOvUByqNqKiCVK5T9ZoqlrgUYCHwXP/+HcciGoqEFhxkbxLecRZT",
-	"GyzlSYInmt06lF0lx/Kp/8wVBHTP7Ic3GVQr+jj+bgbkbgMDxixazxI7bBEGd5R1R5bdUF2okpmldROb",
-	"QXS1lRXaolyY6ObWyqiH8bYHLfBI1S3hUV8YGMqwehjjeRSBEB2PbpXIGdGG6fdVUkU8V20T8Fytm0B7",
-	"FMqmtxEVQBQX82Eyr4U+TmC+OUtCyy03hehVHZ0QbJZT1yLjbeS8YRBRmWFFZv5wu3iIaJWu5xIik5U7",
-	"h2BcgclxrGfAZSrv5m76A/fXInXflPBZlVo0ib5IEv5gicqF0M7JpolYSjplxlspjiaA9AwQIR7HZj+M",
-	"qxkIO7hBcQP4nIINILRKcrcjslriCixPDfCa+PjT5nN2J7wbllA682KvYVTIOMAoRM68MKHXLiCkqSE/",
-	"4Uea5ikq7Bo5ew0RPGYCpNZwLBFGP/DyWVOHj49SX0BTwMP7/oijafdzwrj2oZUl+jsIWRQRmnu+Kkom",
-	"F1eX6N4O+haluVTaEvBDPLo/9qaTzik0Z/sVJM8FAaQfV/MUi3gnSkHhCCu8zoP/5MZpoM+ArBt/rces",
-	"FsFKTpRwXhJQzOtluwkVN4LmBoOeNjbE1lSy/xSKqgS2BzdaqeOEP2wNFix9PvY7fzOQ9S3llxor+0XR",
-	"w9Lj9nwkqNb27fL/XMQ2YIttUd4SEXaYb1FTSN5KadEXM/lWrOrXA1HMFNYHVpKL6lRrcbqRivebkg4P",
-	"hqeDw+RhKXAYKO7J07GYlnl6cZqiBGbScBzhB0yVDsfcycBSOMaZd/sP+A7ybG3Bx45am5y7cqLiQejC",
-	"7JrM6sF2d7b+U82NDM+t+1fofGtfuVLlgIV15NOFTv8Pc4+zNqVtIriUB3qC8sDjDuZlAC4hMWcgKOEE",
-	"J27Icu0l5QrOp1TN8skh4emoeDaqKpG9+KHJ9LKk4us+UHnBQOWqdoQzpPSQ4DyCvuc+16A0cEiDoDyC",
-	"x01edHJxqYqdKHSkhEHKyV0QBjwDZooVn3wy4bZgNHTxctLB7y7JqbUMtPLmMIGkBXGeHUeQ+F3GjDKd",
-	"ZfixbIXA60I1h1YZaqc5nWXQ+thFkd/1LzQuH356Sqku/uxg7fpDCRPArrJnScrVUj5RXzsHP5SVw+KI",
-	"joNbBSKlDCc92gBaw7LN6069ZNnUgSYYf8AKZHkoj2IuEGAyQ8wc6tsqDWf1A3wN0P31yKc9xWnSsNBv",
-	"k3CxM/9r1qvWbsQdm+vXdBR9O9Wc621Ujc6RdUcDvUNPBo/qFhPl9do3M2BoTiGJQgQsKmSYC/Yturj5",
-	"HunX7vUeTHAa1U7xbbkN/cwRjRJAmNwx/pBANAVTqaMSOa02kU3hRMxKXk9hqDTRpkcBjQXrGTGZaZ6g",
-	"WPC0USo0bzZiqD+qAywTKn+qaeTq6muYnem5eC5v25OF9ki1Dg3Nff2Q0wgzAsakTPhvrOff//yXLHfm",
-	"sM2zxeBS/2srozMwDAepIEL2eNYbJbVvoAukasWJlffyLBpsdPcgaEwJdkrZZRW/18a6c+mu6kZLTqPJ",
-	"b1p7Ay8a+/Dib5mZDT7ZB3I34HDQHLJ5EBEegeStMKUtwvtgGAQ59Fk5iOTrGW1IMEO7+ffsE5SlVgCc",
-	"JDpNLqrWpZu6fH+IDLzJPMsSChGiqkwkzDG4Bjdnc9X5gaczpzV37zLOEn520OTYwuPfjApvWI1rKVX1",
-	"Lzi2NUeVp1E8V4SngHCsQKBMQIZtkf4cJThnZKbFyEXRMlX3G+XjIAzsU73/itf151thcLEXH5N/X8Ku",
-	"zw4KtmHxizUb32Yt9PnuwFtNXZp2nSg3agkYFl9vIv7K462LUapWKU+MW+9S7cvdNa2VlFE5G+j3t+Sl",
-	"GoGyPzD2BT5iaJiy9QKw9+RRO5DbiE5BKh946r+78nDpbyqJ2rqiDSCpRHWdb/ojOJ0ckfH45OxtTI7J",
-	"8fgMx5N4TN6enX0dT85OxiffYBgfw/jr8dnk7HRM8PjszdnZ8eSbt29OJm/fvGk7ODXHz73DsFrfVxku",
-	"1KrIy/xo6G5pQQ1p+gz7piyCDzHmWpPxsxp4WtXG72TW9Oje1CLdIYdrmmk4ufb3CF675kA6ZbYszeAh",
-	"maMiIi6CItnUoAkmdwmftqYV/Q3YUuUxXiPXTppBO22IbOeiVhc0gSllS6RSdpsJPhUgpTekK4PRAb11",
-	"VQIwtL+uIYvGJkvOtUne05W7La87UE1XKdQDKYststn8MLi4+R5dXF1a72tPCoLjw6PDI1fWxRkNzoPT",
-	"w6PD0yAMMqxmhoQRzujo/ng0cQ2YU5si6K0YMLuMdMIMynZo6jcFTkGBkMH5HyufKTGS5BEgV0Vy+owo",
-	"MzhqVkGS4UzOuK9riOpZ/srBdIrZkl9A7aSu0dmcfhnd8Jb1PmkmyowzaeVwcnRkmwiZcm3QOi2xSD36",
-	"U1rfXE3YpYqWB4b/SyaSE6JVfhEG4y2uZ6M9z3qX7B4nNHKlB73um5dZV4FgOEESxD0IZJXcRjq4sJHd",
-	"UlA+WISl7tYbgbPco77mM4ar8gSv4Np3PJpvjWA3+6Jpxa4FbVcaWf9A4/PUy/HR2e7X/cWJGxHO4oQS",
-	"Jau2+1qt0kaue1ORo6fip0UX5lcms4T6Bqa1D6lQOmuYV6X9HrAu/d0usbphkJ+hVYx3v255mM+4QjHP",
-	"bZ//F6z9tc86sqLPpKnzjX7G3TiKxhK9vMXx1taur7o3ib1JVCYxeqLRwqZ+CdgWxKZlvDd/Ly1jvT8w",
-	"tYbnuIKxJxPda+kXpKVha1zykmp4tEffvV6/BPqObCN3e3DSuFtmV7q//YCnQfZLp8fVpTN7s1syu31i",
-	"/vkiQXV7RAsU2AGv0w8u33Wxt8u9Xb4SuyzvsJCtZbMPVKqL2rjXZpzN2z321vnFJ2F+D/SbubumdqnL",
-	"DvQ8XM7/vy+urGnep1DilrtPB03mCuRyV2DGhTpUj5pS3ylj7TqcZ1B402hMXHMLUEvfoo+68nqx/qT0",
-	"uqqp7XImHw1Fo9PGKcRXo6+amlk2e0wow2al5flWjRI/1K9RMoIu90UF4oJOqbacd3bdg4/zDA6DXRZV",
-	"6xcb7dFyKZY5Pt390pUAEDwSgEgiSf8GlFCtrvvwxRe+jJ6qX3rUfXeO855JcH3NfSF5H8PsoJD8qvX6",
-	"aAf+1RlGGMwAR4YVT4Hzpe+pzHj1LU4rCrtQKkT2a2J7OxBDP378eIUKgs1lV8Vkh92BTbn+NZBcUDU/",
-	"uOIJJXPv1+tKmFy27NS3/Yo6sjJXOlREFnSsW/sfB/VI4uCXrGxeXP4MH+61Wrp5zZcPSDIax5RNu1dZ",
-	"7GHoS3bL5i64jp6E2u13r6fqX6f6hYv++3O2fWHxlUGAu+MROnqTvoMpZeU3hi9SVtxeklzSvbfKvVW+",
-	"PqscPbmfF+0GuvQV8IslFFG14n/d7S/xoJfn3+fne0h4LZCw9AGbHwhWrlx4PWH7Cun72H0PCX5IGJ+c",
-	"bI2k1SsOPOTVBxV3VSAu3H1Hcul/QvsiUWux+E8AAAD///kvTI6cbgAA",
+	"H4sIAAAAAAAC/+xd3W7cNhZ+FUK7V4XssZ1JG7tXabJtg01bI07rBYpgwJGOZlhLpEpStqfGAPsa+3r7",
+	"JAuSov6G+hvPeGNkrmJbFHl4eM53fsU8eAFLUkaBSuFdPHgiWEKC9Y+vgwBS+ZEENyDV7zgMiSSM4viS",
+	"sxS4JCC8iwjHAnwvrfzpwcNpytktjmckVL+GIAJOUvWyd+G9C4FKEhHgiEVILgGlQENCF2iZJZgi+zKS",
+	"DGFNw7Hne3CPkzQG76KY/Oj07IXnewmh74Eu5NK7OPU9uUrVGCE5oQvP9+6PFuxI/fFI3JD0iKVmB0cp",
+	"I1QC9y4kz2C99j0Of2aEQ+hd/F4j/1MxJ5v/AYH01n7OGUwD2JIv6ue/c4i8C+9vk/IAJjn3Jz8qRvyA",
+	"JajVgiWmC9CMzCmZMxYDpl4b3V75kpP8BdDRJ6reyY+zzmNFYYxJAuEM61kjxhP1kxdiCUeSJOD5m+8s",
+	"mWidj+IENuXmZ5xAiFLO1D6QJghxSDkIoBJCNF8huSQCSS2xSIAQhNFj1+I8o5ou1+J3jN+IFAfgpq7B",
+	"cjtTuSG/5FWNM60n8RYiQonZ5KgzsWza2ELKWZLKtke3JFSC3y2Bl3Zcc8N60co8rdv6EdOQRdEj5Kx+",
+	"/G9BSEKx+g1dYgHMnrCPGA0AaYrU7xA6zxxLCUlqUC5/qCBgofboe8A5406ORZwlM2xVZuNxiwgLiRfQ",
+	"9kRmYnN/OQj6KISY3ALXPyvR9lGESQyhjxhHgUKduGWLkrUS2jhFLZyVnVXetbQXlFZY13rYH0qFGnHY",
+	"qTrGXknUg9Z25b6d6adOOtM0Xn0AkcVjsa8DgPVQvUIvYXZgDzbzYEluYfd0ysKOdzE7t/Y1GMSGpL5X",
+	"r+0L9S1snI9ZoeSCayknZ6TEwTIZb7oCliREbircG/13hIVgAcHKgtwRudQOCS7WQndLoChLY4ZDo3UV",
+	"R+R0fha8CF2aGHBQM+YWcRNTSAyt6G0QpbCihMqvp+UaFcxK2kyYIH/BwDkKnKrz5mNuQ9XTR3CIwy2B",
+	"OydU6QVmA/fqQq9yhgo/c6bkLKidQ7dMvSdCHxWRkIg+Ua+IYoFLHuYcr9Tv3zHMw7FIaMBBDCbhDaMR",
+	"Mc5SFsd4rtitXNlNcgyfhs9cQkD3zG54E165oovjb5YQ3GyhwJiG/Swxw9a+d0Not2fZDdW5KOlZWjex",
+	"HUSXW9mgLcy49m5m5owGKG+70wL3RM4CFg6FgbEMq7oxjkchcN7xaCZ5RgOlmG5bJWTIMtk2Actk3wTK",
+	"ohC6mIWEQyAZX40784rrYw/MNWdBaLHl+iE6RUcFBNvF1BXPeBcxr++FRKRYBku3u50/RKQM1zMBoY7K",
+	"rUHQpkDHOMYy4CKUt3PX7YH9ax66b0v4sgwt6kS/jmN2Z4jKOFfGyYSJWAiyoNpaSYbmgNQMECIWRXo/",
+	"lMklcDO4RnEN+KyAjSC0DHJ3c2SVwBVolmjg1f7xp+3n7A54t0yhdMbFTsUokXGEUvCMOmFCrZ1DSF1C",
+	"fsL3JMkSlOs1svrqI7hPOQgl4VggjH5gxbO6DJ+eJC6HJoeHt8MRR9Hu5oQ27WMzS+Q34CJPItT3fJmn",
+	"TF5fvkO3ZtC3KMmEVJqA76LJ7akznLRGoT7bBxAs4wEg9bicJ1/EOVECEodY4j4L/pMdp4A+haBv/JUa",
+	"s5kEKzhRwHlBQD6vk+3aVdwKmmsMethaEVtDyeFTSCJj2B3cKKGOYna3M1gw9LnYb+3NSNa3pF8qrBzm",
+	"RY8Lj9vjEa9c27XLf1iPbcQW27y8BhFmmGtRnUjeSWrR5TO5Vizz1yNRTCfWR2aS8+xUa3K6FooPm5KM",
+	"d4YXo93kcSGw70nmiNMxXxRxel5NkRxToTmO8B0mUrljtjLQcMcYdW7/Dt9AlvYmfMyo3uDcphMl83zr",
+	"ZlfOrOpsd0fr73FGg6UFig8QADFZ7hGlCvOwK//f8Ir3eaKF57W5iTnH1IChg8B2F6O7rjKutFEbXV3W",
+	"t9SVq20elzPtZ2cqOdw8kWrWuSyjlIwaIhd/ZiAccjHHotc0Kmclj5qdD+LeosqoWpMAfgt8lnH3vHJJ",
+	"qHIq+8+qMpFvNupi1E8VP2x8cmp4itu19qXN9Y9YWElXl3n/J6wc3q6uDQWcCXGkJigqhjewKiJYAbEu",
+	"IqKYBTi2Q5rJy4RJuFgQuczmxwFLJvmzSZnKH8QPRaaTJSVfD57+E3r6lxV1HZO7i3EWwtDC6RVIZXmF",
+	"dkFYCPfbvGjPxcb6ZiLfkqIwKbjxfI+lQHW275MT0EzGdezixaSj322cU2sedePNcQeyBVJ3I+oGgVe5",
+	"aI5N01XKoZ11hOpY65wMz9Q3uwcctQgbwHWwtr+qpyPAdZ+FL5dyHfWV9ZDHsnKcI97R+SCBJ4TieEAf",
+	"TWtcs33idtBZ1mWgDsbvsQRRdLWgiHEEOFgiqrtiTJqT0WoHjALo4XLkkp68HDsudtom3upMoNQTvr0b",
+	"sX0n6jUVhs4WinODlarWetVXWxvs6VO4lzMcSKfVvl4CRSsCcegjoGF+hhmn36LX198j9dqt2oOO7sJK",
+	"G4zJV6OfGSJhDAgHN5TdxRAuQKe6iUBWqrVnkxsRvZLTUmgqdbjmEECtwWpGHCwVT1DEWVLLtes3az7U",
+	"72UFWMeanyoSubl6D7NTNRfLxKw92m73VKvQUN/XDxkJMQ1Aq5SOn7X2/Pff/xHFziy2ObbovVP/mtLC",
+	"EjTDQUgIkelvcHpJ7RvoAqlKdm/jvSwNRyvdLXASkQBboezSit8qY21jR1d6sCUpoMiva3sNL2r7cOJv",
+	"kdoY3RoDwc2I6rquUjsQEe4hyFphSmmE88E4CLLos1HJZ/2M1iTood38e3QJstFLg+OY0AXKg93CTL17",
+	"e4w0vIksTWMCISKyCCR0H4kCN6tzZQHO0drWmvzqUs4CfvbQJdzC41+1CG+Zzm7J9Q7P2Ld1FxblXJbJ",
+	"gCWAcCSBo5RDik2V6wLFOo+ijpHxvOewajeKx57vmadq/yWvq893wuB8Ly4m/9bArs8OCnah8eueje+y",
+	"mPB4c+AsRzSm7TvKrXpqxvnX2xx/afH6fJSy19Dh41bbvIdyt6c3mVAiliPt/o6sVM1RdjvGLseHj3VT",
+	"dl5BcabFlQGZhWSRZ46b4Kn+busrhb0pT9TkFY0DSQSqynzdHsGL+UkwnZ6dv4qC0+B0eo6jeTQNXp2f",
+	"fx3Nz8+mZ99gmJ7C9Ovp+fz8xTTA0/OX5+en829evTybv3r5sq3zoKgiDHLDKo2ThbtQSbw3+VGT3UKD",
+	"aqfpUuzrooo0RpkrXfqP6oBrFRu3kelpcr+ueLpjqtOKaTi+cjfZXtnuWrKgJi1N4S5eodwjzp0iUZeg",
+	"OQ5uYrZoDSuGK7ChyqG8+lw7aQZltCE0rb9KXNAcFoQ2SCV0lnK24CCE06UrnNERzallADC2QbV2FrVN",
+	"FpxrO3lHW/uurO5IMXXU2RTa0sggm4kPvdfX36PXl++M9TWVAu/0+OT4xKZ1cUq8C+/F8cnxC8/3UiyX",
+	"moQJTsnk9nQytx3MCxMiqK1oMHsXqoAZpGlxVm9ynIAELryL3ze+86NBnIWAbBbJyjMiVOOoXgUJilOx",
+	"ZK62O6Jm+TMDXXI0KT+PmEntlwK6fKxlw5nW+6SYKFJGhTmHs5MT04VLpf2OQIUlBqknfwhjm8sJu0TR",
+	"8EDzv6EiWRAokV/73nSH6xlvz7HeO3qLYxLa1INa9+XTrCuBUxwjU3xERsiNp4NzHdkvBcWDtV/IbrWT",
+	"Ps0c4qu/A7osKng5175j4WpnBNvZ13Uttj2c+5LI6hdOn6dcTk/O97/uL/a4UcBoFJNAivK7lUqu0niu",
+	"B1URk4f8p3UX5pcq00B9DdPKhpQondbUq5R+B1gX9m6fWF1TyM9QK6b7X7co5lMmUcQy86HMFyz9le+i",
+	"0rzPpC7ztYbg/RiK2hKDrMXpztaurnpQiYNKlCoxeSDh2oR+MZge3rpmvNV/LzSj3x7oXMNjTMHUEYke",
+	"pPQLklK/1S95SjE8OaDvQa6fAn0n5kuIduekdjnTvmR/9w5PjeynDo/LW5sOatdQu0Ng/vkiQXn9SgsU",
+	"mAHP0w42L4s56OVBL5+JXhaXwIjWtNl7IuTryrjnppz163EO2vnFB2FuC/SrvvypcivSHuTcb8b/3+d3",
+	"PtUvJClwy15IheYrCaLZFZgyLo/lvaLUVWWs3Cf1CAqva42JPddotfQtuqgr7ucbTsqgu87abjdz0ZA3",
+	"Om0dQnw1+aoumUWzx5xQrFdqzreplPiueg+ZPuhiX4QjxsmCKM15Y9Y9+rhK4djbZ1K1ejPYAS0bvszp",
+	"i/0vXR4AgvsAIBRIkL8AxUSJ68F9cbkvk4fylwF5373jvGMSXF3zkEg++DB7SCQ/a7k+2YN9tYrhe0vA",
+	"oWbFg2dt6VsiUlZ+i9OKwtaV8pH5mthcr0XRjx8/XqKcYH1bXD7ZcbdjU6x/BUHGiVwdXbKYBCvn1+uS",
+	"61i26NQ3/YrKs9J3opRE5nT0rf2vo6oncfRLWjQvNj/Dh1sllnZe/eUDEpREEaGL7lXWBxj6ks2yvkyx",
+	"oyehcn3k88n6V6l+4qT/oc52SCw+MwgIK58OulGgfuHRMwIC901NTwwJ7mvEXLGkvlTBfNYI4ecpJNDR",
+	"wPYdLAjdu5TsKZNS0H2A7gN0PzfoBjF5sD+v2xW08an4k0WdYbni/90kNHgwyBYckjgHSHgukND4ytEN",
+	"BBv3cjwfl26D9EOAd4AENyRMz852RtLmPRgO8qqD8gtNEOP2UizR+P8mv0jUWq//FwAA//+s3tdrAnQA",
+	"AA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

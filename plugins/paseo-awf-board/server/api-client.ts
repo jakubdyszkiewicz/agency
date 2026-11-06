@@ -12,7 +12,8 @@ class AwfHttpRequest extends BaseHttpRequest {
   override request<T>(options: ApiRequestOptions): CancelablePromise<T> {
     return new CancelablePromise<T>(async (resolve, reject, onCancel) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timeout = options.url === "/api/v1/tickets/{id}/dispatch" ? 300_000 : 8000;
+      const timer = setTimeout(() => controller.abort(), timeout);
       onCancel(() => controller.abort());
       const binary = options.method === "GET" && options.url === "/api/v1/tickets/{id}/attachments/{attachment}";
       try {
@@ -39,7 +40,7 @@ class AwfHttpRequest extends BaseHttpRequest {
         }
         resolve(await response.json() as T);
       } catch (error) {
-        if (controller.signal.aborted) reject(new Error("AWF did not respond within 8 seconds. Check the server URL and connection."));
+        if (controller.signal.aborted) reject(new Error("AWF did not respond in time. Check the server URL and inspect the ticket before retrying."));
         else if (error instanceof TypeError) reject(new Error("Cannot connect to AWF. Check that the server is running and reachable from the Paseo host."));
         else if (error instanceof SyntaxError) reject(new Error("The server did not return an AWF JSON response."));
         else reject(error);

@@ -14,6 +14,8 @@ import type { Config } from '../models/Config.ts';
 import type { CreateTicket } from '../models/CreateTicket.ts';
 import type { Dispatch } from '../models/Dispatch.ts';
 import type { Error } from '../models/Error.ts';
+import type { LaunchDispatchReceipt } from '../models/LaunchDispatchReceipt.ts';
+import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
 import type { Ticket } from '../models/Ticket.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
@@ -191,6 +193,28 @@ export class DefaultService {
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
             },
+        });
+    }
+    /**
+     * @returns LaunchDispatchReceipt Agent launched
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public launchDispatch({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: LaunchDispatchRequest,
+    }): CancelablePromise<LaunchDispatchReceipt | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/dispatch',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
         });
     }
     /**

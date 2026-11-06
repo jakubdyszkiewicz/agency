@@ -1,0 +1,28 @@
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: counter-demo
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectKey: remote:github.com/jakubdyszkiewicz/awf
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          mode: auto-review
+      prompt: |
+        Work on the counter example in examples/counter-demo. Follow the
+        repository's project instructions and verify your changes.
+  workflows:
+    feature:
+      initialStage: backlog
+      startStage: implement
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the requested counter change and verify it works.
+        - name: done
+          terminal: true

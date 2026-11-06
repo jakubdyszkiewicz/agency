@@ -93,7 +93,6 @@ export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,
   schema: z.object({
     serverUrl: z.string().min(1).max(2048).default("http://127.0.0.1:8080"),
-    awfExecutable: z.string().trim().min(1).default("awf"),
     base: z.string().trim().min(1).default("main"),
   }),
 });

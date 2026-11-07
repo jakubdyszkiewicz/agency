@@ -9,6 +9,41 @@ See the generated [CLI reference](docs/cli.md) for command syntax, flags, and de
 For a containerized local play environment with the Paseo UI and board, see
 [local Compose development](dev/README.md).
 
+## Persistent local installation
+
+On Linux with a running systemd user manager and a local Paseo CLI and daemon:
+
+```sh
+mise install
+mise run board:install
+mise run local:install
+mise run local:board:install
+export AWF_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/awf/admin-token")"
+awf --help
+```
+
+Add `~/.local/bin` to your PATH and the token export to your shell setup. The
+service uses `~/.local/share/awf/awf.db` for new data and does not import the
+development database. The signing key and admin token are in `~/.config/awf`;
+keep both private and back up the signing key along with the database. Tokens
+expire after one year. Delete the token file and rerun `local:install` to issue
+a new one. Enter the token in the Paseo board connection settings.
+
+Rerun the installation tasks after updating AWF. They restart the service and
+install and reload the board. If `paseo` or its Node executable is not available
+in the task's PATH, set `PASEO_BIN_DIR` to their bin directory for both tasks.
+If a board is already installed from another directory, the board task stops
+without replacing it. Removing that plugin in Paseo also deletes its saved
+settings; record any settings you need before replacing it.
+The service reads optional settings such as `AWF_SERVER_PASEO_PASSWORD` and
+`AWF_SERVER_ADVERTISED_URL` from `~/.config/awf/server.env`; restart it after
+editing. XDG config and data directory overrides are supported.
+
+Use `systemctl --user status awf` and `journalctl --user -u awf` to inspect it.
+To start the user service at boot and keep it running after logout, enable
+lingering with `loginctl enable-linger "$USER"` (this may require administrator
+authorization). Paseo's daemon has its own lifecycle and must also be running.
+
 ## Run
 
 ```sh
@@ -236,7 +271,7 @@ mise run board:test
 paseo plugin reload awf-board
 ```
 
-The plugin's browser integration tests run against Paseo 0.14.0.
+The plugin's browser integration tests run against Paseo 0.15.3.
 Rebuild and restart an older AWF server to
 enable `/api/v1/board`; otherwise the plugin shows an update message.
 

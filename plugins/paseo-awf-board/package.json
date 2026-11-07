@@ -21,9 +21,9 @@
     "api:generate": "openapi --input ../../openapi/openapi.yaml --output server/generated/api --client fetch --useOptions --exportCore true --exportServices true --exportModels true --name AwfClient && node scripts/fix-generated-imports.cjs"
   },
   "devDependencies": {
-    "@getpaseo/cli": "0.14.0",
-    "@getpaseo/plugin": "0.14.0",
-    "@getpaseo/server": "0.14.0",
+    "@getpaseo/cli": "0.15.3",
+    "@getpaseo/plugin": "0.15.3",
+    "@getpaseo/server": "0.15.3",
     "@playwright/test": "1.64.1",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.5",

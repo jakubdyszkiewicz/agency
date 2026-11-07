@@ -12,6 +12,16 @@ run = "mkdir -p bin && go build -o bin/awf ./cmd/awf"
 description = "Run the AWF CLI (pass arguments after --)"
 run = "go run ./cmd/awf"
 
+[tasks.'local:install']
+description = "Install the CLI and start the persistent user service"
+depends = ["build"]
+run = "./scripts/install-local.sh"
+
+[tasks.'local:board:install']
+description = "Install the board in the local Paseo daemon"
+depends = ["board:build"]
+run = "./scripts/install-board.sh"
+
 [tasks.'api:generate']
 description = "Generate Go API code from the OpenAPI contract"
 run = "go generate ./..."

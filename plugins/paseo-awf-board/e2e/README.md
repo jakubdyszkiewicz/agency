@@ -18,7 +18,7 @@ Docker build layers are shared, not running containers or test data.
 
 No desktop app, host Paseo installation, LLM credentials or existing AWF server
 is needed. The test image runs the same Paseo version as the locally installed
-server package (0.14.0). CI runs only against 0.14.0. Startup verifies
+server package (0.15.3). CI runs only against 0.15.3. Startup verifies
 the actual daemon version, disabled relay and available mock provider.
 
 ## Coverage

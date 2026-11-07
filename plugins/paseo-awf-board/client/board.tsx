@@ -1,15 +1,25 @@
 import { Attachments, AttachmentViewer, type Attachment } from "./attachments";
 import { TicketDialog } from "./ticket-dialog";
+import { replaceScreenParams } from "./navigation";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { acceptStage, archiveTicket, agentLinkState, boardGroups, canDispatch, createTicket, dispatchTicket, getBoard, preferences, type Ticket } from "../shared/board";
+import {
+  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, dispatchTicket, getBoard,
+  inProgress, matchesSearch, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, type Snapshot, type Ticket,
+} from "../shared/board";
 
-type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation">;
+// Screens receive route params (deep links); workspace panels keep their selection locally.
+type BoardProps = Pick<PluginSurfaceProps, "theme" | "layout" | "host" | "navigation"> & { params?: Record<string, string> };
 type ReadySettings = Extract<SettingsState<typeof preferences.schema>, { status: "ready" }>;
+type Colors = PluginSurfaceProps["theme"]["colors"];
+type View_ = { kind: "progress" } | { kind: "project"; project: string };
+
+const UNASSIGNED = "@unassigned";
+const DONE_PREVIEW = 5;
 
 function errorMessage(error: unknown): string {
   // Paseo RPC errors expose their user-facing message separately from protocol diagnostics.
@@ -17,6 +27,8 @@ function errorMessage(error: unknown): string {
     ? error.userMessage : error instanceof Error ? error.message : "The request failed. Refresh the board to check its latest state.";
   return message.replace(/^Request failed:\s*/, "");
 }
+
+const projectLabel = (project: string) => project === UNASSIGNED ? "Unassigned" : project;
 
 export function BoardScreen(props: PluginScreenProps) { return <Board {...props} />; }
 export function BoardPanel(props: PluginWorkspacePanelProps) { return <Board {...props} />; }
@@ -32,13 +44,57 @@ function Board(props: BoardProps) {
   return <ConnectedBoard key={`${props.host.id}:${settings.values.serverUrl}`} {...props} settings={settings} />;
 }
 
-function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProps & { settings: ReadySettings }) {
+/** Small reusable pieces that only depend on theme colors. */
+function Chip({ c, label, tone = "muted", icon }: { c: Colors; label: string; tone?: "muted" | "accent" | "success" | "warning" | "danger"; icon?: string }) {
+  const color = { muted: c.foregroundMuted, accent: c.accent, success: c.statusSuccess, warning: c.statusWarning, danger: c.statusDanger }[tone];
+  return <View style={[s.chip, { borderColor: tone === "muted" ? c.border : color, backgroundColor: c.surface1 }]}>
+    {icon && <Icon name={icon} size={12} color={color} />}
+    <Text numberOfLines={1} style={{ color, fontSize: 11, fontWeight: "600" }}>{label}</Text>
+  </View>;
+}
+
+function StagePipeline({ c, stages, current, terminal, inline }: { c: Colors; stages: string[]; current?: string; terminal?: boolean; inline?: boolean }) {
+  const index = stages.indexOf(current ?? "");
+  const bar = <View style={{ flexDirection: "row", gap: 3, width: inline ? 110 : undefined }}>
+    {stages.map((stage, i) => <View key={stage} accessibilityLabel={stage}
+      style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: terminal ? c.statusSuccess : i <= index ? c.accent : c.surface2, opacity: !terminal && i < index ? 0.4 : 1 }} />)}
+  </View>;
+  const name = <Text numberOfLines={1} style={{ color: c.foreground, fontSize: inline ? 12 : 11, fontWeight: "600", flexShrink: 1 }}>{current ?? "No stage"}</Text>;
+  if (!stages.length) return name;
+  return inline ? <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>{bar}{name}</View> : <View style={{ gap: 6 }}>{bar}{name}</View>;
+}
+
+/** Compact icon action for list rows; its label appears as a tooltip on hover. */
+function IconAction({ c, icon, label, a11y, onPress, disabled, busy, primary }: {
+  c: Colors; icon: string; label: string; a11y: string; onPress(): void; disabled?: boolean; busy?: boolean; primary?: boolean;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const color = primary ? c.accentForeground : c.foreground;
+  return <View style={{ position: "relative" }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled: !!disabled, busy: !!busy }} disabled={disabled}
+      onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
+      onPress={event => { event.stopPropagation(); onPress(); }}
+      style={({ pressed }) => [s.iconAction, { backgroundColor: primary ? c.accent : hovered ? c.surface2 : "transparent", borderColor: primary ? c.accent : c.border, opacity: disabled && !busy ? 0.45 : pressed ? 0.7 : 1 }]}>
+      {busy ? <ActivityIndicator size="small" color={color} /> : <Icon name={icon} size={15} color={color} />}
+    </Pressable>
+    {hovered && <View pointerEvents="none" style={[s.tooltip, { backgroundColor: c.foreground }]}>
+      <Text numberOfLines={1} style={{ color: c.surface0, fontSize: 11, fontWeight: "600" }}>{label}</Text>
+    </View>}
+  </View>;
+}
+
+const viewFromParams = (params?: Record<string, string>): View_ => params?.project ? { kind: "project", project: params.project } : { kind: "progress" };
+
+function ConnectedBoard({ theme, layout, host, navigation, params, settings }: BoardProps & { settings: ReadySettings }) {
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
   const accept = useRpc(acceptStage);
   const archive = useRpc(archiveTicket);
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [width, setWidth] = useState(0);
+  const [view, setView] = useState<View_>(() => viewFromParams(params));
+  // Section headings the user collapsed. Archived starts collapsed so archived tickets load only on request.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(["Archived"]));
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const archiveGuard = useRef(false);
   const [acceptError, setAcceptError] = useState<{ id: number; message: string } | null>(null);
@@ -48,10 +104,13 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [draftUrl, setDraftUrl] = useState(serverUrl);
   const [draftToken, setDraftToken] = useState(settings.values.token);
-  const [project, setProject] = useState("");
   const [workflow, setWorkflow] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Only a refresh the user asked for is reflected in the UI; background polling stays invisible.
+  const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [expandedDone, setExpandedDone] = useState<Set<string>>(new Set());
+  const [selectedId, setSelectedId] = useState<number | null>(() => Number(params?.ticket) > 0 ? Number(params?.ticket) : null);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
   const [creating, setCreating] = useState(false);
   const [createProject, setCreateProject] = useState("");
@@ -63,40 +122,75 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [showSettings, setShowSettings] = useState(false);
   const [base, setBase] = useState(settings.values.base);
   const createGuard = useRef(false), dispatchGuard = useRef(false);
-  useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
+  useEffect(() => { setDraftUrl(serverUrl); setWorkflow(""); setAgentError(null); }, [serverUrl]);
+  // Screens open on the project in their URL; later selections are written back to it.
+  const routeProject = params?.project ?? "";
+  useEffect(() => { if (params) { setView(viewFromParams(params)); setWorkflow(""); setSearch(""); } }, [routeProject]);
+  useEffect(() => {
+    if (params) replaceScreenParams({ ...(view.kind === "project" ? { project: view.project } : {}), ...(selectedId ? { ticket: String(selectedId) } : {}) });
+  }, [view, selectedId]);
+  // Also load archived tickets while resolving a ticket link that is not among the active ones.
+  const [lookupArchived, setLookupArchived] = useState(false);
+  const includeArchived = (view.kind === "project" && !collapsed.has("Archived")) || lookupArchived;
   const queryKey = ["awf-board", host.id, serverUrl, settings.revision, includeArchived];
   const board = useQuery({
     queryKey, queryFn: () => readBoard({ serverUrl, includeArchived }),
     refetchInterval: 5000, staleTime: 2000, retry: false,
+    // Keep showing the current snapshot while archived tickets are added or removed.
+    placeholderData: previous => previous,
   });
   const creation = useMutation({ mutationFn: create, retry: false });
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
   const accepting = useMutation({ mutationFn: accept, retry: false });
   const archiving = useMutation({ mutationFn: archive, retry: false });
-  const groups = board.data ? boardGroups(board.data, project, workflow, search) : [];
-  const visible = groups.flatMap(group => group.tickets);
-  const archived = visible.filter(ticket => !!ticket.archived_at).length;
-  const completed = visible.filter(ticket => ticket.terminal && !ticket.archived_at).length;
-  const backlog = visible.filter(ticket => ticket.stage === "backlog").length;
-  const selected = board.data?.tickets.find(ticket => ticket.id === selectedId);
-  const workflows = [...new Set(board.data?.projects.filter(p => !project || p.metadata.project === project).flatMap(p => Object.keys(p.spec.workflows)) ?? [])].sort();
-  const input = [s.input, { color: c.foreground, backgroundColor: c.surface2, borderColor: c.border }];
+  const data = board.data;
+  const summaries = data ? projectSummaries(data) : [];
+  const progress = data ? inProgress(data, search) : { attention: [], working: [] };
+  const allProgress = data ? inProgress(data, "") : { attention: [], working: [] };
+  const project = view.kind === "project" ? view.project : "";
+  const selected = data?.tickets.find(ticket => ticket.id === selectedId);
+  useEffect(() => {
+    if (!selectedId || !data || selected || board.isPlaceholderData || board.isFetching) return;
+    if (!includeArchived) { setLookupArchived(true); return; }
+    setSelectedId(null); setLookupArchived(false);
+    setAgentError(`Ticket #${selectedId} was not found on this AWF server.`);
+  }, [selectedId, data, selected, includeArchived, board.isPlaceholderData, board.isFetching]);
+  const projectWorkflows = data?.projects.find(p => p.metadata.project === project)?.spec.workflows ?? {};
+  const wide = width >= 820;
+  const pad = wide ? 28 : 16;
+  const input = [s.input, { color: c.foreground, backgroundColor: c.surface1, borderColor: c.border }];
+  const disconnected = !!board.error && !data;
 
-  function button(label: string, onPress: () => void, active = false, disabled = false) {
-    return <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, selected: active }} disabled={disabled}
-      onPress={onPress} style={({ pressed }) => [s.button, { backgroundColor: active ? c.accent : c.surface2, borderColor: active ? c.accent : c.border, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 }]}>
-      <Text style={{ color: active ? c.accentForeground : c.foreground, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+  function button(label: string, onPress: () => void, active = false, disabled = false, icon?: string, a11y?: string) {
+    return <Pressable key={label} accessibilityRole="button" accessibilityLabel={a11y ?? label} accessibilityState={{ disabled, selected: active }} disabled={disabled}
+      onPress={onPress} style={({ pressed }) => [s.button, { backgroundColor: active ? c.accent : c.surface1, borderColor: active ? c.accent : c.border, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 }]}>
+      {icon && <Icon name={icon} size={14} color={active ? c.accentForeground : c.foreground} />}
+      {!!label && <Text style={{ color: active ? c.accentForeground : c.foreground, fontSize: 13, fontWeight: "600" }}>{label}</Text>}
+    </Pressable>;
+  }
+  function smallButton(label: string, a11y: string, onPress: () => void, { primary = false, disabled = false, icon }: { primary?: boolean; disabled?: boolean; icon?: string } = {}) {
+    const color = primary ? c.accentForeground : c.foreground;
+    return <Pressable accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled }} disabled={disabled}
+      onPress={event => { event.stopPropagation(); onPress(); }}
+      style={({ pressed }) => [s.smallButton, { backgroundColor: primary ? c.accent : c.surface2, borderColor: primary ? c.accent : c.border, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 }]}>
+      {icon && <Icon name={icon} size={13} color={color} />}
+      <Text style={{ color, fontSize: 12, fontWeight: "600" }}>{label}</Text>
     </Pressable>;
   }
   function connect() {
     const next = draftUrl.trim().replace(/\/+$/, "");
     if (!next) return;
-    if (next === serverUrl && draftToken.trim() === settings.values.token) { void board.refetch(); return; }
+    if (next === serverUrl && draftToken.trim() === settings.values.token) { setShowSettings(false); void board.refetch(); return; }
     void settings.save({ ...settings.values, serverUrl: next, token: draftToken.trim() }, settings.revision).then(saved => { if (saved) void board.refetch(); });
   }
+  async function refresh() {
+    setRefreshing(true);
+    try { await board.refetch(); } finally { setRefreshing(false); }
+  }
+  function openView(next: View_) { setView(next); setWorkflow(""); setSearch(""); }
 
   function newTicket() {
-    const initial = board.data?.projects.find(p => p.metadata.project === project) ?? board.data?.projects[0];
+    const initial = data?.projects.find(p => p.metadata.project === project) ?? data?.projects[0];
     if (!initial) return;
     setCreateProject(initial.metadata.project);
     setCreateWorkflow(workflow && initial.spec.workflows[workflow] ? workflow : Object.keys(initial.spec.workflows).sort()[0] ?? "");
@@ -108,8 +202,9 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     createGuard.current = true;
     try {
       const ticket = await creation.mutateAsync({ serverUrl, project: createProject, workflow: createWorkflow, title: title.trim(), description });
-      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: [...snapshot.tickets.filter(t => t.id !== ticket.id), ticket] } : snapshot);
-      setProject(createProject); setWorkflow(createWorkflow); setSearch(""); setCreating(false); setSelectedId(ticket.id);
+      queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: [...snapshot.tickets.filter(t => t.id !== ticket.id), ticket] } : snapshot);
+      if (view.kind !== "project" || view.project !== createProject) openView({ kind: "project", project: createProject });
+      setCreating(false); setSelectedId(ticket.id);
       setNotice(`Ticket #${ticket.id} created in ${ticket.stage}.`);
       void board.refetch();
     } catch { /* Keep the draft and show the mutation error in the form. */ }
@@ -117,7 +212,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   }
 
   async function dispatchAgent(ticket: Ticket) {
-    if (dispatchGuard.current || !board.data || !canDispatch(ticket, board.data.projects)) return;
+    if (dispatchGuard.current || !data || !canDispatch(ticket, data.projects)) return;
     dispatchGuard.current = true; setDispatchError(null); setNotice(null);
     try {
       await dispatching.mutateAsync({ serverUrl, ticketId: ticket.id });
@@ -146,7 +241,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     archiveGuard.current = true; setArchiveError(null); setNotice(null);
     try {
       const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id });
-      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
+      queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
       setSelectedId(null);
       const workspace = receipt.workspace_archive;
       setNotice(`Ticket #${ticket.id} archived. ${workspace.status === "archived" ? "Its Paseo workspace was archived." : workspace.status === "not_active" ? "The workspace is already archived or was not found; the ticket is archived." : ""}`);
@@ -155,37 +250,36 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
     finally { await board.refetch(); archiveGuard.current = false; }
   }
 
-  function archiveControl(ticket: Ticket) {
-    if (ticket.archived_at) return <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Archived {new Date(ticket.archived_at).toLocaleString()}</Text>;
-    if (!ticket.terminal) return null;
-    return <Pressable accessibilityRole="button" accessibilityLabel={`Archive ticket ${ticket.id}`} disabled={archiving.isPending}
-      accessibilityState={{ disabled: archiving.isPending }} onPress={event => { event.stopPropagation(); void archiveCompletedTicket(ticket); }}
-      style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: archiving.isPending ? 0.5 : 1 }]}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{archiving.isPending && archiving.variables?.ticketId === ticket.id ? "Archiving…" : "Archive ticket"}</Text>
-    </Pressable>;
-  }
-
   async function acceptTicket(ticket: Ticket, approvalId: string) {
     if (acceptGuard.current) return;
     acceptGuard.current = true; setAcceptError(null); setNotice(null);
     try {
       const receipt = await accepting.mutateAsync({ serverUrl, ticketId: ticket.id, approvalId });
-      queryClient.setQueryData<typeof board.data>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: snapshot.tickets.map(t => t.id === ticket.id ? { ...t, human_gates: t.human_gates?.map(g => g.id === approvalId ? receipt.approval : g) } : t) } : snapshot);
+      queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: snapshot.tickets.map(t => t.id === ticket.id ? { ...t, human_gates: t.human_gates?.map(g => g.id === approvalId ? receipt.approval : g) } : t) } : snapshot);
       setNotice(`Stage accepted for ticket #${ticket.id}. ${receipt.approval.wakeup?.status === "not_applicable" ? "No agent is assigned; transition manually." : "The assigned agent will be notified to retry the transition."}`);
     } catch (error) {
       setAcceptError({ id: ticket.id, message: `Could not confirm acceptance for ticket #${ticket.id}. ${errorMessage(error)}` });
     } finally { await board.refetch(); acceptGuard.current = false; }
   }
 
+  // ---- Ticket controls shared by cards, rows and the details dialog ----
+
+  function archiveControl(ticket: Ticket, compact = false) {
+    if (ticket.archived_at) return compact ? null : <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Archived {new Date(ticket.archived_at).toLocaleString()}</Text>;
+    if (!ticket.terminal) return null;
+    if (compact) return <IconAction c={c} icon="Archive" label="Archive" a11y={`Archive ticket ${ticket.id}`} onPress={() => void archiveCompletedTicket(ticket)}
+      disabled={archiving.isPending} busy={archiving.isPending && archiving.variables?.ticketId === ticket.id} />;
+    return smallButton(archiving.isPending && archiving.variables?.ticketId === ticket.id ? "Archiving…" : "Archive", `Archive ticket ${ticket.id}`,
+      () => void archiveCompletedTicket(ticket), { disabled: archiving.isPending, icon: "Archive" });
+  }
+
   function handoffControl(ticket: Ticket) {
     if (!ticket.handoff || ticket.handoff.status === "sent") return null;
-    const h=ticket.handoff;
-    return <View style={{gap:4}}>
-      <Text style={{color:h.status==="failed"?c.statusDanger:c.foregroundMuted,fontSize:12}}>
-        Handoff {h.from_agent} → {h.to_agent}: {h.status}
-      </Text>
-      {h.error && <Text style={{color:c.foregroundMuted,fontSize:12}}>{h.error}</Text>}
-      {h.status==="failed" && <Text selectable style={{color:c.foregroundMuted,fontSize:12}}>
+    const h = ticket.handoff;
+    return <View style={{ gap: 4 }}>
+      <Text style={{ color: h.status === "failed" ? c.statusDanger : c.foregroundMuted, fontSize: 12 }}>Handoff {h.from_agent} → {h.to_agent}: {h.status}</Text>
+      {h.error && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{h.error}</Text>}
+      {h.status === "failed" && <Text selectable style={{ color: c.foregroundMuted, fontSize: 12 }}>
         Handoff {h.id} · {h.attempts} attempts{"\n"}Retry: awf ticket transition --to {ticket.stage} {ticket.id}
       </Text>}
     </View>;
@@ -194,145 +288,281 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   function humanControl(ticket: Ticket) {
     if (!ticket.human_gates?.length && acceptError?.id !== ticket.id) return null;
     return <View style={{ gap: 8 }}>
-      {ticket.human_gates?.map(gate => <View key={gate.id} style={[s.notice, { borderColor: gate.status === "pending" ? c.accent : c.statusSuccess, backgroundColor: c.surface1 }]}>
+      {ticket.human_gates?.map(gate => <View key={gate.id} style={[s.notice, { borderColor: gate.status === "pending" ? c.statusWarning : c.statusSuccess, backgroundColor: c.surface0 }]}>
         <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{gate.status === "pending" ? "Waiting for your acceptance" : "Stage accepted"}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{gate.stage} → {gate.to} · {gate.name}</Text>
         {gate.status === "accepted" && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Wake-up: {gate.wakeup?.status?.replaceAll("_", " ") ?? "not queued"}</Text>}
         {!!gate.wakeup?.error && <Text style={{ color: c.statusDanger, fontSize: 12 }}>{gate.wakeup.error}</Text>}
-        {(gate.status === "pending" || gate.wakeup?.status === "failed") && <Pressable accessibilityRole="button"
-          accessibilityLabel={`${gate.status === "pending" ? "Accept stage" : "Retry wake-up"} for ticket ${ticket.id}`}
-          accessibilityState={{ disabled: accepting.isPending }} disabled={accepting.isPending}
-          onPress={event => { event.stopPropagation(); void acceptTicket(ticket, gate.id); }}
-          style={[s.button, { borderColor: c.accent, backgroundColor: c.accent, opacity: accepting.isPending ? 0.5 : 1 }]}>
-          <Text style={{ color: c.accentForeground, fontSize: 13, fontWeight: "600" }}>{accepting.isPending && accepting.variables?.approvalId === gate.id ? "Saving acceptance…" : gate.status === "pending" ? "Accept stage" : "Retry wake-up"}</Text>
-        </Pressable>}
+        {(gate.status === "pending" || gate.wakeup?.status === "failed") && <View style={{ alignSelf: "flex-start" }}>{smallButton(
+          accepting.isPending && accepting.variables?.approvalId === gate.id ? "Saving acceptance…" : gate.status === "pending" ? "Accept stage" : "Retry wake-up",
+          `${gate.status === "pending" ? "Accept stage" : "Retry wake-up"} for ticket ${ticket.id}`,
+          () => void acceptTicket(ticket, gate.id), { primary: true, disabled: accepting.isPending })}</View>}
       </View>)}
       {acceptError?.id === ticket.id && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{acceptError.message}</Text>}
     </View>;
   }
 
-  function agentControl(ticket: Ticket) {
+  function dispatchButton(ticket: Ticket, compact = false) {
+    const allowed = !!data && canDispatch(ticket, data.projects);
+    if (compact) return <IconAction c={c} icon="Play" label={allowed ? "Dispatch agent" : "Dispatch unavailable: configure the Paseo project"} a11y={`Dispatch agent for ticket ${ticket.id}`}
+      onPress={() => void dispatchAgent(ticket)} disabled={dispatching.isPending || !allowed} busy={dispatching.isPending && dispatching.variables?.ticketId === ticket.id} />;
+    const primary = true;
+    return smallButton(dispatching.isPending && dispatching.variables?.ticketId === ticket.id ? "Starting agent…" : "Dispatch agent", `Dispatch agent for ticket ${ticket.id}`,
+      () => void dispatchAgent(ticket), { primary, disabled: dispatching.isPending || !allowed, icon: "Play" });
+  }
+
+  function agentButton(ticket: Ticket) {
     const link = agentLinkState(ticket.agent, hosts, !!navigation?.openAgent);
-    return <View style={{ gap: 6 }}>
-      {ticket.agent && <Text selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>{ticket.agent.name ?? "Paseo"} · {ticket.agent.agent_id.slice(0, 8)}</Text>}
-      {ticket.agent ? <Pressable accessibilityRole="button" accessibilityLabel={`Open agent thread for ticket ${ticket.id}`} accessibilityState={{ disabled: !link.canOpen || openingId !== null }}
-        disabled={!link.canOpen || openingId !== null} onPress={event => { event.stopPropagation(); void openAgent(ticket); }}
-        style={[s.button, { borderColor: c.border, backgroundColor: c.surface2, opacity: link.canOpen ? 1 : 0.6 }]}>
-        <Text style={{ color: link.canOpen ? c.accent : c.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{openingId === ticket.id ? "Opening…" : link.label}</Text>
-      </Pressable> : ticket.stage === "backlog" && ticket.project ? <>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Dispatch agent for ticket ${ticket.id}`}
-          accessibilityState={{ disabled: dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects) }}
-          disabled={dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects)}
-          onPress={event => { event.stopPropagation(); void dispatchAgent(ticket); }}
-          style={[s.button, { borderColor: c.accent, backgroundColor: c.accent, opacity: dispatching.isPending || !board.data || !canDispatch(ticket, board.data.projects) ? 0.5 : 1 }]}>
-          <Text style={{ color: c.accentForeground, fontSize: 13, fontWeight: "600" }}>{dispatching.isPending && dispatching.variables?.ticketId === ticket.id ? "Starting agent…" : "Dispatch agent"}</Text>
-        </Pressable>
-        {board.data && !canDispatch(ticket, board.data.projects) && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Configure the Paseo project in this workflow to dispatch an agent.</Text>}
-      </> : <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{link.label}</Text>}
+    if (!ticket.agent) return null;
+    return <IconAction c={c} icon="MessageSquare" label={link.canOpen ? "Open agent thread" : link.label} a11y={`Open agent thread for ticket ${ticket.id}`}
+      onPress={() => void openAgent(ticket)} disabled={!link.canOpen || openingId !== null} busy={openingId === ticket.id} />;
+  }
+
+
+
+  // ---- Project selector ----
+
+  function menuItem(label: string, a11y: string, active: boolean, onPress: () => void, icon: string, detail: string, attention = 0) {
+    return <Pressable key={a11y} accessibilityRole="menuitem" accessibilityLabel={a11y} accessibilityState={{ selected: active }} onPress={() => { setMenuOpen(false); onPress(); }}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.menuItem, { backgroundColor: active ? c.surface2 : pressed || hovered ? c.surface1 : "transparent" }]}>
+      <Icon name={icon} size={15} color={active ? c.accent : c.foregroundMuted} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: active ? "700" : "500" }}>{label}</Text>
+        <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11 }}>{detail}</Text>
+      </View>
+      {attention > 0 && <View accessibilityLabel={`${attention} need attention`} style={[s.badge, { borderColor: c.statusWarning }]}><Text style={{ color: c.statusWarning, fontSize: 10, fontWeight: "700" }}>{attention}</Text></View>}
+      {active && <Icon name="Check" size={14} color={c.accent} />}
+    </Pressable>;
+  }
+
+  const status = board.error ? (data ? { color: c.statusWarning, label: "Stale" } : { color: c.statusDanger, label: "Disconnected" })
+    : data ? { color: c.statusSuccess, label: "Connected" } : { color: c.foregroundMuted, label: "Connecting" };
+
+  const menu = menuOpen && <View style={[s.menu, { backgroundColor: c.surface0, borderColor: c.border, top: wide ? 64 : 52, left: pad }]}>
+    {menuItem("All projects", "Show all projects", view.kind === "progress", () => openView({ kind: "progress" }), "LayoutList",
+      `${allProgress.working.length} working · ${allProgress.attention.length} need attention`, allProgress.attention.length)}
+    <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />
+    <ScrollView style={{ maxHeight: 360 }}>
+      {summaries.map(p => menuItem(projectLabel(p.project), `Show project ${projectLabel(p.project)}`, project === p.project, () => openView({ kind: "project", project: p.project }),
+        p.project === UNASSIGNED ? "Inbox" : "FolderKanban", `${p.backlog} backlog · ${p.active} active · ${p.done} done`, p.attention))}
+      {data && !summaries.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, padding: 10 }}>No projects applied yet.</Text>}
+    </ScrollView>
+    <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />
+    <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: 10, paddingVertical: 6 }}>{status.label} · {serverUrl.replace(/^https?:\/\//, "")}</Text>
+  </View>;
+
+  // ---- Views ----
+
+  function progressRow(ticket: Ticket, inProject = false) {
+    const reason = attentionReason(ticket), phase = ticketPhase(ticket);
+    const edge = reason ? c.statusWarning : phase === "active" ? c.accent : phase === "done" ? c.statusSuccess : c.border;
+    const stages = data ? ticketStages(ticket, data.projects) : [];
+    const context = inProject ? ticket.workflow ?? "" : `${projectLabel(ticket.project ?? UNASSIGNED)}${ticket.workflow ? ` / ${ticket.workflow}` : ""}`;
+    const action = phase === "backlog" ? (ticket.project && !ticket.agent ? dispatchButton(ticket, true) : null)
+      : phase === "done" ? archiveControl(ticket, true) : phase === "archived" ? null : agentButton(ticket);
+    const id = <Text style={{ color: c.foregroundMuted, fontSize: 12, width: wide ? 40 : undefined }}>#{ticket.id}</Text>;
+    const chip = !!context && <Chip c={c} label={context} icon={inProject ? "Workflow" : "FolderKanban"} />;
+    const title = <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 14, fontWeight: "600", flexShrink: 1 }}>{ticket.title}</Text>;
+    const badge = reason && <Chip c={c} label={reason} tone="warning" icon="CircleAlert" />;
+    const time = <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, width: wide ? 56 : undefined, textAlign: "right" }}>{relativeTime(ticket.archived_at ?? ticket.updated_at)}</Text>;
+    const pipeline = <StagePipeline c={c} stages={stages} current={ticket.stage} terminal={ticket.terminal} inline={wide} />;
+    return <Pressable key={ticket.id} accessibilityRole="button" accessibilityLabel={`Open ticket ${ticket.id}: ${ticket.title}`} onPress={() => setSelectedId(ticket.id)}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.progressRow, wide ? s.progressRowWide : null, {
+        backgroundColor: pressed || hovered ? c.surface2 : c.surface1, borderColor: c.border, borderLeftColor: edge, opacity: phase === "archived" ? 0.65 : 1,
+      }]}>
+      {wide ? <>
+        <View style={{ width: inProject ? 130 : 210, alignItems: "flex-start" }}>{chip}</View>
+        {id}
+        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{badge}</View>
+        <View style={{ width: 250 }}>{pipeline}</View>
+        {time}
+        <View style={{ width: 32, alignItems: "flex-end" }}>{action}</View>
+      </> : <>
+        <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>{chip}{id}</View>
+        {title}
+        {badge && <View style={{ alignSelf: "flex-start" }}>{badge}</View>}
+        <View style={[s.row, { gap: 10 }]}><View style={{ flex: 1, minWidth: 0 }}>{pipeline}</View>{time}{action}</View>
+      </>}
+    </Pressable>;
+  }
+
+  function section(heading: string, count: number | null, tone: string, children: ReactNode) {
+    const open = !collapsed.has(heading);
+    return <View style={{ gap: 10 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityState={{ expanded: open }}
+        onPress={() => setCollapsed(prev => { const next = new Set(prev); if (open) next.add(heading); else next.delete(heading); return next; })}
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.row, s.sectionHeader, { backgroundColor: pressed || hovered ? c.surface1 : "transparent" }]}>
+        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={15} color={c.foregroundMuted} />
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone }} />
+        <Text style={{ color: c.foreground, fontSize: 14, fontWeight: "700" }}>{heading}</Text>
+        {count !== null && <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{count}</Text>}
+      </Pressable>
+      {open && <View style={{ gap: 8 }}>{children}</View>}
     </View>;
   }
 
-  return <View style={[s.root, { backgroundColor: c.surface0 }]}>
-    <View style={[s.header, { padding: layout.compact ? 16 : 24, borderBottomColor: c.border }]}>
-      <View style={[s.row, { justifyContent: "space-between" }]}>
-        <View style={{ gap: 5 }}>
-          <Text style={{ color: c.foreground, fontSize: 28, fontWeight: "700" }}>AWF Board</Text>
-          <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Projects, workflows and tickets</Text>
-        </View>
-        {button("New ticket", newTicket, true, !board.data?.projects.length || !!board.error)}
-      </View>
-      <View style={{ gap: 7 }}>
-        <Text style={[s.label, { color: c.foregroundMuted }]}>AWF SERVER · CONNECTED FROM {host.label}</Text>
-        <View style={[s.row, { flexWrap: "wrap" }]}>
-          <TextInput accessibilityLabel="AWF server URL" placeholder="http://127.0.0.1:8080" placeholderTextColor={c.foregroundMuted}
-            autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={value => { setDraftUrl(value); if (value.trim().replace(/\/+$/, "") !== serverUrl) setDraftToken(""); }} onSubmitEditing={connect} style={[input, { flex: 1, minWidth: 200 }]} />
-          <TextInput accessibilityLabel="AWF admin token" placeholder="Admin token" placeholderTextColor={c.foregroundMuted} secureTextEntry autoCapitalize="none" autoCorrect={false} value={draftToken} onChangeText={setDraftToken} style={[input, { flex: 1, minWidth: 200 }]} />
-          {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
-          {button("Refresh", () => void board.refetch(), false, board.isFetching)}
-          {button(includeArchived ? "Hide archived" : "Show archived", () => { setIncludeArchived(!includeArchived); setSelectedId(null); }, includeArchived)}
-          {button("Dispatch settings", () => { setBase(settings.values.base); setShowSettings(true); })}
-        </View>
-      </View>
-      {(agentError || archiveError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusDanger }}>{agentError ?? archiveError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
-        {board.error && board.data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
-      </View>}
-      {!!notice && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
-        <Text style={{ color: c.statusSuccess }}>{notice}</Text>
-      </View>}
-      <View style={[s.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
-        <View style={s.row}>
-          <Text style={{ color: c.foreground, fontWeight: "600" }}>{visible.length} tickets</Text>
-          <Text style={{ color: c.foregroundMuted }}>{backlog} backlog</Text>
-          <Text style={{ color: c.foregroundMuted }}>{visible.length - completed - backlog - archived} active</Text>
-          <Text style={{ color: c.statusSuccess }}>{completed} done</Text>
-          {includeArchived && <Text style={{ color: c.foregroundMuted }}>{archived} archived</Text>}
-        </View>
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{board.isFetching ? "Refreshing…" : board.dataUpdatedAt ? `Updated ${new Date(board.dataUpdatedAt).toLocaleTimeString()} · Every 5s` : "Waiting for server"}</Text>
-      </View>
-      <TextInput accessibilityLabel="Search tickets" placeholder="Search by title, description, or ticket ID…" placeholderTextColor={c.foregroundMuted} value={search} onChangeText={setSearch} style={input} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-        {button("All projects", () => { setProject(""); setWorkflow(""); }, !project)}
-        {board.data?.projects.map(p => button(p.metadata.project, () => { setProject(p.metadata.project); setWorkflow(""); }, project === p.metadata.project))}
-        {board.data?.tickets.some(t => !t.project) && button("Unassigned", () => { setProject("@unassigned"); setWorkflow(""); }, project === "@unassigned")}
-      </ScrollView>
-      {workflows.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
-        {button("All workflows", () => setWorkflow(""), !workflow)}
-        {workflows.map(name => button(name, () => setWorkflow(name), workflow === name))}
-      </ScrollView>}
-    </View>
-    {board.isPending ? <View style={s.center}><ActivityIndicator color={c.accent} /><Text style={{ color: c.foregroundMuted }}>Connecting to AWF…</Text></View> :
-      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 28 }}>
-        {groups.length === 0 && !board.error && <View style={[s.notice, { borderColor: c.border, backgroundColor: c.surface1 }]}>
-          <Text style={{ color: c.foreground, fontWeight: "600" }}>No matching workflows or tickets</Text>
-          <Text style={{ color: c.foregroundMuted }}>Apply a project workflow to AWF, create a ticket, or adjust your filters.</Text>
-        </View>}
-        {groups.map(group => <View key={group.key} style={{ gap: 12 }}>
-          <View style={s.row}><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{group.project}</Text>
-            {!!group.workflow && <Text style={{ color: c.foreground, fontSize: 17, fontWeight: "600" }}>/ {group.workflow}</Text>}
-            <Text style={{ color: c.foregroundMuted }}>{group.tickets.length}</Text>
+  function progressView() {
+    const backlog = summaries.reduce((sum, p) => sum + p.backlog, 0);
+    const empty = !progress.attention.length && !progress.working.length;
+    return <View style={{ gap: 28 }}>
+      {wide && summaries.length > 0 && <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
+        {summaries.map(p => <Pressable key={p.project} accessibilityRole="button" accessibilityLabel={`Open project ${projectLabel(p.project)}`}
+          onPress={() => openView({ kind: "project", project: p.project })}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.summary, { borderColor: c.border, backgroundColor: pressed || hovered ? c.surface2 : c.surface1 }]}>
+          <View style={[s.row, { justifyContent: "space-between" }]}>
+            <Text numberOfLines={1} style={{ color: c.foreground, fontWeight: "600", fontSize: 13, flex: 1 }}>{projectLabel(p.project)}</Text>
+            {p.attention > 0 && <Icon name="CircleAlert" size={14} color={c.statusWarning} />}
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ gap: 14, paddingBottom: 8 }}>
-            {group.stages.map(stage => {
-              const tickets = group.tickets.filter(t => group.key === "@unassigned" || t.stage === stage.name);
-              return <View key={stage.name} style={[s.column, { width: layout.compact ? 260 : 300, backgroundColor: c.surface1, borderColor: c.border }]}>
-                <View style={[s.row, { padding: 14, borderBottomWidth: 1, borderBottomColor: c.border }]}>
-                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: stage.terminal ? c.statusSuccess : c.accent }} />
-                  <Text style={{ color: c.foreground, fontWeight: "600", flex: 1 }}>{stage.name}</Text>
-                  <Text style={{ color: c.foregroundMuted }}>{tickets.length}</Text>
-                </View>
-                <View style={{ gap: 10, padding: 10 }}>
-                  {tickets.length === 0 && <Text style={{ color: c.foregroundMuted, padding: 12, fontSize: 13 }}>No tickets</Text>}
-                  {tickets.map(ticket => <Pressable key={ticket.id} accessibilityRole="button" accessibilityLabel={`Open ticket ${ticket.id}: ${ticket.title}`} onPress={() => setSelectedId(ticket.id)}
-                    style={({ pressed }) => [s.card, { backgroundColor: pressed ? c.surface2 : c.surface0, borderColor: c.border }]}>
-                    <View style={[s.row, { justifyContent: "space-between" }]}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>#{ticket.id}</Text>
-                      {ticket.terminal && <Icon name="CircleCheck" size={15} color={c.statusSuccess} />}</View>
-                    <Text style={{ color: c.foreground, fontSize: 15, fontWeight: "600", lineHeight: 21 }}>{ticket.title}</Text>
-                    {!!ticket.description && <Text numberOfLines={3} style={{ color: c.foregroundMuted, lineHeight: 19, fontSize: 13 }}>{ticket.description}</Text>}
-                    <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Updated {new Date(ticket.updated_at).toLocaleString()}</Text>
-                    {agentControl(ticket)}
-                    {handoffControl(ticket)}
-                    {humanControl(ticket)}
-                    {archiveControl(ticket)}
-                  </Pressable>)}
-                </View>
-              </View>;
-            })}
-          </ScrollView>
-        </View>)}
-      </ScrollView>}
+          <View style={[s.row, { gap: 14 }]}>
+            {([["active", p.active, c.accent], ["backlog", p.backlog, c.foregroundMuted], ["done", p.done, c.statusSuccess]] as const).map(([name, n, color]) =>
+              <View key={name} style={{ gap: 1 }}>
+                <Text style={{ color, fontSize: 18, fontWeight: "700" }}>{n}</Text>
+                <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{name}</Text>
+              </View>)}
+          </View>
+        </Pressable>)}
+      </View>}
+      {progress.attention.length > 0 && section("Needs your attention", progress.attention.length, c.statusWarning, progress.attention.map(t => progressRow(t)))}
+      {progress.working.length > 0 && section("Agents working", progress.working.length, c.accent, progress.working.map(t => progressRow(t)))}
+      {empty && <View style={[s.empty, { borderColor: c.border }]}>
+        <Icon name="Coffee" size={22} color={c.foregroundMuted} />
+        <Text style={{ color: c.foreground, fontWeight: "600" }}>{search ? "No in-progress tickets match your search" : "Nothing in progress"}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 13, textAlign: "center" }}>
+          {backlog ? `${backlog} ticket${backlog === 1 ? "" : "s"} waiting in backlog. Open a project to dispatch an agent.` : "Create a ticket and dispatch an agent to get started."}
+        </Text>
+      </View>}
+    </View>;
+  }
+
+  function projectView() {
+    const summary = summaries.find(p => p.project === project);
+    const tickets = (data?.tickets ?? []).filter(t => (project === UNASSIGNED ? !t.project : t.project === project) && (!workflow || t.workflow === workflow) && matchesSearch(t, search))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id);
+    const attention = tickets.filter(t => ticketPhase(t) !== "backlog" && ticketPhase(t) !== "archived" && !!attentionReason(t));
+    const of = (phase: string) => tickets.filter(t => ticketPhase(t) === phase && !attention.includes(t));
+    const working = of("active"), backlog = of("backlog"), done = of("done"), archived = of("archived");
+    const doneKey = `${project}:${workflow}`, showAllDone = expandedDone.has(doneKey);
+    const row = (t: Ticket) => progressRow(t, true);
+    return <View style={{ gap: 28 }}>
+      {!summary && data && <Text style={{ color: c.foregroundMuted }}>This project is no longer on the server.</Text>}
+      {!tickets.length && !board.error && <View style={[s.empty, { borderColor: c.border }]}>
+        <Icon name="Inbox" size={22} color={c.foregroundMuted} />
+        <Text style={{ color: c.foreground, fontWeight: "600" }}>{search ? "No tickets match your search" : "No tickets yet"}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Create a ticket to add it to the backlog.</Text>
+      </View>}
+      {attention.length > 0 && section("Needs your attention", attention.length, c.statusWarning, attention.map(row))}
+      {working.length > 0 && section("Agents working", working.length, c.accent, working.map(row))}
+      {backlog.length > 0 && section("Backlog", backlog.length, c.foregroundMuted, backlog.map(row))}
+      {done.length > 0 && section("Done", done.length, c.statusSuccess, <>
+        {(showAllDone ? done : done.slice(0, DONE_PREVIEW)).map(row)}
+        {done.length > DONE_PREVIEW && <Pressable accessibilityRole="button" onPress={() => setExpandedDone(prev => {
+          const next = new Set(prev); if (next.has(doneKey)) next.delete(doneKey); else next.add(doneKey); return next;
+        })} style={{ paddingVertical: 6, alignSelf: "flex-start" }}>
+          <Text style={{ color: c.accent, fontSize: 12, fontWeight: "600" }}>{showAllDone ? "Show fewer" : `Show ${done.length - DONE_PREVIEW} more`}</Text>
+        </Pressable>}
+      </>)}
+      {section("Archived", includeArchived && !board.isPlaceholderData ? archived.length : null, c.foregroundMuted,
+        board.isPlaceholderData ? <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Loading archived tickets…</Text>
+          : archived.length ? archived.map(row) : <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>No archived tickets{search ? " match your search" : ""}.</Text>)}
+    </View>;
+  }
+
+  // ---- Header ----
+
+  const heading = view.kind === "progress" ? "All projects" : projectLabel(project);
+
+  const settingsButtons = button("", () => { setDraftUrl(serverUrl); setDraftToken(settings.values.token); setBase(settings.values.base); setShowSettings(true); }, false, false, "Settings2", "Board settings");
+
+  const header = <View style={{ gap: 14, paddingHorizontal: pad, paddingTop: wide ? 20 : 12, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: c.border, zIndex: 10 }}>
+    <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap", gap: 12 }]}>
+      <View style={[s.row, { flexShrink: 1, width: wide ? undefined : "100%", alignItems: "flex-start" }]}>
+      <View style={{ gap: 2, flexShrink: 1, flex: wide ? undefined : 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Select project" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(!menuOpen)}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.selector, { backgroundColor: menuOpen || pressed || hovered ? c.surface1 : "transparent" }]}>
+          <Icon name={view.kind === "progress" ? "LayoutList" : "FolderKanban"} size={wide ? 20 : 17} color={c.accent} />
+          <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: wide ? 22 : 19, fontWeight: "700", flexShrink: 1 }}>{heading}</Text>
+          <Icon name="ChevronDown" size={18} color={c.foregroundMuted} />
+        </Pressable>
+        {!!board.error && <View style={[s.row, { gap: 6, paddingHorizontal: 8 }]}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: status.color }} />
+          <Text style={{ color: status.color, fontSize: 12, fontWeight: "600" }}>{status.label}</Text>
+        </View>}
+      </View>
+      {!wide && <View style={[s.row, { gap: 6 }]}>{settingsButtons}</View>}
+      </View>
+      <View style={[s.row, { flexWrap: "wrap", width: wide ? undefined : "100%" }]}>
+        <View style={[s.search, { borderColor: c.border, backgroundColor: c.surface1, width: wide ? 260 : undefined, flex: wide ? undefined : 1, minWidth: 140 }]}>
+          <Icon name="Search" size={14} color={c.foregroundMuted} />
+          <TextInput accessibilityLabel="Search tickets" placeholder={view.kind === "progress" ? "Search in progress…" : "Search tickets…"} placeholderTextColor={c.foregroundMuted}
+            value={search} onChangeText={setSearch} style={{ flex: 1, color: c.foreground, fontSize: 13, paddingVertical: 8 }} />
+        </View>
+        {button("", () => void refresh(), false, refreshing, "RefreshCw", "Refresh")}
+        {button("New ticket", newTicket, true, !data?.projects.length || !!board.error, "Plus")}
+        {wide && settingsButtons}
+      </View>
+    </View>
+    {view.kind === "project" && Object.keys(projectWorkflows).length > 1 && <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.row, { gap: 6 }]}>
+        {[["All workflows", ""], ...Object.keys(projectWorkflows).sort().map(name => [name, name])].map(([label, value]) =>
+          <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: workflow === value }} onPress={() => setWorkflow(value)}
+            style={[s.segment, { backgroundColor: workflow === value ? c.surface2 : "transparent", borderColor: workflow === value ? c.border : "transparent" }]}>
+            <Text style={{ color: workflow === value ? c.foreground : c.foregroundMuted, fontSize: 12, fontWeight: "600" }}>{label}</Text>
+          </Pressable>)}
+      </ScrollView>
+    </View>}
+    {(agentError || archiveError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+      <Text style={{ color: c.statusDanger }}>{agentError ?? archiveError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+      {board.error && data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
+    </View>}
+    {!!notice && <View accessibilityRole="alert" style={[s.notice, s.row, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
+      <Text style={{ color: c.statusSuccess, flex: 1 }}>{notice}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notice" onPress={() => setNotice(null)}><Icon name="X" size={14} color={c.foregroundMuted} /></Pressable>
+    </View>}
+  </View>;
+
+  const connectionForm = <View style={{ gap: 12 }}>
+    <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Requests are made from the Paseo daemon on {host.label}, so the address must be reachable from there.</Text>
+    <Text style={[s.label, { color: c.foregroundMuted }]}>AWF SERVER URL</Text>
+    <TextInput accessibilityLabel="AWF server URL" placeholder="http://127.0.0.1:8080" placeholderTextColor={c.foregroundMuted}
+      autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={value => { setDraftUrl(value); if (value.trim().replace(/\/+$/, "") !== serverUrl) setDraftToken(""); }} onSubmitEditing={connect} style={input} />
+    <Text style={[s.label, { color: c.foregroundMuted }]}>ADMIN TOKEN</Text>
+    <TextInput accessibilityLabel="AWF admin token" placeholder="Admin token" placeholderTextColor={c.foregroundMuted} secureTextEntry autoCapitalize="none" autoCorrect={false} value={draftToken} onChangeText={setDraftToken} onSubmitEditing={connect} style={input} />
+    {!!settings.saveError && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{settings.saveError}</Text>}
+    <View style={[s.row, { justifyContent: "flex-end" }]}>
+      {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
+    </View>
+  </View>;
+
+  return <View style={[s.root, { backgroundColor: c.surface0 }]} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
+    <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      {menuOpen && <Pressable accessibilityLabel="Close project menu" onPress={() => setMenuOpen(false)} style={[StyleSheet.absoluteFill, { zIndex: 5 }]} />}
+      {header}
+      {menu}
+      {board.isPending ? <View style={s.center}><ActivityIndicator color={c.accent} /><Text style={{ color: c.foregroundMuted }}>Connecting to AWF…</Text></View> :
+        <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: pad, gap: 28 }}>
+          {disconnected && !showSettings ? <View style={[s.notice, { borderColor: c.border, backgroundColor: c.surface1, maxWidth: 560, padding: 20 }]}>
+            <Text style={{ color: c.foreground, fontSize: 16, fontWeight: "700" }}>Connect to an AWF server</Text>
+            {connectionForm}
+          </View> : view.kind === "progress" ? progressView() : projectView()}
+        </ScrollView>}
+    </View>
     <Modal title="New ticket" open={creating} onOpenChange={open => { if (!open && !creation.isPending) setCreating(false); }}>
       <Modal.Content>
         <Text style={{ color: c.foregroundMuted }}>Create a ticket in backlog. Dispatch an agent when it is ready to start.</Text>
-        <Text style={[s.label, { color: c.foregroundMuted }]}>PROJECT</Text>
-        <View style={[s.row, { flexWrap: "wrap" }]}>
-          {board.data?.projects.map(p => button(p.metadata.project, () => {
-            setCreateProject(p.metadata.project); setCreateWorkflow(Object.keys(p.spec.workflows).sort()[0] ?? "");
-          }, createProject === p.metadata.project, creation.isPending))}
-        </View>
+        {view.kind === "progress" ? <>
+          <Text style={[s.label, { color: c.foregroundMuted }]}>PROJECT</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            {data?.projects.map(p => button(p.metadata.project, () => {
+              setCreateProject(p.metadata.project); setCreateWorkflow(Object.keys(p.spec.workflows).sort()[0] ?? "");
+            }, createProject === p.metadata.project, creation.isPending))}
+          </View>
+        </> : <View style={[s.row, { gap: 6 }]}>
+          <Icon name="FolderKanban" size={14} color={c.foregroundMuted} />
+          <Text style={{ color: c.foreground, fontWeight: "600" }}>{createProject}</Text>
+        </View>}
         <Text style={[s.label, { color: c.foregroundMuted }]}>WORKFLOW</Text>
         <View style={[s.row, { flexWrap: "wrap" }]}>
-          {Object.keys(board.data?.projects.find(p => p.metadata.project === createProject)?.spec.workflows ?? {}).sort().map(name => button(name, () => setCreateWorkflow(name), name === createWorkflow, creation.isPending))}
+          {Object.keys(data?.projects.find(p => p.metadata.project === createProject)?.spec.workflows ?? {}).sort().map(name => button(name, () => setCreateWorkflow(name), name === createWorkflow, creation.isPending))}
         </View>
         <Text style={[s.label, { color: c.foregroundMuted }]}>TITLE</Text>
         <TextInput accessibilityLabel="Ticket title" placeholder="What needs to be done?" placeholderTextColor={c.foregroundMuted} value={title} onChangeText={setTitle} editable={!creation.isPending} style={input} />
@@ -345,12 +575,15 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         </View>
       </Modal.Content>
     </Modal>
-    <Modal title="Dispatch settings" open={showSettings} onOpenChange={open => { if (!open && !settings.saving) setShowSettings(false); }}>
+    <Modal title="Board settings" open={showSettings} onOpenChange={open => { if (!open && !settings.saving) setShowSettings(false); }}>
       <Modal.Content>
-        <Text style={{ color: c.foregroundMuted }}>Launches run on {host.label}. Provider, model, and thinking settings come from the ticket's workflow.</Text>
+        <Text style={{ color: c.foreground, fontSize: 15, fontWeight: "700" }}>Connection</Text>
+        {connectionForm}
+        <View style={{ height: 1, backgroundColor: c.border }} />
+        <Text style={{ color: c.foreground, fontSize: 15, fontWeight: "700" }}>Dispatch</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Launches run on {host.label}. Provider, model, and thinking settings come from the ticket's workflow.</Text>
         <Text style={[s.label, { color: c.foregroundMuted }]}>BASE BRANCH</Text>
         <TextInput accessibilityLabel="Dispatch base branch" value={base} onChangeText={setBase} autoCapitalize="none" autoCorrect={false} editable={!settings.saving} style={input} />
-        {!!settings.saveError && <Text accessibilityRole="alert" style={{ color: c.statusDanger }}>{settings.saveError}</Text>}
         <View style={[s.row, { justifyContent: "flex-end" }]}>
           {button("Cancel", () => setShowSettings(false), false, settings.saving)}
           {button(settings.saving ? "Saving…" : "Save settings", () => {
@@ -360,26 +593,45 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
       </Modal.Content>
     </Modal>
     <TicketDialog title={selected ? `#${selected.id} ${selected.title}` : "Ticket"} open={!!selected && !previewAttachment} theme={theme} onClose={() => setSelectedId(null)}>
-        {selected && <View style={{ gap: 18 }}>
+      {selected && <View style={{ gap: 20 }}>
+        <View style={{ gap: 10 }}>
           <Text selectable style={{ color: c.foregroundMuted }}>{selected.project ?? "Unassigned"} / {selected.workflow ?? "No workflow"} / {selected.stage ?? "No stage"}</Text>
-          {agentControl(selected)}
-          {handoffControl(selected)}
-          {humanControl(selected)}
-          {(selected.agents?.length ?? 0)>1 && <View style={{gap:8}}>
-            <Text style={{color:c.foreground,fontWeight:"600"}}>Ticket agents</Text>
+          {data && <StagePipeline c={c} stages={ticketStages(selected, data.projects)} current={selected.stage} terminal={selected.terminal} />}
+        </View>
+        <View style={[s.panel, { borderColor: c.border, backgroundColor: c.surface0 }]}>
+          <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+            <View style={{ gap: 4 }}>
+              <Text style={[s.label, { color: c.foregroundMuted }]}>AGENT</Text>
+              {selected.agent ? <Text selectable style={{ color: c.foreground, fontSize: 13 }}>{selected.agent.name ?? "Paseo"} · {selected.agent.agent_id.slice(0, 8)}</Text>
+                : <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{agentLinkState(undefined, hosts, true).label}</Text>}
+            </View>
+            <View style={[s.row, { flexWrap: "wrap" }]}>
+              {selected.agent ? <View>{smallButton(openingId === selected.id ? "Opening…" : agentLinkState(selected.agent, hosts, !!navigation?.openAgent).label,
+                `Open agent thread for ticket ${selected.id}`, () => void openAgent(selected),
+                { disabled: !agentLinkState(selected.agent, hosts, !!navigation?.openAgent).canOpen || openingId !== null, icon: "MessageSquare" })}</View>
+                : selected.stage === "backlog" && selected.project ? dispatchButton(selected) : null}
+              {archiveControl(selected)}
+            </View>
+          </View>
+          {!selected.agent && selected.stage === "backlog" && !!selected.project && data && !canDispatch(selected, data.projects) &&
+            <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Configure the Paseo project in this workflow to dispatch an agent.</Text>}
+          {(selected.agents?.length ?? 0) > 1 && <View style={{ gap: 6 }}>
+            <Text style={{ color: c.foreground, fontWeight: "600" }}>Ticket agents</Text>
             {selected.agents?.map(agent => <Pressable key={agent.agent_id}
               accessibilityRole="button" accessibilityLabel={`Open ${agent.name} agent for ticket ${selected.id}`}
-              onPress={()=>void openAgent({...selected,agent})}>
-              <Text style={{color:c.foreground}}>{agent.name} · {agent.agent_id===selected.agent?.agent_id?"current":"previous"} · Open thread</Text>
+              onPress={() => void openAgent({ ...selected, agent })}>
+              <Text style={{ color: c.foreground }}>{agent.name} · {agent.agent_id === selected.agent?.agent_id ? "current" : "previous"} · <Text style={{ color: c.accent }}>Open thread</Text></Text>
             </Pressable>)}
           </View>}
-          {archiveControl(selected)}
-          <Attachments key={`${serverUrl}:${selected.id}`} serverUrl={serverUrl} ticketId={selected.id} theme={theme} onPreview={setPreviewAttachment} />
-          <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
-          {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
-          <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>
-          <Text selectable style={{ color: c.foregroundMuted, fontSize: 12 }}>Created {new Date(selected.created_at).toLocaleString()}{"\n"}Updated {new Date(selected.updated_at).toLocaleString()}</Text>
-        </View>}
+        </View>
+        {handoffControl(selected)}
+        {humanControl(selected)}
+        <Attachments key={`${serverUrl}:${selected.id}`} serverUrl={serverUrl} ticketId={selected.id} theme={theme} onPreview={setPreviewAttachment} />
+        <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>DESCRIPTION</Text><Markdown>{selected.description || "No description."}</Markdown></View>
+        {!!selected.prompt && <View style={{ gap: 6 }}><Text style={[s.label, { color: c.foregroundMuted }]}>STAGE INSTRUCTIONS</Text><Markdown>{selected.prompt}</Markdown></View>}
+        <Text style={{ color: selected.terminal ? c.statusSuccess : c.foregroundMuted }}>{selected.terminal ? "Terminal stage" : `Next stages: ${selected.next_stages?.join(", ") || "None defined"}`}</Text>
+        <Text selectable style={{ color: c.foregroundMuted, fontSize: 12 }}>Created {new Date(selected.created_at).toLocaleString()}{"\n"}Updated {new Date(selected.updated_at).toLocaleString()}</Text>
+      </View>}
     </TicketDialog>
     {selected && previewAttachment && <AttachmentViewer serverUrl={serverUrl} ticketId={selected.id} theme={theme} attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />}
   </View>;
@@ -387,11 +639,25 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
 
 const s = StyleSheet.create({
   root: { flex: 1, minHeight: 0 }, center: { flex: 1, padding: 24, gap: 12, alignItems: "center", justifyContent: "center" },
-  header: { gap: 16, borderBottomWidth: 1 }, row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
   label: { fontSize: 11, fontWeight: "600", letterSpacing: 1 },
   input: { minHeight: 40, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13 },
-  button: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 13, paddingVertical: 10, alignItems: "center", justifyContent: "center" },
-  notice: { padding: 14, gap: 7, borderWidth: 1, borderRadius: 8 },
-  column: { borderWidth: 1, borderRadius: 10, minHeight: 240, alignSelf: "flex-start", overflow: "hidden" },
-  card: { borderWidth: 1, borderRadius: 8, padding: 14, gap: 9 },
+  button: { flexDirection: "row", gap: 6, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, minHeight: 36, alignItems: "center", justifyContent: "center" },
+  smallButton: { flexDirection: "row", gap: 5, borderWidth: 1, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 5, alignItems: "center", alignSelf: "flex-start" },
+  notice: { padding: 12, gap: 7, borderWidth: 1, borderRadius: 8 },
+  selector: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, alignSelf: "flex-start" },
+  menu: { position: "absolute", zIndex: 20, width: 300, borderWidth: 1, borderRadius: 10, padding: 6, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  menuItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 7 },
+  badge: { minWidth: 18, height: 18, borderRadius: 9, borderWidth: 1, paddingHorizontal: 5, alignItems: "center", justifyContent: "center" },
+  chip: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, minHeight: 36 },
+  sectionHeader: { alignSelf: "flex-start", gap: 8, paddingVertical: 4, paddingRight: 10, paddingLeft: 4, marginLeft: -4, borderRadius: 6 },
+  segment: { borderWidth: 1, borderRadius: 7, paddingHorizontal: 10, paddingVertical: 6 },
+  summary: { width: 200, borderWidth: 1, borderRadius: 10, padding: 14, gap: 10 },
+  progressRowWide: { flexDirection: "row", alignItems: "center", paddingVertical: 8, gap: 12 },
+  iconAction: { width: 30, height: 30, borderWidth: 1, borderRadius: 7, alignItems: "center", justifyContent: "center" },
+  tooltip: { position: "absolute", bottom: 36, right: 0, zIndex: 30, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
+  progressRow: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12, gap: 14 },
+  empty: { borderWidth: 1, borderStyle: "dashed", borderRadius: 12, padding: 32, gap: 8, alignItems: "center" },
+  panel: { borderWidth: 1, borderRadius: 10, padding: 14, gap: 12 },
 });

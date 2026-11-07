@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -192,3 +192,15 @@ export const test = base.extend<{}, { harness: Harness }>({
   },
 });
 export { expect };
+
+/** Returns the server URL field, opening Settings unless the disconnected form is shown. */
+export async function connectionField(page: Page) {
+  const field = page.getByLabel("AWF server URL");
+  if (!(await field.isVisible())) await page.getByRole("button", { name: "Board settings", exact: true }).click();
+  return field;
+}
+
+export async function openProject(page: Page, project: string) {
+  await page.getByRole("button", { name: "Select project", exact: true }).click();
+  await page.getByRole("menuitem", { name: `Show project ${project}`, exact: true }).click();
+}

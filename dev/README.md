@@ -24,7 +24,11 @@ mise run dev:run -- ticket dispatch 1
 mise run dev:run -- ticket show 1
 ```
 
-Use the actual returned ticket ID. The demo workflow uses Codex. The container
+Use the actual returned ticket ID. To fill the board with sample data, run
+`mise run dev:seed`. It registers `storefront`, `payments-api` and `docs-site`
+projects with two workflows each and moves tickets through their stages using
+Paseo's mock provider, so no credentials are needed. Some tickets are left
+waiting for acceptance. Existing seed projects are skipped. The demo workflow uses Codex. The container
 mounts the host's `${CODEX_HOME:-$HOME/.codex}` and
 `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` directories by default, so
 file-backed Codex and OpenCode credentials are available to Paseo. Set

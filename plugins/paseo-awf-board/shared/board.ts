@@ -140,11 +140,11 @@ export function boardGroups(snapshot: Snapshot, project: string, workflow: strin
   const groups = snapshot.projects.filter(p => !project || p.metadata.project === project).flatMap(p =>
     Object.entries(p.spec.workflows).filter(([name]) => !workflow || name === workflow).map(([name, definition]) => ({
       key: `${p.metadata.project}/${name}`, project: p.metadata.project, workflow: name,
-      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: !!definition.stages.find(s => s.name === stage)?.terminal })),
+      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: !!definition.stages.find(s => s.name === stage)?.terminal, agent: definition.stages.find(s => s.name === stage)?.agent })),
       tickets: visible.filter(t => t.project === p.metadata.project && t.workflow === name),
     })));
   const unassigned = visible.filter(t => !t.project);
-  if (unassigned.length) groups.push({ key: "@unassigned", project: "Unassigned", workflow: "", stages: [{ name: "Unassigned", terminal: false }], tickets: unassigned });
+  if (unassigned.length) groups.push({ key: "@unassigned", project: "Unassigned", workflow: "", stages: [{ name: "Unassigned", terminal: false, agent: undefined }], tickets: unassigned });
   return groups;
 }
 
@@ -154,3 +154,72 @@ export const listAttachments = defineRpc({ name: "attachment.list", input: attac
 export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), data: z.string().max(13981016) }), output: attachmentSchema });
 export const readAttachment = defineRpc({ name: "attachment.read", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ data: z.string().max(13981016) }) });
 export const deleteAttachment = defineRpc({ name: "attachment.delete", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ deleted: z.boolean() }) });
+
+export type TicketPhase = "backlog" | "active" | "done" | "archived";
+
+export function ticketPhase(ticket: Ticket): TicketPhase {
+  if (ticket.archived_at) return "archived";
+  if (ticket.terminal) return "done";
+  if (!ticket.stage || ticket.stage === "backlog") return "backlog";
+  return "active";
+}
+
+// A ticket needs a person when a gate waits for acceptance or AWF could not deliver an automated message.
+export function attentionReason(ticket: Ticket): string | null {
+  if (ticket.archived_at) return null;
+  if (ticket.human_gates?.some(g => g.status === "pending")) return "Waiting for your acceptance";
+  if (ticket.handoff?.status === "failed") return "Handoff failed";
+  if (ticket.human_gates?.some(g => g.wakeup?.status === "failed")) return "Wake-up failed";
+  return null;
+}
+
+export function matchesSearch(ticket: Ticket, search: string) {
+  const query = search.trim().toLowerCase();
+  return !query || `${ticket.id} #${ticket.id} ${ticket.title} ${ticket.description} ${ticket.project ?? ""} ${ticket.workflow ?? ""} ${ticket.stage ?? ""} ${ticket.agent?.name ?? ""}`.toLowerCase().includes(query);
+}
+
+const newestFirst = (a: Ticket, b: Ticket) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id;
+
+/** Active tickets across all projects, with tickets that need a person listed first. */
+export function inProgress(snapshot: Snapshot, search: string) {
+  const tickets = snapshot.tickets.filter(t => matchesSearch(t, search)).sort(newestFirst);
+  const attention = tickets.filter(t => ticketPhase(t) !== "backlog" && !!attentionReason(t));
+  const working = tickets.filter(t => ticketPhase(t) === "active" && !attentionReason(t));
+  return { attention, working };
+}
+
+export type ProjectSummary = { project: string; backlog: number; active: number; done: number; attention: number };
+
+export function projectSummaries(snapshot: Snapshot): ProjectSummary[] {
+  const names = [...snapshot.projects.map(p => p.metadata.project), ...(snapshot.tickets.some(t => !t.project) ? ["@unassigned"] : [])];
+  return names.map(project => {
+    const tickets = snapshot.tickets.filter(t => (project === "@unassigned" ? !t.project : t.project === project) && !t.archived_at);
+    return {
+      project,
+      backlog: tickets.filter(t => ticketPhase(t) === "backlog").length,
+      active: tickets.filter(t => ticketPhase(t) === "active").length,
+      done: tickets.filter(t => ticketPhase(t) === "done").length,
+      attention: tickets.filter(t => ticketPhase(t) !== "backlog" && !!attentionReason(t)).length,
+    };
+  });
+}
+
+/** Ordered stages of the ticket's workflow, used to draw its progress. */
+export function ticketStages(ticket: Ticket, projects: Snapshot["projects"]) {
+  const workflow = ticket.workflow ? projects.find(p => p.metadata.project === ticket.project)?.spec.workflows[ticket.workflow] : undefined;
+  if (!workflow) return [];
+  const stages = stageOrder(workflow);
+  return stages[0] === "backlog" ? stages.slice(1) : stages;
+}
+
+export function relativeTime(iso: string, now = Date.now()) {
+  const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (Number.isNaN(seconds)) return "";
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return days < 30 ? `${days}d ago` : new Date(iso).toLocaleDateString();
+}

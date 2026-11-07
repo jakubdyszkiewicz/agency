@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLinkState, boardGroups, canDispatch, snapshotSchema, stageOrder, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { agentLinkState, attentionReason, boardGroups, canDispatch, inProgress, projectSummaries, relativeTime, snapshotSchema, stageOrder, ticketPhase, ticketStages, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { initialStage: "design", stages: [{ name:"done", terminal:true }, {name:"implement"}, {name:"design"}], transitions: [{ from: "design", to: "implement" }, { from: "implement", to: "done" }, { from: "done", to: "design" }] };
@@ -59,4 +59,39 @@ test("snapshots preserve named sessions and pending handoff state", () => {
   assert.equal(ticket.agent?.name,"developer");
   assert.equal(ticket.handoff?.error,"runtime unavailable");
   assert.equal(ticket.next_action,"yield");
+});
+
+test("in-progress view lists active tickets across projects with attention first", () => {
+  const workflow = { initialStage: "backlog", stages: [{ name: "backlog" }, { name: "build" }, { name: "done", terminal: true }], transitions: [{ from: "backlog", to: "build" }, { from: "build", to: "done" }] };
+  const base = { description: "", created_at: "2026-10-31T09:00:00Z" };
+  const gate = { id: "g", ticket_id: 3, stage: "build", to: "done", name: "acceptance", attempt_id: "a", status: "pending" as const, created_at: base.created_at };
+  const snapshot: Snapshot = {
+    projects: ["a", "b"].map(project => ({ apiVersion: "awf/v1" as const, kind: "Project" as const, metadata: { project }, spec: { workflows: { feature: workflow } } })),
+    tickets: [
+      { ...base, id: 1, title: "Queued", project: "a", workflow: "feature", stage: "backlog", updated_at: "2026-10-31T10:00:00Z" },
+      { ...base, id: 2, title: "Older work", project: "a", workflow: "feature", stage: "build", updated_at: "2026-10-31T10:00:00Z" },
+      { ...base, id: 3, title: "Gated", project: "b", workflow: "feature", stage: "build", human_gates: [gate], updated_at: "2026-10-31T09:30:00Z" },
+      { ...base, id: 4, title: "Newer work", project: "b", workflow: "feature", stage: "build", updated_at: "2026-10-31T11:00:00Z" },
+      { ...base, id: 5, title: "Finished", project: "b", workflow: "feature", stage: "done", terminal: true, updated_at: "2026-10-31T11:00:00Z" },
+    ],
+  };
+  const view = inProgress(snapshot, "");
+  assert.deepEqual(view.attention.map(t => t.id), [3]);
+  assert.deepEqual(view.working.map(t => t.id), [4, 2]);
+  assert.deepEqual(inProgress(snapshot, "older").working.map(t => t.id), [2]);
+  assert.deepEqual(projectSummaries(snapshot), [
+    { project: "a", backlog: 1, active: 1, done: 0, attention: 0 },
+    { project: "b", backlog: 0, active: 2, done: 1, attention: 1 },
+  ]);
+  assert.deepEqual(ticketStages(snapshot.tickets[1], snapshot.projects), ["build", "done"]);
+  assert.equal(ticketPhase({ ...snapshot.tickets[4], archived_at: "2026-11-01T00:00:00Z" }), "archived");
+  assert.equal(attentionReason({ ...snapshot.tickets[1], handoff: { id: "h", from_agent: "a", to_agent: "b", stage: "build", status: "failed", attempts: 3 } }), "Handoff failed");
+});
+
+test("relative times stay short", () => {
+  const now = Date.parse("2026-11-01T12:00:00Z");
+  assert.equal(relativeTime("2026-11-01T11:59:50Z", now), "just now");
+  assert.equal(relativeTime("2026-11-01T11:55:00Z", now), "5m ago");
+  assert.equal(relativeTime("2026-11-01T09:00:00Z", now), "3h ago");
+  assert.equal(relativeTime("2026-10-29T12:00:00Z", now), "3d ago");
 });

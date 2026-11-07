@@ -25,6 +25,8 @@ export function TicketDialog({ title, open, theme, onClose, children }: {
   }, [open, onClose]);
   return <Modal visible={open} transparent animationType="none" onRequestClose={onClose}>
     <View style={[styles.backdrop, { padding: compact ? 0 : 32 }]}>
+      {/* Clicking the dimmed area around the dialog closes it, like Escape. */}
+      <Pressable testID="ticket-dialog-backdrop" accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       <View role="dialog" accessibilityLabel={title} style={[styles.dialog, {
         width: compact ? window.width : Math.min(920, window.width - 64),
         height: compact ? window.height : window.height - 64,

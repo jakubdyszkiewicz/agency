@@ -128,6 +128,10 @@ run = ["mise run board:build", "./dev/compose.sh exec paseo paseo --home /state/
 description = "Create or register the disposable AWF demo project"
 run = "./dev/demo.sh"
 
+[tasks.'dev:seed']
+description = "Add sample projects and tickets driven by mock agents"
+run = "./dev/seed.sh"
+
 [tasks.'dev:codex:login']
 description = "Authenticate Codex inside the development container"
 run = "./dev/compose.sh exec paseo codex login --device-auth"

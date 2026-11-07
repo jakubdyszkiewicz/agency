@@ -463,6 +463,18 @@ var _ = Describe("the CLI against a running server", func() {
 		runtimeCommand("touch", cwd+"/check-pass")
 		command("ticket", "transition", id, "--to", "testing")
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
+		// Every attempt stays readable after the ticket moves on: failed, timed out, then passed.
+		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		var history api.VerificationList
+		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
+		Expect(history).To(HaveLen(3))
+		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
+		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
+		Expect((*history[2].Checks)[0].Status).To(Equal("passed"))
+		for _, attempt := range history {
+			Expect(attempt.From).To(Equal("implement"))
+			Expect(attempt.To).To(Equal("testing"))
+		}
 		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
 	It("launches a Paseo agent through the server API", func() {

@@ -75,13 +75,13 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 		return ctx, false
 	}
 	if p.claims.Role == "admin" {
-		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage"}[operation]
+		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "ListVerifications": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage"}[operation]
 		if operation == "GetBoard" && !hasScope(p.claims.Scope, "projects:read") {
 			return ctx, false
 		}
 		return ctx, scope != "" && hasScope(p.claims.Scope, scope)
 	}
-	scope := map[string]string{"GetTicket": "ticket:read", "TransitionTicket": "ticket:transition", "ListAttachments": "attachments:read", "GetAttachment": "attachments:read", "UploadAttachment": "attachments:write", "DeleteAttachment": "attachments:write"}[operation]
+	scope := map[string]string{"GetTicket": "ticket:read", "ListVerifications": "ticket:read", "TransitionTicket": "ticket:transition", "ListAttachments": "attachments:read", "GetAttachment": "attachments:read", "UploadAttachment": "attachments:write", "DeleteAttachment": "attachments:write"}[operation]
 	if scope == "" || !hasScope(p.claims.Scope, scope) || p.claims.SessionID == "" {
 		return ctx, false
 	}

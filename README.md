@@ -564,6 +564,7 @@ and completed work.
 | POST | `/api/v1/tickets` | `{"title":"Required","description":"Optional"}` | `201`, ticket JSON |
 | DELETE | `/api/v1/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/v1/tickets/{id}` | No body | `200`, ticket JSON |
+| GET | `/api/v1/tickets/{id}/verifications` | No body | `200`, every transition attempt with check results, oldest first |
 | POST | `/api/v1/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
 | POST | `/api/v1/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
 | POST | `/api/v1/tickets/{id}/archive` | No body | `200`, archived ticket and Paseo workspace cleanup outcome |

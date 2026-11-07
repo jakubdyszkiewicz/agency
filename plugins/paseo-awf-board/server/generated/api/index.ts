@@ -46,6 +46,7 @@ export type { TransitionTicket } from './models/TransitionTicket.ts';
 export { UpdateDispatch } from './models/UpdateDispatch.ts';
 export type { Verification } from './models/Verification.ts';
 export type { VerificationError } from './models/VerificationError.ts';
+export type { VerificationList } from './models/VerificationList.ts';
 export type { VerificationResult } from './models/VerificationResult.ts';
 export type { Wakeup } from './models/Wakeup.ts';
 export type { Workflow } from './models/Workflow.ts';

@@ -82,6 +82,34 @@ func latestVerification(ctx context.Context, db querier, id int64) (*Verificatio
 	return &result, nil
 }
 
+// Verifications returns every recorded transition attempt for a ticket, oldest first.
+func (s *Store) Verifications(ctx context.Context, id int64) ([]VerificationResult, error) {
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM tickets WHERE id = ?`, id).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT result FROM transition_attempts WHERE ticket_id = ? ORDER BY created_at, rowid`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := []VerificationResult{}
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var result VerificationResult
+		if err := json.Unmarshal([]byte(raw), &result); err != nil {
+			return nil, err
+		}
+		results = append(results, result)
+	}
+	return results, rows.Err()
+}
+
 func configDigest(config workflow.Config) string {
 	data, _ := json.Marshal(config)
 	digest := sha256.Sum256(data)

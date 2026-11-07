@@ -1,4 +1,4 @@
-import { test, expect, poll, isolatedEndpoint } from "./fixture";
+import { test, expect, poll, isolatedEndpoint, connectionField, openProject } from "./fixture";
 import path from "node:path";
 
 test("create, dispatch, open thread, approve and archive a real Paseo workspace", async ({
@@ -7,7 +7,8 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
 }, testInfo) => {
   await page.goto(harness.url);
   await page.getByText("AWF Board", { exact: true }).first().click();
-  await expect(page.getByLabel("AWF server URL")).toHaveValue(harness.awfUrl);
+  await expect(await connectionField(page)).toHaveValue(harness.awfUrl);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "New ticket", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Create ticket", exact: true }),
@@ -122,7 +123,11 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   await expect(
     page.getByText("Waiting for your acceptance", { exact: true }),
   ).toBeVisible();
+  // Acceptance needs the ticket details, so it is offered only in the dialog.
+  await expect(page.getByRole("button", { name: `Accept stage for ticket ${ticket.id}`, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
   await page
+    .getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true })
     .getByRole("button", {
       name: `Accept stage for ticket ${ticket.id}`,
       exact: true,
@@ -146,6 +151,8 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     contentType: "application/json",
   });
   await transition("done");
+  await page.keyboard.press("Escape");
+  await openProject(page, "board-e2e");
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(
     page.getByRole("button", {
@@ -178,7 +185,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     page.getByText(`AWF #${ticket.id}: ${ticket.title}`, { exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Show archived", exact: true })
+    .getByRole("button", { name: "Archived", exact: true })
     .click();
   await page
     .getByRole("button", {
@@ -203,6 +210,7 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(harness.url);
   await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "board-e2e");
   const image = await page.screenshot();
   await page.getByRole("button", { name: `Open ticket ${seeded.body.id}: Review UI screenshots`, exact: true }).click();
   await expect(page.getByRole("button", { name: "Add attachments" })).toBeVisible();
@@ -247,6 +255,16 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await page.getByRole("button", { name: "Close attachment preview" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: `Open ticket ${seeded.body.id}: Review UI screenshots`, exact: true }).click();
+  await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toBeVisible();
+  // The open ticket is part of the URL, so the link reopens it.
+  await expect(page).toHaveURL(new RegExp(`[?&]param\\.ticket=${seeded.body.id}(&|$)`));
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: `#${seeded.body.id} Review UI screenshots`, exact: true })).toBeVisible();
+  await page.mouse.click(10, 500);
+  await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/param\.ticket=/);
 });
 
 test("connection validation, search and saved dispatch settings", async ({
@@ -256,7 +274,7 @@ test("connection validation, search and saved dispatch settings", async ({
   await page.goto(harness.url);
   await page.getByText("AWF Board", { exact: true }).first().click();
   await page
-    .getByRole("button", { name: "Dispatch settings", exact: true })
+    .getByRole("button", { name: "Board settings", exact: true })
     .click();
   await page.getByLabel("Dispatch base branch").fill("");
   await expect(
@@ -266,24 +284,24 @@ test("connection validation, search and saved dispatch settings", async ({
   await page
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
-  await page.getByLabel("AWF server URL").fill("not-a-url");
+  await (await connectionField(page)).fill("not-a-url");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Enter an absolute AWF server URL",
   );
-  await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await (await connectionField(page)).fill(harness.awfUrl);
   await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "New ticket", exact: true }),
   ).toBeEnabled();
-  await page.getByLabel("AWF server URL").fill(harness.awfUrl + "/missing");
+  await (await connectionField(page)).fill(harness.awfUrl + "/missing");
   await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(
     "This server has no board endpoint",
   );
-  await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await (await connectionField(page)).fill(harness.awfUrl);
   await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   const seeded = await harness.api("/api/v1/tickets", {
@@ -293,6 +311,7 @@ test("connection validation, search and saved dispatch settings", async ({
     description: "needle-in-description",
   });
   expect(seeded.status).toBe(201);
+  await openProject(page, "board-e2e");
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const card = page.getByRole("button", {
     name: `Open ticket ${seeded.body.id}: Searchable ticket`,
@@ -305,8 +324,11 @@ test("connection validation, search and saved dispatch settings", async ({
   await expect(page.getByRole("button", { name: /Open ticket/ })).toHaveCount(
     0,
   );
+  // The selected project is part of the screen URL, so it survives reloads and can be linked.
+  await expect(page).toHaveURL(/[?&]param\.project=board-e2e(&|$)/);
   await page.reload();
-  await expect(page.getByLabel("AWF server URL")).toHaveValue(harness.awfUrl);
+  await expect(page.getByRole("button", { name: "Select project", exact: true })).toHaveText("board-e2e");
+  await expect(await connectionField(page)).toHaveValue(harness.awfUrl);
 });
 
 test("isolation guard rejects normal daemons and AWF servers", async () => {

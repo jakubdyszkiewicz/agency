@@ -1,16 +1,43 @@
-AWF Board shows live tickets from an AWF server, grouped by project, workflow,
-and stage. Open it from the Paseo sidebar or as a workspace tab with the
-Open AWF Board command. Search tickets, filter projects and workflows, and open
-a ticket to read its description and current stage instructions. Use New ticket
-to choose a project and workflow and enter a title and description. Tickets are
-created on the selected AWF server and start in backlog.
+AWF Board shows live tickets from an AWF server. Open it from the Paseo sidebar
+or as a workspace tab with the Open AWF Board command. Choose what to show with
+the project selector in the board header:
+
+- **All projects** shows work in progress across every project. Tickets that
+  need a person, such as a stage waiting for acceptance or a failed handoff or wake-up,
+  are listed first under Needs your attention; the rest appear under Agents
+  working, newest first. Each row shows the project and workflow, the title, a
+  progress bar through the workflow's stages with the current stage, and the
+  last update.
+  Project tiles summarize active, backlog and done counts; select one to open it.
+- **A project** lists that project's tickets in the same rows, showing the
+  workflow instead of the project, grouped into Needs your attention, Agents
+  working, Backlog, Done and Archived. Select a section heading to collapse or
+  expand it; Archived starts collapsed and loads archived tickets when expanded.
+  Filter to a single workflow when a project has several. Done shows the five
+  most recent tickets; expand it to see all.
+
+Each row ends with one icon action, named on hover: Dispatch agent for backlog,
+Open agent thread while active, and Archive when done. On wide layouts a row
+fits on one line.
+
+On the board screen the selected project and open ticket are part of the URL
+(`…/plugin/awf-board/surface/board?param.project=<name>&param.ticket=<id>`), so
+reloading or sharing the link reopens them; without parameters the board opens
+All projects. A linked archived ticket is found as well.
+
+Search filters the current view. Open a ticket to read its description and
+current stage instructions; click outside the details or press Escape to close
+them. Use New ticket to choose a workflow (and a project, from All projects) and
+enter a title and description. Tickets are created on the selected AWF server
+and start in backlog.
 
 Tickets claimed by a Paseo agent include an Open agent thread action. It opens
 the conversation on the recorded Paseo host, including for completed tickets.
 Offline or unconfigured hosts show an unavailable action. Agents register their
 association with `awf ticket claim` as instructed by the AWF dispatch handoff.
 
-Enter the AWF server URL in the board and press Connect. The Paseo daemon makes
+Open Board settings, enter the AWF server URL and press Connect. When the board
+cannot reach its server, the connection form is shown in place of the board. The Paseo daemon makes
 the HTTP request, so the address must be reachable from the daemon machine.
 The chosen URL is saved per Paseo host and shared between the board's surfaces
 and authorized clients. It defaults to http://127.0.0.1:8080.
@@ -26,7 +53,7 @@ worktree agent and link its thread to the ticket. Provider, model, thinking, and
 Codex workers use Auto-review (`auto-review`) when no mode override is configured.
 The button changes to Open agent thread once the association is recorded.
 
-Open Dispatch settings to set the base branch (main by default). The Paseo CLI
+Use Board settings to set the dispatch base branch (main by default). The Paseo CLI
 must be on the AWF server host's PATH. Settings are shared per Paseo host.
 Dispatch returns after launch, without waiting for the agent to finish. Normal provider execution
 approvals still apply in the agent thread.
@@ -42,8 +69,9 @@ when refreshing the same server fails, any retained snapshot is marked stale.
 Switching servers clears ticket selection and filters and does not reuse data
 from the previous server.
 
-When a transition passes command checks and reaches a human gate, its card and details show
-Waiting for your acceptance and an Accept stage button for that exact request.
+When a transition passes command checks and reaches a human gate, its card shows
+Waiting for your acceptance. Open the ticket to review it; its details include an
+Accept stage button for that exact request.
 Acceptance is saved on the selected AWF server before the server queues a message
 to wake the assigned worker. The button does not move the ticket; the worker
 retries its transition and the server runs the required checks again. Accepted
@@ -59,7 +87,7 @@ archived workspace does not block ticket archiving. Other runtime failures are
 reported while the ticket remains archived; retry `awf ticket archive ID` to
 retry workspace cleanup, including for tickets archived by earlier AWF versions.
 
-Archived tickets are hidden by default. Show archived includes them with archive
+Archived tickets are hidden by default. Expanding the Archived section shows them with archive
 timestamps while keeping active/done counts separate. Archived records remain
 readable, including their history, and cannot be transitioned or reassigned.
 
@@ -73,4 +101,4 @@ The outgoing worker yields immediately; AWF does not wait for an idle session.
 
 ### Authentication
 
-Enter an AWF admin access token alongside the server URL and select Connect. The board stores the token in Paseo host plugin settings and sends it as a bearer token to the configured AWF server; anyone with access to those settings can obtain it. Changing the server URL clears the token field so credentials are not accidentally sent to a different server. Use HTTPS when the connection crosses an untrusted network.
+Enter an AWF admin access token alongside the server URL in Board settings and select Connect. The board stores the token in Paseo host plugin settings and sends it as a bearer token to the configured AWF server; anyone with access to those settings can obtain it. Changing the server URL clears the token field so credentials are not accidentally sent to a different server. Use HTTPS when the connection crosses an untrusted network.

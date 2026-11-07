@@ -120,6 +120,17 @@ func (s *handler) GetTicket(ctx context.Context, r api.GetTicketRequestObject) (
 	}
 	return api.GetTicket200JSONResponse(apimapping.ToTicket(v)), nil
 }
+func (s *handler) ListVerifications(ctx context.Context, r api.ListVerificationsRequestObject) (api.ListVerificationsResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Verifications(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.ListVerifications200JSONResponse(apimapping.MapSlice(v, apimapping.ToVerificationResult)), nil
+}
 func (s *handler) AcceptTicket(ctx context.Context, r api.AcceptTicketRequestObject) (api.AcceptTicketResponseObject, error) {
 	id, e := ticketID(r.Id)
 	if e != nil {

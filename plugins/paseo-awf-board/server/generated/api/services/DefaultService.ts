@@ -19,6 +19,7 @@ import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
 import type { Ticket } from '../models/Ticket.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
+import type { VerificationList } from '../models/VerificationList.ts';
 import type { CancelablePromise } from '../core/CancelablePromise.ts';
 import type { BaseHttpRequest } from '../core/BaseHttpRequest.ts';
 export class DefaultService {
@@ -320,6 +321,32 @@ export class DefaultService {
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 422: `Verification failed or requires human approval`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Every transition attempt recorded for the ticket, oldest first, with command check results and the gates each attempt opened.
+     * @returns VerificationList Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listVerifications({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<VerificationList | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/verifications',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
                 500: `Internal server error`,
             },
         });

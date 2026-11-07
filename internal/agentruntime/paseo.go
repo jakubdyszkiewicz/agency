@@ -139,7 +139,7 @@ func independentEnvironment() []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if key != "PASEO_AGENT_ID" && key != "PASEO_AGENT_CWD" && key != "PASEO_HOME" && key != "PASEO_HOST" && key != "PASEO_PASSWORD" {
+		if key != "PASEO_AGENT_ID" && key != "PASEO_AGENT_CWD" && key != "PASEO_HOME" && key != "PASEO_HOST" && key != "PASEO_PASSWORD" && key != "AWF_SIGNING_KEY" && key != "AWF_TOKEN" && key != "AWF_SERVER_PASEO_PASSWORD" {
 			env = append(env, entry)
 		}
 	}
@@ -163,16 +163,25 @@ func paseoCommand(ctx context.Context, output any, args ...string) error {
 	command := exec.CommandContext(ctx, "paseo", args...)
 	command.Env = independentEnvironment()
 	data, err := command.Output()
+	// Never propagate a credential echoed by a failed Paseo command.
+	redact := func(value string) string {
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "AWF_TOKEN=") {
+				value = strings.ReplaceAll(value, strings.TrimPrefix(arg, "AWF_TOKEN="), "[redacted]")
+			}
+		}
+		return value
+	}
 	var response struct {
 		Error *PaseoError `json:"error"`
 	}
 	if json.Unmarshal(data, &response) == nil && response.Error != nil {
-		return response.Error
+		return &PaseoError{Code: redact(response.Error.Code), Message: redact(response.Error.Message)}
 	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return fmt.Errorf("paseo %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
+			return fmt.Errorf("paseo %s: %s", args[0], redact(strings.TrimSpace(string(exit.Stderr))))
 		}
 		return fmt.Errorf("paseo %s: %w", args[0], err)
 	}
@@ -238,6 +247,9 @@ func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error)
 		"--env", "AWF_SERVER=" + in.ServerURL, "--env", "AWF_PASEO_HOST_ID=" + w.HostID, "--env", "AWF_PASEO_WORKSPACE_ID=" + w.ID, "--env", "AWF_DISPATCH_ID=" + in.DispatchID,
 		"--label", "awf-ticket=" + strconv.FormatInt(in.TicketID, 10), "--label", "awf-project=" + in.Project, "--label", "awf-dispatch=" + in.DispatchID, "--label", "awf-server=" + in.ServerURL,
 		"--no-wait", "--json"}
+	if in.Token != "" {
+		args = append(args, "--env", "AWF_TOKEN="+in.Token)
+	}
 	if in.AgentName != "" {
 		args = append(args, "--label", "awf-agent="+in.AgentName)
 	}

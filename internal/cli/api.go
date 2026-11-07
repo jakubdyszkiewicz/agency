@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -22,7 +23,16 @@ func newAPI(base string, timeout time.Duration) (*api.Client, error) {
 	if e != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("server must be an http or https URL without a query or fragment")
 	}
-	return api.NewClient(strings.TrimRight(base, "/"), api.WithHTTPClient(&http.Client{Timeout: timeout}))
+	token := os.Getenv("AWF_TOKEN")
+	return api.NewClient(strings.TrimRight(base, "/"),
+		api.WithHTTPClient(&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}),
+		api.WithRequestEditorFn(func(_ context.Context, req *http.Request) error {
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			return nil
+		}),
+	)
 }
 func apiCall(ctx context.Context, base, op, id, extra string, input any, status int, output any) error {
 	timeout := 10 * time.Second

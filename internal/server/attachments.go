@@ -52,7 +52,17 @@ func (s *handler) UploadAttachment(ctx context.Context, r api.UploadAttachmentRe
 	if len(stage) > 255 || len(commit) > 255 || strings.IndexFunc(stage+commit, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("%w: invalid attachment context", tickets.ErrInvalid)
 	}
-	v, e := s.store.AddAttachment(ctx, tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Stage: stage, Commit: commit}, data)
+	owner := ""
+	if p, ok := ctx.Value(principalKey{}).(principal); ok {
+		owner = p.claims.Subject
+	}
+	a := tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Stage: stage, Commit: commit, Owner: owner}
+	var v tickets.Attachment
+	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
+		v, e = s.store.AddAttachmentBound(ctx, a, data, p.parts[1], p.parts[5], p.claims.SessionID)
+	} else {
+		v, e = s.store.AddAttachment(ctx, a, data)
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -107,7 +117,12 @@ func (s *handler) DeleteAttachment(ctx context.Context, r api.DeleteAttachmentRe
 	if e != nil {
 		return nil, e
 	}
-	if e = s.store.DeleteAttachment(ctx, id, aid); e != nil {
+	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
+		e = s.store.DeleteAttachmentBound(ctx, id, aid, p.claims.Subject, p.parts[1], p.parts[5], p.claims.SessionID)
+	} else {
+		e = s.store.DeleteAttachment(ctx, id, aid)
+	}
+	if e != nil {
 		return nil, e
 	}
 	return api.DeleteAttachment204Response{}, nil

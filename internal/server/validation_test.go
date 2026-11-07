@@ -27,7 +27,7 @@ func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(store)
+	h := authenticatedTestHandler(t, store, "")
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/tickets", bytes.NewBufferString(`{"title":"test","extra":1}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()

@@ -23,27 +23,36 @@ type handler struct {
 
 var _ api.StrictServerInterface = (*handler)(nil)
 
-func New(store *tickets.Store) http.Handler { return NewWithAgentURL(store, "") }
-
-// NewWithAgentURL configures the AWF URL passed to dispatched agents.
-func NewWithAgentURL(store *tickets.Store, agentServerURL string) http.Handler {
+// NewAuthenticated enforces JWT authentication for all API requests.
+func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte) http.Handler {
+	h := &handler{store: store, agentServerURL: agentServerURL}
 	middleware := func(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+			ctx, ok := h.authorize(ctx, r, operation)
+			if !ok {
+				writeError(w, http.StatusForbidden, "forbidden")
+				return nil, nil
+			}
 			if operation == "TransitionTicket" || operation == "LaunchDispatch" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 			}
-			return next(ctx, w, r, request)
+			response, err := next(ctx, w, r, request)
+			if p, ok := ctx.Value(principalKey{}).(principal); ok && r.Method != http.MethodGet && r.Method != http.MethodHead {
+				slog.Info("authorized API mutation", "subject", p.claims.Subject, "role", p.claims.Role, "operation", operation, "path", r.URL.Path, "failed", err != nil)
+			}
+			return response, err
 		}
 	}
-	strict := api.NewStrictHandlerWithOptions(&handler{store: store, agentServerURL: agentServerURL}, []api.StrictMiddlewareFunc{middleware}, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(h, []api.StrictMiddlewareFunc{middleware}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, 400, "invalid JSON: "+err.Error())
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) { storeError(w, err) },
 	})
-	return api.HandlerWithOptions(strict, api.StdHTTPServerOptions{Middlewares: []api.MiddlewareFunc{requestValidation()}, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+	router := api.HandlerWithOptions(strict, api.StdHTTPServerOptions{Middlewares: []api.MiddlewareFunc{requestValidation()}, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	}})
+	return authenticate(key, router)
 }
 
 func positiveID(value, message string) (int64, error) {
@@ -171,12 +180,16 @@ func (s *handler) TransitionTicket(ctx context.Context, r api.TransitionTicketRe
 	if e != nil {
 		return nil, e
 	}
-	v, e := s.store.TransitionAs(ctx, id, r.Body.To, func() string {
+	var v tickets.Ticket
+	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
+		v, e = s.store.TransitionAsBound(ctx, id, r.Body.To, p.actor, p.parts[1], p.parts[5], p.claims.SessionID)
+	} else {
+		actor := ""
 		if r.Body.AgentId != nil {
-			return *r.Body.AgentId
+			actor = *r.Body.AgentId
 		}
-		return ""
-	}())
+		v, e = s.store.TransitionAs(ctx, id, r.Body.To, actor)
+	}
 	if e != nil {
 		return nil, e
 	}

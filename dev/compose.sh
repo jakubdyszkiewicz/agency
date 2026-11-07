@@ -8,6 +8,11 @@ if command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
   tailnet_hostname=$(tailscale status --self --json 2>/dev/null | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)
 fi
 export AWF_DEV_PASEO_HOSTNAMES="paseo,${local_hostname}${tailnet_hostname:+,$tailnet_hostname}${AWF_DEV_PASEO_HOSTNAMES:+,$AWF_DEV_PASEO_HOSTNAMES}"
+if [ -s .dev/auth/signing-key ] && [ -s .dev/auth/admin-token ]; then
+  AWF_DEV_SIGNING_KEY=$(cat .dev/auth/signing-key)
+  AWF_DEV_ADMIN_TOKEN=$(cat .dev/auth/admin-token)
+  export AWF_DEV_SIGNING_KEY AWF_DEV_ADMIN_TOKEN
+fi
 export AWF_DEV_WORKSPACE="${AWF_DEV_WORKSPACE:-$PWD/.dev/workspace}"
 export AWF_DEV_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export AWF_DEV_OPENCODE_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"

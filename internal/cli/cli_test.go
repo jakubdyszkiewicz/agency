@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"awf/internal/cli"
-	"awf/internal/server"
 	"awf/internal/tickets"
 )
 
@@ -26,6 +25,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestServerEnvironment(t *testing.T) {
+	t.Setenv("AWF_SIGNING_KEY", strings.Repeat("k", 32))
 	dir := t.TempDir()
 	envDB := filepath.Join(dir, "env.db")
 	t.Setenv("AWF_SERVER_ADDR", "127.0.0.1:0")
@@ -63,7 +63,7 @@ func TestTicketLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv := httptest.NewServer(server.New(store))
+		srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 		return srv, func() {
 			srv.Close()
 			if err := store.Close(); err != nil {
@@ -190,7 +190,7 @@ func TestWorkflowCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	run := func(args ...string) string {
@@ -262,7 +262,7 @@ func TestStagePrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	run := func(args ...string) map[string]any {

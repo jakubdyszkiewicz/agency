@@ -71,9 +71,6 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		writeVerificationChecks(&text, *t.Verification)
 	}
 	if action == "instructions" && t.ArchivedAt == nil && t.NextAction != "yield" {
-		text.WriteString("\n## Claim this ticket\n\n")
-		text.WriteString("Before starting work, register your Paseo agent so the board can open this conversation. If the claim conflicts with another agent, stop and report the conflict; do not hand off the ticket yourself.\n")
-		fmt.Fprintf(&text, "\n```sh\nawf ticket claim%s %d\n```\n", serverArgument(baseURL), t.ID)
 		text.WriteString("\n## Working with awf\n\n")
 		text.WriteString("1. Read the ticket title, description, and current stage instructions.\n")
 		if t.Project != "" {

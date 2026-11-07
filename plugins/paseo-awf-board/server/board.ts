@@ -12,8 +12,8 @@ export function normalizeServerUrl(serverUrl: string) {
   return url.toString().replace(/\/+$/, "");
 }
 
-export async function readBoard({ serverUrl, includeArchived = false }: RpcInput<typeof getBoard>) {
-  const parsed = snapshotSchema.safeParse(await client(serverUrl).getBoard({ includeArchived: includeArchived || undefined }));
+export async function readBoard({ serverUrl, includeArchived = false }: RpcInput<typeof getBoard>, token = "") {
+  const parsed = snapshotSchema.safeParse(await client(serverUrl, token).getBoard({ includeArchived: includeArchived || undefined }));
   if (!parsed.success) throw new Error("The server returned an incompatible AWF board response.");
   return { ...parsed.data, serverUrl: normalizeServerUrl(serverUrl) };
 }

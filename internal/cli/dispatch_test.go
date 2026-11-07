@@ -15,12 +15,12 @@ import (
 	"golang.org/x/net/websocket"
 
 	"awf/internal/cli"
-	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
 )
 
 func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
+	t.Setenv("AWF_SIGNING_KEY", "test-only-signing-key-32-characters-long")
 	dir := t.TempDir()
 	store, err := tickets.Open(filepath.Join(dir, "awf.db"))
 	if err != nil {
@@ -40,7 +40,7 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	if _, err := store.Apply(context.Background(), config); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.NewWithAgentURL(store, "http://127.0.0.1:4321"))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, "http://127.0.0.1:4321"))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	t.Setenv("PASEO_AGENT_ID", "must-not-become-parent")
@@ -76,6 +76,8 @@ case "$1/$2" in
   project/ls) if [ "$FAKE_MISSING_PROJECT" = 1 ]; then printf '[]'; elif [ "$FAKE_DUPLICATE_PROJECT" = 1 ]; then printf '[{"projectId":"prj_local","path":"%s"},{"projectId":"prj_local2","path":"%s"}]' "$FAKE_PASEO_PATH" "$FAKE_PASEO_PATH"; else printf '[{"projectId":"prj_local","path":"%s"}]' "$FAKE_PASEO_PATH"; fi ;;
   workspace/create) printf '{"workspaceId":"workspace-test","cwd":"%s"}' "$FAKE_PASEO_PATH" ;;
   run/*) if [ "$FAKE_BAD_LAUNCH" = 1 ]; then printf 'unconfirmed'; else printf '{"agentId":"agent-test","status":"running"}'; fi ;;
+  inspect/*) printf '{"Id":"agent-test","Archived":false}' ;;
+  send/*) printf '{}' ;;
   *) echo 'unexpected command' >&2; exit 8 ;;
 esac
 `

@@ -3,6 +3,7 @@ package agentruntime
 import "context"
 
 type Request struct {
+	Token      string
 	AgentName  string
 	HandoffID  string
 	DispatchID string

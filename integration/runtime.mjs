@@ -62,12 +62,13 @@ try {
   await mkdir(settings, { recursive: true });
   if (!await exists(`${settings}/connection.json`)) {
     await writeFile(`${settings}/connection.json`, JSON.stringify({ version: 1, values: {
-      serverUrl: process.env.AWF_SERVER, base: "main",
+      serverUrl: process.env.AWF_SERVER, base: "main", token: process.env.AWF_TOKEN,
     } }));
   }
-  start("paseo", ["daemon", "run", "--home", home]);
+  const { AWF_TOKEN: _token, ...daemonEnv } = process.env;
+  start("paseo", ["daemon", "run", "--home", home], daemonEnv);
   await poll(async () => {
-    const response = await fetch(`${process.env.AWF_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000) });
+    const response = await fetch(`${process.env.AWF_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000), headers: { authorization: `Bearer ${process.env.AWF_TOKEN}` } });
     if (!response.ok) throw new Error(`AWF startup returned ${response.status}`);
   });
   const status = await poll(async () => {

@@ -272,16 +272,19 @@ test("connection validation, search and saved dispatch settings", async ({
     "Enter an absolute AWF server URL",
   );
   await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "New ticket", exact: true }),
   ).toBeEnabled();
   await page.getByLabel("AWF server URL").fill(harness.awfUrl + "/missing");
+  await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(
     "This server has no board endpoint",
   );
   await page.getByLabel("AWF server URL").fill(harness.awfUrl);
+  await page.getByLabel("AWF admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   const seeded = await harness.api("/api/v1/tickets", {
     project: "board-e2e",

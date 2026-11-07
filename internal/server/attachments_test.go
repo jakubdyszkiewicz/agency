@@ -21,7 +21,7 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(store)
+	h := authenticatedTestHandler(t, store, "")
 	do := func(method, path, typ string, data []byte) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, bytes.NewReader(data))
 		if typ != "" {

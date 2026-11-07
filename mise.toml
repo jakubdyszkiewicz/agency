@@ -98,7 +98,7 @@ run = "./integration/run.sh"
 
 [tasks.'dev:up']
 description = "Build and start the local AWF and Paseo development environment"
-run = ["./dev/compose.sh build", "mise run build", "mise run board:build", "mise run dev:prepare", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload awf-board", "./dev/compose.sh exec -T paseo node /opt/awf-dev/demo.mjs"]
+run = ["mise run build", "mise run board:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload awf-board", "./dev/demo.sh"]
 
 [tasks.'dev:prepare']
 description = "Prepare Paseo configuration for the local development stack"
@@ -118,7 +118,7 @@ run = ["mise run build", "./dev/compose.sh build awf", "./dev/compose.sh up -d -
 
 [tasks.'dev:run']
 description = "Run the host AWF CLI against the development server"
-run = "AWF_SERVER=http://127.0.0.1:${AWF_DEV_SERVER_PORT:-18080} ./bin/awf"
+run = "./dev/run.sh"
 
 [tasks.'dev:board:reload']
 description = "Reload the board plugin in the development daemon"
@@ -126,7 +126,7 @@ run = ["mise run board:build", "./dev/compose.sh exec paseo paseo --home /state/
 
 [tasks.'dev:demo']
 description = "Create or register the disposable AWF demo project"
-run = "./dev/compose.sh exec -T paseo node /opt/awf-dev/demo.mjs"
+run = "./dev/demo.sh"
 
 [tasks.'dev:codex:login']
 description = "Authenticate Codex inside the development container"

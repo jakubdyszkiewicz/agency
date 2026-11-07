@@ -94,6 +94,7 @@ export const preferences = defineSettings({
   schema: z.object({
     serverUrl: z.string().min(1).max(2048).default("http://127.0.0.1:8080"),
     base: z.string().trim().min(1).default("main"),
+    token: z.string().trim().max(16384).default(""),
   }),
 });
 export type Ticket = z.infer<typeof ticketSchema>;

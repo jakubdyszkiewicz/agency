@@ -65,8 +65,12 @@ readable, including their history, and cannot be transitioned or reassigned.
 
 Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/v1/board support, and
 an AWF server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions
-remain CLI operations. AWF server authentication is not implemented yet.
+remain CLI operations.
 
 Named sessions appear in ticket details with links to both the current and previous
 agents. Automatic stage handoffs show pending/failed status and delivery errors.
 The outgoing worker yields immediately; AWF does not wait for an idle session.
+
+### Authentication
+
+Enter an AWF admin access token alongside the server URL and select Connect. The board stores the token in Paseo host plugin settings and sends it as a bearer token to the configured AWF server; anyone with access to those settings can obtain it. Changing the server URL clears the token field so credentials are not accidentally sent to a different server. Use HTTPS when the connection crosses an untrusted network.

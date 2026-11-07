@@ -1,24 +1,30 @@
 import { list, upload, read, remove } from "./server/attachments";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { readBoard } from "./server/board";
+import { normalizeServerUrl, readBoard } from "./server/board";
 import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket } from "./server/tickets";
 import { acceptStage, archiveTicket, createTicket, dispatchTicket, getBoard, preferences } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
-  server.handle(getBoard, readBoard);
-  server.handle(listAttachments, list);
-  server.handle(uploadAttachment, upload);
-  server.handle(readAttachment, read);
-  server.handle(deleteAttachment, remove);
-  server.handle(createTicket, createBoardTicket);
-  server.handle(acceptStage, acceptBoardStage);
-  server.handle(archiveTicket, archiveBoardTicket);
-  server.handle(dispatchTicket, async input => {
+  // Never send a stored credential to an RPC-provided URL other than its configured server.
+  async function connection(serverUrl: string) {
     const state = await settings.read();
-    if (state.status !== "ready") throw new Error("Could not read dispatch settings. Open Dispatch settings and save them again.");
-    return dispatchBoardTicket(input, state.values);
+    if (state.status !== "ready") throw new Error("Could not read AWF connection settings.");
+    if (normalizeServerUrl(serverUrl) !== normalizeServerUrl(state.values.serverUrl)) throw new Error("AWF server does not match the saved connection.");
+    return state.values;
+  }
+  server.handle(getBoard, async input => readBoard(input, (await connection(input.serverUrl)).token));
+  server.handle(listAttachments, async input => list(input, (await connection(input.serverUrl)).token));
+  server.handle(uploadAttachment, async input => upload(input, (await connection(input.serverUrl)).token));
+  server.handle(readAttachment, async input => read(input, (await connection(input.serverUrl)).token));
+  server.handle(deleteAttachment, async input => remove(input, (await connection(input.serverUrl)).token));
+  server.handle(createTicket, async input => createBoardTicket(input, (await connection(input.serverUrl)).token));
+  server.handle(acceptStage, async input => acceptBoardStage(input, (await connection(input.serverUrl)).token));
+  server.handle(archiveTicket, async input => archiveBoardTicket(input, (await connection(input.serverUrl)).token));
+  server.handle(dispatchTicket, async input => {
+    const values = await connection(input.serverUrl);
+    return dispatchBoardTicket(input, values, values.token);
   });
   return () => {};
 }

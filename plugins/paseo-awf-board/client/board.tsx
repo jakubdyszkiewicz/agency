@@ -47,6 +47,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [agentError, setAgentError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [draftUrl, setDraftUrl] = useState(serverUrl);
+  const [draftToken, setDraftToken] = useState(settings.values.token);
   const [project, setProject] = useState("");
   const [workflow, setWorkflow] = useState("");
   const [search, setSearch] = useState("");
@@ -63,7 +64,7 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   const [base, setBase] = useState(settings.values.base);
   const createGuard = useRef(false), dispatchGuard = useRef(false);
   useEffect(() => { setDraftUrl(serverUrl); setProject(""); setWorkflow(""); setSelectedId(null); setAgentError(null); }, [serverUrl]);
-  const queryKey = ["awf-board", host.id, serverUrl, includeArchived];
+  const queryKey = ["awf-board", host.id, serverUrl, settings.revision, includeArchived];
   const board = useQuery({
     queryKey, queryFn: () => readBoard({ serverUrl, includeArchived }),
     refetchInterval: 5000, staleTime: 2000, retry: false,
@@ -90,8 +91,8 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
   function connect() {
     const next = draftUrl.trim().replace(/\/+$/, "");
     if (!next) return;
-    if (next === serverUrl) { void board.refetch(); return; }
-    void settings.save({ ...settings.values, serverUrl: next }, settings.revision);
+    if (next === serverUrl && draftToken.trim() === settings.values.token) { void board.refetch(); return; }
+    void settings.save({ ...settings.values, serverUrl: next, token: draftToken.trim() }, settings.revision).then(saved => { if (saved) void board.refetch(); });
   }
 
   function newTicket() {
@@ -244,7 +245,8 @@ function ConnectedBoard({ theme, layout, host, navigation, settings }: BoardProp
         <Text style={[s.label, { color: c.foregroundMuted }]}>AWF SERVER · CONNECTED FROM {host.label}</Text>
         <View style={[s.row, { flexWrap: "wrap" }]}>
           <TextInput accessibilityLabel="AWF server URL" placeholder="http://127.0.0.1:8080" placeholderTextColor={c.foregroundMuted}
-            autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={setDraftUrl} onSubmitEditing={connect} style={[input, { flex: 1, minWidth: 200 }]} />
+            autoCapitalize="none" autoCorrect={false} value={draftUrl} onChangeText={value => { setDraftUrl(value); if (value.trim().replace(/\/+$/, "") !== serverUrl) setDraftToken(""); }} onSubmitEditing={connect} style={[input, { flex: 1, minWidth: 200 }]} />
+          <TextInput accessibilityLabel="AWF admin token" placeholder="Admin token" placeholderTextColor={c.foregroundMuted} secureTextEntry autoCapitalize="none" autoCorrect={false} value={draftToken} onChangeText={setDraftToken} style={[input, { flex: 1, minWidth: 200 }]} />
           {button(settings.saving ? "Connecting…" : "Connect", connect, true, settings.saving || !draftUrl.trim())}
           {button("Refresh", () => void board.refetch(), false, board.isFetching)}
           {button(includeArchived ? "Hide archived" : "Show archived", () => { setIncludeArchived(!includeArchived); setSelectedId(null); }, includeArchived)}

@@ -5,6 +5,8 @@ set -euo pipefail
 # without ever attaching to the developer's Compose environment.
 run_dir="$(mktemp -d "${TMPDIR:-/tmp}/awf-integration-XXXXXXXXXX")"
 run_name="$(basename "$run_dir" | tr '[:upper:]' '[:lower:]')"
+export AWF_INTEGRATION_SIGNING_KEY="$(openssl rand -hex 32)"
+export AWF_INTEGRATION_TOKEN="$(AWF_SIGNING_KEY="$AWF_INTEGRATION_SIGNING_KEY" mise run run -- token issue --name integration)"
 export AWF_INTEGRATION_IMAGE="awf-integration:${run_name}"
 export AWF_INTEGRATION_AWF_IMAGE="awf-integration-server:${run_name}"
 compose=(docker compose -p "$run_name" -f integration/compose.yaml)

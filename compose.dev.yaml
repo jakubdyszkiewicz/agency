@@ -54,6 +54,8 @@ services:
       paseo:
         condition: service_healthy
     environment:
+      - AWF_SIGNING_KEY=${AWF_DEV_SIGNING_KEY:-}
+      - AWF_TOKEN=${AWF_DEV_ADMIN_TOKEN:-}
       - AWF_SERVER_ADDR=0.0.0.0:8080
       - AWF_SERVER_DB_PATH=/state/awf.db
       - AWF_SERVER_PASEO_HOST=paseo:6767
@@ -63,7 +65,7 @@ services:
     volumes:
       - awf-server-state:/state
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/v1/board"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/board', {headers:{authorization:'Bearer '+process.env.AWF_TOKEN}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 8s
       retries: 60

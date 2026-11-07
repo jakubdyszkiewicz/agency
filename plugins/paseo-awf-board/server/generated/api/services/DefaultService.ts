@@ -44,6 +44,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 500: `Internal server error`,
             },
         });
@@ -65,6 +67,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -88,6 +92,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -110,6 +116,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -133,6 +141,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
@@ -161,6 +171,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
@@ -189,6 +201,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
@@ -215,6 +229,10 @@ export class DefaultService {
             },
             body: requestBody,
             mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
         });
     }
     /**
@@ -235,6 +253,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
@@ -265,6 +285,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
@@ -293,6 +315,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 409: `Operation conflicts with the current state`,
                 422: `Verification failed or requires human approval`,
@@ -317,6 +341,8 @@ export class DefaultService {
             mediaType: 'application/json',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
             },
@@ -340,6 +366,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -363,6 +391,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -413,6 +443,8 @@ export class DefaultService {
             mediaType: '*/*',
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 413: `Attachment exceeds size limit`,
                 500: `Internal server error`,
@@ -440,6 +472,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },
@@ -465,6 +499,8 @@ export class DefaultService {
             },
             errors: {
                 400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
             },

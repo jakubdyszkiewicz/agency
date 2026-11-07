@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"awf/internal/cli"
-	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
 )
@@ -91,7 +90,7 @@ esac
 	}
 	t.Setenv("CHECK_FIXTURE", dir)
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	t.Cleanup(srv.Close)
 	t.Setenv("AWF_SERVER", srv.URL)
 	return verificationFixture{store, root, dir, dbPath, ticket.ID, config}

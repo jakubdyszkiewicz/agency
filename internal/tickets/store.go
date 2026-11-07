@@ -69,7 +69,7 @@ func Open(path string) (*Store, error) {
 		PRAGMA busy_timeout = 5000;
 		PRAGMA journal_mode = WAL;
 		CREATE TABLE IF NOT EXISTS ticket_attachments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL, stage TEXT NOT NULL, commit_hash TEXT NOT NULL, data BLOB NOT NULL
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL, stage TEXT NOT NULL, commit_hash TEXT NOT NULL, data BLOB NOT NULL, owner TEXT NOT NULL DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS ticket_attachments_ticket ON ticket_attachments(ticket_id);
 		CREATE TABLE IF NOT EXISTS tickets (
@@ -201,7 +201,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 7 {
+	if version > 8 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -316,6 +316,14 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 		if err := backfillAgentNames(tx); err != nil {
+			return err
+		}
+		version = 7
+	}
+
+	if version == 7 {
+		if _, err := tx.Exec(`ALTER TABLE ticket_agents ADD COLUMN auth_session_id TEXT NOT NULL DEFAULT '';
+		PRAGMA user_version = 8;`); err != nil {
 			return err
 		}
 	}

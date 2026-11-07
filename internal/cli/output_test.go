@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"awf/internal/cli"
-	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
 	"go.yaml.in/yaml/v3"
@@ -23,7 +22,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	run := func(args ...string) string {
@@ -73,7 +72,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	}
 	beforeDispatch := run("ticket", "show", "1", "-o", "json")
 	dispatched := run("ticket", "instructions", "1")
-	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "transition to design", "awf ticket show --server '" + srv.URL + "' 1", "awf ticket transition --to design --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show --server '" + srv.URL + "' 1", "awf ticket transition --to design --server '" + srv.URL + "' 1"} {
 		if !strings.Contains(dispatched, want) {
 			t.Fatalf("dispatch missing %q:\n%s", want, dispatched)
 		}

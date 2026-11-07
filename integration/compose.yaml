@@ -8,6 +8,7 @@ services:
         PASEO_VERSION: ${PASEO_VERSION:-0.14.0}
     environment:
       AWF_SERVER: http://awf:8080
+      AWF_TOKEN: ${AWF_INTEGRATION_TOKEN:?AWF_INTEGRATION_TOKEN is required}
       PASEO_HOSTNAMES: paseo
     healthcheck:
       test: ["CMD", "test", "-f", "/test/ready.json"]
@@ -22,12 +23,13 @@ services:
       args:
         PASEO_VERSION: ${PASEO_VERSION:-0.14.0}
     environment:
+      AWF_SIGNING_KEY: ${AWF_INTEGRATION_SIGNING_KEY:?AWF_INTEGRATION_SIGNING_KEY is required}
       AWF_SERVER_ADDR: 0.0.0.0:8080
       AWF_SERVER_DB_PATH: /tmp/awf.db
       AWF_SERVER_PASEO_HOST: paseo:6767
       AWF_SERVER_ADVERTISED_URL: http://awf:8080
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/v1/board"]
+      test: ["CMD-SHELL", "test $$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/board) = 401"]
       interval: 1s
       timeout: 3s
       retries: 120

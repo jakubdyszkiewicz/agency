@@ -1,6 +1,6 @@
 import { test as base, expect } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -42,6 +42,7 @@ export type Harness = {
   awfUrl: string;
   awf: string;
   projectId: string;
+  token: string;
   paseo: (...args: string[]) => Promise<any>;
   command: (...args: string[]) => Promise<{ stdout: string; stderr: string }>;
   api: (pathname: string, body?: unknown) => Promise<any>;
@@ -64,6 +65,11 @@ export const test = base.extend<{}, { harness: Harness }>({
       try {
         const version = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
         env.PASEO_VERSION = version;
+        env.AWF_INTEGRATION_SIGNING_KEY = randomBytes(32).toString("hex");
+        const issued = await execute("mise", ["run", "run", "--", "token", "issue", "--name", "board-e2e"], { cwd: repo, env: { ...env, AWF_SIGNING_KEY: env.AWF_INTEGRATION_SIGNING_KEY }, timeout: 120_000 });
+        const token = issued.stdout.trim();
+        if (!token) throw new Error("Failed to issue board test token");
+        env.AWF_INTEGRATION_TOKEN = token;
         const startup = await execute("docker", [...composeArgs, "up", "-d", "--build", "--wait"], { timeout: 600_000, maxBuffer: 8_000_000, env });
         logs.push(startup.stdout, startup.stderr);
         container = (await compose("ps", "-q", "paseo")).stdout.trim();
@@ -135,14 +141,15 @@ export const test = base.extend<{}, { harness: Harness }>({
           const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);
           try {
             const response = await fetch(apiUrl + pathname, {
-              ...(body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+              headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+              ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
               signal: controller.signal, redirect: "error",
             });
             return { status: response.status, body: await response.json() };
           } finally { clearTimeout(timer); }
         };
         console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; Compose project ${project}`);
-        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, paseo, command, api, writeFile: writeContainerFile });
+        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, writeFile: writeContainerFile });
       } catch (error) {
         if (error && typeof error === "object") {
           if ("stdout" in error) logs.push(String(error.stdout));

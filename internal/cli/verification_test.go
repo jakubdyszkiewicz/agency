@@ -103,7 +103,7 @@ func (f verificationFixture) transition(format string) (string, error) {
 	return out.String(), err
 }
 
-func TestCommandVerificationIsDisabledWithoutAdvancing(t *testing.T) {
+func TestCommandVerificationFailsClosedWhenTerminalUnavailable(t *testing.T) {
 	f := newVerificationFixture(t, "touch should-not-run", "5s")
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Transitions {
@@ -122,19 +122,19 @@ func TestCommandVerificationIsDisabledWithoutAdvancing(t *testing.T) {
 	for _, format := range []string{"markdown", "json"} {
 		output, err := f.transition(format)
 		var failure *tickets.VerificationFailure
-		if !errors.As(err, &failure) || !strings.Contains(output, "command verification is temporarily unavailable") {
+		if !errors.As(err, &failure) || !strings.Contains(failure.Result.Error, "check \"unit-tests\" error") {
 			t.Fatalf("expected unavailable verification: %s %v", output, err)
 		}
 		saved, err := f.store.Get(context.Background(), f.id)
-		if err != nil || saved.Stage != "implement" || !saved.UpdatedAt.Equal(before.UpdatedAt) || saved.Verification == nil || saved.Verification.Status != "failed" || len(saved.Verification.Checks) != 0 {
+		if err != nil || saved.Stage != "implement" || !saved.UpdatedAt.Equal(before.UpdatedAt) || saved.Verification == nil || saved.Verification.Status != "failed" || len(saved.Verification.Checks) != 1 {
 			t.Fatalf("verification changed ticket or lost result: %+v %v", saved, err)
 		}
 		if len(saved.HumanGates) != 0 {
-			t.Fatal("disabled checks allowed human gate to open")
+			t.Fatal("failed checks allowed human gate to open")
 		}
 	}
 	if _, err := os.Stat(filepath.Join(f.root, "subdir", "should-not-run")); !os.IsNotExist(err) {
-		t.Fatal("disabled command ran")
+		t.Fatal("command unexpectedly ran")
 	}
 	if _, err := f.store.Transition(context.Background(), f.id, "design"); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("undeclared route: %v", err)

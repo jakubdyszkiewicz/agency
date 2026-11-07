@@ -1,16 +1,14 @@
-type PreviewKeyEvent = { key: string; preventDefault(): void; stopPropagation(): void };
 declare const document: {
   createElement(tag: string): { href: string; download: string; click(): void };
-  addEventListener(type: "keydown", listener: (event: PreviewKeyEvent) => void, capture: boolean): void;
-  removeEventListener(type: "keydown", listener: (event: PreviewKeyEvent) => void, capture: boolean): void;
 };
+import { useOverlayKeys } from "./keys";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "../shared/board";
+import { listAttachments, readAttachment, deleteAttachment } from "../shared/board";
 
 type Theme = PluginSurfaceProps["theme"];
 export type Attachment = { id: number; filename: string; mime: string; size: number; stage?: string; commit?: string };
@@ -55,38 +53,27 @@ function Thumbnail({ attachment, serverUrl, ticketId, theme, onPress }: {
   </Pressable>;
 }
 
-export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverUrl: string; ticketId: number; theme: Theme; onPreview(attachment: Attachment): void }) {
-  const list = useRpc(listAttachments), upload = useRpc(uploadAttachment), read = useRpc(readAttachment), remove = useRpc(deleteAttachment);
+/**
+ * Ticket attachments. Agents add files through the AWF CLI; the board lists,
+ * previews, downloads and deletes them. Embedded lists (one per stage in the
+ * ticket details) show only the files matching filter, without their own
+ * heading or empty state.
+ */
+export function Attachments({ serverUrl, ticketId, theme, onPreview, filter, embedded = false }: {
+  serverUrl: string; ticketId: number; theme: Theme; onPreview(attachment: Attachment): void;
+  filter?(attachment: Attachment): boolean; embedded?: boolean;
+}) {
+  const list = useRpc(listAttachments), read = useRpc(readAttachment), remove = useRpc(deleteAttachment);
   const cache = useQueryClient(), colors = theme.colors;
   const { width } = useWindowDimensions();
-  const input = useRef<{ click(): void } | null>(null), uploadGuard = useRef(false);
   const [error, setError] = useState("");
-  const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const query = useQuery({ queryKey: ["attachments", serverUrl, ticketId], queryFn: () => list({ serverUrl, ticketId }), retry: false, refetchInterval: 5000 });
-  const attachments = query.data ?? [], images = attachments.filter(attachment => rasterImage.test(attachment.mime));
+  const attachments = (query.data ?? []).filter(attachment => !filter || filter(attachment)), images = attachments.filter(attachment => rasterImage.test(attachment.mime));
   const files = attachments.filter(attachment => !rasterImage.test(attachment.mime));
   const dataKey = (id: number) => ["awf-attachment", serverUrl, ticketId, id];
   const load = (id: number) => cache.fetchQuery({ queryKey: dataKey(id), queryFn: () => read({ serverUrl, ticketId, attachmentId: id }), staleTime: Infinity });
-
-  async function uploadFiles(selected: File[]) {
-    if (uploadGuard.current || !selected.length) return;
-    uploadGuard.current = true; setUploading(true); setError("");
-    try {
-      for (const file of selected) {
-        if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} exceeds the 10 MiB limit.`);
-        const data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
-          reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
-          reader.readAsDataURL(file);
-        });
-        await upload({ serverUrl, ticketId, filename: file.name, mime: file.type || "application/octet-stream", data });
-      }
-    } catch (error) { setError(message(error)); }
-    finally { await query.refetch(); uploadGuard.current = false; setUploading(false); }
-  }
 
   async function download(attachment: Attachment) {
     setBusyId(attachment.id); setError("");
@@ -117,7 +104,7 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
       <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>{attachment.filename}</Text>
       <View style={styles.metadata}>
         <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{fileSize(attachment.size)}</Text>
-        {!!attachment.stage && <View style={[styles.stage, { backgroundColor: colors.surface2 }]}><Text style={{ color: colors.foregroundMuted, fontSize: 10 }}>{attachment.stage}</Text></View>}
+        {!!attachment.stage && !embedded && <View style={[styles.stage, { backgroundColor: colors.surface2 }]}><Text style={{ color: colors.foregroundMuted, fontSize: 10 }}>{attachment.stage}</Text></View>}
         {!!attachment.commit && <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 11 }}>{attachment.commit.slice(0, 8)}</Text>}
       </View>
     </View>;
@@ -137,26 +124,18 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
     </View>;
   }
 
-  return <View style={[styles.section, { borderColor: colors.border }]}>
-    <View style={[styles.row, { justifyContent: "space-between", gap: 12 }]}>
+  if (embedded && !attachments.length && !error && !query.error) return null;
+  return <View style={embedded ? styles.embedded : [styles.section, { borderColor: colors.border }]}>
+    {embedded ? null : <View style={[styles.row, { justifyContent: "space-between", gap: 12 }]}>
       <View style={styles.row}>
         <Icon name="Paperclip" size={16} color={colors.foregroundMuted} />
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>Attachments</Text>
         {!!attachments.length && <View style={[styles.count, { backgroundColor: colors.surface2 }]}><Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{attachments.length}</Text></View>}
       </View>
-      {Platform.OS === "web" && <><Pressable accessibilityRole="button" accessibilityLabel="Add attachments" disabled={uploading} accessibilityState={{ disabled: uploading, busy: uploading }}
-        onPress={() => input.current?.click()} style={({ pressed }) => [styles.uploadButton, { borderColor: colors.border, backgroundColor: colors.surface2, opacity: pressed || uploading ? 0.65 : 1 }]}>
-        {uploading ? <ActivityIndicator size="small" color={colors.accent} /> : <Icon name="Plus" size={14} color={colors.foreground} />}
-        <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600" }}>{uploading ? "Uploading…" : "Add files"}</Text>
-      </Pressable>
-      <input ref={element => { input.current = element as unknown as { click(): void } | null; }} aria-label="Upload attachment" type="file" multiple style={{ display: "none" }} onChange={event => {
-        const element = event.currentTarget as unknown as { files?: ArrayLike<File>; value: string };
-        const selected = Array.from(element.files ?? []); element.value = ""; void uploadFiles(selected);
-      }} /></>}
-    </View>
-    {Platform.OS !== "web" && <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Open the board in a browser to upload or download files.</Text>}
+    </View>}
+    {Platform.OS !== "web" && !embedded && <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Open the board in a browser to download files.</Text>}
     {(error || query.error) && <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: 13 }}>{error || message(query.error)}</Text>}
-    {query.isPending ? <ActivityIndicator color={colors.foregroundMuted} /> : !attachments.length && !query.error ?
+    {query.isPending ? <ActivityIndicator color={colors.foregroundMuted} /> : !attachments.length && !query.error ? embedded ? null :
       <View style={[styles.empty, { borderColor: colors.border, backgroundColor: colors.surface0 }]}>
         <Icon name="Files" size={24} color={colors.foregroundMuted} />
         <Text style={{ color: colors.foreground, fontSize: 13 }}>Screenshots, reports, and supporting files</Text>
@@ -173,7 +152,6 @@ export function Attachments({ serverUrl, ticketId, theme, onPreview }: { serverU
           </Pressable>
           {fileActions(attachment)}
         </View>)}</View>}
-        <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>Select a screenshot or report to open the full preview.</Text>
       </>}
   </View>;
 }
@@ -192,15 +170,13 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
   const imageWidth = Math.max(1, window.width - (window.width < 600 ? 24 : 96));
   const imageHeight = Math.max(1, window.height - 180);
 
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    const keydown = (event: PreviewKeyEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault(); event.stopPropagation(); onClose();
-    };
-    document.addEventListener("keydown", keydown, true);
-    return () => document.removeEventListener("keydown", keydown, true);
-  }, [onClose]);
+  // Escape closes only the preview; the arrow keys move between attachments.
+  useOverlayKeys(key => {
+    if (key === "Escape") { onClose(); return true; }
+    if (key === "ArrowLeft" && previewIndex > 0) { openPreview(previewable[previewIndex - 1]); return true; }
+    if (key === "ArrowRight" && previewIndex >= 0 && previewIndex < previewable.length - 1) { openPreview(previewable[previewIndex + 1]); return true; }
+    return key === "ArrowLeft" || key === "ArrowRight";
+  });
 
   function openPreview(attachment: Attachment) { setZoomed(false); setPreview(attachment); setError(""); }
 
@@ -246,7 +222,7 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
             <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{previewIndex + 1} / {previewable.length}</Text>
             <Action label="Next attachment" icon="ChevronRight" disabled={previewIndex >= previewable.length - 1} theme={theme} onPress={() => openPreview(previewable[previewIndex + 1])} />
           </View>
-          {preview && rasterImage.test(preview.mime) && <Pressable accessibilityRole="button" accessibilityLabel={zoomed ? "Fit image to window" : "Zoom in on image"} onPress={() => setZoomed(!zoomed)} style={[styles.uploadButton, { borderColor: colors.border }]}>
+          {preview && rasterImage.test(preview.mime) && <Pressable accessibilityRole="button" accessibilityLabel={zoomed ? "Fit image to window" : "Zoom in on image"} onPress={() => setZoomed(!zoomed)} style={[styles.toolButton, { borderColor: colors.border }]}>
             <Icon name={zoomed ? "Minimize" : "ZoomIn"} size={14} color={colors.foreground} />
             <Text style={{ color: colors.foreground, fontSize: 12 }}>{zoomed ? "Fit to window" : "Zoom in"}</Text>
           </Pressable>}
@@ -257,9 +233,10 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
 
 const styles = StyleSheet.create({
   section: { gap: 14, borderTopWidth: 1, paddingTop: 20 },
+  embedded: { gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 6 },
   count: { minWidth: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center" },
-  uploadButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 34, paddingHorizontal: 10, borderWidth: 1, borderRadius: 7 },
+  toolButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 34, paddingHorizontal: 10, borderWidth: 1, borderRadius: 7 },
   iconButton: { width: 32, height: 34, borderRadius: 6, alignItems: "center", justifyContent: "center" },
   empty: { borderWidth: 1, borderStyle: "dashed", borderRadius: 10, padding: 22, gap: 10, alignItems: "center" },
   gallery: { flexDirection: "row", flexWrap: "wrap", gap: 12 },

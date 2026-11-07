@@ -16,6 +16,18 @@ export const handoffSchema = z.object({
  id:z.string(),from_agent:z.string(),to_agent:z.string(),stage:z.string(),
  status:z.string(),attempts:z.number().int(),error:z.string().optional(),agent_id:z.string().optional(),
 });
+export const checkResultSchema = z.object({
+  name: z.string(), kind: z.string(), command: z.string(), status: z.string(), duration_ms: z.number(),
+  exit_code: z.number().int().optional(), error: z.string().optional(), working_directory: z.string().optional(),
+  stdout: z.string(), stdout_truncated: z.boolean().optional(), stderr: z.string(), stderr_truncated: z.boolean().optional(),
+});
+// The latest transition attempt: command check results and the gates it opened.
+export const verificationSchema = z.object({
+  id: z.string(), from: z.string(), to: z.string(), status: z.string(),
+  checks: z.array(checkResultSchema).nullable().optional(), error: z.string().optional(),
+  started_at: z.string(), finished_at: z.string().optional(), commit: z.string().optional(),
+  gates: z.array(humanGateSchema).optional(),
+});
 export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
@@ -25,6 +37,7 @@ export const ticketSchema = z.object({
   human_gates: z.array(humanGateSchema).optional(),
   agent:agentSessionSchema.optional(),
   agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
+  verification: verificationSchema.optional(),
 });
 const providerSettingsSchema = z.object({
   model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
@@ -65,6 +78,11 @@ export const getBoard = defineRpc({
   name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048), includeArchived: z.boolean().optional() }),
   output: snapshotSchema.extend({ serverUrl: z.string() }),
 });
+/** Every transition attempt for a ticket, oldest first, with its check results. */
+export const listVerifications = defineRpc({
+  name: "ticket.verifications", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.array(verificationSchema),
+});
 export const createTicket = defineRpc({
   name: "ticket.create", input: z.object({
     serverUrl: z.string().min(1).max(2048), project: z.string().min(1), workflow: z.string().min(1),
@@ -98,6 +116,7 @@ export const preferences = defineSettings({
   }),
 });
 export type Ticket = z.infer<typeof ticketSchema>;
+export type Verification = z.infer<typeof verificationSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
@@ -151,7 +170,7 @@ export function boardGroups(snapshot: Snapshot, project: string, workflow: strin
 const attachmentSchema = z.object({ id: z.number().int().positive(), ticket_id: z.number().int().positive(), filename: z.string(), mime: z.string(), size: z.number(), created_at: z.string(), stage: z.string().optional(), commit: z.string().optional() });
 const attachmentInput = z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() });
 export const listAttachments = defineRpc({ name: "attachment.list", input: attachmentInput, output: z.array(attachmentSchema) });
-export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), data: z.string().max(13981016) }), output: attachmentSchema });
+export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), stage: z.string().max(255).optional(), data: z.string().max(13981016) }), output: attachmentSchema });
 export const readAttachment = defineRpc({ name: "attachment.read", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ data: z.string().max(13981016) }) });
 export const deleteAttachment = defineRpc({ name: "attachment.delete", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ deleted: z.boolean() }) });
 

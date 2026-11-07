@@ -19,25 +19,54 @@ async function api(method, path, body) {
 }
 const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
 const agent = (name, prompt) => ({ name, provider: mock, prompt });
-const chain = (stages, gated) => stages.slice(0, -1).map((from, i) => ({ from, to: stages[i + 1], ...(gated === stages[i + 1] ? { gates: [{ name: "acceptance" }] } : {}) }));
-const workflow = (stages, gated) => ({
+// checks maps a target stage to the command checks that guard entering it.
+const chain = (stages, gated, checks) => stages.slice(0, -1).map((from, i) => ({
+  from, to: stages[i + 1],
+  ...(checks[stages[i + 1]] ? { execution: "worker-workspace", checks: checks[stages[i + 1]].map(([name, run]) => ({ name, kind: "command", command: { run, timeout: "60s" } })) } : {}),
+  ...(gated === stages[i + 1] ? { gates: [{ name: "acceptance" }] } : {}),
+}));
+const workflow = (stages, gated, checks = {}) => ({
   initialStage: "backlog", startStage: stages[0][0],
   stages: stages.map(([name, agentName, prompt]) => agentName ? { name, agent: agentName, prompt } : { name, terminal: true }),
-  transitions: chain(["backlog", ...stages.map(([name]) => name)], gated),
+  transitions: chain(["backlog", ...stages.map(([name]) => name)], gated, checks),
 });
+// A stand-in test runner for sample checks. Create .demo-fail in a worktree to make it fail.
+const checkScript = `#!/bin/sh
+suite=\${1:-unit}
+echo "Running \$suite checks"
+echo
+if [ -f .demo-fail ]; then
+  echo "  ✓ cart › merges guest items on login"
+  echo "  ✗ cart › applies a coupon once"
+  echo "      expected 1 discount line, received 2"
+  echo "      at test/cart.test.js:48:22"
+  echo
+  echo "1 failing, 41 passing (1.4s)"
+  exit 1
+fi
+echo "  ✓ cart › merges guest items on login"
+echo "  ✓ cart › applies a coupon once"
+echo "  ✓ checkout › totals include tax"
+echo
+echo "42 passing (1.3s)"
+`;
 // Each ticket lists the stages it should pass through after dispatch. A gated
-// stage prefixed with "?" is requested but left waiting for human acceptance.
+// stage prefixed with "?" is requested but left waiting for human acceptance. A stage
+// prefixed with "!" is requested with a failing check, so the ticket stays put.
 const projects = [
   {
     name: "storefront",
     agents: [agent("developer", "Build features for the storefront web app."), agent("reviewer", "Review storefront changes for correctness and UX.")],
+    files: { "scripts/check.sh": checkScript },
     workflows: {
-      feature: workflow([["design", "developer", "Plan the change."], ["implement", "developer", "Implement it."], ["review", "reviewer", "Review the change."], ["done"]], "done"),
-      bugfix: workflow([["triage", "developer", "Reproduce the bug."], ["fix", "developer", "Fix it with a regression test."], ["verify", "reviewer", "Verify the fix."], ["done"]]),
+      feature: workflow([["design", "developer", "Plan the change."], ["implement", "developer", "Implement it."], ["review", "reviewer", "Review the change."], ["done"]], "done",
+        { review: [["unit-tests", "sh scripts/check.sh unit"]], done: [["lint", "sh scripts/check.sh lint"]] }),
+      bugfix: workflow([["triage", "developer", "Reproduce the bug."], ["fix", "developer", "Fix it with a regression test."], ["verify", "reviewer", "Verify the fix."], ["done"]], undefined,
+        { verify: [["regression-test", "sh scripts/check.sh regression"]] }),
     },
     tickets: [
       ["feature", "Saved carts across devices", "Persist carts for signed-in users and merge on login.", ["design", "implement", "review", "?done"]],
-      ["feature", "Product comparison table", "Compare up to four products side by side.", ["design", "implement"]],
+      ["feature", "Product comparison table", "Compare up to four products side by side.", ["design", "implement", "!review"]],
       ["feature", "Gift card checkout", "Accept gift cards as a partial payment method.", ["design"]],
       ["feature", "Wishlist sharing", "Shareable public wishlist links.", ["design", "implement", "review", "done"]],
       ["feature", "Address autocomplete", "Use the places API on the shipping form.", ["design", "implement", "review", "done"]],
@@ -92,7 +121,11 @@ async function registerProject(project) {
     if ((await readdir(path)).length) throw new Error(`${path} exists and is not an empty Git repository; refusing to initialize it`);
     await run("git", ["init", "-b", "main", path]);
     await writeFile(`${path}/README.md`, `# ${project.name}\n\nA disposable sample project for the AWF board.\n`);
-    await run("git", ["-C", path, "add", "README.md"]);
+    for (const [file, content] of Object.entries(project.files ?? {})) {
+      await mkdir(`${path}/${file.split("/").slice(0, -1).join("/")}`, { recursive: true });
+      await writeFile(`${path}/${file}`, content);
+    }
+    await run("git", ["-C", path, "add", "."]);
     await run("git", ["-C", path, "-c", "user.name=AWF Demo", "-c", "user.email=awf-demo@localhost", "commit", "-m", "Initial sample project"]);
   }
   const registered = (await paseo("project", "ls")).find(record => record.path === path) ?? await paseo("project", "create", path);
@@ -128,7 +161,14 @@ for (const project of projects) {
       const dispatched = await api("POST", `/api/v1/tickets/${id}/dispatch`, { server_url: server, base: "main", provider: "mock", model: "e2e-fast-stream", mode: "load-test" });
       if (!dispatched.ok) throw new Error(`Could not dispatch "${title}": ${dispatched.text}`);
       for (const step of path) {
-        const to = step.replace(/^\?/, "");
+        const to = step.replace(/^[?!]/, "");
+        if (step.startsWith("!")) {
+          await writeFile(`${dispatched.body.workspace.directory}/.demo-fail`, "");
+          const current = await waitFor(id, t => !!t.agent && (!t.handoff || t.handoff.status === "sent"));
+          const attempt = await api("POST", `/api/v1/tickets/${id}/transitions`, { to, agent_id: current.agent.agent_id });
+          if (attempt.ok) throw new Error(`Expected a failing check for "${title}"`);
+          continue;
+        }
         const current = await waitFor(id, t => !!t.agent && (!t.handoff || t.handoff.status === "sent"));
         const transition = () => api("POST", `/api/v1/tickets/${id}/transitions`, { to, agent_id: current.agent.agent_id });
         let moved = await transition();

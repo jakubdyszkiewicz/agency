@@ -23,3 +23,9 @@ export function replaceScreenParams(params: Record<string, string>) {
   for (const [key, value] of Object.entries(params)) url.searchParams.set(PREFIX + key, value);
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 }
+
+/** The current board screen URL, for sharing; null outside the web board screen. */
+export function currentScreenLink() {
+  if (Platform.OS !== "web" || typeof window === "undefined") return null;
+  return new URL(window.location.href).pathname.endsWith("/plugin/awf-board/surface/board") ? window.location.href : null;
+}

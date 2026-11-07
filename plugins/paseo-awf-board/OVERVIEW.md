@@ -25,9 +25,27 @@ On the board screen the selected project and open ticket are part of the URL
 reloading or sharing the link reopens them; without parameters the board opens
 All projects. A linked archived ticket is found as well.
 
-Search filters the current view. Open a ticket to read its description and
-current stage instructions; click outside the details or press Escape to close
-them. Use New ticket to choose a workflow (and a project, from All projects) and
+Search filters the current view. Open a ticket to see its details; click
+outside them or press Escape to close them. The header shows the project,
+workflow, ticket number, a Copy link action and every workflow stage, with the
+current one marked. Select a stage in the stepper to switch the
+details to it; they open on the current stage. While the current stage is
+shown, a banner explains anything that needs you, such as a stage waiting for
+acceptance. The main column shows the description and the selected stage's
+checks (every transition attempt from that stage, newest first, each check with
+its status, duration and output; failed checks open automatically), gates,
+files and agent instructions. Each section can be collapsed; checks, gates and
+files start expanded and are hidden when the stage has none. Agents add files
+with the AWF CLI; the board shows them under the stage they were recorded for,
+and files without a stage appear with the current stage.
+Open an attachment for a full-window preview; the left and right
+arrow keys move between attachments, and Escape closes the preview while the
+ticket stays open. The side panel has the main action (Dispatch agent, Open agent
+thread or Archive ticket), timestamps and every agent that worked on the ticket.
+The details read the ticket's verification history from AWF while open. This
+requires an AWF server with `GET /api/v1/tickets/{id}/verifications`.
+
+Use New ticket to choose a workflow (and a project, from All projects) and
 enter a title and description. Tickets are created on the selected AWF server
 and start in backlog.
 

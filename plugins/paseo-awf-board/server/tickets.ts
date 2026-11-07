@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, archiveTicket, createTicket, dispatchTicket, dispatchReceiptSchema, ticketSchema } from "../shared/board.ts";
+import { acceptStage, archiveTicket, createTicket, dispatchTicket, dispatchReceiptSchema, listVerifications, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 
@@ -14,6 +14,13 @@ export async function acceptBoardStage({ serverUrl, ticketId, approvalId }: RpcI
   const response = await client(serverUrl, token).acceptTicket({ id: String(ticketId), requestBody: { approval_id: approvalId } });
   const parsed = acceptStage.output.safeParse(response);
   if (!parsed.success) throw new Error("AWF returned an incompatible acceptance receipt. Refresh the board; the decision may already be saved.");
+  return parsed.data;
+}
+
+export async function listTicketVerifications({ serverUrl, ticketId }: RpcInput<typeof listVerifications>, token = "") {
+  const response = await client(serverUrl, token).listVerifications({ id: String(ticketId) });
+  const parsed = listVerifications.output.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible verification history. Update the AWF server to one with GET /api/v1/tickets/{id}/verifications.");
   return parsed.data;
 }
 

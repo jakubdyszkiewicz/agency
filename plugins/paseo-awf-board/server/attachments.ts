@@ -9,7 +9,7 @@ export async function list(input: RpcInput<typeof listAttachments>, token = "") 
 export async function upload(input: RpcInput<typeof uploadAttachment>, token = "") {
  const bytes = Buffer.from(input.data, "base64");
  if (bytes.length > 10 * 1024 * 1024 || bytes.toString("base64") !== input.data) throw new Error("Invalid attachment or file exceeds 10 MiB.");
- const result = await client(input.serverUrl, token).uploadAttachment({ id: String(input.ticketId), filename: input.filename, requestBody: new NodeBlob([bytes], { type: input.mime }) as unknown as Blob });
+ const result = await client(input.serverUrl, token).uploadAttachment({ id: String(input.ticketId), filename: input.filename, stage: input.stage || undefined, requestBody: new NodeBlob([bytes], { type: input.mime }) as unknown as Blob });
  return uploadAttachment.output.parse(result);
 }
 export async function read(input: RpcInput<typeof readAttachment>, token = "") {

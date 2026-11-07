@@ -46,6 +46,8 @@ export type Harness = {
   paseo: (...args: string[]) => Promise<any>;
   command: (...args: string[]) => Promise<{ stdout: string; stderr: string }>;
   api: (pathname: string, body?: unknown) => Promise<any>;
+  /** Adds an attachment through the AWF API, as an agent would with the CLI. */
+  upload: (ticketId: number, file: { name: string; mimeType: string; buffer: Buffer }, stage?: string) => Promise<any>;
   writeFile: (filename: string, content: string) => Promise<void>;
 };
 
@@ -148,8 +150,17 @@ export const test = base.extend<{}, { harness: Harness }>({
             return { status: response.status, body: await response.json() };
           } finally { clearTimeout(timer); }
         };
+        const upload = async (ticketId: number, file: { name: string; mimeType: string; buffer: Buffer }, stage?: string) => {
+          isolatedEndpoint(apiUrl, allowed);
+          const query = new URLSearchParams({ filename: file.name, ...(stage ? { stage } : {}) });
+          const response = await fetch(`${apiUrl}/api/v1/tickets/${ticketId}/attachments?${query}`, {
+            method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": file.mimeType }, body: new Uint8Array(file.buffer), redirect: "error",
+          });
+          if (response.status !== 201) throw new Error(`Upload failed with HTTP ${response.status}: ${await response.text()}`);
+          return response.json();
+        };
         console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; Compose project ${project}`);
-        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, writeFile: writeContainerFile });
+        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, upload, writeFile: writeContainerFile });
       } catch (error) {
         if (error && typeof error === "object") {
           if ("stdout" in error) logs.push(String(error.stdout));

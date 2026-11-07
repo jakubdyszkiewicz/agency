@@ -30,8 +30,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   );
   const ticket = created.body.tickets[0];
   expect(ticket.stage).toBe("backlog");
-  const upload = page.getByLabel("Upload attachment");
-  await upload.setInputFiles({ name: "report.md", mimeType: "text/markdown", buffer: Buffer.from("# Attachment report\n\nEvidence visible.") });
+  await harness.upload(ticket.id, { name: "report.md", mimeType: "text/markdown", buffer: Buffer.from("# Attachment report\n\nEvidence visible.") }, "backlog");
   await expect(page.getByText("report.md", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Preview report.md" }).click();
   await expect(page.getByText("Evidence visible.")).toBeVisible();
@@ -39,7 +38,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download report.md" }).click();
   expect((await downloadPromise).suggestedFilename()).toBe("report.md");
-  await upload.setInputFiles({ name: "screenshot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=", "base64") });
+  await harness.upload(ticket.id, { name: "screenshot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=", "base64") }, "backlog");
   await page.getByRole("button", { name: "Preview screenshot.png" }).click();
   await expect(page.getByLabel("Preview of screenshot.png")).toBeVisible();
   await page.getByRole("button", { name: "Close attachment preview" }).click();
@@ -54,7 +53,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   await expect(page.getByText("report.md", { exact: true })).toHaveCount(0);
 
   await expect(
-    page.getByText("board-e2e / feature / backlog", { exact: true }),
+    page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true }).getByText("board-e2e / feature", { exact: true }),
   ).toBeVisible();
   await page
     .getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true })
@@ -126,6 +125,14 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   // Acceptance needs the ticket details, so it is offered only in the dialog.
   await expect(page.getByRole("button", { name: `Accept stage for ticket ${ticket.id}`, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
+  // The stepper switches the details to another stage; the acceptance banner belongs to the current one.
+  const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
+  await expect(details.getByText("Waiting for your acceptance", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "design stage", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "design stage", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(details.getByText("Waiting for your acceptance", { exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "implement stage", exact: true }).click();
+  await expect(details.getByText("Waiting for your acceptance", { exact: true })).toBeVisible();
   await page
     .getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true })
     .getByRole("button", {
@@ -193,7 +200,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
       exact: true,
     })
     .click();
-  await expect(page.getByText("Terminal stage", { exact: true })).toBeVisible();
+  await expect(page.getByText("Archived tickets are read-only.", { exact: false })).toBeVisible();
   await expect(
     page.getByRole("button", {
       name: `Archive ticket ${ticket.id}`,
@@ -213,17 +220,14 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await openProject(page, "board-e2e");
   const image = await page.screenshot();
   await page.getByRole("button", { name: `Open ticket ${seeded.body.id}: Review UI screenshots`, exact: true }).click();
-  await expect(page.getByRole("button", { name: "Add attachments" })).toBeVisible();
-  const upload = page.getByLabel("Upload attachment");
-  await expect(upload).toBeHidden();
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Add attachments" }).click();
-  await (await chooser).setFiles([
+  // The board does not upload; files arrive through the API while the details are open.
+  await expect(page.getByRole("button", { name: "Add attachments" })).toHaveCount(0);
+  for (const file of [
     { name: "desktop-en.png", mimeType: "image/png", buffer: image },
     { name: "mobile-en.png", mimeType: "image/png", buffer: image },
     { name: "mobile-pl.png", mimeType: "image/png", buffer: image },
     { name: "testing.md", mimeType: "text/markdown", buffer: Buffer.from("# Testing report\n\nAll acceptance criteria passed.\n\n<img src=x onerror=alert(1)>") },
-  ]);
+  ]) await harness.upload(seeded.body.id, file, "backlog");
   await expect(page.getByLabel("Thumbnail of mobile-pl.png")).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview testing.md" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("attachment-gallery-desktop.png") });
@@ -235,6 +239,11 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await expect(page.getByRole("button", { name: "Fit image to window" })).toBeVisible();
   await page.getByRole("button", { name: "Fit image to window" }).click();
   await page.getByRole("button", { name: "Next attachment" }).click();
+  await expect(page.getByLabel("Preview of mobile-en.png")).toBeVisible();
+  // Arrow keys move between attachments.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByLabel("Preview of mobile-pl.png")).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
   await expect(page.getByLabel("Preview of mobile-en.png")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("attachment-viewer-desktop.png") });
   await page.getByRole("button", { name: "Close attachment preview" }).click();
@@ -250,6 +259,8 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await expect(page.locator('img[src="x"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Close attachment preview" })).toHaveCount(0);
+  // Escape in a preview leaves the ticket open.
+  await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Preview testing.md" }).click();
   await expect(page.getByText("All acceptance criteria passed.")).toBeVisible();
   await page.getByRole("button", { name: "Close attachment preview" }).click();
@@ -398,7 +409,7 @@ test("automatically creates a second agent and resumes both named sessions", asy
   await page.getByText("AWF Board",{exact:true}).first().click();
   await page.getByText("Two named agents",{exact:true}).click();
   const dialog=page.getByRole("dialog",{name:`#${ticket.id} Two named agents`,exact:true});
-  await expect(dialog.getByText("Ticket agents",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("AGENTS",{exact:true})).toBeVisible();
   await expect(dialog.getByRole("button",{name:`Open developer agent for ticket ${ticket.id}`})).toBeVisible();
   await expect(dialog.getByRole("button",{name:`Open tester agent for ticket ${ticket.id}`})).toBeVisible();
   await dialog.getByRole("button",{name:`Open tester agent for ticket ${ticket.id}`}).click();

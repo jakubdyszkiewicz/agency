@@ -27,8 +27,9 @@ mise run dev:run -- ticket show 1
 Use the actual returned ticket ID. To fill the board with sample data, run
 `mise run dev:seed`. It registers `storefront`, `payments-api` and `docs-site`
 projects with two workflows each and moves tickets through their stages using
-Paseo's mock provider, so no credentials are needed. Some tickets are left
-waiting for acceptance. Existing seed projects are skipped. The demo workflow uses Codex. The container
+Paseo's mock provider, so no credentials are needed. Storefront transitions run
+sample command checks (`scripts/check.sh`); some tickets are left waiting for
+acceptance and one has a failed check. Existing seed projects are skipped. The demo workflow uses Codex. The container
 mounts the host's `${CODEX_HOME:-$HOME/.codex}` and
 `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` directories by default, so
 file-backed Codex and OpenCode credentials are available to Paseo. Set
@@ -86,7 +87,7 @@ receive a working URL even when dispatch was requested through the host port.
 Paseo, the board plugin, and providers run as root inside the containers and
 have write access to the mounted workspace. AWF requires bearer tokens, but Paseo is reachable on all host interfaces and its board settings contain an admin token. Use this setup on a
 trusted network or restrict access to port 16767 with a firewall. Command
-verification is temporarily disabled. The image includes Go, Node, Git, and
+checks run in the agent's Paseo workspace. The image includes Go, Node, Git, and
 mise; install other project tools as needed. For a project that
 uses mise, enter `mise run dev:shell`, change to its workspace, and run
 `mise trust` and `mise install`.

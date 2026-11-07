@@ -26,7 +26,7 @@ the actual daemon version, disabled relay and available mock provider.
 The main scenario creates a ticket through the board, dispatches a real Paseo
 worktree/agent, opens its thread, exercises human
 approval, checks delivery of the wake-up, and archives the linked workspace.
-Other scenarios cover screenshot/report upload and previews, desktop/mobile
+Other scenarios cover screenshot/report attachments and previews, desktop/mobile
 attachment review, connection recovery, settings, search, isolation guards, and
 navigation between named agents after a handoff. Go integration tests cover the
 runtime lifecycle independently of the browser.

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket } from "./tickets.ts";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -85,4 +85,25 @@ test("archiving uses the selected AWF server and accepts a missing Paseo workspa
   assert.equal(result.ticket.archived_at, "now");
   assert.equal(result.workspace_archive.status, "not_active");
   assert.deepEqual(paths, ["/awf/api/v1/tickets/9/archive"]);
+});
+
+test("verification history lists every attempt with its check output", async t => {
+  const attempt = (id: string, status: string, stdout: string) => ({
+    id, ticket_id: 9, from: "implement", to: "review", status, workflow_digest: "digest", definition: {},
+    started_at: "2026-11-07T12:00:00Z", finished_at: "2026-11-07T12:00:02Z",
+    checks: [{ name: "unit-tests", kind: "command", command: "sh scripts/check.sh unit", status, duration_ms: 2059, exit_code: status === "failed" ? 1 : 0, working_directory: ".", stdout, stderr: "" }],
+  });
+  const paths: string[] = [];
+  const server = createServer((req, res) => {
+    paths.push(`${req.method} ${req.url}`);
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify([attempt("first", "failed", "1 failing"), attempt("second", "passed", "42 passing")]));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const history = await listTicketVerifications({ serverUrl, ticketId: 9 });
+  assert.deepEqual(paths, ["GET /awf/api/v1/tickets/9/verifications"]);
+  assert.deepEqual(history.map(v => [v.id, v.status, v.checks?.[0]?.stdout]), [["first", "failed", "1 failing"], ["second", "passed", "42 passing"]]);
+  assert.equal(history[0].checks?.[0]?.exit_code, 1);
 });

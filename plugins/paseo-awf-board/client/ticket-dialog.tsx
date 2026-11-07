@@ -1,44 +1,27 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
-import { useEffect } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useOverlayKeys } from "./keys";
 
-type TicketKeyEvent = { key: string; preventDefault(): void; stopPropagation(): void };
-declare const document: {
-  addEventListener(type: "keydown", listener: (event: TicketKeyEvent) => void, capture: boolean): void;
-  removeEventListener(type: "keydown", listener: (event: TicketKeyEvent) => void, capture: boolean): void;
-};
-
-export function TicketDialog({ title, open, theme, onClose, children }: {
-  title: string; open: boolean; theme: PluginSurfaceProps["theme"]; onClose(): void; children: ReactNode;
+export function TicketDialog({ title, header, open, theme, onClose, children }: {
+  /** Accessible dialog name. */ title: string; header?: ReactNode; open: boolean; theme: PluginSurfaceProps["theme"]; onClose(): void; children: ReactNode;
 }) {
   const colors = theme.colors, window = useWindowDimensions(), compact = window.width < 600;
-  useEffect(() => {
-    if (!open || Platform.OS !== "web") return;
-    const keydown = (event: TicketKeyEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault(); event.stopPropagation(); onClose();
-    };
-    document.addEventListener("keydown", keydown, true);
-    return () => document.removeEventListener("keydown", keydown, true);
-  }, [open, onClose]);
+  useOverlayKeys(key => { if (key !== "Escape") return false; onClose(); return true; }, open);
   return <Modal visible={open} transparent animationType="none" onRequestClose={onClose}>
     <View style={[styles.backdrop, { padding: compact ? 0 : 32 }]}>
       {/* Clicking the dimmed area around the dialog closes it, like Escape. */}
       <Pressable testID="ticket-dialog-backdrop" accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       <View role="dialog" accessibilityLabel={title} style={[styles.dialog, {
-        width: compact ? window.width : Math.min(920, window.width - 64),
+        width: compact ? window.width : Math.min(1120, window.width - 64),
         height: compact ? window.height : window.height - 64,
         borderRadius: compact ? 0 : 14, borderColor: colors.border, backgroundColor: colors.surface1,
       }]}>
-        <View style={[styles.header, { borderColor: colors.border }]}>
-          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-            <Text style={{ color: colors.foregroundMuted, fontSize: 11, fontWeight: "600", letterSpacing: 1 }}>TICKET DETAILS</Text>
-            <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: compact ? 16 : 19, fontWeight: "600" }}>{title}</Text>
-          </View>
+        <View style={[styles.header, { borderColor: colors.border, paddingHorizontal: compact ? 20 : 28 }]}>
+          {header ?? <Text accessibilityRole="header" style={{ flex: 1, color: colors.foreground, fontSize: compact ? 16 : 19, fontWeight: "600" }}>{title}</Text>}
           <Pressable accessibilityRole="button" accessibilityLabel="Close ticket" onPress={onClose}
-            style={({ pressed }) => [styles.close, { backgroundColor: pressed ? colors.surface2 : "transparent" }]}>
+            style={({ pressed }) => [styles.close, { alignSelf: "flex-start", backgroundColor: pressed ? colors.surface2 : "transparent" }]}>
             <Icon name="X" color={colors.foregroundMuted} size={20} />
           </Pressable>
         </View>

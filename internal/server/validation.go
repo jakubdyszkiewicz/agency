@@ -20,6 +20,8 @@ func requestValidation() api.MiddlewareFunc {
 	if err != nil {
 		panic(err)
 	}
+	// Authentication is performed by the outer HTTP middleware.
+	spec.Security = nil
 	validator := middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{DoNotValidateServers: true, ErrorHandler: func(w http.ResponseWriter, message string, status int) { writeError(w, status, message) }})
 	return func(next http.Handler) http.Handler {
 		validated := validator(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

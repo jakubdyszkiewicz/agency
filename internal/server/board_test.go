@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
 )
@@ -21,7 +20,7 @@ func TestBoardSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	handler := server.New(store)
+	handler := authenticatedTestHandler(t, store, "")
 	read := func() tickets.Board {
 		t.Helper()
 		response := httptest.NewRecorder()

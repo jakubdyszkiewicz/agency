@@ -2,11 +2,17 @@ openapi: 3.0.3
 info:
   title: AWF API
   version: 1.0.0
+security:
+  - bearerAuth: []
 paths:
   /api/v1/board:
     get:
       operationId: getBoard
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -42,6 +48,10 @@ paths:
     post:
       operationId: createTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '201':
           description: Success
           content:
@@ -82,6 +92,10 @@ paths:
     get:
       operationId: getTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -121,6 +135,10 @@ paths:
     delete:
       operationId: deleteTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '204':
           description: Success
         '400':
@@ -157,6 +175,10 @@ paths:
     post:
       operationId: archiveTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -203,6 +225,10 @@ paths:
     post:
       operationId: acceptTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -255,6 +281,10 @@ paths:
     post:
       operationId: claimTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -319,6 +349,10 @@ paths:
             schema:
               $ref: '#/components/schemas/LaunchDispatchRequest'
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Agent launched
           content:
@@ -335,6 +369,10 @@ paths:
     post:
       operationId: beginDispatch
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '201':
           description: Success
           content:
@@ -381,6 +419,10 @@ paths:
     post:
       operationId: updateDispatch
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '204':
           description: Success
         '400':
@@ -434,6 +476,10 @@ paths:
     post:
       operationId: transitionTicket
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -492,6 +538,10 @@ paths:
     put:
       operationId: applyProject
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -532,6 +582,10 @@ paths:
     get:
       operationId: getProject
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -572,6 +626,10 @@ paths:
     get:
       operationId: listAttachments
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -611,6 +669,10 @@ paths:
     post:
       operationId: uploadAttachment
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '201':
           description: Success
           content:
@@ -686,6 +748,10 @@ paths:
     get:
       operationId: getAttachment
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Success
           content:
@@ -744,6 +810,10 @@ paths:
     delete:
       operationId: deleteAttachment
       responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '204':
           description: Success
         '400':
@@ -782,6 +852,25 @@ paths:
         schema:
           type: string
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Signed AWF access token; authorization also depends on role, scope, and resource assignment.
+  responses:
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked access token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated principal is not authorized for this operation or resource.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     CreateTicket:
       type: object
@@ -870,8 +959,8 @@ components:
           minLength: 1
         agent_id:
           type: string
-          description: Calling runtime session ID. When supplied it must be the active ticket
-            agent.
+          description: Optional runtime session ID. When supplied it must match the authenticated
+            active ticket agent; it does not authenticate the caller.
       additionalProperties: false
       required:
       - to

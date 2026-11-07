@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/server"
 	"awf/internal/tickets"
 )
 
@@ -22,7 +21,7 @@ func TestAttachmentCLI(t *testing.T) {
 	if _, err = store.Create(context.Background(), tickets.CreateInput{Title: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "report.md")

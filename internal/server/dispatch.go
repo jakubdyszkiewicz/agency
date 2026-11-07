@@ -122,6 +122,10 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, err
 	}
 	in.DispatchID, in.TicketID, in.Project, in.Title, in.ServerURL = dispatch.ID, id, dispatch.Ticket.Project, dispatch.Ticket.Title, options.ServerUrl
+	in.Token, err = tickets.AgentToken(in.Project, id, in.AgentName, dispatch.ID)
+	if err != nil {
+		return nil, dispatchFailure("issue agent credential: %v", err)
+	}
 	var instructions bytes.Buffer
 	if err = ticketoutput.PrintTicket(&instructions, "markdown", "instructions", options.ServerUrl, dispatch.Ticket); err != nil {
 		return nil, err
@@ -140,18 +144,23 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, err
 	}
 	preparing = false
+	instructionsForAgent := in.Prompt
+	in.Prompt = "AWF is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for AWF to send your assignment."
 	agent, err := runtime.Launch(ctx, in, workspace)
 	if err != nil {
 		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; inspect Paseo workspace %s before retrying", err, dispatch.ID, workspace.ID)
 	}
 	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	_, err = s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID})
+	_, err = s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
 	if err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stopCancel()
 		stopErr := runtime.Stop(stopCtx, agent.ID)
 		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
+	}
+	if err := (agentruntime.Paseo{}).NotifyWithCLI(claimCtx, workspace.HostID, agent.ID, dispatch.ID, in.ServerURL, instructionsForAgent); err != nil {
+		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
 	}
 	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
 	receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID

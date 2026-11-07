@@ -75,7 +75,7 @@ func newHandoffFixture(t *testing.T, gate bool) handoffFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, err = s.Claim(ctx, ticket.ID, tickets.ClaimInput{Runtime: "paseo", HostID: "host", WorkspaceID: "workspace", AgentID: "developer-session"})
+	ticket, err = s.Claim(ctx, ticket.ID, tickets.ClaimInput{Runtime: "paseo", HostID: "host", WorkspaceID: "workspace", AgentID: "developer-session", AuthSessionID: "developer-binding"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +127,12 @@ func TestAutomaticHandoffCreatesThenResumesNamedSession(t *testing.T) {
 	if err != nil || current.Handoff.Status != "sent" || current.Agent.AgentID != "tester-session" || len(current.Agents) != 2 {
 		t.Fatalf("handoff: %+v %v", current, err)
 	}
+	if _, err := f.store.AuthAgent(ctx, f.ticket.ID, f.config.Metadata.Project, "developer", "developer-binding"); err == nil {
+		t.Fatal("inactive developer token authorized")
+	}
+	if id, err := f.store.AuthAgent(ctx, f.ticket.ID, f.config.Metadata.Project, "tester", moved.Handoff.ID); err != nil || id != "tester-session" {
+		t.Fatalf("tester binding: %s %v", id, err)
+	}
 	if _, err := f.store.TransitionAs(ctx, f.ticket.ID, "implement", "developer-session"); !errors.Is(err, tickets.ErrAgentConflict) {
 		t.Fatalf("old session retained authority: %v", err)
 	}
@@ -141,6 +147,12 @@ func TestAutomaticHandoffCreatesThenResumesNamedSession(t *testing.T) {
 	current, err = f.store.Get(ctx, f.ticket.ID)
 	if err != nil || current.Agent.AgentID != "developer-session" || r.creates != 1 {
 		t.Fatalf("developer session was not reused: %+v %v creates=%d", current, err, r.creates)
+	}
+	if _, err := f.store.AuthAgent(ctx, f.ticket.ID, f.config.Metadata.Project, "tester", moved.Handoff.ID); err == nil {
+		t.Fatal("inactive tester token authorized")
+	}
+	if id, err := f.store.AuthAgent(ctx, f.ticket.ID, f.config.Metadata.Project, "developer", "developer-binding"); err != nil || id != "developer-session" {
+		t.Fatalf("reactivated developer binding: %s %v", id, err)
 	}
 }
 func TestGateMustPassBeforeAgentHandoff(t *testing.T) {

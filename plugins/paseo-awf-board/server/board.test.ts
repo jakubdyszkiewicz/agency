@@ -41,3 +41,18 @@ test("invalid URLs and incompatible servers give actionable errors", async t => 
   status = 200; await assert.rejects(readBoard({ serverUrl }), /JSON response/);
   body = "{}"; await assert.rejects(readBoard({ serverUrl }), /incompatible AWF board/);
 });
+
+test("sends the supplied bearer token to AWF", async t => {
+  const seen: (string | undefined)[] = [];
+  const server = createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ projects: [], tickets: [] }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await readBoard({ serverUrl }, "test-admin-token");
+  await readBoard({ serverUrl });
+  assert.deepEqual(seen, ["Bearer test-admin-token", undefined]);
+});

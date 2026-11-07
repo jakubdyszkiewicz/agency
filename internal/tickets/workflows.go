@@ -185,6 +185,18 @@ func (s *Store) Transition(ctx context.Context, id int64, target string) (Ticket
 	return s.TransitionAs(ctx, id, target, "")
 }
 func (s *Store) TransitionAs(ctx context.Context, id int64, target, actor string) (Ticket, error) {
+	return s.transitionAs(ctx, id, target, actor, "", "", "")
+}
+
+// TransitionAsBound checks session ownership in the transition transaction.
+func (s *Store) TransitionAsBound(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {
+	if actor == "" || session == "" {
+		return Ticket{}, ErrAgentConflict
+	}
+	return s.transitionAs(ctx, id, target, actor, project, name, session)
+}
+
+func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -210,6 +222,16 @@ func (s *Store) TransitionAs(ctx context.Context, id int64, target, actor string
 	_, ok := config.Spec.Workflows[t.Workflow].Stage(target)
 	if !ok {
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
+	}
+	if session != "" {
+		var active int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_agents WHERE ticket_id=? AND agent_id=? AND name=? AND auth_session_id=? AND released_at IS NULL`, id, actor, name, session).Scan(&active)
+		if err != nil {
+			return Ticket{}, err
+		}
+		if active != 1 || t.Project != project {
+			return Ticket{}, ErrAgentConflict
+		}
 	}
 	if actor != "" && (t.Agent == nil || t.Agent.AgentID != actor) {
 		return Ticket{}, fmt.Errorf("%w: this session no longer owns the ticket; end your turn", ErrAgentConflict)
@@ -305,7 +327,7 @@ func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinit
 		return
 	}
 	if t.Stage == "backlog" {
-		instruction := fmt.Sprintf("This ticket is in backlog. After dispatch and claiming the ticket, transition to %s and follow its instructions.", w.StartStage)
+		instruction := fmt.Sprintf("This ticket is in backlog. AWF assigns the agent during dispatch; agents should not claim the ticket themselves. Once assigned, transition to %s and follow its instructions.", w.StartStage)
 		if t.Prompt != "" {
 			t.Prompt += "\n\n"
 		}

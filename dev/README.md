@@ -3,7 +3,7 @@
 This environment runs AWF and Paseo in separate containers. The AWF server uses
 the main image; agents use the host-built AWF binary mounted into Paseo. The
 board is also built on the host and mounted into Paseo. It requires Linux
-Docker Engine with Compose, Git, and mise. The Paseo image pins Paseo 0.14.0, Codex
+Docker Engine with Compose, Git, OpenSSL, and mise. The Paseo image pins Paseo 0.14.0, Codex
 0.167.0, OpenCode 1.19.5, Go 1.26, Node 24, and mise 2026.11.1.
 
 ```sh
@@ -12,8 +12,7 @@ mise run dev:up
 ```
 
 The task builds both images, the host AWF binary, and the board, then runs
-`mise run dev:prepare` before starting Compose. Preparation uses the jq version
-configured in mise to update Paseo's local configuration. Paseo loads the mounted
+`mise run dev:prepare` before starting Compose. Preparation creates a development signing key and admin token in `.dev/auth` with owner-only permissions, and uses jq to update Paseo's local configuration. The board is configured with the token. Keep this directory private: the signing key can issue any credential. Paseo loads the mounted
 board and compiles its entry points. The task
 then creates a small `awf-demo` Git project and workflow. Open the Paseo UI at
 http://127.0.0.1:16767 and select **AWF Board**. The board connects to
@@ -57,6 +56,8 @@ The services and CLI tools:
 - `mise run dev:logs` follows service logs; `mise run dev:down` stops containers
   without deleting state. Run `mise run dev:up` to start them again.
 
+The development key and token persist in `.dev/auth`; retain both across restarts. They are for this local environment only. The server receives the signing key, while the Paseo daemon does not inherit the admin token; the board plugin stores its credential in Paseo host settings. `mise run dev:run` reads the token for host CLI requests.
+
 The AWF database lives in the `awf-server-state` volume. Paseo's home lives in
 `.dev/paseo-home`. Other files in the container home, including caches, global
 Git configuration, and mise-installed tools, are lost when it is recreated.
@@ -79,8 +80,7 @@ process namespaces. AWF's `AWF_SERVER_ADVERTISED_URL` is set to the internal add
 receive a working URL even when dispatch was requested through the host port.
 
 Paseo, the board plugin, and providers run as root inside the containers and
-have write access to the mounted workspace. The server has no
-authentication; Paseo is reachable on all host interfaces. Use this setup on a
+have write access to the mounted workspace. AWF requires bearer tokens, but Paseo is reachable on all host interfaces and its board settings contain an admin token. Use this setup on a
 trusted network or restrict access to port 16767 with a firewall. Command
 verification is temporarily disabled. The image includes Go, Node, Git, and
 mise; install other project tools as needed. For a project that

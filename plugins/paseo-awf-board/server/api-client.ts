@@ -19,6 +19,7 @@ class AwfHttpRequest extends BaseHttpRequest {
       try {
         const body = options.body instanceof Blob ? options.body : options.body === undefined ? undefined : JSON.stringify(options.body);
         const headers: Record<string, string> = { Accept: "application/json" };
+        if (typeof this.config.TOKEN === "string" && this.config.TOKEN) headers.Authorization = `Bearer ${this.config.TOKEN}`;
         if (body instanceof Blob) headers["Content-Type"] = body.type || "application/octet-stream";
         else if (body !== undefined) headers["Content-Type"] = "application/json";
         let path = options.url.replace(/\{([^}]+)\}/g, (_, key: string) => encodeURIComponent(String(options.path?.[key])));
@@ -49,6 +50,6 @@ class AwfHttpRequest extends BaseHttpRequest {
   }
 }
 
-export function client(serverUrl: string) {
-  return new AwfClient({ BASE: normalizeServerUrl(serverUrl) }, AwfHttpRequest).default;
+export function client(serverUrl: string, token = "") {
+  return new AwfClient({ BASE: normalizeServerUrl(serverUrl), TOKEN: token }, AwfHttpRequest).default;
 }

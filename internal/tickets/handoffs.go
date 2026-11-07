@@ -32,6 +32,7 @@ type HandoffJob struct {
 	Definition                       workflow.AgentDefinition
 	Source                           Agent
 	ServerURL                        string
+	authSessionID                    string
 	launchAttempted                  bool
 	stageVersion, digest, sourceJSON string
 }
@@ -275,6 +276,19 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 			}
 		}
 	}
+	// A resumed named session retains its original environment token. Newly
+	// launched sessions use the durable handoff ID, including after recovery.
+	j.authSessionID = j.ID
+	if j.AgentID != "" {
+		var binding string
+		err := tx.QueryRowContext(ctx, `SELECT auth_session_id FROM ticket_agents WHERE ticket_id=? AND name=? AND agent_id=? ORDER BY id DESC LIMIT 1`, t.ID, j.ToAgent, j.AgentID).Scan(&binding)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			j.authSessionID = binding
+		}
+	}
 	j.Attempts++
 	lease := now.Add(2 * time.Minute).Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='delivering',attempts=?,agent_id=?,lease_until=? WHERE id=?`, j.Attempts, j.AgentID, lease, j.ID); err != nil {
@@ -356,8 +370,8 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at=? WHERE ticket_id=? AND released_at IS NULL`, now.Format(time.RFC3339Nano), t.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents(ticket_id,name,runtime,host_id,workspace_id,agent_id,claimed_at) VALUES(?,?,?,?,?,?,?)`,
-			t.ID, j.ToAgent, j.Source.Runtime, j.Source.HostID, j.Source.WorkspaceID, j.AgentID, now.Format(time.RFC3339Nano)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents(ticket_id,name,runtime,host_id,workspace_id,agent_id,claimed_at,auth_session_id) VALUES(?,?,?,?,?,?,?,?)`,
+			t.ID, j.ToAgent, j.Source.Runtime, j.Source.HostID, j.Source.WorkspaceID, j.AgentID, now.Format(time.RFC3339Nano), j.authSessionID); err != nil {
 			return err
 		}
 		t.Agent = &Agent{Name: j.ToAgent, Runtime: j.Source.Runtime, HostID: j.Source.HostID, WorkspaceID: j.Source.WorkspaceID, AgentID: j.AgentID, ClaimedAt: now}
@@ -379,7 +393,12 @@ func (paseoHandoffExecutor) Find(ctx context.Context, j HandoffJob) (string, err
 }
 func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, error) {
 	p := j.Definition.Provider.Settings()
+	token, err := AgentToken(j.Ticket.Project, j.Ticket.ID, j.ToAgent, j.authSessionID)
+	if err != nil {
+		return "", err
+	}
 	return (agentruntime.Paseo{}).CreateHandoffAgent(ctx, agentruntime.Request{
+		Token:      token,
 		DispatchID: j.ID, AgentName: j.ToAgent, HandoffID: j.ID, TicketID: j.Ticket.ID, Project: j.Ticket.Project,
 		Title: j.Ticket.Title, ServerURL: j.ServerURL, Provider: j.Definition.Provider.Kind, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode,
 	}, j.Source.HostID, j.Source.WorkspaceID)

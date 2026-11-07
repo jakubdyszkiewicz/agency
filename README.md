@@ -14,17 +14,24 @@ For a containerized local play environment with the Paseo UI and board, see
 ```sh
 mise install
 mise run build
+# Set a secret shared by token issuance and the server (at least 32 bytes).
+export AWF_SIGNING_KEY="$(openssl rand -hex 32)"
 ./bin/awf serve
 ```
 
-In another terminal:
+In another terminal, set the same `AWF_SIGNING_KEY` securely and issue an admin token. Keep the key and token private; anyone with the key can issue admin tokens. Tokens are valid for one year. Agent tokens are passed to Paseo through its `--env` command argument, so other local processes able to inspect the launch command may see them. Run the server and Paseo on a trusted host.
 
 ```sh
+export AWF_TOKEN="$(./bin/awf token issue --name operator)"
 ./bin/awf ticket create --title "Build the first workflow" --description "Start small."
 # Ticket 1 successfully created.
 ./bin/awf ticket delete 1
 # Deleted ticket 1
 ```
+
+For the Paseo board, enter the AWF server URL and an admin token in the board
+connection settings. The token is stored in Paseo host plugin settings; protect
+access to those settings.
 
 When dispatched agents cannot reach the same URL as the CLI, start the server
 with `AWF_SERVER_ADVERTISED_URL` set to the HTTP URL those agents can reach. The
@@ -147,13 +154,13 @@ To generate a handoff without launching anything:
 ./bin/awf ticket instructions 8 -o json
 ```
 
-Instructions include the ticket, current stage prompt, claim command, refresh
+Instructions include the ticket, current stage prompt, refresh
 command, and next-transition commands. The launcher sends this same Markdown
 handoff to the agent. JSON instruction output has `ticket` and `instructions`.
 
-The launcher registers the agent automatically. The handoff's `awf ticket claim`
-is an idempotent verification using its Paseo environment. For manually started
-agents, `claim` defaults to `PASEO_AGENT_ID`, discovers the host via
+The launcher registers the agent automatically. Claiming or reassigning an agent
+requires an admin token with `workers:manage`; ticket agents cannot claim. For
+manual administration, `claim` defaults to `PASEO_AGENT_ID`, discovers the host via
 `paseo status --json`, and accepts `AWF_PASEO_HOST_ID` and
 `AWF_PASEO_WORKSPACE_ID`. Explicit IDs are also supported:
 
@@ -430,8 +437,7 @@ are rejected, including future artifact, agent-review, and acceptance-action
 fields in the archived research sketch. Runnable examples are in `examples/`;
 `docs/research/examples/` remains illustrative research.
 
-Set `AWF_SERVER_ADDR=0.0.0.0:8080` to listen on all interfaces. This initial API
-has no authentication or TLS; use it on a trusted network. Ctrl-C or SIGTERM
+Set `AWF_SERVER_ADDR=0.0.0.0:8080` to listen on all interfaces. The API uses bearer tokens but does not provide TLS itself; use a trusted network or a TLS-terminating proxy. Ctrl-C or SIGTERM
 gracefully stops the server. The database file is created automatically in an
 existing directory and persists across restarts.
 
@@ -511,10 +517,9 @@ after a connection loss; messages identify the same approval so workers can
 tolerate duplicates. A queued message is canceled if its stage or assignment
 becomes stale. Unassigned tickets can be accepted and transitioned manually.
 
-This uses the existing trusted-local API model. The endpoint does not yet
-authenticate a human identity or distinguish an operator from a worker client;
-worker instructions prohibit self-approval. Human-only API authorization remains
-separate work. The current sender supports the local Paseo host.
+The acceptance endpoint requires an admin token with the `guards:approve` scope.
+Possession of that credential is sufficient authority; AWF does not separately
+verify that a human performed the approval. The current sender supports the local Paseo host.
 
 ## Archive completed tickets
 

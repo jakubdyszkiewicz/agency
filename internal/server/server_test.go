@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/server"
 	"awf/internal/tickets"
 )
 
@@ -16,7 +15,7 @@ func TestInvalidRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	handler := server.New(store)
+	handler := authenticatedTestHandler(t, store, "")
 	for _, tt := range []struct {
 		name, method, path, body string
 		status                   int

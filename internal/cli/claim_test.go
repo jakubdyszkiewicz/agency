@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"awf/internal/cli"
-	"awf/internal/server"
 	"awf/internal/tickets"
 )
 
@@ -27,7 +26,7 @@ func TestClaimCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.New(store))
+	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
 	t.Setenv("AWF_SERVER", srv.URL)
 	t.Setenv("PASEO_AGENT_ID", "agent-a")

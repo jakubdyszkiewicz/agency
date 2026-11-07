@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"awf/internal/api"
+	"awf/internal/auth"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -82,15 +83,15 @@ var _ = Describe("the CLI against a running server", func() {
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080"},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
-					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
+					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
 				}, Started: true,
 			})
 			Expect(err).NotTo(HaveOccurred())
 			DeferCleanup(func() { Expect(awfContainer.Terminate(context.Background())).To(Succeed()) })
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
+				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": os.Getenv("AWF_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 			})
 		} else {
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -245,6 +246,70 @@ var _ = Describe("the CLI against a running server", func() {
 		command("ticket", "dispatch", id, "-o", "json")
 		return id
 	}
+	It("enforces authentication and admin token scopes through the CLI", func() {
+		id := createStandalone(command)
+		code, output, err := execInContainer(ctx, container, "env", "AWF_TOKEN=", "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("401"))
+		code, output, err = execInContainer(ctx, container, "env", "AWF_TOKEN=not-a-token", "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("401"))
+		code, output, err = execInContainer(ctx, container, "env", "AWF_SIGNING_KEY="+os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "awf", "token", "issue", "--name", "readonly", "--scope", "tickets:read")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		credential := "AWF_TOKEN=" + strings.TrimSpace(output)
+		code, output, err = execInContainer(ctx, container, "env", credential, "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output, err = execInContainer(ctx, container, "env", credential, "awf", "ticket", "delete", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+	})
+	It("enforces ticket agent access across handoffs", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(copyData([]byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Agent auth", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		otherID := createStandalone(command)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		issueAgentToken := func(name, binding string) string {
+			now := time.Now()
+			token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-agent-test"})
+			Expect(err).NotTo(HaveOccurred())
+			return "AWF_TOKEN=" + token
+		}
+		developer := issueAgentToken("developer", receipt.DispatchId)
+		code, output, err := execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", otherID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		command("ticket", "transition", id, "--to", "design")
+		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id, "--to", "testing")
+		var assigned api.Ticket
+		Eventually(func() bool {
+			assigned = getTicket(id)
+			return assigned.Handoff != nil && assigned.Handoff.Status == "sent"
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		tester := issueAgentToken("tester", assigned.Handoff.Id)
+		code, output, err = execInContainer(ctx, container, "env", tester, "awf", "ticket", "show", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+	})
 	It("isolates concurrent projects, tickets and Paseo workspaces", func() {
 		otherPath := testDir + "/other/project"
 		otherID := ""
@@ -407,7 +472,7 @@ var _ = Describe("the CLI against a running server", func() {
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "API dispatch", "-o", "json")), &ticket)).To(Succeed())
-		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/dispatch", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({server_url:process.env.AWF_SERVER,base:"main"})}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/dispatch", {method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+process.env.AWF_TOKEN},body:JSON.stringify({server_url:process.env.AWF_SERVER,base:"main"})}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, strconv.FormatInt(ticket.Id, 10))), &receipt)).To(Succeed())
 		Expect(receipt.TicketId).To(Equal(ticket.Id))

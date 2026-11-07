@@ -8,7 +8,7 @@ export type TransitionTicket = {
      */
     to: string;
     /**
-     * Calling runtime session ID. When supplied it must be the active ticket agent.
+     * Optional runtime session ID. When supplied it must match the authenticated active ticket agent; it does not authenticate the caller.
      */
     agent_id?: string;
 };

@@ -24,6 +24,10 @@ import (
 	strictnethttp "github.com/oapi-codegen/runtime/strictmiddleware/nethttp"
 )
 
+const (
+	BearerAuthScopes = "bearerAuth.Scopes"
+)
+
 // Defines values for ClaimTicketRuntime.
 const (
 	ClaimTicketRuntimePaseo ClaimTicketRuntime = "paseo"
@@ -407,7 +411,7 @@ type Transition struct {
 
 // TransitionTicket defines model for TransitionTicket.
 type TransitionTicket struct {
-	// AgentId Calling runtime session ID. When supplied it must be the active ticket agent.
+	// AgentId Optional runtime session ID. When supplied it must match the authenticated active ticket agent; it does not authenticate the caller.
 	AgentId *string `json:"agent_id,omitempty"`
 
 	// To Target workflow stage.
@@ -482,6 +486,12 @@ type WorkspaceArchiveResult struct {
 	Error  *string `json:"error,omitempty"`
 	Status string  `json:"status"`
 }
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Error
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = Error
 
 // GetBoardParams defines parameters for GetBoard.
 type GetBoardParams struct {
@@ -1806,6 +1816,8 @@ type GetBoardResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Board
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON500      *Error
 	JSONDefault  *Error
 }
@@ -1831,6 +1843,8 @@ type ApplyProjectResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *ApplyResult
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON409      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -1857,6 +1871,8 @@ type GetProjectResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Project
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -1883,6 +1899,8 @@ type CreateTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON201      *Ticket
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -1908,6 +1926,8 @@ type DeleteTicketResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -1934,6 +1954,8 @@ type GetTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Ticket
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -1960,6 +1982,8 @@ type AcceptTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Acceptance
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON500      *Error
@@ -1987,6 +2011,8 @@ type ArchiveTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *ArchiveResult
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON500      *Error
@@ -2014,6 +2040,8 @@ type ListAttachmentsResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *AttachmentList
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -2040,6 +2068,8 @@ type UploadAttachmentResponse struct {
 	HTTPResponse *http.Response
 	JSON201      *Attachment
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON413      *Error
 	JSON500      *Error
@@ -2066,6 +2096,8 @@ type DeleteAttachmentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -2091,6 +2123,8 @@ type GetAttachmentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON500      *Error
 	JSONDefault  *Error
@@ -2117,6 +2151,8 @@ type ClaimTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Ticket
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON500      *Error
@@ -2143,6 +2179,8 @@ type LaunchDispatchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *LaunchDispatchReceipt
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSONDefault  *Error
 }
 
@@ -2167,6 +2205,8 @@ type BeginDispatchResponse struct {
 	HTTPResponse *http.Response
 	JSON201      *Dispatch
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON500      *Error
@@ -2193,6 +2233,8 @@ type UpdateDispatchResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON500      *Error
@@ -2220,6 +2262,8 @@ type TransitionTicketResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *Ticket
 	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
 	JSON404      *Error
 	JSON409      *Error
 	JSON422      *VerificationError
@@ -2480,6 +2524,20 @@ func ParseGetBoardResponse(rsp *http.Response) (*GetBoardResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2526,6 +2584,20 @@ func ParseApplyProjectResponse(rsp *http.Response) (*ApplyProjectResponse, error
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Error
@@ -2581,6 +2653,20 @@ func ParseGetProjectResponse(rsp *http.Response) (*GetProjectResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2635,6 +2721,20 @@ func ParseCreateTicketResponse(rsp *http.Response) (*CreateTicketResponse, error
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2681,6 +2781,20 @@ func ParseDeleteTicketResponse(rsp *http.Response) (*DeleteTicketResponse, error
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -2736,6 +2850,20 @@ func ParseGetTicketResponse(rsp *http.Response) (*GetTicketResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2789,6 +2917,20 @@ func ParseAcceptTicketResponse(rsp *http.Response) (*AcceptTicketResponse, error
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -2851,6 +2993,20 @@ func ParseArchiveTicketResponse(rsp *http.Response) (*ArchiveTicketResponse, err
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2912,6 +3068,20 @@ func ParseListAttachmentsResponse(rsp *http.Response) (*ListAttachmentsResponse,
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2965,6 +3135,20 @@ func ParseUploadAttachmentResponse(rsp *http.Response) (*UploadAttachmentRespons
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -3020,6 +3204,20 @@ func ParseDeleteAttachmentResponse(rsp *http.Response) (*DeleteAttachmentRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -3066,6 +3264,20 @@ func ParseGetAttachmentResponse(rsp *http.Response) (*GetAttachmentResponse, err
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -3121,6 +3333,20 @@ func ParseClaimTicketResponse(rsp *http.Response) (*ClaimTicketResponse, error) 
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -3175,6 +3401,20 @@ func ParseLaunchDispatchResponse(rsp *http.Response) (*LaunchDispatchResponse, e
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -3214,6 +3454,20 @@ func ParseBeginDispatchResponse(rsp *http.Response) (*BeginDispatchResponse, err
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -3268,6 +3522,20 @@ func ParseUpdateDispatchResponse(rsp *http.Response) (*UpdateDispatchResponse, e
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -3329,6 +3597,20 @@ func ParseTransitionTicketResponse(rsp *http.Response) (*TransitionTicketRespons
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
@@ -3439,6 +3721,12 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 	var err error
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetBoardParams
 
@@ -3463,6 +3751,12 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 // ApplyProject operation middleware
 func (siw *ServerInterfaceWrapper) ApplyProject(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApplyProject(w, r)
@@ -3489,6 +3783,12 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProject(w, r, project)
 	}))
@@ -3502,6 +3802,12 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 
 // CreateTicket operation middleware
 func (siw *ServerInterfaceWrapper) CreateTicket(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateTicket(w, r)
@@ -3528,6 +3834,12 @@ func (siw *ServerInterfaceWrapper) DeleteTicket(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteTicket(w, r, id)
 	}))
@@ -3552,6 +3864,12 @@ func (siw *ServerInterfaceWrapper) GetTicket(w http.ResponseWriter, r *http.Requ
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTicket(w, r, id)
@@ -3578,6 +3896,12 @@ func (siw *ServerInterfaceWrapper) AcceptTicket(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcceptTicket(w, r, id)
 	}))
@@ -3602,6 +3926,12 @@ func (siw *ServerInterfaceWrapper) ArchiveTicket(w http.ResponseWriter, r *http.
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ArchiveTicket(w, r, id)
@@ -3628,6 +3958,12 @@ func (siw *ServerInterfaceWrapper) ListAttachments(w http.ResponseWriter, r *htt
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAttachments(w, r, id)
 	}))
@@ -3652,6 +3988,12 @@ func (siw *ServerInterfaceWrapper) UploadAttachment(w http.ResponseWriter, r *ht
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params UploadAttachmentParams
@@ -3721,6 +4063,12 @@ func (siw *ServerInterfaceWrapper) DeleteAttachment(w http.ResponseWriter, r *ht
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteAttachment(w, r, id, attachment)
 	}))
@@ -3755,6 +4103,12 @@ func (siw *ServerInterfaceWrapper) GetAttachment(w http.ResponseWriter, r *http.
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAttachment(w, r, id, attachment)
 	}))
@@ -3779,6 +4133,12 @@ func (siw *ServerInterfaceWrapper) ClaimTicket(w http.ResponseWriter, r *http.Re
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClaimTicket(w, r, id)
@@ -3805,6 +4165,12 @@ func (siw *ServerInterfaceWrapper) LaunchDispatch(w http.ResponseWriter, r *http
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.LaunchDispatch(w, r, id)
 	}))
@@ -3829,6 +4195,12 @@ func (siw *ServerInterfaceWrapper) BeginDispatch(w http.ResponseWriter, r *http.
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.BeginDispatch(w, r, id)
@@ -3864,6 +4236,12 @@ func (siw *ServerInterfaceWrapper) UpdateDispatch(w http.ResponseWriter, r *http
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateDispatch(w, r, id, dispatch)
 	}))
@@ -3888,6 +4266,12 @@ func (siw *ServerInterfaceWrapper) TransitionTicket(w http.ResponseWriter, r *ht
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TransitionTicket(w, r, id)
@@ -4041,6 +4425,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type ForbiddenJSONResponse Error
+
+type UnauthorizedJSONResponse Error
+
 type GetBoardRequestObject struct {
 	Params GetBoardParams
 }
@@ -4063,6 +4451,24 @@ type GetBoard400JSONResponse Error
 func (response GetBoard400JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetBoard401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetBoard401JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetBoard403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetBoard403JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4110,6 +4516,24 @@ type ApplyProject400JSONResponse Error
 func (response ApplyProject400JSONResponse) VisitApplyProjectResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ApplyProject401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ApplyProject401JSONResponse) VisitApplyProjectResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ApplyProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ApplyProject403JSONResponse) VisitApplyProjectResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4170,6 +4594,24 @@ func (response GetProject400JSONResponse) VisitGetProjectResponse(w http.Respons
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetProject401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetProject401JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProject403JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetProject404JSONResponse Error
 
 func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
@@ -4226,6 +4668,24 @@ func (response CreateTicket400JSONResponse) VisitCreateTicketResponse(w http.Res
 	return json.NewEncoder(w).Encode(response)
 }
 
+type CreateTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateTicket401JSONResponse) VisitCreateTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateTicket403JSONResponse) VisitCreateTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type CreateTicket404JSONResponse Error
 
 func (response CreateTicket404JSONResponse) VisitCreateTicketResponse(w http.ResponseWriter) error {
@@ -4277,6 +4737,24 @@ type DeleteTicket400JSONResponse Error
 func (response DeleteTicket400JSONResponse) VisitDeleteTicketResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteTicket401JSONResponse) VisitDeleteTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteTicket403JSONResponse) VisitDeleteTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4337,6 +4815,24 @@ func (response GetTicket400JSONResponse) VisitGetTicketResponse(w http.ResponseW
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetTicket401JSONResponse) VisitGetTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetTicket403JSONResponse) VisitGetTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetTicket404JSONResponse Error
 
 func (response GetTicket404JSONResponse) VisitGetTicketResponse(w http.ResponseWriter) error {
@@ -4390,6 +4886,24 @@ type AcceptTicket400JSONResponse Error
 func (response AcceptTicket400JSONResponse) VisitAcceptTicketResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcceptTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AcceptTicket401JSONResponse) VisitAcceptTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AcceptTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AcceptTicket403JSONResponse) VisitAcceptTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4459,6 +4973,24 @@ func (response ArchiveTicket400JSONResponse) VisitArchiveTicketResponse(w http.R
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ArchiveTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ArchiveTicket401JSONResponse) VisitArchiveTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ArchiveTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ArchiveTicket403JSONResponse) VisitArchiveTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ArchiveTicket404JSONResponse Error
 
 func (response ArchiveTicket404JSONResponse) VisitArchiveTicketResponse(w http.ResponseWriter) error {
@@ -4524,6 +5056,24 @@ func (response ListAttachments400JSONResponse) VisitListAttachmentsResponse(w ht
 	return json.NewEncoder(w).Encode(response)
 }
 
+type ListAttachments401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListAttachments401JSONResponse) VisitListAttachmentsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListAttachments403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListAttachments403JSONResponse) VisitListAttachmentsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type ListAttachments404JSONResponse Error
 
 func (response ListAttachments404JSONResponse) VisitListAttachmentsResponse(w http.ResponseWriter) error {
@@ -4579,6 +5129,24 @@ type UploadAttachment400JSONResponse Error
 func (response UploadAttachment400JSONResponse) VisitUploadAttachmentResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UploadAttachment401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UploadAttachment401JSONResponse) VisitUploadAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UploadAttachment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UploadAttachment403JSONResponse) VisitUploadAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4644,6 +5212,24 @@ type DeleteAttachment400JSONResponse Error
 func (response DeleteAttachment400JSONResponse) VisitDeleteAttachmentResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteAttachment401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteAttachment401JSONResponse) VisitDeleteAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteAttachment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteAttachment403JSONResponse) VisitDeleteAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4726,6 +5312,24 @@ func (response GetAttachment400JSONResponse) VisitGetAttachmentResponse(w http.R
 	return json.NewEncoder(w).Encode(response)
 }
 
+type GetAttachment401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetAttachment401JSONResponse) VisitGetAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetAttachment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetAttachment403JSONResponse) VisitGetAttachmentResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type GetAttachment404JSONResponse Error
 
 func (response GetAttachment404JSONResponse) VisitGetAttachmentResponse(w http.ResponseWriter) error {
@@ -4779,6 +5383,24 @@ type ClaimTicket400JSONResponse Error
 func (response ClaimTicket400JSONResponse) VisitClaimTicketResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ClaimTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ClaimTicket401JSONResponse) VisitClaimTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ClaimTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ClaimTicket403JSONResponse) VisitClaimTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4840,6 +5462,24 @@ func (response LaunchDispatch200JSONResponse) VisitLaunchDispatchResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type LaunchDispatch401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response LaunchDispatch401JSONResponse) VisitLaunchDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type LaunchDispatch403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LaunchDispatch403JSONResponse) VisitLaunchDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type LaunchDispatchdefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
@@ -4874,6 +5514,24 @@ type BeginDispatch400JSONResponse Error
 func (response BeginDispatch400JSONResponse) VisitBeginDispatchResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type BeginDispatch401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response BeginDispatch401JSONResponse) VisitBeginDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type BeginDispatch403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response BeginDispatch403JSONResponse) VisitBeginDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -4944,6 +5602,24 @@ func (response UpdateDispatch400JSONResponse) VisitUpdateDispatchResponse(w http
 	return json.NewEncoder(w).Encode(response)
 }
 
+type UpdateDispatch401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateDispatch401JSONResponse) VisitUpdateDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateDispatch403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateDispatch403JSONResponse) VisitUpdateDispatchResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
 type UpdateDispatch404JSONResponse Error
 
 func (response UpdateDispatch404JSONResponse) VisitUpdateDispatchResponse(w http.ResponseWriter) error {
@@ -5006,6 +5682,24 @@ type TransitionTicket400JSONResponse Error
 func (response TransitionTicket400JSONResponse) VisitTransitionTicketResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TransitionTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response TransitionTicket401JSONResponse) VisitTransitionTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type TransitionTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TransitionTicket403JSONResponse) VisitTransitionTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 
 	return json.NewEncoder(w).Encode(response)
 }
@@ -5639,67 +6333,71 @@ func (sh *strictHandler) TransitionTicket(w http.ResponseWriter, r *http.Request
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"H4sIAAAAAAAC/+xd3W7cNhZ+FUK7V4XssZ1JG7tXabJtg01bI07rBYpgwJGOZlhLpEpStqfGAPsa+3r7",
-	"JAuSov6G+hvPeGNkrmJbFHl4eM53fsU8eAFLUkaBSuFdPHgiWEKC9Y+vgwBS+ZEENyDV7zgMiSSM4viS",
-	"sxS4JCC8iwjHAnwvrfzpwcNpytktjmckVL+GIAJOUvWyd+G9C4FKEhHgiEVILgGlQENCF2iZJZgi+zKS",
-	"DGFNw7Hne3CPkzQG76KY/Oj07IXnewmh74Eu5NK7OPU9uUrVGCE5oQvP9+6PFuxI/fFI3JD0iKVmB0cp",
-	"I1QC9y4kz2C99j0Of2aEQ+hd/F4j/1MxJ5v/AYH01n7OGUwD2JIv6ue/c4i8C+9vk/IAJjn3Jz8qRvyA",
-	"JajVgiWmC9CMzCmZMxYDpl4b3V75kpP8BdDRJ6reyY+zzmNFYYxJAuEM61kjxhP1kxdiCUeSJOD5m+8s",
-	"mWidj+IENuXmZ5xAiFLO1D6QJghxSDkIoBJCNF8huSQCSS2xSIAQhNFj1+I8o5ou1+J3jN+IFAfgpq7B",
-	"cjtTuSG/5FWNM60n8RYiQonZ5KgzsWza2ELKWZLKtke3JFSC3y2Bl3Zcc8N60co8rdv6EdOQRdEj5Kx+",
-	"/G9BSEKx+g1dYgHMnrCPGA0AaYrU7xA6zxxLCUlqUC5/qCBgofboe8A5406ORZwlM2xVZuNxiwgLiRfQ",
-	"9kRmYnN/OQj6KISY3ALXPyvR9lGESQyhjxhHgUKduGWLkrUS2jhFLZyVnVXetbQXlFZY13rYH0qFGnHY",
-	"qTrGXknUg9Z25b6d6adOOtM0Xn0AkcVjsa8DgPVQvUIvYXZgDzbzYEluYfd0ysKOdzE7t/Y1GMSGpL5X",
-	"r+0L9S1snI9ZoeSCayknZ6TEwTIZb7oCliREbircG/13hIVgAcHKgtwRudQOCS7WQndLoChLY4ZDo3UV",
-	"R+R0fha8CF2aGHBQM+YWcRNTSAyt6G0QpbCihMqvp+UaFcxK2kyYIH/BwDkKnKrz5mNuQ9XTR3CIwy2B",
-	"OydU6QVmA/fqQq9yhgo/c6bkLKidQ7dMvSdCHxWRkIg+Ua+IYoFLHuYcr9Tv3zHMw7FIaMBBDCbhDaMR",
-	"Mc5SFsd4rtitXNlNcgyfhs9cQkD3zG54E165oovjb5YQ3GyhwJiG/Swxw9a+d0Not2fZDdW5KOlZWjex",
-	"HUSXW9mgLcy49m5m5owGKG+70wL3RM4CFg6FgbEMq7oxjkchcN7xaCZ5RgOlmG5bJWTIMtk2Actk3wTK",
-	"ohC6mIWEQyAZX40784rrYw/MNWdBaLHl+iE6RUcFBNvF1BXPeBcxr++FRKRYBku3u50/RKQM1zMBoY7K",
-	"rUHQpkDHOMYy4CKUt3PX7YH9ax66b0v4sgwt6kS/jmN2Z4jKOFfGyYSJWAiyoNpaSYbmgNQMECIWRXo/",
-	"lMklcDO4RnEN+KyAjSC0DHJ3c2SVwBVolmjg1f7xp+3n7A54t0yhdMbFTsUokXGEUvCMOmFCrZ1DSF1C",
-	"fsL3JMkSlOs1svrqI7hPOQgl4VggjH5gxbO6DJ+eJC6HJoeHt8MRR9Hu5oQ27WMzS+Q34CJPItT3fJmn",
-	"TF5fvkO3ZtC3KMmEVJqA76LJ7akznLRGoT7bBxAs4wEg9bicJ1/EOVECEodY4j4L/pMdp4A+haBv/JUa",
-	"s5kEKzhRwHlBQD6vk+3aVdwKmmsMethaEVtDyeFTSCJj2B3cKKGOYna3M1gw9LnYb+3NSNa3pF8qrBzm",
-	"RY8Lj9vjEa9c27XLf1iPbcQW27y8BhFmmGtRnUjeSWrR5TO5Vizz1yNRTCfWR2aS8+xUa3K6FooPm5KM",
-	"d4YXo93kcSGw70nmiNMxXxRxel5NkRxToTmO8B0mUrljtjLQcMcYdW7/Dt9AlvYmfMyo3uDcphMl83zr",
-	"ZlfOrOpsd0fr73FGg6UFig8QADFZ7hGlCvOwK//f8Ir3eaKF57W5iTnH1IChg8B2F6O7rjKutFEbXV3W",
-	"t9SVq20elzPtZ2cqOdw8kWrWuSyjlIwaIhd/ZiAccjHHotc0Kmclj5qdD+LeosqoWpMAfgt8lnH3vHJJ",
-	"qHIq+8+qMpFvNupi1E8VP2x8cmp4itu19qXN9Y9YWElXl3n/J6wc3q6uDQWcCXGkJigqhjewKiJYAbEu",
-	"IqKYBTi2Q5rJy4RJuFgQuczmxwFLJvmzSZnKH8QPRaaTJSVfD57+E3r6lxV1HZO7i3EWwtDC6RVIZXmF",
-	"dkFYCPfbvGjPxcb6ZiLfkqIwKbjxfI+lQHW275MT0EzGdezixaSj322cU2sedePNcQeyBVJ3I+oGgVe5",
-	"aI5N01XKoZ11hOpY65wMz9Q3uwcctQgbwHWwtr+qpyPAdZ+FL5dyHfWV9ZDHsnKcI97R+SCBJ4TieEAf",
-	"TWtcs33idtBZ1mWgDsbvsQRRdLWgiHEEOFgiqrtiTJqT0WoHjALo4XLkkp68HDsudtom3upMoNQTvr0b",
-	"sX0n6jUVhs4WinODlarWetVXWxvs6VO4lzMcSKfVvl4CRSsCcegjoGF+hhmn36LX198j9dqt2oOO7sJK",
-	"G4zJV6OfGSJhDAgHN5TdxRAuQKe6iUBWqrVnkxsRvZLTUmgqdbjmEECtwWpGHCwVT1DEWVLLtes3az7U",
-	"72UFWMeanyoSubl6D7NTNRfLxKw92m73VKvQUN/XDxkJMQ1Aq5SOn7X2/Pff/xHFziy2ObbovVP/mtLC",
-	"EjTDQUgIkelvcHpJ7RvoAqlKdm/jvSwNRyvdLXASkQBboezSit8qY21jR1d6sCUpoMiva3sNL2r7cOJv",
-	"kdoY3RoDwc2I6rquUjsQEe4hyFphSmmE88E4CLLos1HJZ/2M1iTood38e3QJstFLg+OY0AXKg93CTL17",
-	"e4w0vIksTWMCISKyCCR0H4kCN6tzZQHO0drWmvzqUs4CfvbQJdzC41+1CG+Zzm7J9Q7P2Ld1FxblXJbJ",
-	"gCWAcCSBo5RDik2V6wLFOo+ijpHxvOewajeKx57vmadq/yWvq893wuB8Ly4m/9bArs8OCnah8eueje+y",
-	"mPB4c+AsRzSm7TvKrXpqxvnX2xx/afH6fJSy19Dh41bbvIdyt6c3mVAiliPt/o6sVM1RdjvGLseHj3VT",
-	"dl5BcabFlQGZhWSRZ46b4Kn+busrhb0pT9TkFY0DSQSqynzdHsGL+UkwnZ6dv4qC0+B0eo6jeTQNXp2f",
-	"fx3Nz8+mZ99gmJ7C9Ovp+fz8xTTA0/OX5+en829evTybv3r5sq3zoKgiDHLDKo2ThbtQSbw3+VGT3UKD",
-	"aqfpUuzrooo0RpkrXfqP6oBrFRu3kelpcr+ueLpjqtOKaTi+cjfZXtnuWrKgJi1N4S5eodwjzp0iUZeg",
-	"OQ5uYrZoDSuGK7ChyqG8+lw7aQZltCE0rb9KXNAcFoQ2SCV0lnK24CCE06UrnNERzallADC2QbV2FrVN",
-	"FpxrO3lHW/uurO5IMXXU2RTa0sggm4kPvdfX36PXl++M9TWVAu/0+OT4xKZ1cUq8C+/F8cnxC8/3UiyX",
-	"moQJTsnk9nQytx3MCxMiqK1oMHsXqoAZpGlxVm9ynIAELryL3ze+86NBnIWAbBbJyjMiVOOoXgUJilOx",
-	"ZK62O6Jm+TMDXXI0KT+PmEntlwK6fKxlw5nW+6SYKFJGhTmHs5MT04VLpf2OQIUlBqknfwhjm8sJu0TR",
-	"8EDzv6EiWRAokV/73nSH6xlvz7HeO3qLYxLa1INa9+XTrCuBUxwjU3xERsiNp4NzHdkvBcWDtV/IbrWT",
-	"Ps0c4qu/A7osKng5175j4WpnBNvZ13Uttj2c+5LI6hdOn6dcTk/O97/uL/a4UcBoFJNAivK7lUqu0niu",
-	"B1URk4f8p3UX5pcq00B9DdPKhpQondbUq5R+B1gX9m6fWF1TyM9QK6b7X7co5lMmUcQy86HMFyz9le+i",
-	"0rzPpC7ztYbg/RiK2hKDrMXpztaurnpQiYNKlCoxeSDh2oR+MZge3rpmvNV/LzSj3x7oXMNjTMHUEYke",
-	"pPQLklK/1S95SjE8OaDvQa6fAn0n5kuIduekdjnTvmR/9w5PjeynDo/LW5sOatdQu0Ng/vkiQXn9SgsU",
-	"mAHP0w42L4s56OVBL5+JXhaXwIjWtNl7IuTryrjnppz163EO2vnFB2FuC/SrvvypcivSHuTcb8b/3+d3",
-	"PtUvJClwy15IheYrCaLZFZgyLo/lvaLUVWWs3Cf1CAqva42JPddotfQtuqgr7ucbTsqgu87abjdz0ZA3",
-	"Om0dQnw1+aoumUWzx5xQrFdqzreplPiueg+ZPuhiX4QjxsmCKM15Y9Y9+rhK4djbZ1K1ejPYAS0bvszp",
-	"i/0vXR4AgvsAIBRIkL8AxUSJ68F9cbkvk4fylwF5373jvGMSXF3zkEg++DB7SCQ/a7k+2YN9tYrhe0vA",
-	"oWbFg2dt6VsiUlZ+i9OKwtaV8pH5mthcr0XRjx8/XqKcYH1bXD7ZcbdjU6x/BUHGiVwdXbKYBCvn1+uS",
-	"61i26NQ3/YrKs9J3opRE5nT0rf2vo6oncfRLWjQvNj/Dh1sllnZe/eUDEpREEaGL7lXWBxj6ks2yvkyx",
-	"oyehcn3k88n6V6l+4qT/oc52SCw+MwgIK58OulGgfuHRMwIC901NTwwJ7mvEXLGkvlTBfNYI4ecpJNDR",
-	"wPYdLAjdu5TsKZNS0H2A7gN0PzfoBjF5sD+v2xW08an4k0WdYbni/90kNHgwyBYckjgHSHgukND4ytEN",
-	"BBv3cjwfl26D9EOAd4AENyRMz852RtLmPRgO8qqD8gtNEOP2UizR+P8mv0jUWq//FwAA//+s3tdrAnQA",
-	"AA==",
+	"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",
+	"AP//+RBzXV99AAA=",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

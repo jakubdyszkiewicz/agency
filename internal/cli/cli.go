@@ -20,6 +20,7 @@ import (
 
 const usage = `Usage:
   awf serve
+  awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
@@ -37,6 +38,8 @@ const usage = `Usage:
   awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
+AWF_TOKEN supplies the bearer token for API requests.
+AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -50,6 +53,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	var err error
 	switch args[0] {
+	case "token":
+		err = tokenCommand(args[1:], out, stderr)
 	case "serve":
 		err = serve(ctx, args[1:], stderr)
 	case "apply":
@@ -83,6 +88,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if fs.NArg() != 0 {
 		return errors.New("serve takes no positional arguments")
 	}
+	signingKey := os.Getenv("AWF_SIGNING_KEY")
+	if len(signingKey) < 32 {
+		return errors.New("AWF_SIGNING_KEY must be at least 32 bytes")
+	}
 	agentServerURL := os.Getenv("AWF_SERVER_ADVERTISED_URL")
 	if agentServerURL != "" {
 		if _, err := newAPI(agentServerURL, time.Second); err != nil {
@@ -112,7 +121,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
 	defer func() { stopNotifications(); <-handoffsDone; <-notificationsDone }()
 	srv := &http.Server{
-		Handler: server.NewWithAgentURL(store, agentServerURL), ReadHeaderTimeout: 5 * time.Second,
+		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey)), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	finished := make(chan struct{})

@@ -9,6 +9,7 @@ Regenerate this file with `mise run docs:generate` after changing CLI commands o
 ```text
 Usage:
   awf serve
+  awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
   awf project show [--server URL] PROJECT
   awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
@@ -26,6 +27,8 @@ Usage:
   awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
+AWF_TOKEN supplies the bearer token for API requests.
+AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -41,6 +44,8 @@ Options may appear before or after positional arguments.
 | `AWF_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
 | `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
 | `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
+| `AWF_TOKEN` | Bearer token used for API requests. |
+| `AWF_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |
 | `AWF_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
 | `PASEO_AGENT_ID` | Default claim agent ID; also identifies the agent requesting a transition. |
 | `AWF_PASEO_HOST_ID` | Default claim host ID; otherwise discovered from the local daemon. |
@@ -50,6 +55,7 @@ Options may appear before or after positional arguments.
 ## Commands
 
 - [awf serve](#awf-serve)
+- [awf token issue](#awf-token-issue)
 - [awf apply](#awf-apply)
 - [awf project show](#awf-project-show)
 - [awf ticket create](#awf-ticket-create)
@@ -78,6 +84,22 @@ Flags (from command help; single and double dashes are accepted):
 Usage of serve:
 ```
 
+### awf token issue
+
+```text
+awf token issue --name NAME [--scope SCOPES]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of token issue:
+  -name string
+        admin name (required)
+  -scope string
+        space-separated admin scopes (default "projects:read projects:manage tickets:read tickets:manage workers:manage guards:approve")
+```
+
 ### awf apply
 
 ```text
@@ -89,13 +111,13 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of apply:
   -f string
-    	project workflow YAML file (required)
+        project workflow YAML file (required)
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf project show
@@ -109,11 +131,11 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of project show:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket create
@@ -127,19 +149,19 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket create:
   -description string
-    	ticket description
+        ticket description
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -project string
-    	project name (requires --workflow)
+        project name (requires --workflow)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -title string
-    	ticket title (required)
+        ticket title (required)
   -workflow string
-    	workflow name (requires --project)
+        workflow name (requires --project)
 ```
 
 ### awf ticket show
@@ -153,11 +175,11 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket show:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket dispatch
@@ -171,23 +193,23 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket dispatch:
   -agent-runtime string
-    	agent runtime (defaults to project configuration)
+        agent runtime (defaults to project configuration)
   -base string
-    	Git revision to branch the generated worktree from (default "main")
+        Git revision to branch the generated worktree from (default "main")
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -paseo-mode string
-    	override the Paseo permission mode
+        override the Paseo permission mode
   -paseo-model string
-    	override the Paseo model
+        override the Paseo model
   -paseo-provider string
-    	override the Paseo provider
+        override the Paseo provider
   -paseo-thinking string
-    	override Paseo thinking effort
+        override Paseo thinking effort
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket instructions
@@ -201,11 +223,11 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket instructions:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket claim
@@ -219,21 +241,21 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket claim:
   -agent-id string
-    	Paseo agent ID (defaults to PASEO_AGENT_ID)
+        Paseo agent ID (defaults to PASEO_AGENT_ID)
   -handoff
-    	explicitly replace the ticket's current agent association
+        explicitly replace the ticket's current agent association
   -host-id string
-    	Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)
+        Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -runtime string
-    	agent runtime (default "paseo")
+        agent runtime (default "paseo")
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -workspace-id string
-    	optional Paseo workspace ID
+        optional Paseo workspace ID
 ```
 
 ### awf ticket transition
@@ -247,13 +269,13 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket transition:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -to string
-    	target stage (required)
+        target stage (required)
 ```
 
 ### awf ticket accept
@@ -267,13 +289,13 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket accept:
   -approval string
-    	exact human approval ID (defaults to the single current gate)
+        exact human approval ID (defaults to the single current gate)
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket delete
@@ -287,11 +309,11 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket delete:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket archive
@@ -305,11 +327,11 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of ticket archive:
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket attachment upload
@@ -323,17 +345,17 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of attachment upload:
   -commit string
-    	optional commit
+        optional commit
   -file string
-    	download destination
+        download destination
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -stage string
-    	optional stage
+        optional stage
 ```
 
 ### awf ticket attachment list
@@ -347,17 +369,17 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of attachment list:
   -commit string
-    	optional commit
+        optional commit
   -file string
-    	download destination
+        download destination
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -stage string
-    	optional stage
+        optional stage
 ```
 
 ### awf ticket attachment download
@@ -371,17 +393,17 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of attachment download:
   -commit string
-    	optional commit
+        optional commit
   -file string
-    	download destination
+        download destination
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -stage string
-    	optional stage
+        optional stage
 ```
 
 ### awf ticket attachment delete
@@ -395,15 +417,15 @@ Flags (from command help; single and double dashes are accepted):
 ```text
 Usage of attachment delete:
   -commit string
-    	optional commit
+        optional commit
   -file string
-    	download destination
+        download destination
   -o value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
-    	output format: markdown or json (text is an alias for markdown) (default markdown)
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-    	awf server URL (default "http://127.0.0.1:8080")
+        awf server URL (default "http://127.0.0.1:8080")
   -stage string
-    	optional stage
+        optional stage
 ```

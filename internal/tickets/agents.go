@@ -20,12 +20,13 @@ type Agent struct {
 }
 
 type ClaimInput struct {
-	Runtime     string `json:"runtime"`
-	HostID      string `json:"host_id"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentID     string `json:"agent_id"`
-	Handoff     bool   `json:"handoff,omitempty"`
-	DispatchID  string `json:"dispatch_id,omitempty"`
+	Runtime       string `json:"runtime"`
+	HostID        string `json:"host_id"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	AgentID       string `json:"agent_id"`
+	Handoff       bool   `json:"handoff,omitempty"`
+	DispatchID    string `json:"dispatch_id,omitempty"`
+	AuthSessionID string `json:"-"`
 }
 
 func (in ClaimInput) Validate() error {
@@ -110,7 +111,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at = ? WHERE ticket_id = ? AND released_at IS NULL`, now.Format(time.RFC3339Nano), id); err != nil {
 		return Ticket{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at, name) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano), name); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at, name, auth_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano), name, in.AuthSessionID); err != nil {
 		return Ticket{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE tickets SET updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), id); err != nil {
@@ -136,3 +137,16 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at, t.archived_at,
  a.name, a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
 const ticketTables = `tickets t LEFT JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL`
+
+// AuthAgent resolves an authenticated session to the current runtime agent.
+func (s *Store) AuthAgent(ctx context.Context, ticketID int64, project, agentName, sessionID string) (string, error) {
+	if sessionID == "" || project == "" || agentName == "" {
+		return "", ErrAgentConflict
+	}
+	var runtimeID string
+	err := s.db.QueryRowContext(ctx, `SELECT a.agent_id FROM ticket_agents a JOIN tickets t ON t.id=a.ticket_id WHERE t.id=? AND t.project=? AND t.archived_at IS NULL AND a.name=? AND a.auth_session_id=? AND a.released_at IS NULL`, ticketID, project, agentName, sessionID).Scan(&runtimeID)
+	if err != nil {
+		return "", ErrAgentConflict
+	}
+	return runtimeID, nil
+}

@@ -21,7 +21,9 @@ const registered = projects.find(record => record.path === project) ?? await pas
 const records = JSON.parse(await readFile(`${home}/projects/projects.json`, "utf8"));
 const key = records.find(record => record.projectId === registered.projectId)?.projectKey;
 if (!key) throw new Error("Paseo did not save the demo project key");
-const existing = await fetch(`${server}/api/v1/projects/awf-demo`);
+if (!process.env.AWF_TOKEN) throw new Error("AWF_TOKEN is required for demo setup");
+const authorization = `Bearer ${process.env.AWF_TOKEN}`;
+const existing = await fetch(`${server}/api/v1/projects/awf-demo`, { headers: { authorization } });
 if (existing.status === 404) {
   const config = {
     apiVersion: "awf/v1", kind: "Project", metadata: { project: "awf-demo" },
@@ -35,7 +37,7 @@ if (existing.status === 404) {
       ] } },
     },
   };
-  const response = await fetch(`${server}/api/v1/projects`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(config) });
+  const response = await fetch(`${server}/api/v1/projects`, { method: "PUT", headers: { "content-type": "application/json", authorization }, body: JSON.stringify(config) });
   if (!response.ok) throw new Error(`Could not apply demo workflow (${response.status}): ${await response.text()}`);
 } else if (!existing.ok) {
   throw new Error(`Could not check demo workflow (${existing.status}): ${await existing.text()}`);

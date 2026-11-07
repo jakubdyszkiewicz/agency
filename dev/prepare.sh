@@ -8,6 +8,19 @@ if [[ "$workspace" != /* ]]; then
 fi
 
 umask 077
+auth_dir="$PWD/.dev/auth"
+mkdir -p "$auth_dir"
+if [[ ! -s "$auth_dir/signing-key" && -s "$auth_dir/admin-token" ]]; then
+  echo "Development signing key is missing but its admin token exists; restore the key or remove the stale token." >&2
+  exit 1
+fi
+if [[ ! -s "$auth_dir/signing-key" ]]; then
+  openssl rand -hex 32 > "$auth_dir/signing-key"
+fi
+if [[ ! -s "$auth_dir/admin-token" ]]; then
+  AWF_SIGNING_KEY="$(cat "$auth_dir/signing-key")" ./bin/awf token issue --name dev-admin > "$auth_dir/admin-token"
+fi
+
 home_dir="$PWD/.dev/paseo-home"
 config="$home_dir/config.json"
 settings="$home_dir/plugin-settings/awf-board"
@@ -30,5 +43,8 @@ fi
 mv "$tmp" "$config"
 
 if [[ ! -e "$settings/connection.json" ]]; then
-  printf '%s\n' '{"version":1,"values":{"serverUrl":"http://awf:8080","base":"main"}}' > "$settings/connection.json"
+  jq -n --rawfile token "$auth_dir/admin-token" '{version:1, values:{serverUrl:"http://awf:8080",base:"main",token:($token | rtrimstr("\n"))}}' > "$settings/connection.json"
+else
+  jq --rawfile token "$auth_dir/admin-token" 'if .values.serverUrl == "http://awf:8080" then .values.token = ($token | rtrimstr("\n")) else . end' "$settings/connection.json" > "$tmp"
+  mv "$tmp" "$settings/connection.json"
 fi

@@ -24,7 +24,6 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	fs := flags("attachment "+action, stderr)
 	base := serverFlag(fs)
 	format := outputFlag(fs)
-	stage := fs.String("stage", "", "optional stage")
 	commit := fs.String("commit", "", "optional commit")
 	dest := fs.String("file", "", "download destination")
 	if err := parseFlags(fs, args[1:]); err != nil {
@@ -89,7 +88,7 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	var resp *http.Response
 	switch action {
 	case "upload":
-		resp, err = client.UploadAttachmentWithBody(ctx, ticketID, &api.UploadAttachmentParams{Filename: filename, Stage: stage, Commit: commit}, contentType, body)
+		resp, err = client.UploadAttachmentWithBody(ctx, ticketID, &api.UploadAttachmentParams{Filename: filename, Commit: commit}, contentType, body)
 	case "list":
 		resp, err = client.ListAttachments(ctx, ticketID)
 	case "download":

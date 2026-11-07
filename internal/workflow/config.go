@@ -82,17 +82,18 @@ func (c Config) Agent(name string) (AgentDefinition, bool) {
 }
 
 type Workflow struct {
-	InitialStage string       `json:"initialStage" yaml:"initialStage"`
-	StartStage   string       `json:"startStage" yaml:"startStage"`
+	InitialStage string       `json:"-" yaml:"-"`
+	StartStage   string       `json:"-" yaml:"-"`
 	Stages       []Stage      `json:"stages" yaml:"stages"`
-	Transitions  []Transition `json:"transitions,omitempty" yaml:"transitions,omitempty"`
+	Transitions  []Transition `json:"-" yaml:"-"`
 }
 
 type Stage struct {
-	Name     string `json:"name" yaml:"name"`
-	Agent    string `json:"agent,omitempty" yaml:"agent,omitempty"`
-	Prompt   string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
-	Terminal bool   `json:"terminal,omitempty" yaml:"terminal,omitempty"`
+	Name         string       `json:"name" yaml:"name"`
+	Agent        string       `json:"agent,omitempty" yaml:"agent,omitempty"`
+	Prompt       string       `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+	Terminal     bool         `json:"-" yaml:"-"`
+	Verification Verification `json:"verification,omitempty" yaml:"verification,omitempty"`
 }
 
 type Transition struct {
@@ -136,6 +137,12 @@ func (c Command) Duration() (time.Duration, error) {
 }
 
 func (w Workflow) Stage(name string) (Stage, bool) {
+	if name == "backlog" {
+		return Stage{Name: "backlog"}, true
+	}
+	if name == "done" {
+		return Stage{Name: "done", Terminal: true}, true
+	}
 	for _, s := range w.Stages {
 		if s.Name == name {
 			return s, true
@@ -202,27 +209,24 @@ func Parse(r io.Reader) (Config, error) {
 	return config, config.Validate()
 }
 
-// Normalize older definitions without moving existing tickets. Backlog is reserved.
+// Normalized derives the implicit backlog and sequential stage routes.
 func (c Config) Normalized() Config {
 	workflows := make(map[string]Workflow, len(c.Spec.Workflows))
 	for name, w := range c.Spec.Workflows {
 		w.Stages = append([]Stage(nil), w.Stages...)
-		if w.InitialStage != "backlog" {
-			w.StartStage = w.InitialStage
-			w.InitialStage = "backlog"
-		}
-		if _, ok := w.Stage("backlog"); !ok {
-			w.Stages = append([]Stage{{Name: "backlog"}}, w.Stages...)
-		}
-		w.Transitions = append([]Transition(nil), w.Transitions...)
-		found := false
-		for _, edge := range w.Transitions {
-			if edge.From == "backlog" && edge.To == w.StartStage {
-				found = true
+		w.InitialStage = "backlog"
+		w.StartStage = ""
+		w.Transitions = nil
+		if len(w.Stages) > 0 {
+			w.StartStage = w.Stages[0].Name
+			w.Transitions = append(w.Transitions, Transition{From: "backlog", To: w.StartStage})
+			for i, stage := range w.Stages {
+				next := "done"
+				if i+1 < len(w.Stages) {
+					next = w.Stages[i+1].Name
+				}
+				w.Transitions = append(w.Transitions, Transition{From: stage.Name, To: next, Verification: stage.Verification})
 			}
-		}
-		if !found && w.StartStage != "" {
-			w.Transitions = append([]Transition{{From: "backlog", To: w.StartStage}}, w.Transitions...)
 		}
 		workflows[name] = w
 	}
@@ -265,21 +269,18 @@ func (c Config) Validate() error {
 		if !namePattern.MatchString(name) {
 			return fmt.Errorf("invalid workflow name %q", name)
 		}
-		if _, ok := w.Stage(w.InitialStage); !ok || w.InitialStage == "" {
-			return fmt.Errorf("workflow %q: initialStage must name a declared stage", name)
-		}
-		if w.InitialStage != "backlog" {
-			return fmt.Errorf("workflow %q: initialStage must be backlog", name)
-		}
-		if _, ok := w.Stage(w.StartStage); !ok || w.StartStage == "" || w.StartStage == "backlog" {
-			return fmt.Errorf("workflow %q: startStage must name a declared working stage", name)
-		}
-		if w.StageDefinition("backlog").Terminal {
-			return fmt.Errorf("workflow %q: backlog cannot be terminal", name)
+		if len(w.Stages) == 0 {
+			return fmt.Errorf("workflow %q: stages must contain at least one working stage", name)
 		}
 		stageNames := map[string]bool{}
 		for _, def := range w.Stages {
 			stage := def.Name
+			if stage == "backlog" || stage == "done" {
+				return fmt.Errorf("workflow %q: stage %q is reserved", name, stage)
+			}
+			if err := def.Verification.Validate(); err != nil {
+				return fmt.Errorf("workflow %q, stage %s: %w", name, stage, err)
+			}
 			if stageNames[stage] {
 				return fmt.Errorf("workflow %q: duplicate stage %q", name, stage)
 			}
@@ -292,24 +293,7 @@ func (c Config) Validate() error {
 				return fmt.Errorf("workflow %q: invalid stage name %q", name, stage)
 			}
 		}
-		edges := map[string]bool{}
-		for _, edge := range w.Transitions {
-			key := edge.From + "\x00" + edge.To
-			verified, seen := edges[key]
-			if seen && (verified || edge.Required()) {
-				return fmt.Errorf("workflow %q: duplicate transition %s to %s", name, edge.From, edge.To)
-			}
-			edges[key] = verified || edge.Required()
-			if err := edge.Verification.Validate(); err != nil {
-				return fmt.Errorf("workflow %q, transition %s to %s: %w", name, edge.From, edge.To, err)
-			}
-			if _, ok := w.Stage(edge.From); !ok {
-				return fmt.Errorf("workflow %q: transition source %q is not a declared stage", name, edge.From)
-			}
-			if _, ok := w.Stage(edge.To); !ok {
-				return fmt.Errorf("workflow %q: transition target %q is not a declared stage", name, edge.To)
-			}
-		}
+
 	}
 	return nil
 }

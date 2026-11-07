@@ -1,4 +1,3 @@
-# Unrestricted workflow fixture for stage guidance and transition tests.
 apiVersion: awf/v1
 kind: Project
 metadata:
@@ -9,49 +8,32 @@ spec:
     paseo:
       projectKey: remote:github.com/example/project
   agents:
-  - name: developer
-    provider:
-      kind: codex
-      codex:
-        model: gpt-6.1
-        thinking: medium
-        mode: auto-review
-    prompt: 'Follow project conventions, add regression coverage, and address
-
-      recorded review findings.
-
-      '
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow project conventions, add regression coverage, and address
+        recorded review findings.
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
-      - name: design
-        agent: developer
-        prompt: Write the design and acceptance criteria.
-      - name: implement
-        agent: developer
-        prompt: 'Implement the approved design and add tests.
-
-          Address findings from both reviewers before moving to done.
-
-          '
-      - name: done
-        terminal: true
-      transitions:
-      - from: design
-        to: implement
-      - from: implement
-        to: done
+        - name: design
+          agent: developer
+          prompt: Write the design and acceptance criteria.
+        - name: implement
+          agent: developer
+          prompt: |
+            Implement the approved design and add tests.
+            Address findings from both reviewers before moving to done.
     bugfix:
-      initialStage: backlog
-      startStage: triage
       stages:
-      - name: triage
-        agent: developer
-        prompt: Reproduce the bug and identify its cause.
-      - name: fix
-        agent: developer
-        prompt: Fix the bug and add a regression test.
-      - name: done
-        terminal: true
+        - name: triage
+          agent: developer
+          prompt: Reproduce the bug and identify its cause.
+        - name: fix
+          agent: developer
+          prompt: Fix the bug and add a regression test.

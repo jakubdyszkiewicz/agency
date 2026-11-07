@@ -18,11 +18,7 @@ spec:
         repository's project instructions and verify your changes.
   workflows:
     feature:
-      initialStage: backlog
-      startStage: implement
       stages:
         - name: implement
           agent: developer
           prompt: Implement the requested counter change and verify it works.
-        - name: done
-          terminal: true

@@ -52,16 +52,7 @@ export const agentDefinitionSchema = z.object({
   ]),
 });
 export const workflowSchema = z.object({
-  initialStage: z.string(),
-  startStage: z.string().optional(),
-  stages: z.array(z.object({ name:z.string(), agent:z.string().optional(), prompt: z.string().optional(), terminal: z.boolean().optional() })),
-  transitions: z.array(z.object({
-    from: z.string(), to: z.string(), execution: z.string().optional(),
-    checks: z.array(z.object({name:z.string(), kind:z.literal("command"), command:z.object({
-      run:z.string(), workingDirectory:z.string().optional(), timeout:z.string().optional(),
-    })})).optional(),
-    gates:z.array(z.object({name:z.string()})).optional(),
-  })).optional(),
+  stages: z.array(z.object({ name:z.string(), agent:z.string().optional(), prompt: z.string().optional() })),
 });
 export const snapshotSchema = z.object({
   projects: z.array(z.object({
@@ -124,7 +115,7 @@ export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
   const project = projects.find(p => p.metadata.project === ticket.project);
   const runtime = project?.spec.agentRuntime;
   const workflow = ticket.workflow ? project?.spec.workflows[ticket.workflow] : undefined;
-  const stage = workflow?.stages.find(s => s.name === workflow.startStage);
+  const stage = workflow?.stages[0];
   const agent = project?.spec.agents?.find(a => a.name === stage?.agent);
   return !ticket.archived_at && ticket.stage === "backlog" && !ticket.agent &&
     runtime?.type === "paseo" && !!runtime.paseo?.projectKey && !!agent;
@@ -139,17 +130,8 @@ export function agentLinkState(agent: Ticket["agent"], hosts: readonly { serverI
   return { canOpen: true, label: "Open agent thread" };
 }
 
-// Layout order is guidance only; it does not grant permission to transition.
 export function stageOrder(workflow: Workflow): string[] {
-  const result: string[] = [], seen = new Set<string>(), queue = [workflow.initialStage];
-  while (queue.length) {
-    const stage = queue.shift()!;
-    if (seen.has(stage) || !workflow.stages.some(s => s.name === stage)) continue;
-    seen.add(stage); result.push(stage);
-    for (const edge of workflow.transitions ?? []) if (edge.from === stage) queue.push(edge.to);
-  }
-  return [...result, ...workflow.stages.map(s => s.name).filter(stage => !seen.has(stage)).sort((a, b) =>
-    Number(!!workflow.stages.find(s => s.name === a)?.terminal) - Number(!!workflow.stages.find(s => s.name === b)?.terminal) || a.localeCompare(b))];
+  return ["backlog", ...workflow.stages.map(stage => stage.name), "done"];
 }
 
 export function boardGroups(snapshot: Snapshot, project: string, workflow: string, search: string) {
@@ -159,7 +141,7 @@ export function boardGroups(snapshot: Snapshot, project: string, workflow: strin
   const groups = snapshot.projects.filter(p => !project || p.metadata.project === project).flatMap(p =>
     Object.entries(p.spec.workflows).filter(([name]) => !workflow || name === workflow).map(([name, definition]) => ({
       key: `${p.metadata.project}/${name}`, project: p.metadata.project, workflow: name,
-      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: !!definition.stages.find(s => s.name === stage)?.terminal, agent: definition.stages.find(s => s.name === stage)?.agent })),
+      stages: stageOrder(definition).map(stage => ({ name: stage, terminal: stage === "done", agent: definition.stages.find(s => s.name === stage)?.agent })),
       tickets: visible.filter(t => t.project === p.metadata.project && t.workflow === name),
     })));
   const unassigned = visible.filter(t => !t.project);
@@ -170,7 +152,7 @@ export function boardGroups(snapshot: Snapshot, project: string, workflow: strin
 const attachmentSchema = z.object({ id: z.number().int().positive(), ticket_id: z.number().int().positive(), filename: z.string(), mime: z.string(), size: z.number(), created_at: z.string(), stage: z.string().optional(), commit: z.string().optional() });
 const attachmentInput = z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() });
 export const listAttachments = defineRpc({ name: "attachment.list", input: attachmentInput, output: z.array(attachmentSchema) });
-export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), stage: z.string().max(255).optional(), data: z.string().max(13981016) }), output: attachmentSchema });
+export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), data: z.string().max(13981016) }), output: attachmentSchema });
 export const readAttachment = defineRpc({ name: "attachment.read", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ data: z.string().max(13981016) }) });
 export const deleteAttachment = defineRpc({ name: "attachment.delete", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ deleted: z.boolean() }) });
 

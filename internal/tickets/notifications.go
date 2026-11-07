@@ -61,7 +61,7 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 		return err
 	}
 
-	message := fmt.Sprintf("AWF human approval %s was accepted for ticket %d, stage %s, check %s, transition to %s.\n\nThe decision is saved in AWF. Acceptance did not move the ticket. Use the AWF server configured for this assignment. Read `awf ticket show %d` and confirm it is still assigned to your agent. If the assignment changed, stop. If this is still your current stage, retry:\n\nawf ticket transition --to %s %d\n\nFollow the response and any remaining checks. If the ticket has already advanced, do not repeat earlier work. This notification may be delivered more than once; approval ID %s identifies the same decision.", g.ID, g.TicketID, g.Stage, g.Name, g.To, g.TicketID, g.To, g.TicketID, g.ID)
+	message := fmt.Sprintf("AWF human approval %s was accepted for ticket %d, stage %s, check %s, transition to %s.\n\nThe decision is saved in AWF. Acceptance did not move the ticket. Use the AWF server configured for this assignment. Read `awf ticket show %d` and confirm it is still assigned to your agent. If the assignment changed, stop. If this is still your current stage, retry:\n\nawf ticket transition %d\n\nFollow the response and any remaining checks. If the ticket has already advanced, do not repeat earlier work. This notification may be delivered more than once; approval ID %s identifies the same decision.", g.ID, g.TicketID, g.Stage, g.Name, g.To, g.TicketID, g.TicketID, g.ID)
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	if notify == nil {
 		notify = func(ctx context.Context, agent Agent, message string) error {

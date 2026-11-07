@@ -3,10 +3,8 @@ import { test } from "node:test";
 import { agentLinkState, attentionReason, boardGroups, canDispatch, inProgress, projectSummaries, relativeTime, snapshotSchema, stageOrder, ticketPhase, ticketStages, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
-  const workflow = { initialStage: "design", stages: [{ name:"done", terminal:true }, {name:"implement"}, {name:"design"}], transitions: [{ from: "design", to: "implement" }, { from: "implement", to: "done" }, { from: "done", to: "design" }] };
-  assert.deepEqual(stageOrder(workflow), ["design", "implement", "done"]);
-  assert.deepEqual(stageOrder({ ...workflow, initialStage: "backlog", stages: [{name:"backlog"}, ...workflow.stages], transitions: [{from: "backlog", to: "design"}, ...workflow.transitions] }), ["backlog", "design", "implement", "done"]);
-  assert.deepEqual(stageOrder({ ...workflow, transitions: [] }), ["design", "implement", "done"]);
+  const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
+  assert.deepEqual(stageOrder(workflow), ["backlog", "design", "implement", "done"]);
   const ticket = (id: number, project?: string, name?: string): Ticket => ({ id, project, workflow: name, stage: project ? "done" : undefined, title: `Ticket ${id}`, description: "Searchable description", created_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" });
   const snapshot: Snapshot = {
     projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { workflows: { feature: workflow, bugfix: workflow } } }, { apiVersion: "awf/v1", kind: "Project", metadata: { project: "b" }, spec: { workflows: { feature: workflow } } }],
@@ -30,7 +28,7 @@ test("agent links use the exact Paseo host and survive board validation", () => 
 });
 
 test("dispatch is available only for unclaimed backlog tickets with a configured Paseo project", () => {
-  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectKey: "project-a" } }, agents:[{name:"developer", provider:{kind:"codex",codex:{}}}], workflows: {feature:{initialStage:"backlog",startStage:"design",stages:[{name:"design",agent:"developer"}]}} } }], tickets: [] });
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { agentRuntime: { type: "paseo", paseo: { projectKey: "project-a" } }, agents:[{name:"developer", provider:{kind:"codex",codex:{}}}], workflows: {feature:{stages:[{name:"design",agent:"developer"}]}} } }], tickets: [] });
   const ticket: Ticket = { id: 1, title: "Backlog", description: "", project: "a", workflow: "feature", stage: "backlog", created_at: "now", updated_at: "now" };
   assert.equal(canDispatch(ticket, snapshot.projects), true);
   assert.equal(canDispatch({ ...ticket, stage: "design" }, snapshot.projects), false);
@@ -62,7 +60,7 @@ test("snapshots preserve named sessions and pending handoff state", () => {
 });
 
 test("in-progress view lists active tickets across projects with attention first", () => {
-  const workflow = { initialStage: "backlog", stages: [{ name: "backlog" }, { name: "build" }, { name: "done", terminal: true }], transitions: [{ from: "backlog", to: "build" }, { from: "build", to: "done" }] };
+  const workflow = { stages: [{ name: "build" }] };
   const base = { description: "", created_at: "2026-10-31T09:00:00Z" };
   const gate = { id: "g", ticket_id: 3, stage: "build", to: "done", name: "acceptance", attempt_id: "a", status: "pending" as const, created_at: base.created_at };
   const snapshot: Snapshot = {

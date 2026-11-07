@@ -30,10 +30,9 @@ if (existing.status === 404) {
     spec: {
       agentRuntime: { type: "paseo", paseo: { projectKey: key } },
       agents: [{ name: "developer", provider: { kind: "codex", codex: {} }, prompt: "Follow the project instructions and describe the changes you make." }],
-      workflows: { feature: { initialStage: "backlog", startStage: "design", stages: [
+      workflows: { feature: { stages: [
         { name: "design", agent: "developer", prompt: "Inspect the task and describe a concise plan." },
         { name: "implement", agent: "developer", prompt: "Implement the requested change and check your work." },
-        { name: "done", terminal: true },
       ] } },
     },
   };

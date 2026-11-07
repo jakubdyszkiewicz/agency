@@ -293,9 +293,9 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
-		command("ticket", "transition", id, "--to", "design")
-		command("ticket", "transition", id, "--to", "implement")
-		command("ticket", "transition", id, "--to", "testing")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
 		var assigned api.Ticket
 		Eventually(func() bool {
 			assigned = getTicket(id)
@@ -419,16 +419,16 @@ var _ = Describe("the CLI against a running server", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
-		workflow = strings.Replace(workflow, "          to: testing\n", "          to: testing\n          execution: worker-workspace\n          checks:\n            - name: tests\n              kind: command\n              command: {run: 'test -f check-pass', timeout: 20s}\n", 1)
+		workflow = strings.Replace(workflow, "          prompt: Implement the change.\n", "          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: 'test -f check-pass', timeout: 20s}\n", 1)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Remote checks", "-o", "json")), &ticket)).To(Succeed())
 		id := strconv.FormatInt(ticket.Id, 10)
 		command("ticket", "dispatch", id, "-o", "json")
-		command("ticket", "transition", id, "--to", "design")
-		command("ticket", "transition", id, "--to", "implement")
-		code, output := run("ticket", "transition", id, "--to", "testing", "-o", "json")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		code, output := run("ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		var failure api.VerificationError
 		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
@@ -439,7 +439,7 @@ var _ = Describe("the CLI against a running server", func() {
 		timedWorkflow := strings.Replace(workflow, "run: 'test -f check-pass', timeout: 20s", "run: 'sleep 30', timeout: 1s", 1)
 		Expect(copyData([]byte(timedWorkflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
-		code, output = run("ticket", "transition", id, "--to", "testing", "-o", "json")
+		code, output = run("ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
 		Expect((*failure.Verification.Checks)[0].Status).To(Equal("timed_out"))
@@ -461,7 +461,7 @@ var _ = Describe("the CLI against a running server", func() {
 		}
 		Expect(cwd).NotTo(BeEmpty())
 		runtimeCommand("touch", cwd+"/check-pass")
-		command("ticket", "transition", id, "--to", "testing")
+		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
 		// Every attempt stays readable after the ticket moves on: failed, timed out, then passed.
 		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
@@ -499,12 +499,18 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		id := dispatchRuntime()
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		data := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		data = strings.Replace(data, "          verification:\n            gates:\n              - name: acceptance", "        - name: rework\n          agent: developer\n        - name: retesting\n          agent: tester\n          verification:\n            gates:\n              - name: acceptance", 1)
+		Expect(copyData([]byte(data), "/test/ordered-handoff.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/ordered-handoff.yaml")
 		initial := getTicket(id)
 		Expect(initial.Agent).NotTo(BeNil())
 		developer := initial.Agent.AgentId
-		command("ticket", "transition", id, "--to", "design")
-		command("ticket", "transition", id, "--to", "implement")
-		command("ticket", "transition", id, "--to", "testing")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
 		var tester string
 		Eventually(func() bool {
 			current := getTicket(id)
@@ -514,12 +520,12 @@ var _ = Describe("the CLI against a running server", func() {
 			}
 			return false
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id)
 		Eventually(func() bool {
 			current := getTicket(id)
 			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId == developer
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		command("ticket", "transition", id, "--to", "testing")
+		command("ticket", "transition", id)
 		Eventually(func() bool {
 			current := getTicket(id)
 			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId == tester
@@ -527,6 +533,12 @@ var _ = Describe("the CLI against a running server", func() {
 	})
 	It("dispatches real Paseo sessions, resumes named agents and delivers approval wakeups", func() {
 		id := dispatchRuntime()
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		data := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		data = strings.Replace(data, "          verification:\n            gates:\n              - name: acceptance", "        - name: rework\n          agent: developer\n        - name: retesting\n          agent: tester\n          verification:\n            gates:\n              - name: acceptance", 1)
+		Expect(copyData([]byte(data), "/test/ordered-handoff.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/ordered-handoff.yaml")
 		initial := getTicket(id)
 		Expect(initial.Agent).NotTo(BeNil())
 		Expect(initial.Agent.Name).To(HaveValue(Equal("developer")))
@@ -544,12 +556,12 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(source.Cwd).NotTo(Equal("/test/project"))
 		code, _ := run("ticket", "dispatch", id)
 		Expect(code).NotTo(Equal(0))
-		command("ticket", "transition", id, "--to", "design")
-		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
 		Expect(getTicket(id).Agent.AgentId).To(Equal(developer))
 		var output string
 		var yielded api.Ticket
-		Expect(json.Unmarshal([]byte(command("ticket", "transition", id, "--to", "testing", "-o", "json")), &yielded)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", id, "-o", "json")), &yielded)).To(Succeed())
 		Expect(yielded.NextAction).To(HaveValue(Equal(api.TicketNextAction("yield"))))
 		Expect(yielded.Prompt).To(BeNil())
 		var assigned api.Ticket
@@ -572,12 +584,12 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(destination.Cwd).To(Equal(source.Cwd))
 		Expect(destination.Provider).To(Equal("mock"))
 		Expect(destination.ParentAgentId).To(BeNil())
-		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id)
 		Eventually(func() bool {
 			ticket := getTicket(id)
 			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == developer
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		command("ticket", "transition", id, "--to", "testing")
+		command("ticket", "transition", id)
 		Eventually(func() bool {
 			ticket := getTicket(id)
 			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == tester
@@ -587,7 +599,7 @@ var _ = Describe("the CLI against a running server", func() {
 		}
 		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "ls", "--global", "--label", "awf-ticket="+id, "--json")), &sessions)).To(Succeed())
 		Expect(sessions).To(HaveLen(2))
-		code, output = run("ticket", "transition", id, "--to", "done", "-o", "json")
+		code, output = run("ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("waiting_for_human"))
 		gated := getTicket(id)
@@ -604,7 +616,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Eventually(func() string {
 			return runtimeCommand("paseo", "logs", tester, "--tail", "100", "--json")
 		}, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF human approval " + gate.Id + " was accepted"))
-		command("ticket", "transition", id, "--to", "done")
+		command("ticket", "transition", id)
 		var archived api.ArchiveResult
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &archived)).To(Succeed())
 		Expect(archived.WorkspaceArchive.Status).To(Equal("archived"))
@@ -618,7 +630,7 @@ var _ = Describe("the CLI against a running server", func() {
 	})
 	It("retains its real Paseo assignment and workspace across a dependency container restart", Label("restart"), func() {
 		id := dispatchRuntime()
-		command("ticket", "transition", id, "--to", "design")
+		command("ticket", "transition", id)
 		before := getTicket(id)
 		Expect(container.Stop(ctx, nil)).To(Succeed())
 		Expect(container.Start(ctx)).To(Succeed())
@@ -627,7 +639,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(after.Agent.WorkspaceId).To(Equal(before.Agent.WorkspaceId))
 		Expect(after.Stage).To(HaveValue(Equal("design")))
 		Expect(runtimeCommand("paseo", "inspect", after.Agent.AgentId, "--json")).To(ContainSubstring(after.Agent.AgentId))
-		command("ticket", "transition", id, "--to", "implement")
+		command("ticket", "transition", id)
 		Expect(getTicket(id).Agent.AgentId).To(Equal(before.Agent.AgentId))
 	})
 	It("creates, shows and deletes a ticket", func() {
@@ -659,9 +671,10 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--title", "Work", "--project", "integration", "--workflow", "feature", "-o", "json")), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("backlog")))
 		id := strconv.FormatInt(ticket.Id, 10)
-		Expect(json.Unmarshal([]byte(command("ticket", "transition", "--to", "design", "-o", "json", id)), &ticket)).To(Succeed())
+		Expect(project.Spec.Workflows["feature"].Stages[0].Name).To(Equal("design"))
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", "-o", "json", id)), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("design")))
-		Expect(json.Unmarshal([]byte(command("ticket", "transition", "--to", "done", "-o", "json", id)), &ticket)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", "-o", "json", id)), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("done")))
 	})
 	apply := func(name string) {
@@ -698,15 +711,15 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(developer.Provider.Kind).To(Equal(api.Codex))
 		Expect(developer.Provider.Codex.Model).To(HaveValue(Equal("gpt-6.1")))
 		stages := project.Spec.Workflows["feature"].Stages
-		Expect(stages).To(HaveLen(3))
-		Expect(stages[1].Name).To(Equal("design"))
-		Expect(stages[1].Agent).To(HaveValue(Equal("developer")))
+		Expect(stages).To(HaveLen(1))
+		Expect(stages[0].Name).To(Equal("design"))
+		Expect(stages[0].Agent).To(HaveValue(Equal("developer")))
 		id := create()
-		command("ticket", "transition", "--to", "design", id)
+		command("ticket", "transition", id)
 		instructions := command("ticket", "instructions", id)
 		Expect(instructions).To(ContainSubstring("Follow project conventions."))
 		Expect(instructions).To(ContainSubstring("Design the change."))
-		code, output := run("ticket", "transition", "--to", "done", "-o", "json", id)
+		code, output := run("ticket", "transition", "-o", "json", id)
 		Expect(code).NotTo(Equal(0))
 		var failure api.VerificationError
 		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
@@ -715,7 +728,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(failure.Verification.Gates).NotTo(BeNil())
 		Expect((*failure.Verification.Gates)[0].Name).To(Equal("acceptance"))
 		command("ticket", "accept", id)
-		command("ticket", "transition", "--to", "done", id)
+		command("ticket", "transition", id)
 	})
 
 	It("rejects duplicate names and mismatched providers without replacing the project", func() {
@@ -738,19 +751,18 @@ var _ = Describe("the CLI against a running server", func() {
 	It("atomically queues a named-agent switch and returns yield without destination work", Label("restart"), func() {
 		fixture, err := os.ReadFile("testdata/agents.yaml")
 		Expect(err).NotTo(HaveOccurred())
-		data := strings.Replace(string(fixture), "        - name: done", "        - name: verify\n          agent: reviewer\n          prompt: DESTINATION-ONLY-INSTRUCTIONS\n        - name: done", 1)
-		data = strings.Replace(data, "          to: done", "          to: verify", 1)
+		data := strings.Replace(string(fixture), "              - name: acceptance", "              - name: acceptance\n        - name: verify\n          agent: reviewer\n          prompt: DESTINATION-ONLY-INSTRUCTIONS", 1)
 		Expect(copyData([]byte(data), "/tmp/two-agents.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/two-agents.yaml")
 		id := create()
 		command("ticket", "claim", id, "--host-id", "host", "--workspace-id", "workspace", "--agent-id", "developer-session")
-		command("ticket", "transition", "--to", "design", id)
+		command("ticket", "transition", id)
 		// The gate still prevents both the stage change and runtime activation.
-		code, _ := run("ticket", "transition", "--to", "verify", id)
+		code, _ := run("ticket", "transition", id)
 		Expect(code).NotTo(Equal(0))
 		command("ticket", "accept", id)
 		var moved api.Ticket
-		Expect(json.Unmarshal([]byte(command("ticket", "transition", "--to", "verify", id, "-o", "json")), &moved)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", id, "-o", "json")), &moved)).To(Succeed())
 		Expect(moved.NextAction).NotTo(BeNil())
 		Expect(string(*moved.NextAction)).To(Equal("yield"))
 		Expect(moved.Prompt).To(BeNil())
@@ -770,7 +782,7 @@ var _ = Describe("the CLI against a running server", func() {
 	It("provides instructions and rejects invalid ticket requests", func() {
 		apply("workflow")
 		id := create()
-		command("ticket", "transition", "--to", "design", id)
+		command("ticket", "transition", id)
 		out := command("ticket", "instructions", id)
 		Expect(out).To(ContainSubstring("Design the change"))
 		Expect(out).To(ContainSubstring("done"))
@@ -789,19 +801,29 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(ticket.Stage).To(HaveValue(Equal("design")))
 	})
 	It("uploads, lists, downloads and deletes attachments", func() {
-		id := createStandalone(command)
+		apply("workflow")
+		id := create()
 		data := []byte("A report with binary content\x00and a newline\n")
 		Expect(copyData(data, "/tmp/report.txt", 0644)).To(Succeed())
 		var attachment api.Attachment
-		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/report.txt", "--stage", "design", "--commit", "abc123", "-o", "json")), &attachment)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/report.txt", "--commit", "abc123", "-o", "json")), &attachment)).To(Succeed())
 		Expect(attachment.Filename).To(Equal("report.txt"))
 		Expect(attachment.Size).To(Equal(int64(len(data))))
-		Expect(attachment.Stage).To(HaveValue(Equal("design")))
+		Expect(attachment.Stage).To(HaveValue(Equal("backlog")))
 		Expect(attachment.Commit).To(HaveValue(Equal("abc123")))
 		var list []api.Attachment
 		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "list", id, "-o", "json")), &list)).To(Succeed())
 		Expect(list).To(HaveLen(1))
 		Expect(list[0].Id).To(Equal(attachment.Id))
+		command("ticket", "transition", id)
+		var second api.Attachment
+		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/report.txt", "-o", "json")), &second)).To(Succeed())
+		Expect(second.Stage).To(HaveValue(Equal("design")))
+		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "list", id, "-o", "json")), &list)).To(Succeed())
+		Expect(list).To(HaveLen(2))
+		Expect(list[0].Stage).To(HaveValue(Equal("backlog")))
+		Expect(list[1].Stage).To(HaveValue(Equal("design")))
+		command("ticket", "attachment", "delete", id, strconv.FormatInt(second.Id, 10))
 		aid := strconv.FormatInt(attachment.Id, 10)
 		command("ticket", "attachment", "download", id, aid, "--file", "/tmp/download.txt")
 		reader, err := container.CopyFileFromContainer(ctx, sandboxPath("/tmp/download.txt"))
@@ -823,7 +845,8 @@ var _ = Describe("the CLI against a running server", func() {
 		id := create()
 		code, _ := run("ticket", "archive", id)
 		Expect(code).NotTo(Equal(0))
-		command("ticket", "transition", "--to", "done", id)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
 		var result api.ArchiveResult
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &result)).To(Succeed())
 		Expect(result.Changed).To(BeTrue())
@@ -834,7 +857,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &result)).To(Succeed())
 		Expect(result.Changed).To(BeFalse())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())
-		code, _ = run("ticket", "transition", "--to", "design", id)
+		code, _ = run("ticket", "transition", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(command("ticket", "show", id)).To(ContainSubstring("archived_at"))
 		Expect(command("project", "show", "integration")).To(ContainSubstring("feature"))
@@ -847,32 +870,29 @@ var _ = Describe("the CLI against a running server", func() {
 		updated := strings.Replace(string(fixture), "Design the change.", "Write a detailed design.", 1)
 		Expect(copyData([]byte(updated), "/tmp/updated.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/tmp/updated.yaml")
-		command("ticket", "transition", "--to", "design", id)
+		command("ticket", "transition", id)
 		Expect(command("ticket", "instructions", id)).To(ContainSubstring("Write a detailed design."))
 		Expect(copyData([]byte("invalid: ["), "/tmp/invalid.yaml", 0644)).To(Succeed())
 		code, _ := run("apply", "-f", "/tmp/invalid.yaml")
 		Expect(code).NotTo(Equal(0))
 		Expect(command("project", "show", "integration")).To(ContainSubstring("Write a detailed design."))
 	})
-	It("enforces declared routes when verification is configured", func() {
+	It("advances to the first stage without a target", func() {
 		apply("human")
 		id := create()
-		code, _ := run("ticket", "transition", "--to", "done", id)
-		Expect(code).NotTo(Equal(0))
+		command("ticket", "transition", id)
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "show", "-o", "json", id)), &ticket)).To(Succeed())
-		Expect(ticket.Stage).To(HaveValue(Equal("backlog")))
-		Expect(ticket.HumanGates == nil || len(*ticket.HumanGates) == 0).To(BeTrue())
-		command("ticket", "transition", "--to", "design", id)
-		code, _ = run("ticket", "accept", id)
+		Expect(ticket.Stage).To(HaveValue(Equal("design")))
+		code, _ := run("ticket", "accept", id)
 		Expect(code).NotTo(Equal(0))
 	})
 
 	It("blocks for human approval and completes after acceptance", Label("restart"), func() {
 		apply("human")
 		id := create()
-		command("ticket", "transition", "--to", "design", id)
-		code, output := run("ticket", "transition", "--to", "done", "-o", "json", id)
+		command("ticket", "transition", id)
+		code, output := run("ticket", "transition", "-o", "json", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("waiting_for_human"))
 		var ticket api.Ticket
@@ -884,7 +904,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(awfContainer.Start(ctx)).To(Succeed())
 		gate := (*ticket.HumanGates)[0]
 		Expect(gate.Status).To(Equal("pending"))
-		code, _ = run("ticket", "transition", "--to", "done", id)
+		code, _ = run("ticket", "transition", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(json.Unmarshal([]byte(command("ticket", "show", "-o", "json", id)), &ticket)).To(Succeed())
 		Expect(ticket.HumanGates).NotTo(BeNil())
@@ -896,7 +916,7 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(receipt.Approval.Status).To(Equal("accepted"))
 		Expect(json.Unmarshal([]byte(command("ticket", "accept", "--approval", gate.Id, "-o", "json", id)), &receipt)).To(Succeed())
 		Expect(receipt.Changed).To(BeFalse())
-		Expect(json.Unmarshal([]byte(command("ticket", "transition", "--to", "done", "-o", "json", id)), &ticket)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "transition", "-o", "json", id)), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("done")))
 	})
 

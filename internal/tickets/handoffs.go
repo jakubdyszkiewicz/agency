@@ -204,7 +204,7 @@ Ticket: %s
 Stage instructions:
 %s
 
-When the stage work is complete, request an appropriate transition with awf ticket transition --to STAGE %d.
+When the stage work is complete, request an appropriate transition with awf ticket transition %d.
 Follow the transition response. If next_action is yield, end your turn; AWF will activate the next named agent.
 If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.
 No next transition is required from a terminal stage.

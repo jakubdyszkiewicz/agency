@@ -35,12 +35,12 @@ func TestAttachmentLifecycle(t *testing.T) {
 	if ticket.ID != 1 {
 		t.Fatal(ticket.ID)
 	}
-	w := do("POST", base+"?filename=report.md&stage=test&commit=abc", "text/markdown", []byte("# report"))
+	w := do("POST", base+"?filename=report.md&commit=abc", "text/markdown", []byte("# report"))
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var a tickets.Attachment
-	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || a.Size != 8 || a.Stage != "test" {
+	if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil || a.Size != 8 || a.Stage != "" {
 		t.Fatal(a, err)
 	}
 	w = do("GET", base, "", nil)

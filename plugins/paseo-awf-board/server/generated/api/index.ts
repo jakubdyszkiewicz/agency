@@ -41,7 +41,6 @@ export type { ProviderSettings } from './models/ProviderSettings.ts';
 export type { Spec } from './models/Spec.ts';
 export type { Stage } from './models/Stage.ts';
 export { Ticket } from './models/Ticket.ts';
-export type { Transition } from './models/Transition.ts';
 export type { TransitionTicket } from './models/TransitionTicket.ts';
 export { UpdateDispatch } from './models/UpdateDispatch.ts';
 export type { Verification } from './models/Verification.ts';

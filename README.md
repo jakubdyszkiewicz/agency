@@ -58,7 +58,7 @@ stdout. All data commands support `-o json` (or `--output json`) for scripts:
 ./bin/awf ticket create --title "Scripted ticket" -o json
 ./bin/awf ticket show 1 -o json
 ./bin/awf ticket dispatch 1 -o json
-./bin/awf ticket transition --to implement 1 -o json
+./bin/awf ticket transition 1 -o json
 ./bin/awf ticket delete 1 -o json
 ./bin/awf apply -f examples/awf-workflow.yaml -o json
 ./bin/awf project show example-project -o json
@@ -74,7 +74,7 @@ in a fenced YAML block; apply and delete include a short confirmation.
 
 New workflow tickets always start in **backlog**. Dispatch launches an independent
 agent in a new worktree; the agent claims the ticket and transitions it to the
-workflow's `startStage` before doing that stage's work.
+workflow's first listed stage before doing that stage's work.
 
 Configure the Paseo project in the applied workflow. Find its `projectKey` in
 the local Paseo project registry (`$PASEO_HOME/projects/projects.json`, usually
@@ -97,14 +97,10 @@ spec:
       prompt: Follow project conventions.
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
           prompt: Write the design and acceptance criteria.
-        - name: done
-          terminal: true
 ```
 
 ```sh
@@ -255,9 +251,10 @@ server is running:
 ./bin/awf ticket create --project example-project --workflow feature --title "Add dark mode"
 # The returned ticket starts in backlog.
 ./bin/awf ticket dispatch 2
-./bin/awf ticket transition --to implement 2
+./bin/awf ticket transition 2
+./bin/awf ticket transition 2
 ./bin/awf ticket show 2
-./bin/awf ticket transition --to done 2
+./bin/awf ticket transition 2
 ```
 
 Use the ID returned by create in place of `2`. All commands accept `--server URL`
@@ -276,8 +273,6 @@ spec:
         codex: {}
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
@@ -285,13 +280,6 @@ spec:
         - name: implement
           agent: developer
           prompt: Implement the design and tests.
-        - name: done
-          terminal: true
-      transitions:
-        - from: design
-          to: implement
-        - from: implement
-          to: done
 ```
 
 Agents are a project-level list of named objects. Each agent declares its
@@ -326,25 +314,23 @@ The CLI supplies its Paseo session ID on transitions; requests carrying a sessio
 ID that is no longer the active ticket owner are rejected.
 
 An operator can retry a failed handoff with
-`awf ticket transition --to CURRENT_STAGE ID`. This retries delivery without
+`awf ticket transition ID`. This retries delivery without
 rerunning checks or creating another stage visit. Uncertain launches are reconciled
 using the `awf-handoff=HANDOFF_ID` Paseo label; AWF never blindly launches a second
 session after losing a create response.
 
-See [the two-agent workflow](examples/awf-workflow-agents.yaml) for developer →
-tester → developer reuse with human acceptance.
+See [the two-agent workflow](examples/awf-workflow-agents.yaml) for a developer → tester handoff with human acceptance.
 
 Each project may define multiple named workflows with independent stage lists.
 Project, workflow, and stage names contain letters, digits, underscores, or
-hyphens and start with a letter or digit. `initialStage` is `backlog` and
-`startStage` names the first working stage. Backlog and its initial transition
-are added automatically. Legacy definitions whose `initialStage` names a working
-stage are normalized to backlog plus that `startStage`. Existing tickets keep
-their current stages. Persisted definitions with stage maps, runtime provider
-settings, or human approval checks are upgraded when read; new submissions must
-use stage lists, named agents, and transition gates. Stage `prompt` and `terminal`
-fields and the `transitions` list are optional; backlog cannot be terminal.
-Prompts and declared transitions can be inspected through `project show`.
+hyphens and start with a letter or digit. New tickets begin in the implicit
+`backlog` stage. The first listed stage is the start stage; subsequent stages
+are executed in list order, followed by the implicit terminal `done` stage.
+Stage `prompt` and `verification` fields are optional. `backlog` and `done`
+are reserved and must not appear in the list.
+A stage’s verification runs before advancing, including the final working stage’s
+verification before entering `done`. Prompts and verification requirements can be
+inspected through `project show`.
 
 Define instructions under each stage's `prompt` (use YAML `|` for multiline text).
 After creation and each transition, the CLI prints a confirmation, ticket context,
@@ -381,7 +367,7 @@ Run the tests and record the results before moving to done.
 When the stage work is complete, execute:
 
 ```sh
-awf ticket transition --to done 2
+awf ticket transition 2
 ```
 ````
 
@@ -392,17 +378,12 @@ and descriptions keep their Markdown formatting; commands use shell code blocks.
 
 `ticket show` displays the current stage's instructions and next commands when
 resuming work. Commands include the ticket ID and preserve a nondefault server
-URL. Next steps use declared outgoing transitions, preserving their order. If
-there are several, the output lists a command for each choice. If none are
-declared for a nonterminal stage, it offers the other workflow stages sorted by
-name, without assuming stage order. A terminal stage says no next transition is
-required. Workflows without verification keep unrestricted transitions; workflows
-with verification offer and accept only declared routes.
+URL. Next steps offer the next listed stage. A terminal stage says no next
+transition is required.
 
 Prompts come from the latest applied workflow; edit the YAML and reapply it to
 update guidance. Markdown output preserves multiline prompts. Stages without prompts
-still show next-step guidance. Setting the current stage again says no transition
-was made and returns the current guidance. Failed command verification blocks
+still show next-step guidance. Failed command verification blocks
 the transition without moving the ticket.
 
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
@@ -411,10 +392,8 @@ and `terminal: true` for terminal stages. Transition responses also include
 `previous_stage`. Creation returns backlog guidance and a dispatch command. JSON delete
 output is `{"id":2,"deleted":true}`; the HTTP DELETE endpoint still returns `204`.
 
-Without verification, any stage declared in the ticket's workflow is a valid
-destination. When any transition has verification, only declared edges are
-accepted, preventing an undeclared jump around a check. Setting the current
-stage again is a no-op and does not rerun checks. Successful stage
+Only the next listed stage is accepted, and verification configured on the
+current stage must pass before advancing. Successful stage
 changes update `updated_at` and record the previous stage, destination, and time
 in SQLite atomically. Deleting a ticket also deletes its transition records.
 
@@ -422,7 +401,7 @@ Apply validates the whole definition and replaces the project's complete
 configuration atomically, without restarting the server. Reapplying an unchanged
 definition is a no-op, including changes only to YAML formatting or comments.
 Existing tickets use the latest configuration but retain their current stage;
-changing `startStage` updates the entry guidance for backlog tickets. Removing a workflow or stage
+changing the first listed stage updates the entry guidance for backlog tickets. Removing a workflow or stage
 occupied by tickets is rejected with `409`, leaving the configuration unchanged.
 Unoccupied stages and workflows may be removed.
 
@@ -459,13 +438,13 @@ shows a workflow with a command check.
 
 ## Human approval gates
 
-Add a human gate to a transition’s `gates` list:
+Add a human gate to the current stage's `verification.gates` list:
 
 ```yaml
-- from: implement
-  to: done
-  gates:
-    - name: human-acceptance
+- name: implement
+  verification:
+    gates:
+      - name: human-acceptance
 ```
 
 See [examples/awf-workflow-human.yaml](examples/awf-workflow-human.yaml) for a
@@ -565,7 +544,7 @@ and completed work.
 | DELETE | `/api/v1/tickets/{id}` | No body | `204`, no body |
 | GET | `/api/v1/tickets/{id}` | No body | `200`, ticket JSON |
 | GET | `/api/v1/tickets/{id}/verifications` | No body | `200`, every transition attempt with check results, oldest first |
-| POST | `/api/v1/tickets/{id}/transitions` | `{"to":"implement"}` | `200`, updated ticket JSON |
+| POST | `/api/v1/tickets/{id}/transitions` | `{}` | `200`, updated ticket JSON |
 | POST | `/api/v1/tickets/{id}/accept` | `{"approval_id":"…"}` | `200`, saved approval and wake-up status; stage unchanged |
 | POST | `/api/v1/tickets/{id}/archive` | No body | `200`, archived ticket and Paseo workspace cleanup outcome |
 | POST | `/api/v1/tickets/{id}/dispatches` | No body | `201`, reserved dispatch with ticket and project configuration |
@@ -615,7 +594,7 @@ running; no desktop session or LLM is required.
 
 ### Ticket attachments
 
-Upload reports, screenshots, or logs to a ticket with `awf ticket attachment upload ID FILE`. Optional `--stage` and `--commit` flags record context. Use `attachment list ID`, `attachment download ID ATTACHMENT_ID --file PATH`, and `attachment delete ID ATTACHMENT_ID` to manage them. Uploads are limited to 10 MiB each. The board ticket details also support attachments and previews. Attachment bytes are stored in the AWF SQLite database and removed when the ticket is deleted; include the database in backups.
+Upload reports, screenshots, or logs to a ticket with `awf ticket attachment upload ID FILE`. The server records the ticket’s current stage; the optional `--commit` flag records commit context. Use `attachment list ID`, `attachment download ID ATTACHMENT_ID --file PATH`, and `attachment delete ID ATTACHMENT_ID` to manage them. Uploads are limited to 10 MiB each. The board ticket details also support attachments and previews. Attachment bytes are stored in the AWF SQLite database and removed when the ticket is deleted; include the database in backups.
 
 Attachments are optional evidence, not stage submission requirements or trusted test verdicts. Keep designs, code, and tests in the repository; uploading a report does not run or replace configured checks. Commit context is informational and does not establish check applicability.
 

@@ -40,7 +40,7 @@ test("the opt-in Compose environment dispatches a mock agent from the host URL",
   const agentOutput = execFileSync(path.join(root, "dev/compose.sh"), ["exec", "-T", "-e", "AWF_TOKEN", "-e", `PASEO_AGENT_ID=${receipt.agent_id}`, "paseo", "bash", "-lc", `awf ticket show ${ticket.id} -o json`], { cwd: root, encoding: "utf8", timeout: 30_000, env: { ...process.env, AWF_TOKEN: token } });
   expect(JSON.parse(agentOutput).id).toBe(ticket.id);
   for (const to of ["design", "done"]) {
-    const transition = await request.post(`${base}/api/v1/tickets/${ticket.id}/transitions`, { headers, data: { to, agent_id: receipt.agent_id } });
+    const transition = await request.post(`${base}/api/v1/tickets/${ticket.id}/transitions`, { headers, data: { agent_id: receipt.agent_id } });
     expect(transition.ok(), await transition.text()).toBeTruthy();
   }
   const archive = await request.post(`${base}/api/v1/tickets/${ticket.id}/archive`, { headers });

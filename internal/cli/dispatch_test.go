@@ -131,7 +131,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--project\nprj_local", "--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_SERVER=http://127.0.0.1:4321", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "---\naction: instructions", "awf ticket transition --to design"} {
+	for _, want := range []string{"--project\nprj_local", "--isolation\nworktree", "--no-background", "--thinking\nhigh", "--mode\nauto-review", "AWF_SERVER=http://127.0.0.1:4321", "AWF_DISPATCH_ID=" + receipt.DispatchID, "AWF_PASEO_WORKSPACE_ID=workspace-test", "--no-wait", "---\naction: instructions", "awf ticket transition"} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("launch missing %q:\n%s", want, calls)
 		}

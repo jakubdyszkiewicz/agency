@@ -62,14 +62,9 @@ func toRuntime(v workflow.AgentRuntime) api.AgentRuntime {
 	})}
 }
 func toWorkflow(v workflow.Workflow) api.Workflow {
-	return api.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage,
-		Stages: MapSlice(v.Stages, func(s workflow.Stage) api.Stage {
-			return api.Stage{Name: s.Name, Agent: Opt(s.Agent), Prompt: Opt(s.Prompt), Terminal: Opt(s.Terminal)}
-		}),
-		Transitions: optSlice(MapSlice(v.Transitions, func(t workflow.Transition) api.Transition {
-			v := toVerification(t.Verification)
-			return api.Transition{From: t.From, To: t.To, Execution: v.Execution, Checks: v.Checks, Gates: v.Gates}
-		}))}
+	return api.Workflow{Stages: MapSlice(v.Stages, func(s workflow.Stage) api.Stage {
+		return api.Stage{Name: s.Name, Agent: Opt(s.Agent), Prompt: Opt(s.Prompt), Verification: mapPtr(&s.Verification, toVerification)}
+	})}
 }
 func toAgentDefinition(a workflow.AgentDefinition) api.AgentDefinition {
 	return api.AgentDefinition{Name: a.Name, Prompt: Opt(a.Prompt), Provider: api.Provider{Kind: api.ProviderKind(a.Provider.Kind), Opencode: mapPtr(a.Provider.Opencode, toProviderSettings), Mock: mapPtr(a.Provider.Mock, toProviderSettings), Codex: mapPtr(a.Provider.Codex, toProviderSettings), Claude: mapPtr(a.Provider.Claude, toProviderSettings)}}
@@ -114,13 +109,9 @@ func fromRuntime(v api.AgentRuntime) workflow.AgentRuntime {
 	})}
 }
 func fromWorkflow(v api.Workflow) workflow.Workflow {
-	return workflow.Workflow{InitialStage: v.InitialStage, StartStage: v.StartStage,
-		Stages: MapSlice(v.Stages, func(s api.Stage) workflow.Stage {
-			return workflow.Stage{Name: s.Name, Agent: value(s.Agent), Prompt: value(s.Prompt), Terminal: value(s.Terminal)}
-		}),
-		Transitions: MapSlice(value(v.Transitions), func(t api.Transition) workflow.Transition {
-			return workflow.Transition{From: t.From, To: t.To, Verification: fromVerification(api.Verification{Execution: t.Execution, Checks: t.Checks, Gates: t.Gates})}
-		})}
+	return workflow.Workflow{Stages: MapSlice(v.Stages, func(s api.Stage) workflow.Stage {
+		return workflow.Stage{Name: s.Name, Agent: value(s.Agent), Prompt: value(s.Prompt), Verification: fromVerification(value(s.Verification))}
+	})}
 }
 
 func fromVerification(v api.Verification) workflow.Verification {

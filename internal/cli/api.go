@@ -72,7 +72,7 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 		}()
 		resp, e = c.ClaimTicket(ctx, id, body)
 	case "transition":
-		body := api.TransitionTicket{To: input.(map[string]string)["to"], AgentId: apimapping.Opt(input.(map[string]string)["agent_id"])}
+		body := api.TransitionTicket{AgentId: apimapping.Opt(input.(map[string]string)["agent_id"])}
 		resp, e = c.TransitionTicket(ctx, id, body)
 	case "launchDispatch":
 		resp, e = c.LaunchDispatch(ctx, id, input.(api.LaunchDispatchRequest))

@@ -56,10 +56,9 @@ func newHandoffFixture(t *testing.T, gate bool) handoffFixture {
 	c := definition(t)
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{Model: "test-model"}}, Prompt: "Independent testing instructions."})
 	w := c.Spec.Workflows["feature"]
-	w.Stages = append(w.Stages, workflow.Stage{Name: "testing", Agent: "tester", Prompt: "Verify the submitted change."})
-	w.Transitions = []workflow.Transition{{From: "backlog", To: "design"}, {From: "design", To: "implement"}, {From: "implement", To: "testing"}, {From: "testing", To: "implement"}, {From: "testing", To: "done"}}
+	w.Stages = append(w.Stages[:2], append([]workflow.Stage{{Name: "testing", Agent: "tester", Prompt: "Verify the submitted change."}, {Name: "rework", Agent: "developer"}}, w.Stages[2:]...)...)
 	if gate {
-		w.Transitions[2].Gates = []workflow.Gate{{Name: "ready-for-tester"}}
+		w.Stages[1].Verification.Gates = []workflow.Gate{{Name: "ready-for-tester"}}
 	}
 	c.Spec.Workflows["feature"] = w
 	path := filepath.Join(t.TempDir(), "handoff.db")
@@ -136,7 +135,7 @@ func TestAutomaticHandoffCreatesThenResumesNamedSession(t *testing.T) {
 	if _, err := f.store.TransitionAs(ctx, f.ticket.ID, "implement", "developer-session"); !errors.Is(err, tickets.ErrAgentConflict) {
 		t.Fatalf("old session retained authority: %v", err)
 	}
-	back, err := f.store.TransitionAs(ctx, f.ticket.ID, "implement", "tester-session")
+	back, err := f.store.TransitionAs(ctx, f.ticket.ID, "rework", "tester-session")
 	if err != nil || back.NextAction != "yield" {
 		t.Fatalf("return handoff: %+v %v", back, err)
 	}
@@ -354,5 +353,9 @@ func TestHandoffRejectsSavedAgentOnAnotherHost(t *testing.T) {
 	current, err := f.store.Get(ctx, f.ticket.ID)
 	if err != nil || current.Handoff.Status != "failed" || !strings.Contains(current.Handoff.Error, "different Paseo host") || current.Agent.AgentID != "developer-session" || r.creates != 0 {
 		t.Fatalf("cross-host session was activated: %+v %v", current, err)
+	}
+	retried, err := f.store.Transition(ctx, f.ticket.ID, "")
+	if err != nil || retried.Stage != "testing" || retried.Handoff == nil || retried.Handoff.Status != "pending" {
+		t.Fatalf("retry advanced stage or failed to queue handoff: %+v %v", retried, err)
 	}
 }

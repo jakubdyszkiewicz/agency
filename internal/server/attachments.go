@@ -48,15 +48,15 @@ func (s *handler) UploadAttachment(ctx context.Context, r api.UploadAttachmentRe
 	if len(data) > maxAttachmentSize {
 		return nil, attachmentTooLarge{}
 	}
-	stage, commit := optional(r.Params.Stage), optional(r.Params.Commit)
-	if len(stage) > 255 || len(commit) > 255 || strings.IndexFunc(stage+commit, unicode.IsControl) >= 0 {
+	commit := optional(r.Params.Commit)
+	if len(commit) > 255 || strings.IndexFunc(commit, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("%w: invalid attachment context", tickets.ErrInvalid)
 	}
 	owner := ""
 	if p, ok := ctx.Value(principalKey{}).(principal); ok {
 		owner = p.claims.Subject
 	}
-	a := tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Stage: stage, Commit: commit, Owner: owner}
+	a := tickets.Attachment{TicketID: id, Filename: name, MIME: mediaType, Commit: commit, Owner: owner}
 	var v tickets.Attachment
 	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
 		v, e = s.store.AddAttachmentBound(ctx, a, data, p.parts[1], p.parts[5], p.claims.SessionID)

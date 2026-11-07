@@ -1556,6 +1556,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          type: string
+          description: Paseo provider name; defaults to kind when omitted.
+          minLength: 1
         kind:
           type: string
           enum:

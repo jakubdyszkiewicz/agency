@@ -56,6 +56,7 @@ func TestProviderSettingsRoundTrip(t *testing.T) {
 	settings := &workflow.ProviderSettings{Model: "model", Thinking: "medium", Mode: "build"}
 	for _, provider := range []workflow.Provider{
 		{Kind: "codex", Codex: settings},
+		{Kind: "codex", Name: "isodev-codex", Codex: settings},
 		{Kind: "claude", Claude: settings},
 		{Kind: "opencode", Opencode: settings},
 		{Kind: "mock", Mock: settings},

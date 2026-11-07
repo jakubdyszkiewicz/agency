@@ -709,6 +709,7 @@ var _ = Describe("the CLI against a running server", func() {
 		developer := (*project.Spec.Agents)[0]
 		Expect(developer.Name).To(Equal("developer"))
 		Expect(developer.Provider.Kind).To(Equal(api.Codex))
+		Expect(developer.Provider.Name).To(HaveValue(Equal("isodev-codex")))
 		Expect(developer.Provider.Codex.Model).To(HaveValue(Equal("gpt-6.1")))
 		stages := project.Spec.Workflows["feature"].Stages
 		Expect(stages).To(HaveLen(1))

@@ -47,10 +47,20 @@ type AgentDefinition struct {
 type Provider struct {
 	Opencode *ProviderSettings `json:"opencode,omitempty" yaml:"opencode,omitempty"`
 	Kind     string            `json:"kind" yaml:"kind"`
+	Name     string            `json:"name,omitempty" yaml:"name,omitempty"`
 	Codex    *ProviderSettings `json:"codex,omitempty" yaml:"codex,omitempty"`
 	Mock     *ProviderSettings `json:"mock,omitempty" yaml:"mock,omitempty"`
 	Claude   *ProviderSettings `json:"claude,omitempty" yaml:"claude,omitempty"`
 }
+
+// PaseoName selects the configured Paseo provider, falling back to the kind.
+func (p Provider) PaseoName() string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return p.Kind
+}
+
 type ProviderSettings struct {
 	Model    string `json:"model,omitempty" yaml:"model,omitempty"`
 	Thinking string `json:"thinking,omitempty" yaml:"thinking,omitempty"`
@@ -255,6 +265,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("invalid or duplicate agent name %q", a.Name)
 		}
 		agents[a.Name] = true
+		if a.Provider.Name != "" && strings.TrimSpace(a.Provider.Name) != a.Provider.Name {
+			return fmt.Errorf("agent %q: provider name must not have surrounding whitespace", a.Name)
+		}
 		settings := map[string]*ProviderSettings{"codex": a.Provider.Codex, "claude": a.Provider.Claude, "mock": a.Provider.Mock, "opencode": a.Provider.Opencode}
 		if settings[a.Provider.Kind] == nil {
 			return fmt.Errorf("agent %q: provider requires a supported kind and its matching settings block", a.Name)

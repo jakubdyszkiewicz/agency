@@ -54,9 +54,16 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 		return agentruntime.Request{}, nil, fmt.Errorf("start stage %q must reference a configured agent before dispatching", w.StartStage)
 	}
 	settings := a.Provider.Settings()
-	in := agentruntime.Request{ProjectKey: p.ProjectKey, AgentName: a.Name, Provider: a.Provider.Kind, Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
+	in := agentruntime.Request{ProjectKey: p.ProjectKey, AgentName: a.Name, Provider: a.Provider.PaseoName(), Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
+	providerKind := a.Provider.Kind
 	if value(options.Provider) != "" {
 		in.Provider = value(options.Provider)
+		// Known provider overrides carry their own kind. An arbitrary Paseo
+		// name has no family information, so retain the configured kind.
+		switch kind := strings.Split(in.Provider, "/")[0]; kind {
+		case "codex", "claude", "opencode", "mock":
+			providerKind = kind
+		}
 	}
 	if value(options.Model) != "" {
 		in.Model = value(options.Model)
@@ -70,7 +77,7 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 	if in.Provider == "" {
 		in.Provider = "codex"
 	}
-	if in.Mode == "" && strings.Split(in.Provider, "/")[0] == "codex" {
+	if in.Mode == "" && providerKind == "codex" {
 		in.Mode = "auto-review"
 	}
 	if in.Base == "" {

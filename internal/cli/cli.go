@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"awf/internal/server"
@@ -28,11 +27,11 @@ const usage = `Usage:
   awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
   awf ticket instructions [--server URL] ID
   awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
-  awf ticket transition --to STAGE [--server URL] ID
+  awf ticket transition [--server URL] ID
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
   awf ticket archive [--server URL] ID
-  awf ticket attachment upload ID FILE [--stage STAGE] [--commit COMMIT] [--server URL]
+  awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
   awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
@@ -225,7 +224,6 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	baseURL := serverFlag(fs)
 	format := outputFlag(fs)
 	var in tickets.CreateInput
-	var target string
 	var approvalID string
 	if action == "accept" {
 		fs.StringVar(&approvalID, "approval", "", "exact human approval ID (defaults to the single current gate)")
@@ -253,9 +251,6 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		fs.StringVar(&in.Description, "description", "", "ticket description")
 		fs.StringVar(&in.Project, "project", "", "project name (requires --workflow)")
 		fs.StringVar(&in.Workflow, "workflow", "", "workflow name (requires --project)")
-	}
-	if action == "transition" {
-		fs.StringVar(&target, "to", "", "target stage (required)")
 	}
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
@@ -304,11 +299,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		case "show", "instructions":
 			operation, status = "get", http.StatusOK
 		case "transition":
-			if strings.TrimSpace(target) == "" {
-				return errors.New("--to stage is required")
-			}
 			operation = "transition"
-			input = map[string]string{"to": target, "agent_id": os.Getenv("PASEO_AGENT_ID")}
+			input = map[string]string{"agent_id": os.Getenv("PASEO_AGENT_ID")}
 			status = http.StatusOK
 		}
 	}

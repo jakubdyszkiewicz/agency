@@ -149,8 +149,7 @@ func TestInvalidCommands(t *testing.T) {
 		{"ticket", "create", "--title", "test", "extra"},
 		{"ticket", "create", "--title", "test", "--project", "test"},
 		{"ticket", "create", "--title", "test", "--workflow", "feature"},
-		{"ticket", "transition", "1"},
-		{"ticket", "transition", "--to", "done"},
+		{"ticket", "transition"},
 		{"ticket", "show", "abc"},
 		{"ticket", "dispatch"},
 		{"ticket", "dispatch", "0"},
@@ -230,7 +229,9 @@ func TestWorkflowCLI(t *testing.T) {
 		t.Fatalf("ticket: %+v", ticket)
 	}
 	id := strconv.FormatInt(ticket.ID, 10)
-	if err := json.Unmarshal([]byte(run("ticket", "transition", "--to", "done", id)), &ticket); err != nil {
+	run("ticket", "transition", id)
+	run("ticket", "transition", id)
+	if err := json.Unmarshal([]byte(run("ticket", "transition", id)), &ticket); err != nil {
 		t.Fatal(err)
 	}
 	if ticket.Stage != "done" {
@@ -284,7 +285,8 @@ func TestStagePrompts(t *testing.T) {
 	}
 	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
 	expected := "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nImplement the approved design and add tests.\nAddress findings from both reviewers before moving to done."
-	moved := run("ticket", "transition", "--to", "implement", id)
+	run("ticket", "transition", id)
+	moved := run("ticket", "transition", id)
 	if moved["stage"] != "implement" || moved["prompt"] != expected {
 		t.Fatalf("destination prompt: %+v", moved)
 	}
@@ -306,9 +308,7 @@ func TestStagePrompts(t *testing.T) {
 	if shown := run("ticket", "show", id); shown["prompt"] != expected || shown["updated_at"] != moved["updated_at"] {
 		t.Fatalf("updated guidance on resume: %+v", shown)
 	}
-	if repeated := run("ticket", "transition", "--to", "implement", id); repeated["prompt"] != expected || repeated["updated_at"] != moved["updated_at"] {
-		t.Fatalf("same-stage guidance: %+v", repeated)
-	}
+
 	// Errors must not return instructions or change the ticket's current stage.
 	var out bytes.Buffer
 	err = cli.Run(context.Background(), []string{"ticket", "transition", "--to", "missing", id}, &out, io.Discard)
@@ -319,7 +319,7 @@ func TestStagePrompts(t *testing.T) {
 		t.Fatalf("failed move changed guidance: %+v", shown)
 	}
 	// Prompt-less stages and unassigned tickets must not leak previous instructions.
-	if done := run("ticket", "transition", "--to", "done", id); done["stage"] != "done" || done["prompt"] != nil {
+	if done := run("ticket", "transition", id); done["stage"] != "done" || done["prompt"] != nil {
 		t.Fatalf("stage without prompt: %+v", done)
 	}
 	if shown := run("ticket", "show", id); shown["prompt"] != nil {
@@ -328,7 +328,5 @@ func TestStagePrompts(t *testing.T) {
 	if unassigned := run("ticket", "create", "--title", "Unassigned"); unassigned["prompt"] != nil {
 		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
 	}
-	if back := run("ticket", "transition", "--to", "design", id); back["prompt"] != "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nWrite the design and acceptance criteria." {
-		t.Fatalf("backwards move prompt: %+v", back)
-	}
+
 }

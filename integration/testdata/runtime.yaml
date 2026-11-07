@@ -24,8 +24,6 @@ spec:
       prompt: Independent tester standing instructions.
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
@@ -36,16 +34,6 @@ spec:
         - name: testing
           agent: tester
           prompt: DESTINATION-TESTER-PROMPT inspect the implementation.
-        - name: done
-          terminal: true
-      transitions:
-        - from: design
-          to: implement
-        - from: implement
-          to: testing
-        - from: testing
-          to: implement
-        - from: testing
-          to: done
-          gates:
-            - name: acceptance
+          verification:
+            gates:
+              - name: acceptance

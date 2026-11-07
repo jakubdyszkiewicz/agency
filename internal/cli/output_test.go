@@ -72,7 +72,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	}
 	beforeDispatch := run("ticket", "show", "1", "-o", "json")
 	dispatched := run("ticket", "instructions", "1")
-	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show --server '" + srv.URL + "' 1", "awf ticket transition --to design --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show --server '" + srv.URL + "' 1", "awf ticket transition --server '" + srv.URL + "' 1"} {
 		if !strings.Contains(dispatched, want) {
 			t.Fatalf("dispatch missing %q:\n%s", want, dispatched)
 		}
@@ -84,7 +84,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(run("ticket", "instructions", "1", "-o", "json")), &handoff); err != nil {
 		t.Fatal(err)
 	}
-	if handoff.Ticket.ID != 1 || handoff.Ticket.Stage != "backlog" || !strings.Contains(handoff.Instructions, "You have been assigned ticket 1.") || !strings.Contains(handoff.Instructions, "--to design") {
+	if handoff.Ticket.ID != 1 || handoff.Ticket.Stage != "backlog" || !strings.Contains(handoff.Instructions, "You have been assigned ticket 1.") || !strings.Contains(handoff.Instructions, "awf ticket transition") {
 		t.Fatalf("JSON handoff: %+v", handoff)
 	}
 	if after := run("ticket", "show", "1", "-o", "json"); after != beforeDispatch {
@@ -95,22 +95,21 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 			t.Fatalf("create missing %q:\n%s", want, created)
 		}
 	}
-	transitioned := run("ticket", "transition", "1", "--to", "implement")
-	for _, want := range []string{"Ticket 1 successfully transitioned from backlog to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition --to done --server '" + srv.URL + "' 1"} {
+	run("ticket", "transition", "1")
+	transitioned := run("ticket", "transition", "1")
+	for _, want := range []string{"Ticket 1 successfully transitioned from design to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition --server '" + srv.URL + "' 1"} {
 		if !strings.Contains(transitioned, want) {
 			t.Fatalf("transition missing %q:\n%s", want, transitioned)
 		}
 	}
 	shown := run("ticket", "show", "1")
-	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "--to done") {
+	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "awf ticket transition") {
 		t.Fatal(shown)
 	}
-	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the approved design and add tests.") || !strings.Contains(resumed, "--to done") {
+	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the approved design and add tests.") || !strings.Contains(resumed, "awf ticket transition") {
 		t.Fatal(resumed)
 	}
-	if repeated := run("ticket", "transition", "--to", "implement", "1"); !strings.Contains(repeated, "already in stage implement") || strings.Contains(repeated, "successfully transitioned") {
-		t.Fatal(repeated)
-	}
+
 	var structured tickets.Ticket
 	if err := json.Unmarshal([]byte(run("ticket", "show", "1", "-o", "json")), &structured); err != nil {
 		t.Fatal(err)
@@ -118,7 +117,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if structured.Stage != "implement" || len(structured.NextStages) != 1 || structured.NextStages[0] != "done" {
 		t.Fatalf("JSON guidance: %+v", structured)
 	}
-	if err := json.Unmarshal([]byte(run("ticket", "transition", "1", "--to", "done", "--output=json")), &structured); err != nil {
+	if err := json.Unmarshal([]byte(run("ticket", "transition", "1", "--output=json")), &structured); err != nil {
 		t.Fatal(err)
 	}
 	if structured.PreviousStage != "implement" || structured.Stage != "done" || !structured.Terminal {

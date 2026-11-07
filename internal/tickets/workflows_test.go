@@ -56,7 +56,7 @@ func TestApplyAndTransition(t *testing.T) {
 	if _, err := s.Create(ctx, tickets.CreateInput{Title: "Bad", Project: "missing", Workflow: "feature"}); !errors.Is(err, tickets.ErrProjectNotFound) {
 		t.Fatalf("missing project: %v", err)
 	}
-	for _, target := range []string{"missing", "triage", ""} {
+	for _, target := range []string{"missing", "triage"} {
 		if _, err := s.Transition(ctx, ticket.ID, target); !errors.Is(err, tickets.ErrInvalid) {
 			t.Fatalf("target %q: %v", target, err)
 		}
@@ -65,7 +65,15 @@ func TestApplyAndTransition(t *testing.T) {
 	if err != nil || unchanged.Stage != "backlog" || !unchanged.UpdatedAt.Equal(ticket.UpdatedAt) {
 		t.Fatalf("invalid move changed ticket: %+v %v", unchanged, err)
 	}
-	// No declared edge exists from design to done; terminal stages may also be left.
+	// Skipping a stage is rejected; complete stages in order.
+	if _, err := s.Transition(ctx, ticket.ID, "done"); !errors.Is(err, tickets.ErrInvalid) {
+		t.Fatalf("skipped stages: %v", err)
+	}
+	for _, stage := range []string{"design", "implement"} {
+		if _, err := s.Transition(ctx, ticket.ID, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
 	moved, err := s.Transition(ctx, ticket.ID, "done")
 	if err != nil || moved.Stage != "done" || !moved.CreatedAt.Equal(ticket.CreatedAt) || !moved.UpdatedAt.After(ticket.UpdatedAt) {
 		t.Fatalf("transition: %+v, %v", moved, err)
@@ -77,7 +85,7 @@ func TestApplyAndTransition(t *testing.T) {
 
 	// Applying a changed initial stage must not move existing tickets.
 	feature := c.Spec.Workflows["feature"]
-	feature.StartStage = "implement"
+	feature.Stages[0], feature.Stages[1] = feature.Stages[1], feature.Stages[0]
 	c.Spec.Workflows["feature"] = feature
 	if result, err := s.Apply(ctx, c); err != nil || !result.Changed {
 		t.Fatalf("update: %+v %v", result, err)
@@ -87,6 +95,9 @@ func TestApplyAndTransition(t *testing.T) {
 		t.Fatalf("updated initial: %+v %v", later, err)
 	}
 	// A desired configuration may not remove occupied stages or workflows.
+	if _, err := s.Transition(ctx, later.ID, "implement"); err != nil {
+		t.Fatal(err)
+	}
 	bad := definition(t)
 	removed := bad.Spec.Workflows["feature"]
 	removed.Stages = removed.Stages[:len(removed.Stages)-1]
@@ -116,7 +127,7 @@ func TestApplyAndTransition(t *testing.T) {
 	if err != nil || persisted.Stage != "done" || !persisted.UpdatedAt.Equal(moved.UpdatedAt) {
 		t.Fatalf("restart: %+v %v", persisted, err)
 	}
-	if _, err := s.Transition(ctx, ticket.ID, "design"); err != nil {
+	if _, err := s.Transition(ctx, ticket.ID, "design"); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("leaving terminal stage: %v", err)
 	}
 	if _, err := s.Transition(ctx, 99999, "design"); !errors.Is(err, tickets.ErrNotFound) {
@@ -136,7 +147,7 @@ func TestApplyAndTransition(t *testing.T) {
 	}
 	defer db.Close()
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM ticket_transitions WHERE ticket_id = ?`, ticket.ID).Scan(&count); err != nil || count != 2 {
+	if err := db.QueryRow(`SELECT count(*) FROM ticket_transitions WHERE ticket_id = ?`, ticket.ID).Scan(&count); err != nil || count != 3 {
 		t.Fatalf("history count: %d %v", count, err)
 	}
 	if err := s.Delete(ctx, ticket.ID); err != nil {
@@ -201,12 +212,15 @@ func TestProjectIsolationAndCompleteReplacement(t *testing.T) {
 	if _, err := s.Create(ctx, tickets.CreateInput{Title: "Removed workflow", Project: first.Metadata.Project, Workflow: "bugfix"}); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("removed workflow still usable: %v", err)
 	}
+	if _, err := s.Transition(ctx, ticket.ID, "triage"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Transition(ctx, ticket.ID, "fix"); err != nil {
 		t.Fatalf("other project's workflow changed: %v", err)
 	}
 	invalid := definition(t)
 	w := invalid.Spec.Workflows["feature"]
-	w.StartStage = "missing"
+	w.Stages[0].Name = "bad/name"
 	invalid.Spec.Workflows["feature"] = w
 	if _, err := s.Apply(ctx, invalid); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("invalid config: %v", err)
@@ -225,43 +239,25 @@ func TestNextStageGuidance(t *testing.T) {
 	}
 	defer s.Close()
 	c := definition(t)
-	w := c.Spec.Workflows["feature"]
-	w.Transitions = append(w.Transitions, workflow.Transition{From: "design", To: "done"}, workflow.Transition{From: "design", To: "implement"})
-	c.Spec.Workflows["feature"] = w
 	if _, err := s.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	feature, err := s.Create(ctx, tickets.CreateInput{Title: "Branching", Project: c.Metadata.Project, Workflow: "feature"})
+	ticket, err := s.Create(ctx, tickets.CreateInput{Title: "Ordered", Project: c.Metadata.Project, Workflow: "feature"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	feature, err = s.Transition(ctx, feature.ID, "design")
-	if err != nil || strings.Join(feature.NextStages, ",") != "implement,done" {
-		t.Fatalf("branch choices: %+v %v", feature, err)
+	for _, step := range []struct{ stage, next string }{{"backlog", "design"}, {"design", "implement"}, {"implement", "done"}, {"done", ""}} {
+		if ticket.Stage != step.stage || strings.Join(ticket.NextStages, ",") != step.next {
+			t.Fatalf("guidance: %+v", ticket)
+		}
+		if step.next != "" {
+			ticket, err = s.Transition(ctx, ticket.ID, step.next)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	bug, err := s.Create(ctx, tickets.CreateInput{Title: "No edges", Project: c.Metadata.Project, Workflow: "bugfix"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bug, err = s.Transition(ctx, bug.ID, "triage")
-	if err != nil || strings.Join(bug.NextStages, ",") != "backlog,done,fix" {
-		t.Fatalf("undeclared order choices: %+v %v", bug, err)
-	}
-	moved, err := s.Transition(ctx, feature.ID, "done")
-	if err != nil || moved.PreviousStage != "design" || !moved.Terminal || len(moved.NextStages) != 0 {
-		t.Fatalf("terminal guidance: %+v %v", moved, err)
-	}
-	back, err := s.Transition(ctx, feature.ID, "design")
-	if err != nil || back.PreviousStage != "done" || back.Terminal || strings.Join(back.NextStages, ",") != "implement,done" {
-		t.Fatalf("backwards guidance: %+v %v", back, err)
-	}
-	// Reapplying removes the branch immediately from guidance without moving the ticket.
-	c = definition(t)
-	if _, err := s.Apply(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	shown, err := s.Get(ctx, feature.ID)
-	if err != nil || shown.PreviousStage != "" || strings.Join(shown.NextStages, ",") != "implement" {
-		t.Fatalf("updated guidance: %+v %v", shown, err)
+	if _, err := s.Transition(ctx, ticket.ID, "design"); !errors.Is(err, tickets.ErrInvalid) {
+		t.Fatalf("backward transition: %v", err)
 	}
 }

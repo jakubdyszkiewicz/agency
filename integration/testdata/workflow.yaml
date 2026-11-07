@@ -5,13 +5,6 @@ metadata:
 spec:
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
-      - name: design
-        prompt: Design the change.
-      - name: done
-        terminal: true
-      transitions:
-      - from: design
-        to: done
+        - name: design
+          prompt: Design the change.

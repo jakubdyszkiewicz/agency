@@ -24,16 +24,10 @@ spec:
           thinking: high
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
           prompt: Design the change.
-        - name: done
-          terminal: true
-      transitions:
-        - from: design
-          to: done
-          gates:
-            - name: acceptance
+          verification:
+            gates:
+              - name: acceptance

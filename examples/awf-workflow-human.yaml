@@ -16,8 +16,6 @@ spec:
           mode: auto-review
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
@@ -29,12 +27,6 @@ spec:
             AWF runs the Go race tests and asks a human to accept this stage.
             When waiting_for_human is returned, end your turn and wait for AWF
             to wake you. Do not accept your own gate or poll for approval.
-        - name: done
-          terminal: true
-      transitions:
-        - from: design
-          to: implement
-        - from: implement
-          to: done
-          gates:
-            - name: human-acceptance
+          verification:
+            gates:
+              - name: human-acceptance

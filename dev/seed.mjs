@@ -19,16 +19,16 @@ async function api(method, path, body) {
 }
 const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
 const agent = (name, prompt) => ({ name, provider: mock, prompt });
-// checks maps a target stage to the command checks that guard entering it.
-const chain = (stages, gated, checks) => stages.slice(0, -1).map((from, i) => ({
-  from, to: stages[i + 1],
-  ...(checks[stages[i + 1]] ? { execution: "worker-workspace", checks: checks[stages[i + 1]].map(([name, run]) => ({ name, kind: "command", command: { run, timeout: "60s" } })) } : {}),
-  ...(gated === stages[i + 1] ? { gates: [{ name: "acceptance" }] } : {}),
-}));
+// Checks and gates apply when leaving the preceding stage.
 const workflow = (stages, gated, checks = {}) => ({
-  initialStage: "backlog", startStage: stages[0][0],
-  stages: stages.map(([name, agentName, prompt]) => agentName ? { name, agent: agentName, prompt } : { name, terminal: true }),
-  transitions: chain(["backlog", ...stages.map(([name]) => name)], gated, checks),
+  stages: stages.filter(([name]) => name !== "done").map(([name, agentName, prompt], i) => {
+    const next = stages[i + 1]?.[0];
+    const verification = {
+      ...(checks[next] ? { execution: "worker-workspace", checks: checks[next].map(([name, run]) => ({ name, kind: "command", command: { run, timeout: "60s" } })) } : {}),
+      ...(gated === next && next ? { gates: [{ name: "acceptance" }] } : {}),
+    };
+    return { name, agent: agentName, prompt, ...(Object.keys(verification).length ? { verification } : {}) };
+  }),
 });
 // A stand-in test runner for sample checks. Create .demo-fail in a worktree to make it fail.
 const checkScript = `#!/bin/sh
@@ -165,12 +165,12 @@ for (const project of projects) {
         if (step.startsWith("!")) {
           await writeFile(`${dispatched.body.workspace.directory}/.demo-fail`, "");
           const current = await waitFor(id, t => !!t.agent && (!t.handoff || t.handoff.status === "sent"));
-          const attempt = await api("POST", `/api/v1/tickets/${id}/transitions`, { to, agent_id: current.agent.agent_id });
+          const attempt = await api("POST", `/api/v1/tickets/${id}/transitions`, { agent_id: current.agent.agent_id });
           if (attempt.ok) throw new Error(`Expected a failing check for "${title}"`);
           continue;
         }
         const current = await waitFor(id, t => !!t.agent && (!t.handoff || t.handoff.status === "sent"));
-        const transition = () => api("POST", `/api/v1/tickets/${id}/transitions`, { to, agent_id: current.agent.agent_id });
+        const transition = () => api("POST", `/api/v1/tickets/${id}/transitions`, { agent_id: current.agent.agent_id });
         let moved = await transition();
         if (!moved.ok && moved.text.includes("waiting_for_human") && !step.startsWith("?")) {
           const gate = (await api("GET", `/api/v1/tickets/${id}`)).body.human_gates.find(g => g.status === "pending");

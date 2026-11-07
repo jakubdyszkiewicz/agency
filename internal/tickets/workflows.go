@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -73,7 +72,9 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 			rows.Close()
 			return result, err
 		}
-		if _, ok := config.Spec.Workflows[name].Stage(stage); !ok {
+		w, exists := config.Spec.Workflows[name]
+		_, stageExists := w.Stage(stage)
+		if !exists || !stageExists {
 			rows.Close()
 			return result, fmt.Errorf("%w: cannot remove workflow %q or stage %q while tickets occupy it", ErrConflict, name, stage)
 		}
@@ -219,6 +220,24 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	if err != nil {
 		return Ticket{}, err
 	}
+	if target == "" {
+		if err := loadExecution(ctx, tx, &t); err != nil {
+			return Ticket{}, err
+		}
+		if t.Handoff != nil && t.Handoff.Stage == t.Stage && (t.Handoff.Status == "failed" || t.Handoff.Status == "pending") {
+			target = t.Stage
+		} else {
+			for _, edge := range config.Spec.Workflows[t.Workflow].Transitions {
+				if edge.From == t.Stage {
+					target = edge.To
+					break
+				}
+			}
+			if target == "" {
+				return Ticket{}, invalid("ticket has no next stage")
+			}
+		}
+	}
 	_, ok := config.Spec.Workflows[t.Workflow].Stage(target)
 	if !ok {
 		return Ticket{}, invalid("stage %q does not exist in workflow %q", target, t.Workflow)
@@ -266,9 +285,8 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	w := config.Spec.Workflows[t.Workflow]
 	var selected *workflow.Verification
-	guarded, declared := false, false
+	declared := false
 	for _, edge := range w.Transitions {
-		guarded = guarded || edge.Required()
 		if edge.From == t.Stage && edge.To == target {
 			declared = true
 			if edge.Required() {
@@ -277,8 +295,8 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 			}
 		}
 	}
-	if guarded && !declared {
-		return Ticket{}, invalid("transition from %s to %s is not declared; workflows with verification require a declared route", t.Stage, target)
+	if !declared {
+		return Ticket{}, invalid("transition from %s to %s is not the next stage", t.Stage, target)
 	}
 	if selected != nil {
 		return s.verifiedTransition(ctx, tx, t, target, config, *selected)
@@ -303,7 +321,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	return t, tx.Commit()
 }
 
-// Workflows with checks only offer declared outgoing routes.
+// addGuidance offers the next stage in the workflow order.
 func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinition) {
 	stage := w.StageDefinition(t.Stage)
 	t.NextAction = ""
@@ -338,24 +356,11 @@ func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinit
 	if stage.Terminal {
 		return
 	}
-	seen := map[string]bool{}
-	guarded := false
 	for _, edge := range w.Transitions {
-		guarded = guarded || edge.Required()
-		if edge.From == t.Stage && edge.To != t.Stage && !seen[edge.To] {
-			t.NextStages = append(t.NextStages, edge.To)
-			seen[edge.To] = true
+		if edge.From == t.Stage {
+			t.NextStages = []string{edge.To}
+			break
 		}
-	}
-	if len(t.NextStages) == 0 && !guarded {
-		// Without a declared next step, offer choices rather than inventing an order.
-		for _, def := range w.Stages {
-			name := def.Name
-			if name != t.Stage {
-				t.NextStages = append(t.NextStages, name)
-			}
-		}
-		sort.Strings(t.NextStages)
 	}
 }
 

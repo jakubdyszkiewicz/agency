@@ -17,11 +17,11 @@ Usage:
   awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
   awf ticket instructions [--server URL] ID
   awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
-  awf ticket transition --to STAGE [--server URL] ID
+  awf ticket transition [--server URL] ID
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
   awf ticket archive [--server URL] ID
-  awf ticket attachment upload ID FILE [--stage STAGE] [--commit COMMIT] [--server URL]
+  awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
   awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
@@ -261,7 +261,7 @@ Usage of ticket claim:
 ### awf ticket transition
 
 ```text
-awf ticket transition --to STAGE [--server URL] ID
+awf ticket transition [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -274,8 +274,6 @@ Usage of ticket transition:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
-  -to string
-        target stage (required)
 ```
 
 ### awf ticket accept
@@ -337,7 +335,7 @@ Usage of ticket archive:
 ### awf ticket attachment upload
 
 ```text
-awf ticket attachment upload ID FILE [--stage STAGE] [--commit COMMIT] [--server URL]
+awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -354,8 +352,6 @@ Usage of attachment upload:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
-  -stage string
-        optional stage
 ```
 
 ### awf ticket attachment list
@@ -378,8 +374,6 @@ Usage of attachment list:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
-  -stage string
-        optional stage
 ```
 
 ### awf ticket attachment download
@@ -402,8 +396,6 @@ Usage of attachment download:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
-  -stage string
-        optional stage
 ```
 
 ### awf ticket attachment delete
@@ -426,6 +418,4 @@ Usage of attachment delete:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
-  -stage string
-        optional stage
 ```

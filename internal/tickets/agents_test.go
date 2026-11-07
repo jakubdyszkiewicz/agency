@@ -43,6 +43,11 @@ func TestAgentClaimsAndHistory(t *testing.T) {
 	if _, err := s.Claim(ctx, created.ID, second); err != nil {
 		t.Fatal(err)
 	}
+	for _, stage := range []string{"design", "implement"} {
+		if _, err := s.Transition(ctx, created.ID, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := s.Transition(ctx, created.ID, "done"); err != nil {
 		t.Fatal(err)
 	}

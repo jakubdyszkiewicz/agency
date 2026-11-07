@@ -31,8 +31,6 @@ spec:
         Never accept a human gate yourself.
   workflows:
     feature:
-      initialStage: backlog
-      startStage: design
       stages:
         - name: design
           agent: developer
@@ -47,18 +45,7 @@ spec:
           prompt: |
             Read the design and implementation and verify the acceptance criteria.
             Upload a test report and any relevant evidence as ticket attachments.
-            If fixes are needed, transition back to implement; AWF resumes developer.
-            Otherwise request done and wait for human acceptance.
-        - name: done
-          terminal: true
-      transitions:
-        - from: design
-          to: implement
-        - from: implement
-          to: testing
-        - from: testing
-          to: implement
-        - from: testing
-          to: done
-          gates:
-            - name: human-acceptance
+            Record any findings for follow-up. Request done and wait for human acceptance.
+          verification:
+            gates:
+              - name: human-acceptance

@@ -767,13 +767,6 @@ paths:
           type: string
         description: Filename to associate with the uploaded bytes.
         example: report.txt
-      - name: stage
-        in: query
-        required: false
-        schema:
-          type: string
-        description: Workflow stage associated with the attachment.
-        example: review
       - name: commit
         in: query
         required: false
@@ -996,19 +989,11 @@ components:
     TransitionTicket:
       type: object
       properties:
-        to:
-          type: string
-          x-go-type-skip-optional-pointer: true
-          description: Target workflow stage.
-          example: review
-          minLength: 1
         agent_id:
           type: string
           description: Optional runtime session ID. When supplied it must match the authenticated
             active ticket agent; it does not authenticate the caller.
       additionalProperties: false
-      required:
-      - to
     ClaimTicket:
       type: object
       properties:
@@ -1435,31 +1420,10 @@ components:
           type: string
         prompt:
           type: string
-        terminal:
-          type: boolean
+        verification:
+          $ref: '#/components/schemas/Verification'
       required:
       - name
-    Transition:
-      type: object
-      additionalProperties: false
-      properties:
-        from:
-          type: string
-        to:
-          type: string
-        execution:
-          type: string
-        checks:
-          type: array
-          items:
-            $ref: '#/components/schemas/Check'
-        gates:
-          type: array
-          items:
-            $ref: '#/components/schemas/Gate'
-      required:
-      - from
-      - to
     Verification:
       type: object
       additionalProperties: false
@@ -1543,30 +1507,17 @@ components:
       type: object
       additionalProperties: false
     Workflow:
-      properties:
-        initialStage:
-          type: string
-          description: Stage assigned to newly created tickets.
-          example: backlog
-        stages:
-          type: array
-          items:
-            $ref: '#/components/schemas/Stage'
-        startStage:
-          type: string
-          description: Stage entered when work begins.
-          example: in_progress
-        transitions:
-          items:
-            $ref: '#/components/schemas/Transition'
-          nullable: true
-          type: array
-      required:
-      - initialStage
-      - startStage
-      - stages
       type: object
       additionalProperties: false
+      properties:
+        stages:
+          type: array
+          minItems: 1
+          description: Working stages in execution order, between implicit backlog and done stages.
+          items:
+            $ref: '#/components/schemas/Stage'
+      required:
+      - stages
     WorkspaceArchiveResult:
       properties:
         error:

@@ -3,17 +3,10 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { Stage } from './Stage.ts';
-import type { Transition } from './Transition.ts';
 export type Workflow = {
     /**
-     * Stage assigned to newly created tickets.
+     * Working stages in execution order, between implicit backlog and done stages.
      */
-    initialStage: string;
     stages: Array<Stage>;
-    /**
-     * Stage entered when work begins.
-     */
-    startStage: string;
-    transitions?: Array<Transition> | null;
 };
 

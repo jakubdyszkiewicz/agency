@@ -22,9 +22,9 @@ func archiveFixture(t *testing.T, done bool) verificationFixture {
 	t.Helper()
 	f := newVerificationFixture(t, "true", "5s")
 	w := f.config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
-			w.Transitions[i].Verification = workflow.Verification{}
+	for i := range w.Stages {
+		if w.Stages[i].Name == "implement" {
+			w.Stages[i].Verification = workflow.Verification{}
 		}
 	}
 	f.config.Spec.Workflows["feature"] = w
@@ -162,6 +162,11 @@ func TestArchiveCompletedTicketWithoutAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, stage := range []string{"triage", "fix"} {
+		if _, err := f.store.Transition(ctx, manual.ID, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := f.store.Transition(ctx, manual.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +187,8 @@ func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
 	}
 	// Restore the fixture runtime long enough to reach done, then test an offline daemon.
 	w := f.config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		w.Transitions[i].Verification = workflow.Verification{}
+	for i := range w.Stages {
+		w.Stages[i].Verification = workflow.Verification{}
 	}
 	f.config.Spec.Workflows["feature"] = w
 	if _, err := f.store.Apply(context.Background(), f.config); err != nil {

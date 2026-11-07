@@ -44,9 +44,9 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 		t.Fatal(err)
 	}
 	w := config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
-			w.Transitions[i].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: timeout}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
+	for i := range w.Stages {
+		if w.Stages[i].Name == "implement" {
+			w.Stages[i].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: timeout}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
 		}
 	}
 	config.Spec.Workflows["feature"] = w
@@ -98,16 +98,16 @@ esac
 
 func (f verificationFixture) transition(format string) (string, error) {
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"ticket", "transition", strconv.FormatInt(f.id, 10), "--to", "done", "-o", format}, &out, io.Discard)
+	err := cli.Run(context.Background(), []string{"ticket", "transition", strconv.FormatInt(f.id, 10), "-o", format}, &out, io.Discard)
 	return out.String(), err
 }
 
 func TestCommandVerificationFailsClosedWhenTerminalUnavailable(t *testing.T) {
 	f := newVerificationFixture(t, "touch should-not-run", "5s")
 	w := f.config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
-			w.Transitions[i].Gates = []workflow.Gate{{Name: "human"}}
+	for i := range w.Stages {
+		if w.Stages[i].Name == "implement" {
+			w.Stages[i].Verification.Gates = []workflow.Gate{{Name: "human"}}
 		}
 	}
 	f.config.Spec.Workflows["feature"] = w
@@ -145,24 +145,20 @@ func TestAgentSwitchResponseYieldsWithoutDestinationPrompt(t *testing.T) {
 	c := f.config
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}})
 	w := c.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].From == "implement" && w.Transitions[i].To == "done" {
-			w.Transitions[i].Verification = workflow.Verification{}
-		}
-	}
 	for i := range w.Stages {
-		if w.Stages[i].Name == "done" {
-			w.Stages[i].Terminal = false
-			w.Stages[i].Agent = "tester"
-			w.Stages[i].Prompt = "SECRET-DESTINATION-WORK"
+		if w.Stages[i].Name == "implement" {
+			w.Stages[i].Verification = workflow.Verification{}
 		}
 	}
+	w.Stages = append(w.Stages, workflow.Stage{Name: "testing", Agent: "tester", Prompt: "SECRET-DESTINATION-WORK"})
 	c.Spec.Workflows["feature"] = w
 	if _, err := f.store.Apply(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PASEO_AGENT_ID", "worker-agent")
-	output, err := f.transition("markdown")
+	var out bytes.Buffer
+	err := cli.Run(context.Background(), []string{"ticket", "transition", strconv.FormatInt(f.id, 10)}, &out, io.Discard)
+	output := out.String()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,11 +66,12 @@ func TestProviderSettingsRoundTrip(t *testing.T) {
 				Spec: workflow.Spec{
 					Agents: []workflow.AgentDefinition{{Name: "developer", Provider: provider}},
 					Workflows: map[string]workflow.Workflow{"feature": {
-						InitialStage: "backlog", StartStage: "work",
-						Stages: []workflow.Stage{{Name: "backlog"}, {Name: "work", Agent: "developer"}},
+
+						Stages: []workflow.Stage{{Name: "work", Agent: "developer"}},
 					}},
 				},
 			}
+			config = config.Normalized()
 			if err := config.Validate(); err != nil {
 				t.Fatal(err)
 			}

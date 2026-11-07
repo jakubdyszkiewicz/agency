@@ -119,18 +119,9 @@ export const test = base.extend<{}, { harness: Harness }>({
             agents: [{ name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } } }],
             workflows: {
               feature: {
-                initialStage: "backlog", startStage: "design",
                 stages: [
                   { name: "design", agent: "developer", prompt: "Design this test ticket." },
-                  { name: "implement", agent: "developer", prompt: "Implement this test ticket." },
-                  { name: "done", terminal: true },
-                ],
-                transitions: [
-                  { from: "design", to: "implement" },
-                  {
-                    from: "implement", to: "done",
-                    gates: [{ name: "human" }],
-                  },
+                  { name: "implement", agent: "developer", prompt: "Implement this test ticket.", verification: { gates: [{ name: "human" }] } },
                 ],
               },
             },
@@ -152,7 +143,7 @@ export const test = base.extend<{}, { harness: Harness }>({
         };
         const upload = async (ticketId: number, file: { name: string; mimeType: string; buffer: Buffer }, stage?: string) => {
           isolatedEndpoint(apiUrl, allowed);
-          const query = new URLSearchParams({ filename: file.name, ...(stage ? { stage } : {}) });
+          const query = new URLSearchParams({ filename: file.name });
           const response = await fetch(`${apiUrl}/api/v1/tickets/${ticketId}/attachments?${query}`, {
             method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": file.mimeType }, body: new Uint8Array(file.buffer), redirect: "error",
           });

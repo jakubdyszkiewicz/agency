@@ -89,7 +89,7 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
       action={<PrimaryButton c={c} label={actions.accept.pendingId === failedWake.id ? "Retrying…" : "Retry wake-up"} a11y={`Retry wake-up for ticket ${ticket.id}`}
         icon="RotateCw" disabled={!!actions.accept.pendingId} onPress={() => actions.accept.run(failedWake.id)} />} />;
     if (ticket.handoff?.status === "failed") return <Banner c={c} tone="danger" icon="TriangleAlert" title={`Handoff ${ticket.handoff.from_agent} → ${ticket.handoff.to_agent} failed`}
-      text={`${ticket.handoff.error ?? "The next agent could not be started."} After ${ticket.handoff.attempts} attempts. Retry with: awf ticket transition --to ${ticket.stage} ${ticket.id}`} />;
+      text={`${ticket.handoff.error ?? "The next agent could not be started."} After ${ticket.handoff.attempts} attempts. Retry with: awf ticket transition ${ticket.id}`} />;
     return null;
   })();
   const accepted = ticket.human_gates?.filter(g => g.status === "accepted" && g.wakeup?.status !== "failed") ?? [];

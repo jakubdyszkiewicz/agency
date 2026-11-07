@@ -109,17 +109,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		} else if t.Terminal {
 			text.WriteString("This is a terminal stage. No next transition is required.\n")
 		} else if len(t.NextStages) > 0 {
-			if len(t.NextStages) == 1 {
-				text.WriteString("When the stage work is complete, execute:\n")
-			} else {
-				text.WriteString("When the stage work is complete, choose a next stage and execute its command:\n")
-			}
-			for _, stage := range t.NextStages {
-				text.WriteString("\n```sh\n")
-				fmt.Fprintf(&text, "awf ticket transition --to %s", stage)
-				text.WriteString(serverArgument(baseURL))
-				fmt.Fprintf(&text, " %d\n```\n", t.ID)
-			}
+			text.WriteString("When the stage work is complete, execute:\n\n```sh\nawf ticket transition")
+			text.WriteString(serverArgument(baseURL))
+			fmt.Fprintf(&text, " %d\n```\n", t.ID)
 		} else {
 			text.WriteString("No other stage is defined in this workflow.\n")
 		}

@@ -66,6 +66,11 @@ func TestBoardSnapshot(t *testing.T) {
 	if board.Tickets[0].ID != unassigned.ID || board.Tickets[1].ID != assigned.ID || board.Tickets[1].Stage != "backlog" || board.Tickets[1].Prompt == "" {
 		t.Fatalf("ticket order or guidance: %+v", board.Tickets)
 	}
+	for _, stage := range []string{"design", "implement"} {
+		if _, err := store.Transition(ctx, assigned.ID, stage); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := store.Transition(ctx, assigned.ID, "done"); err != nil {
 		t.Fatal(err)
 	}

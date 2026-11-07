@@ -433,7 +433,6 @@ export class DefaultService {
     public uploadAttachment({
         id,
         filename,
-        stage,
         commit,
         requestBody,
     }: {
@@ -442,10 +441,6 @@ export class DefaultService {
          * Filename to associate with the uploaded bytes.
          */
         filename: string,
-        /**
-         * Workflow stage associated with the attachment.
-         */
-        stage?: string,
         /**
          * Commit associated with the attachment.
          */
@@ -463,7 +458,6 @@ export class DefaultService {
             },
             query: {
                 'filename': filename,
-                'stage': stage,
                 'commit': commit,
             },
             body: requestBody,

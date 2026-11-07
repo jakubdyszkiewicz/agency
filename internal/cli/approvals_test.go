@@ -20,12 +20,11 @@ func humanFixture(t *testing.T) verificationFixture {
 	t.Helper()
 	f := newVerificationFixture(t, "printf 'tests passed\\n'", "5s")
 	w := f.config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].Verification.Required() {
-			w.Transitions[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "human-acceptance"}}}
+	for i := range w.Stages {
+		if w.Stages[i].Verification.Required() {
+			w.Stages[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "human-acceptance"}}}
 		}
 	}
-	w.Transitions = append(w.Transitions, workflow.Transition{From: "done", To: "implement"}, workflow.Transition{From: "implement", To: "design"})
 	f.config.Spec.Workflows["feature"] = w
 	if _, err := f.store.Apply(context.Background(), f.config); err != nil {
 		t.Fatal(err)
@@ -100,7 +99,7 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 		if err != nil || ticket.HumanGates[0].Status != "accepted" {
 			t.Fatalf("sent before recording approval: %+v %v", ticket, err)
 		}
-		if agent.AgentID != "worker-agent" || !strings.Contains(message, gate.ID) || !strings.Contains(message, "awf ticket transition --to done "+strconv.FormatInt(f.id, 10)) {
+		if agent.AgentID != "worker-agent" || !strings.Contains(message, gate.ID) || !strings.Contains(message, "awf ticket transition "+strconv.FormatInt(f.id, 10)) {
 			t.Fatalf("wrong wake-up: %+v %s", agent, message)
 		}
 		return errors.New("Paseo temporarily unavailable")
@@ -142,22 +141,13 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 	if err != nil || passed.Stage != "done" || passed.Verification.Status != "passed" || len(passed.Verification.Checks) != 0 || len(passed.Verification.Gates) != 1 {
 		t.Fatalf("retry after acceptance: %+v %v", passed, err)
 	}
-	if _, err := reopened.Transition(ctx, f.id, "implement"); err != nil {
-		t.Fatal(err)
-	}
-	_, err = reopened.Transition(ctx, f.id, "done")
-	var blocked *tickets.VerificationFailure
-	if !errors.As(err, &blocked) || blocked.Result.Status != "waiting_for_human" {
-		t.Fatal("an old acceptance authorized a new stage visit")
-	}
-	newVisit, _ := reopened.Get(ctx, f.id)
-	if len(newVisit.HumanGates) != 1 || newVisit.HumanGates[0].ID == gate.ID {
-		t.Fatal("stage re-entry reused old gate")
+	if _, err := reopened.Transition(ctx, f.id, "implement"); !errors.Is(err, tickets.ErrInvalid) {
+		t.Fatalf("backward transition: %v", err)
 	}
 }
 
 func TestStaleHumanAcceptanceAndWrongTicketAreRejected(t *testing.T) {
-	for _, change := range []string{"workflow", "handoff", "stage"} {
+	for _, change := range []string{"workflow", "handoff"} {
 		t.Run(change, func(t *testing.T) {
 			f := humanFixture(t)
 			gate := awaitHumanGate(t, f)
@@ -228,9 +218,9 @@ func TestHumanOnlyGateWithoutWorkerDoesNotNeedWorkspace(t *testing.T) {
 	f := humanFixture(t)
 	ctx := context.Background()
 	w := f.config.Spec.Workflows["feature"]
-	for i := range w.Transitions {
-		if w.Transitions[i].Verification.Required() {
-			w.Transitions[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "owner"}, {Name: "reviewer"}}}
+	for i := range w.Stages {
+		if w.Stages[i].Verification.Required() {
+			w.Stages[i].Verification = workflow.Verification{Gates: []workflow.Gate{{Name: "owner"}, {Name: "reviewer"}}}
 		}
 	}
 	f.config.Spec.Workflows["feature"] = w

@@ -37,10 +37,10 @@ func TestAttachmentCLI(t *testing.T) {
 		}
 		return out.String()
 	}
-	if got := run("upload", "1", file, "--stage", "test", "-o", "json"); !strings.Contains(got, `"filename": "report.md"`) {
+	if got := run("upload", "1", file, "-o", "json"); !strings.Contains(got, `"filename": "report.md"`) {
 		t.Fatal(got)
 	}
-	if got := run("list", "1", "-o", "json"); !strings.Contains(got, `"stage": "test"`) {
+	if got := run("list", "1", "-o", "json"); !strings.Contains(got, `"filename": "report.md"`) {
 		t.Fatal(got)
 	}
 	target := filepath.Join(dir, "download")

@@ -1,5 +1,13 @@
 #!/bin/sh
 set -eu
+# Permit the development host and its MagicDNS name in addition to the
+# internal Compose service name. Callers can supply additional hostnames.
+local_hostname=$(hostname)
+tailnet_hostname=""
+if command -v tailscale >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  tailnet_hostname=$(tailscale status --self --json 2>/dev/null | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)
+fi
+export AWF_DEV_PASEO_HOSTNAMES="paseo,${local_hostname}${tailnet_hostname:+,$tailnet_hostname}${AWF_DEV_PASEO_HOSTNAMES:+,$AWF_DEV_PASEO_HOSTNAMES}"
 export AWF_DEV_WORKSPACE="${AWF_DEV_WORKSPACE:-$PWD/.dev/workspace}"
 export AWF_DEV_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export AWF_DEV_OPENCODE_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"

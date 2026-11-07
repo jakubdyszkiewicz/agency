@@ -10,7 +10,7 @@ services:
       - HOME=/state/home
       - PASEO_HOME=/state/home/.paseo
       - PASEO_LISTEN=0.0.0.0:6767
-      - PASEO_HOSTNAMES=paseo
+      - PASEO_HOSTNAMES=${AWF_DEV_PASEO_HOSTNAMES:-paseo}
       - PASEO_RELAY_ENABLED=0
       - PASEO_WEB_UI_ENABLED=true
       - PASEO_DICTATION_ENABLED=false

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"time"
 
+	"awf/internal/agentruntime"
 	"awf/internal/verification"
 	"awf/internal/workflow"
 )
@@ -104,12 +105,12 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 
 	checkCtx, cancel := context.WithTimeout(ctx, workflow.MaxVerificationDuration)
 	defer cancel()
-	hasCommands := false
-	for _, check := range spec.Checks {
-		hasCommands = hasCommands || check.Kind == "command"
-	}
-	if hasCommands {
-		err = errors.New("command verification is temporarily unavailable while remote workspace execution is being implemented")
+	if len(spec.Checks) > 0 {
+		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
+			err = errors.New("command verification requires a claimed Paseo workspace")
+		} else {
+			result.Workspace, result.Checks, err = (agentruntime.Paseo{}).RunChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, spec.Checks)
+		}
 	}
 	result.Status = "passed"
 	if err == nil {

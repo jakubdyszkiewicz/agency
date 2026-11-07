@@ -395,7 +395,7 @@ with verification offer and accept only declared routes.
 Prompts come from the latest applied workflow; edit the YAML and reapply it to
 update guidance. Markdown output preserves multiline prompts. Stages without prompts
 still show next-step guidance. Setting the current stage again says no transition
-was made and returns the current guidance. Disabled command verification blocks
+was made and returns the current guidance. Failed command verification blocks
 the transition without moving the ticket.
 
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
@@ -437,15 +437,19 @@ existing directory and persists across restarts.
 
 ## Command verification
 
-Command verification is temporarily unavailable while remote workspace execution
-is being implemented. Workflows containing command checks remain valid and can be
-applied, but attempting a transition with checks fails explicitly and leaves the
-ticket in its current stage. No commands run and no human gates are opened for
-that attempt. The failed verification is recorded with the ticket.
+Command checks run in the ticket's claimed Paseo workspace on the configured
+Paseo host. AWF creates a fresh terminal for each check, runs checks in order,
+and stops at the first failure. A failed check, timeout, or unavailable terminal
+blocks the transition and records the result. Human gates open only after checks
+pass. The working directory must resolve inside the workspace.
+
+Terminal output combines stdout and stderr in the result's `stdout` field. Paseo
+retains a bounded terminal scrollback; output may be truncated. Commands require
+a POSIX shell and `base64` on the Paseo host, and encoded commands are limited
+to 3000 bytes. A lost terminal is reported as an error, never as a pass.
 
 [examples/awf-workflow-commands.yaml](examples/awf-workflow-commands.yaml)
-illustrates the retained configuration format; its checked transition is blocked
-until command verification is restored. Human-only gates remain available.
+shows a workflow with a command check.
 
 ## Human approval gates
 
@@ -644,7 +648,7 @@ remain in the shared database until the disposable stack is removed after the ru
 
 Specs that restart a service use their own disposable pair of containers built
 from the same image so they cannot interrupt parallel tests. Runtime coverage includes
-dispatch, concurrent project isolation, disabled command checks, named-agent
+dispatch, concurrent project isolation, remote command checks, named-agent
 handoffs and resumption, approval wake-ups, restart persistence and workspace
 archive. Browser tests use the same stack with a UI-enabled Compose override.
 

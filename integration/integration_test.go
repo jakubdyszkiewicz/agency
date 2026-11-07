@@ -350,22 +350,55 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(remaining).To(BeEmpty())
 		otherID = ""
 	})
-	It("blocks transitions with disabled command checks", func() {
+	It("runs command checks on the Paseo workspace and blocks failures", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
-		workflow = strings.Replace(workflow, "          to: testing\n", "          to: testing\n          execution: worker-workspace\n          checks:\n            - name: tests\n              kind: command\n              command: {run: 'touch /tmp/awf-disabled-check', timeout: 5s}\n", 1)
+		workflow = strings.Replace(workflow, "          to: testing\n", "          to: testing\n          execution: worker-workspace\n          checks:\n            - name: tests\n              kind: command\n              command: {run: 'test -f check-pass', timeout: 20s}\n", 1)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
-		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Disabled checks", "-o", "json")), &ticket)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Remote checks", "-o", "json")), &ticket)).To(Succeed())
 		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "dispatch", id, "-o", "json")
 		command("ticket", "transition", id, "--to", "design")
 		command("ticket", "transition", id, "--to", "implement")
 		code, output := run("ticket", "transition", id, "--to", "testing", "-o", "json")
 		Expect(code).NotTo(Equal(0))
-		Expect(output).To(ContainSubstring("command verification is temporarily unavailable"))
+		var failure api.VerificationError
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(*failure.Verification.Checks).To(HaveLen(1))
+		Expect((*failure.Verification.Checks)[0].ExitCode).To(HaveValue(Equal(int64(1))))
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		timedWorkflow := strings.Replace(workflow, "run: 'test -f check-pass', timeout: 20s", "run: 'sleep 30', timeout: 1s", 1)
+		Expect(copyData([]byte(timedWorkflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		code, output = run("ticket", "transition", id, "--to", "testing", "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+		Expect((*failure.Verification.Checks)[0].Status).To(Equal("timed_out"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		workspace := getTicket(id).Agent.WorkspaceId
+		Expect(workspace).NotTo(BeNil())
+		var workspaces []struct {
+			ID  string `json:"workspaceId"`
+			Cwd string `json:"cwd"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--json")), &workspaces)).To(Succeed())
+		var cwd string
+		for _, w := range workspaces {
+			if w.ID == *workspace {
+				cwd = w.Cwd
+			}
+		}
+		Expect(cwd).NotTo(BeEmpty())
+		runtimeCommand("touch", cwd+"/check-pass")
+		command("ticket", "transition", id, "--to", "testing")
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
 	It("launches a Paseo agent through the server API", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")

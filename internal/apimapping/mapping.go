@@ -67,13 +67,13 @@ func toWorkflow(v workflow.Workflow) api.Workflow {
 	})}
 }
 func toAgentDefinition(a workflow.AgentDefinition) api.AgentDefinition {
-	return api.AgentDefinition{Name: a.Name, Prompt: Opt(a.Prompt), Provider: api.Provider{Kind: api.ProviderKind(a.Provider.Kind), Opencode: mapPtr(a.Provider.Opencode, toProviderSettings), Mock: mapPtr(a.Provider.Mock, toProviderSettings), Codex: mapPtr(a.Provider.Codex, toProviderSettings), Claude: mapPtr(a.Provider.Claude, toProviderSettings)}}
+	return api.AgentDefinition{Name: a.Name, Prompt: Opt(a.Prompt), Provider: api.Provider{Kind: api.ProviderKind(a.Provider.Kind), Name: Opt(a.Provider.Name), Opencode: mapPtr(a.Provider.Opencode, toProviderSettings), Mock: mapPtr(a.Provider.Mock, toProviderSettings), Codex: mapPtr(a.Provider.Codex, toProviderSettings), Claude: mapPtr(a.Provider.Claude, toProviderSettings)}}
 }
 func toProviderSettings(p workflow.ProviderSettings) api.ProviderSettings {
 	return api.ProviderSettings{Model: Opt(p.Model), Thinking: Opt(p.Thinking), Mode: Opt(p.Mode)}
 }
 func fromAgentDefinition(a api.AgentDefinition) workflow.AgentDefinition {
-	return workflow.AgentDefinition{Name: a.Name, Prompt: value(a.Prompt), Provider: workflow.Provider{Kind: string(a.Provider.Kind), Opencode: mapPtr(a.Provider.Opencode, fromProviderSettings), Mock: mapPtr(a.Provider.Mock, fromProviderSettings), Codex: mapPtr(a.Provider.Codex, fromProviderSettings), Claude: mapPtr(a.Provider.Claude, fromProviderSettings)}}
+	return workflow.AgentDefinition{Name: a.Name, Prompt: value(a.Prompt), Provider: workflow.Provider{Kind: string(a.Provider.Kind), Name: value(a.Provider.Name), Opencode: mapPtr(a.Provider.Opencode, fromProviderSettings), Mock: mapPtr(a.Provider.Mock, fromProviderSettings), Codex: mapPtr(a.Provider.Codex, fromProviderSettings), Claude: mapPtr(a.Provider.Claude, fromProviderSettings)}}
 }
 func fromProviderSettings(p api.ProviderSettings) workflow.ProviderSettings {
 	return workflow.ProviderSettings{Model: value(p.Model), Thinking: value(p.Thinking), Mode: value(p.Mode)}

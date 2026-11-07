@@ -11,6 +11,7 @@ spec:
     - name: developer
       provider:
         kind: codex
+        name: isodev-codex
         codex:
           model: gpt-6.1
           thinking: medium

@@ -4,6 +4,10 @@
 /* eslint-disable */
 import type { ProviderSettings } from './ProviderSettings.ts';
 export type Provider = {
+    /**
+     * Paseo provider name; defaults to kind when omitted.
+     */
+    name?: string;
     kind: Provider.kind;
     codex?: ProviderSettings;
     opencode?: ProviderSettings;

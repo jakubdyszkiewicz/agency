@@ -393,6 +393,9 @@ func (paseoHandoffExecutor) Find(ctx context.Context, j HandoffJob) (string, err
 }
 func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, error) {
 	p := j.Definition.Provider.Settings()
+	if p.Mode == "" && j.Definition.Provider.Kind == "codex" {
+		p.Mode = "auto-review"
+	}
 	token, err := AgentToken(j.Ticket.Project, j.Ticket.ID, j.ToAgent, j.authSessionID)
 	if err != nil {
 		return "", err
@@ -400,7 +403,7 @@ func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, e
 	return (agentruntime.Paseo{}).CreateHandoffAgent(ctx, agentruntime.Request{
 		Token:      token,
 		DispatchID: j.ID, AgentName: j.ToAgent, HandoffID: j.ID, TicketID: j.Ticket.ID, Project: j.Ticket.Project,
-		Title: j.Ticket.Title, ServerURL: j.ServerURL, Provider: j.Definition.Provider.Kind, Model: p.Model, Thinking: p.Thinking, Mode: p.Mode,
+		Title: j.Ticket.Title, ServerURL: j.ServerURL, Provider: j.Definition.Provider.PaseoName(), Model: p.Model, Thinking: p.Thinking, Mode: p.Mode,
 	}, j.Source.HostID, j.Source.WorkspaceID)
 }
 func (paseoHandoffExecutor) Send(ctx context.Context, j HandoffJob, a Agent, message string) error {

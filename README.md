@@ -324,6 +324,12 @@ agent/stage name is rejected. The start stage's agent supplies dispatch settings
 Stage guidance combines the agent's standing prompt with the current stage prompt.
 Provider settings no longer belong under `agentRuntime.paseo`.
 
+Set `provider.name` to use a named Paseo provider while retaining the matching
+`kind` settings. For example, `kind: codex`, `name: isodev-codex`, and a
+`codex` settings block launch Paseo's `isodev-codex` provider. If `name` is
+omitted, it defaults to `kind`. A dispatch's `--paseo-provider` overrides the
+name for that dispatch; later agent handoffs use their configured provider names.
+
 Named agent sessions are scoped to each ticket. When the destination stage uses
 the same named agent, the transition returns that stage's instructions and the
 session continues. When the name changes, AWF records a durable handoff in the

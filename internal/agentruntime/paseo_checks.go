@@ -95,18 +95,11 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 		_ = paseoCommand(cleanup, nil, "terminal", "kill", terminal.ID, "--json")
 	}()
 	marker := "AWF_" + rand.Text()
-	// Verify real paths on the daemon host, including symlinks, before running.
-	script := "root=$(pwd -P) && dir=$(cd -- " + shellQuote(check.Command.WorkingDirectory) + " && pwd -P) && case \"$dir/\" in \"$root/\"*) cd -- \"$dir\" && exec sh -c " + shellQuote(check.Command.Run) + ";; *) echo 'working directory outside workspace' >&2; exit 126;; esac"
-	if check.Command.WorkingDirectory == "" {
-		script = "exec sh -c " + shellQuote(check.Command.Run)
-	}
-	encoded := base64.StdEncoding.EncodeToString([]byte(script))
-	// PTYs have a finite canonical input line limit. Fail closed rather than silently truncate.
-	if len(encoded) > 3000 {
-		r.Error = "check command is too long for the Paseo terminal"
+	input, err := terminalCheckInput(marker, check)
+	if err != nil {
+		r.Error = err.Error()
 		return
 	}
-	input := "printf '\\n%s%s\\n' '" + marker[:12] + "' '" + marker[12:] + "_BEGIN'; sh -c \"$(printf %s '" + encoded + "' | base64 -d)\"; awf_status=$?; printf '\\n%s%s:%s\\n' '" + marker[:12] + "' '" + marker[12:] + "' \"$awf_status\"\n"
 	if err = paseoCommand(ctx, nil, "terminal", "send-keys", terminal.ID, "--literal", "--", input); err != nil {
 		r.Error = err.Error()
 		return
@@ -168,4 +161,20 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 		case <-ticker.C:
 		}
 	}
+}
+
+// terminalCheckInput is parsed by the user's interactive shell, which may be
+// fish. Keep that outer command portable and run all POSIX syntax inside sh.
+func terminalCheckInput(marker string, check workflow.Check) (string, error) {
+	script := "root=$(pwd -P) && dir=$(cd -- " + shellQuote(check.Command.WorkingDirectory) + " && pwd -P) && case \"$dir/\" in \"$root/\"*) cd -- \"$dir\" && exec sh -c " + shellQuote(check.Command.Run) + ";; *) echo 'working directory outside workspace' >&2; exit 126;; esac"
+	if check.Command.WorkingDirectory == "" {
+		script = "exec sh -c " + shellQuote(check.Command.Run)
+	}
+	wrapper := "printf '\\n%s_BEGIN\\n' " + shellQuote(marker) + "; ( " + script + " ); awf_status=$?; printf '\\n%s:%s\\n' " + shellQuote(marker) + " \"$awf_status\""
+	encoded := base64.StdEncoding.EncodeToString([]byte(wrapper))
+	// Keep well below the PTY canonical input limit, including the wrapper.
+	if len(encoded) > 3000 {
+		return "", errors.New("check command is too long for the Paseo terminal")
+	}
+	return "printf %s '" + encoded + "' | base64 -d | sh\n", nil
 }

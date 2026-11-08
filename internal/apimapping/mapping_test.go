@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"awf/internal/agentstate"
 	"awf/internal/tickets"
 	"awf/internal/verification"
 	"awf/internal/workflow"
@@ -48,7 +49,10 @@ func TestWorkflowMappingPreservesContract(t *testing.T) {
 func TestTicketMappingPreservesNestedContract(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	exit := 1
-	v := tickets.Ticket{ID: 3, Title: "example", Project: "project", Workflow: "feature", Stage: "review", CreatedAt: now, UpdatedAt: now, Agent: &tickets.Agent{Runtime: "paseo", AgentID: "agent", HostID: "host", ClaimedAt: now}, NextStages: []string{"done"}, HumanGates: []tickets.HumanGate{{ID: "gate", TicketID: 3, Status: "pending", CreatedAt: now, Wakeup: &tickets.Wakeup{Status: "failed", Attempts: 2, Error: "unavailable"}}}, Verification: &tickets.VerificationResult{ID: "attempt", TicketID: 3, From: "review", To: "done", Status: "failed", StartedAt: now, Checks: []verification.CheckResult{{Name: "test", Kind: "command", Status: "failed", ExitCode: &exit, DurationMS: 9}}, Definition: workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: "go test ./...", Timeout: "10m"}}}}}}
+	v := tickets.Ticket{ID: 3, Title: "example", Project: "project", Workflow: "feature", Stage: "review", CreatedAt: now, UpdatedAt: now, Agent: &tickets.Agent{Runtime: "paseo", AgentID: "agent", HostID: "host", ClaimedAt: now}, NextStages: []string{"done"}, HumanGates: []tickets.HumanGate{{ID: "gate", TicketID: 3, Status: "pending", CreatedAt: now, Wakeup: &tickets.Wakeup{Status: "failed", Attempts: 2, Error: "unavailable"}}}, Verification: &tickets.VerificationResult{ID: "attempt", TicketID: 3, From: "review", To: "done", Status: "failed", StartedAt: now, Checks: []verification.CheckResult{{Name: "test", Kind: "command", Status: "failed", ExitCode: &exit, DurationMS: 9}}, Definition: workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: "go test ./...", Timeout: "10m"}}}}},
+		Status: tickets.StatusAwaitingInput, StatusReason: "waiting for permission", AgentState: &agentstate.Observation{AgentID: "agent", State: agentstate.Running, PendingPermissions: []string{"Bash"}, Since: now, ObservedAt: now}}
+	assertSameJSON(t, v, ToTicket(v))
+	v.StatusReason, v.AgentState = "", &agentstate.Observation{AgentID: "agent", State: agentstate.Unknown, Detail: "Paseo is unavailable", Since: now, ObservedAt: now}
 	assertSameJSON(t, v, ToTicket(v))
 }
 

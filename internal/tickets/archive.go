@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"awf/internal/agentruntime"
+	"awf/internal/workflow"
 )
 
 type WorkspaceArchiveResult struct {
@@ -19,6 +20,8 @@ type ArchiveResult struct {
 	WorkspaceArchive WorkspaceArchiveResult `json:"workspace_archive" yaml:"workspace_archive"`
 }
 
+// Archive hides a ticket from the default board in any stage and archives its
+// Paseo workspace, which stops its agents. History is kept.
 func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -32,28 +35,41 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return ArchiveResult{}, err
 	}
-	if t.Project == "" {
-		return ArchiveResult{}, invalid("only tickets in a terminal workflow stage can be archived")
-	}
-	c, err := projectConfig(ctx, tx, t.Project)
-	if err != nil {
-		return ArchiveResult{}, err
+	var c workflow.Config
+	if t.Project != "" {
+		if c, err = projectConfig(ctx, tx, t.Project); err != nil {
+			return ArchiveResult{}, err
+		}
 	}
 	changed := t.ArchivedAt == nil
 	if changed {
-		if !c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
-			return ArchiveResult{}, invalid("only tickets in a terminal workflow stage can be archived; ticket %d is in %s", id, t.Stage)
+		// A launch that is still preparing would claim the ticket after the archive.
+		var active int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
+			return ArchiveResult{}, err
+		}
+		if active > 0 {
+			return ArchiveResult{}, fmt.Errorf("%w: a dispatch is in progress or its launch outcome is unconfirmed", ErrDispatchConflict)
 		}
 		now := time.Now().UTC()
 		t.ArchivedAt, t.UpdatedAt = &now, now
 		if _, err := tx.ExecContext(ctx, `UPDATE tickets SET archived_at = ?, updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), id); err != nil {
 			return ArchiveResult{}, err
 		}
+		// Queued work for an abandoned ticket must not reach an agent.
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'canceled', last_error = 'Ticket archived' WHERE ticket_id = ? AND status IN ('pending', 'failed')`, id); err != nil {
+			return ArchiveResult{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE approval_notifications SET status = 'canceled', last_error = 'Ticket archived' WHERE status IN ('pending', 'failed') AND approval_id IN (SELECT id FROM human_approvals WHERE ticket_id = ?)`, id); err != nil {
+			return ArchiveResult{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ArchiveResult{}, err
 	}
-	addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	if t.Project != "" {
+		addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	}
 	result := ArchiveResult{Ticket: t, Changed: changed, WorkspaceArchive: WorkspaceArchiveResult{Status: "not_linked"}}
 	if t.Agent == nil || t.Agent.WorkspaceID == "" {
 		return result, nil

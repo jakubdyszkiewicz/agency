@@ -19,13 +19,15 @@ import (
 type handler struct {
 	store          *tickets.Store
 	agentServerURL string
+	agents         tickets.AgentObserver
 }
 
 var _ api.StrictServerInterface = (*handler)(nil)
 
-// NewAuthenticated enforces JWT authentication for all API requests.
-func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte) http.Handler {
-	h := &handler{store: store, agentServerURL: agentServerURL}
+// NewAuthenticated enforces JWT authentication for all API requests. Ticket
+// statuses use the agents observer for runtime state; it may be nil.
+func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, agents tickets.AgentObserver) http.Handler {
+	h := &handler{store: store, agentServerURL: agentServerURL, agents: agents}
 	middleware := func(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 			ctx, ok := h.authorize(ctx, r, operation)
@@ -55,6 +57,12 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte) h
 	return authenticate(key, router)
 }
 
+// ticket maps a ticket to the API with its derived status.
+func (s *handler) ticket(v tickets.Ticket) api.Ticket {
+	v.ApplyStatus(s.agents, time.Now())
+	return apimapping.ToTicket(v)
+}
+
 func positiveID(value, message string) (int64, error) {
 	id, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || id <= 0 {
@@ -71,7 +79,7 @@ func (s *handler) GetBoard(ctx context.Context, r api.GetBoardRequestObject) (ap
 	if e != nil {
 		return nil, e
 	}
-	return api.GetBoard200JSONResponse(api.Board{Projects: apimapping.PtrSlice(apimapping.MapSlice(v.Projects, apimapping.ToConfig)), Tickets: apimapping.PtrSlice(apimapping.MapSlice(v.Tickets, apimapping.ToTicket))}), nil
+	return api.GetBoard200JSONResponse(api.Board{Projects: apimapping.PtrSlice(apimapping.MapSlice(v.Projects, apimapping.ToConfig)), Tickets: apimapping.PtrSlice(apimapping.MapSlice(v.Tickets, s.ticket))}), nil
 }
 func (s *handler) ApplyProject(ctx context.Context, r api.ApplyProjectRequestObject) (api.ApplyProjectResponseObject, error) {
 	config := apimapping.FromConfig(*r.Body)
@@ -97,7 +105,7 @@ func (s *handler) CreateTicket(ctx context.Context, r api.CreateTicketRequestObj
 	if e != nil {
 		return nil, e
 	}
-	return api.CreateTicket201JSONResponse(apimapping.ToTicket(v)), nil
+	return api.CreateTicket201JSONResponse(s.ticket(v)), nil
 }
 func (s *handler) DeleteTicket(ctx context.Context, r api.DeleteTicketRequestObject) (api.DeleteTicketResponseObject, error) {
 	id, e := ticketID(r.Id)
@@ -118,7 +126,7 @@ func (s *handler) GetTicket(ctx context.Context, r api.GetTicketRequestObject) (
 	if e != nil {
 		return nil, e
 	}
-	return api.GetTicket200JSONResponse(apimapping.ToTicket(v)), nil
+	return api.GetTicket200JSONResponse(s.ticket(v)), nil
 }
 func (s *handler) ListVerifications(ctx context.Context, r api.ListVerificationsRequestObject) (api.ListVerificationsResponseObject, error) {
 	id, e := ticketID(r.Id)
@@ -151,7 +159,7 @@ func (s *handler) ArchiveTicket(ctx context.Context, r api.ArchiveTicketRequestO
 	if e != nil {
 		return nil, e
 	}
-	return api.ArchiveTicket200JSONResponse(api.ArchiveResult{Ticket: apimapping.ToTicket(v.Ticket), Changed: v.Changed, WorkspaceArchive: api.WorkspaceArchiveResult{Status: v.WorkspaceArchive.Status, Error: apimapping.Opt(v.WorkspaceArchive.Error)}}), nil
+	return api.ArchiveTicket200JSONResponse(api.ArchiveResult{Ticket: s.ticket(v.Ticket), Changed: v.Changed, WorkspaceArchive: api.WorkspaceArchiveResult{Status: v.WorkspaceArchive.Status, Error: apimapping.Opt(v.WorkspaceArchive.Error)}}), nil
 }
 func (s *handler) ClaimTicket(ctx context.Context, r api.ClaimTicketRequestObject) (api.ClaimTicketResponseObject, error) {
 	id, e := ticketID(r.Id)
@@ -163,7 +171,7 @@ func (s *handler) ClaimTicket(ctx context.Context, r api.ClaimTicketRequestObjec
 	if e != nil {
 		return nil, e
 	}
-	return api.ClaimTicket200JSONResponse(apimapping.ToTicket(v)), nil
+	return api.ClaimTicket200JSONResponse(s.ticket(v)), nil
 }
 func (s *handler) BeginDispatch(ctx context.Context, r api.BeginDispatchRequestObject) (api.BeginDispatchResponseObject, error) {
 	id, e := ticketID(r.Id)
@@ -174,7 +182,7 @@ func (s *handler) BeginDispatch(ctx context.Context, r api.BeginDispatchRequestO
 	if e != nil {
 		return nil, e
 	}
-	return api.BeginDispatch201JSONResponse(api.Dispatch{Id: v.ID, Ticket: apimapping.ToTicket(v.Ticket), Project: apimapping.ToConfig(v.Project)}), nil
+	return api.BeginDispatch201JSONResponse(api.Dispatch{Id: v.ID, Ticket: s.ticket(v.Ticket), Project: apimapping.ToConfig(v.Project)}), nil
 }
 func (s *handler) UpdateDispatch(ctx context.Context, r api.UpdateDispatchRequestObject) (api.UpdateDispatchResponseObject, error) {
 	id, e := ticketID(r.Id)
@@ -204,7 +212,7 @@ func (s *handler) TransitionTicket(ctx context.Context, r api.TransitionTicketRe
 	if e != nil {
 		return nil, e
 	}
-	return api.TransitionTicket200JSONResponse(apimapping.ToTicket(v)), nil
+	return api.TransitionTicket200JSONResponse(s.ticket(v)), nil
 }
 
 func storeError(w http.ResponseWriter, err error) {

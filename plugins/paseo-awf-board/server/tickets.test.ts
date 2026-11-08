@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./tickets.ts";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, deleteBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -106,4 +106,23 @@ test("verification history lists every attempt with its check output", async t =
   assert.deepEqual(paths, ["GET /awf/api/v1/tickets/9/verifications"]);
   assert.deepEqual(history.map(v => [v.id, v.status, v.checks?.[0]?.stdout]), [["first", "failed", "1 failing"], ["second", "passed", "42 passing"]]);
   assert.equal(history[0].checks?.[0]?.exit_code, 1);
+});
+
+test("deletes only archived tickets on the selected server", async t => {
+  let archived = false;
+  const requests: string[] = [];
+  const server = createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    if (req.method === "DELETE") { res.statusCode = 204; res.end(); return; }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ id: 9, title: "Abandoned", description: "", created_at: "now", updated_at: "now", status: archived ? "archived" : "backlog", ...(archived ? { archived_at: "now" } : {}) }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  await assert.rejects(deleteBoardTicket({ serverUrl, ticketId: 9 }), /not archived/);
+  assert.deepEqual(requests, ["GET /awf/api/v1/tickets/9"]);
+  archived = true;
+  assert.deepEqual(await deleteBoardTicket({ serverUrl, ticketId: 9 }), { deleted: true });
+  assert.deepEqual(requests.slice(1), ["GET /awf/api/v1/tickets/9", "DELETE /awf/api/v1/tickets/9"]);
 });

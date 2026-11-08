@@ -541,22 +541,33 @@ The acceptance endpoint requires an admin token with the `guards:approve` scope.
 Possession of that credential is sufficient authority; AWF does not separately
 verify that a human performed the approval. The current sender supports the local Paseo host.
 
-## Archive completed tickets
+## Archive and delete tickets
 
 ```sh
 awf ticket archive 11
 awf ticket archive 11 -o json
 awf ticket show 11
+awf ticket delete 11
 ```
 
-Only tickets in a terminal stage (such as Done) can be archived. The server saves
-`archived_at` in SQLite and keeps the ticket, agent association, verification,
-and approval history. Archived tickets cannot transition, dispatch, or change
-their agent association. They remain readable by ID. Restore is not implemented.
+Tickets can be archived in any stage: a finished ticket, a backlog ticket you no
+longer want, or an unfinished ticket whose agent failed or is waiting and that
+you decide to abandon. The server saves `archived_at` in SQLite and keeps the
+ticket, agent association, verification, and approval history. Queued handoffs
+and wake-ups are canceled. Archived tickets cannot transition, dispatch, or
+change their agent association. They remain readable by ID. Restore is not
+implemented. Archiving is refused with `409` while a dispatch is still launching,
+a transition is running checks, or a handoff is being delivered; retry when it
+finishes.
+
+`awf ticket delete` (`DELETE /api/v1/tickets/{id}`) permanently removes a ticket
+with its history and attachments. The board offers Delete only for archived
+tickets, so archive a ticket first to stop its agents and clean up its workspace.
 
 After saving the ticket archive, AWF uses the saved workspace ID on the linked
 local Paseo host. It runs `paseo workspace archive WORKSPACE_ID --json`, archiving
 the workspace and everything it owns, including agent threads and terminals.
+For an unfinished ticket this stops its running agents.
 The workspace disappears from the active Paseo sidebar. An agent that is already
 archived or missing does not prevent workspace cleanup. AWF does not guess a
 workspace from the agent's name or directory.
@@ -575,6 +586,35 @@ The latter reports `archived`, `not_active` (already archived or not found), `no
 `GET /api/v1/board?include_archived=true` includes them. The board exposes the same
 option as **Show archived** and counts archived tickets separately from active
 and completed work.
+
+## Ticket status
+
+Every ticket response includes a `status`, separate from its workflow stage:
+
+| Status | Meaning |
+| --- | --- |
+| `backlog` | Not started and no agent is linked. |
+| `working` | An agent is running, starting, receiving a handoff, or being woken after acceptance. |
+| `awaiting_gate` | A human gate waits for acceptance. |
+| `awaiting_input` | The current agent stopped without moving the ticket, is waiting for a permission, or the stage has no agent. |
+| `failed` | A handoff or wake-up failed, or the agent session errored, closed or no longer exists. |
+| `done` | The ticket reached its terminal stage. |
+| `archived` | The ticket is archived. |
+
+`status_reason` explains the status, for example which gate is pending or what
+the agent is waiting for. Statuses are not stored: AWF derives them on every
+read. Gates, handoffs and stages come from SQLite, so they are always current.
+
+Whether the agent is running comes from a background monitor. Every 3 seconds
+it runs `paseo inspect` for the current agent of each unarchived ticket that is
+not done, and keeps the results in memory. `agent_state` reports the latest
+observation of the current agent: its Paseo state (`initializing`, `running`,
+`idle`, `error`, `closed`, `missing` or `unknown`), any tools waiting for
+permission, `since` (when the agent entered that state) and `observed_at`. An agent
+must stay idle for 10 seconds before its ticket becomes `awaiting_input`,
+because agents are briefly idle between turns. If Paseo is unavailable or the
+agent is on another host, the state is `unknown` and the ticket stays `working`.
+After a restart the monitor needs one poll before agent states are available.
 
 ## HTTP API
 

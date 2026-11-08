@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLinkState, attentionReason, boardGroups, canDispatch, inProgress, projectSummaries, relativeTime, snapshotSchema, stageOrder, ticketPhase, ticketStages, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, inProgress, projectSummaries, relativeTime, snapshotSchema, stageOrder, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -59,31 +59,60 @@ test("snapshots preserve named sessions and pending handoff state", () => {
   assert.equal(ticket.next_action,"yield");
 });
 
-test("in-progress view lists active tickets across projects with attention first", () => {
+test("in-progress view groups tickets by their server status with attention first", () => {
   const workflow = { stages: [{ name: "build" }] };
   const base = { description: "", created_at: "2026-10-31T09:00:00Z" };
   const gate = { id: "g", ticket_id: 3, stage: "build", to: "done", name: "acceptance", attempt_id: "a", status: "pending" as const, created_at: base.created_at };
   const snapshot: Snapshot = {
     projects: ["a", "b"].map(project => ({ apiVersion: "awf/v1" as const, kind: "Project" as const, metadata: { project }, spec: { workflows: { feature: workflow } } })),
     tickets: [
-      { ...base, id: 1, title: "Queued", project: "a", workflow: "feature", stage: "backlog", updated_at: "2026-10-31T10:00:00Z" },
-      { ...base, id: 2, title: "Older work", project: "a", workflow: "feature", stage: "build", updated_at: "2026-10-31T10:00:00Z" },
-      { ...base, id: 3, title: "Gated", project: "b", workflow: "feature", stage: "build", human_gates: [gate], updated_at: "2026-10-31T09:30:00Z" },
-      { ...base, id: 4, title: "Newer work", project: "b", workflow: "feature", stage: "build", updated_at: "2026-10-31T11:00:00Z" },
-      { ...base, id: 5, title: "Finished", project: "b", workflow: "feature", stage: "done", terminal: true, updated_at: "2026-10-31T11:00:00Z" },
+      { ...base, id: 1, title: "Queued", project: "a", workflow: "feature", stage: "backlog", status: "backlog", updated_at: "2026-10-31T10:00:00Z" },
+      { ...base, id: 2, title: "Older work", project: "a", workflow: "feature", stage: "build", status: "working", updated_at: "2026-10-31T10:00:00Z" },
+      { ...base, id: 3, title: "Gated", project: "b", workflow: "feature", stage: "build", status: "awaiting_gate", status_reason: "Waiting for acceptance of acceptance (build → done)", human_gates: [gate], updated_at: "2026-10-31T09:30:00Z" },
+      { ...base, id: 4, title: "Newer work", project: "b", workflow: "feature", stage: "build", status: "working", updated_at: "2026-10-31T11:00:00Z" },
+      { ...base, id: 5, title: "Finished", project: "b", workflow: "feature", stage: "done", terminal: true, status: "done", updated_at: "2026-11-31T11:00:00Z" },
+      { ...base, id: 6, title: "Asking", project: "a", workflow: "feature", stage: "build", status: "awaiting_input", status_reason: "The developer agent stopped without moving the ticket and is waiting for input", updated_at: "2026-10-31T12:00:00Z" },
+      { ...base, id: 7, title: "Crashed", project: "a", workflow: "feature", stage: "build", status: "failed", updated_at: "2026-10-31T08:00:00Z" },
     ],
   };
   const view = inProgress(snapshot, "");
-  assert.deepEqual(view.attention.map(t => t.id), [3]);
+  assert.deepEqual(view.attention.map(t => t.id), [6, 3, 7]);
   assert.deepEqual(view.working.map(t => t.id), [4, 2]);
   assert.deepEqual(inProgress(snapshot, "older").working.map(t => t.id), [2]);
+  assert.deepEqual(inProgress(snapshot, "waiting for input").attention.map(t => t.id), [6]);
   assert.deepEqual(projectSummaries(snapshot), [
-    { project: "a", backlog: 1, active: 1, done: 0, attention: 0 },
+    { project: "a", backlog: 1, active: 3, done: 0, attention: 2 },
     { project: "b", backlog: 0, active: 2, done: 1, attention: 1 },
   ]);
   assert.deepEqual(ticketStages(snapshot.tickets[1], snapshot.projects), ["build", "done"]);
-  assert.equal(ticketPhase({ ...snapshot.tickets[4], archived_at: "2026-11-01T00:00:00Z" }), "archived");
-  assert.equal(attentionReason({ ...snapshot.tickets[1], handoff: { id: "h", from_agent: "a", to_agent: "b", stage: "build", status: "failed", attempts: 3 } }), "Handoff failed");
+  assert.equal(attentionReason(snapshot.tickets[2]), "Waiting for your acceptance");
+  assert.equal(attentionReason({ ...snapshot.tickets[5], agent: { runtime: "paseo", host_id: "h", agent_id: "a", claimed_at: "now" } }), "Agent is waiting for input");
+  assert.equal(attentionReason(snapshot.tickets[5]), "No agent assigned");
+  assert.equal(attentionReason(snapshot.tickets[6]), "Agent stopped");
+  assert.equal(attentionReason({ ...snapshot.tickets[6], handoff: { id: "h", from_agent: "a", to_agent: "b", stage: "build", status: "failed", attempts: 3 } }), "Handoff failed");
+  assert.equal(attentionReason(snapshot.tickets[1]), null);
+});
+
+test("tickets from servers without statuses fall back to coarse statuses", () => {
+  const base: Ticket = { id: 1, title: "Legacy", description: "", project: "a", workflow: "feature", created_at: "now", updated_at: "now" };
+  const agent = { runtime: "paseo" as const, host_id: "host", agent_id: "agent", claimed_at: "now" };
+  assert.equal(ticketStatus({ ...base, stage: "backlog" }), "backlog");
+  assert.equal(ticketStatus({ ...base, stage: "backlog", agent }), "working");
+  assert.equal(ticketStatus({ ...base, stage: "build" }), "working");
+  assert.equal(ticketStatus({ ...base, stage: "done", terminal: true }), "done");
+  assert.equal(ticketPhase({ ...base, stage: "done", terminal: true, archived_at: "2026-11-01T00:00:00Z" }), "archived");
+  assert.equal(ticketPhase({ ...base, stage: "build", status: "awaiting_input" }), "active");
+});
+
+test("agent state labels describe the current agent", () => {
+  const now = Date.parse("2026-11-08T12:00:00Z");
+  const agent = { runtime: "paseo" as const, host_id: "host", agent_id: "agent", claimed_at: "now" };
+  const state = (value: object) => ticketSchema.parse({ id: 1, title: "T", description: "", created_at: "now", updated_at: "now", agent,
+    agent_state: { agent_id: "agent", state: "idle", since: "2026-11-08T11:56:00Z", observed_at: "2026-11-08T12:00:00Z", ...value } });
+  assert.equal(agentStateLabel(state({}), now), "idle 4m");
+  assert.equal(agentStateLabel(state({ since: "2026-11-08T11:59:58Z" }), now), "idle");
+  assert.equal(agentStateLabel(state({ state: "running", pending_permissions: ["Bash"] }), now), "waiting for permission");
+  assert.equal(agentStateLabel(state({ agent_id: "previous" }), now), null);
 });
 
 test("relative times stay short", () => {

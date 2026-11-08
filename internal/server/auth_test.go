@@ -19,7 +19,7 @@ func TestAuthenticatedScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := server.NewAuthenticated(store, "", key)
+	h := server.NewAuthenticated(store, "", key, nil)
 	token := func(role, subject, scope string) string {
 		t.Helper()
 		now := time.Now().Unix()

@@ -10,8 +10,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, dispatchTicket, getBoard,
-  inProgress, matchesSearch, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, type Snapshot, type Ticket,
+  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, deleteTicket, dispatchTicket, getBoard,
+  inProgress, matchesSearch, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
 // Screens receive route params (deep links); workspace panels keep their selection locally.
@@ -52,7 +52,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
   const accept = useRpc(acceptStage);
-  const archive = useRpc(archiveTicket);
+  const archive = useRpc(archiveTicket), remove = useRpc(deleteTicket);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<View_>(() => viewFromParams(params));
   // Section headings the user collapsed. Archived starts collapsed so archived tickets load only on request.
@@ -109,6 +109,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
   const accepting = useMutation({ mutationFn: accept, retry: false });
   const archiving = useMutation({ mutationFn: archive, retry: false });
+  const deleting = useMutation({ mutationFn: remove, retry: false });
   const data = board.data;
   const summaries = data ? projectSummaries(data) : [];
   const progress = data ? inProgress(data, search) : { attention: [], working: [] };
@@ -193,8 +194,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     } finally { setOpeningId(null); }
   }
 
-  async function archiveCompletedTicket(ticket: Ticket) {
-    if (archiveGuard.current || !ticket.terminal || ticket.archived_at) return;
+  // Any unarchived ticket can be archived; AWF stops its agents with its Paseo workspace.
+  async function archiveTicketNow(ticket: Ticket) {
+    if (archiveGuard.current || ticket.archived_at) return;
     archiveGuard.current = true; setArchiveError(null); setNotice(null);
     try {
       const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id });
@@ -204,6 +206,18 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       setNotice(`Ticket #${ticket.id} archived. ${workspace.status === "archived" ? "Its Paseo workspace was archived." : workspace.status === "not_active" ? "The workspace is already archived or was not found; the ticket is archived." : ""}`);
       if (workspace.error) setArchiveError(workspace.error);
     } catch (error) { setArchiveError(`Could not confirm archive for ticket #${ticket.id}. ${errorMessage(error)}`); }
+    finally { await board.refetch(); archiveGuard.current = false; }
+  }
+
+  async function deleteArchivedTicket(ticket: Ticket) {
+    if (archiveGuard.current || !ticket.archived_at) return;
+    archiveGuard.current = true; setArchiveError(null); setNotice(null);
+    try {
+      await deleting.mutateAsync({ serverUrl, ticketId: ticket.id });
+      queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
+      setSelectedId(null);
+      setNotice(`Ticket #${ticket.id} deleted.`);
+    } catch (error) { setArchiveError(`Could not delete ticket #${ticket.id}. ${errorMessage(error)}`); }
     finally { await board.refetch(); archiveGuard.current = false; }
   }
 
@@ -222,7 +236,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   // ---- Row actions (the ticket details have their own, labelled buttons) ----
 
   function archiveButton(ticket: Ticket) {
-    return <IconAction c={c} icon="Archive" label="Archive" a11y={`Archive ticket ${ticket.id}`} onPress={() => void archiveCompletedTicket(ticket)}
+    return <IconAction c={c} icon="Archive" label="Archive" a11y={`Archive ticket ${ticket.id}`} onPress={() => void archiveTicketNow(ticket)}
       disabled={archiving.isPending} busy={archiving.isPending && archiving.variables?.ticketId === ticket.id} />;
   }
 
@@ -275,8 +289,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   // ---- Views ----
 
   function progressRow(ticket: Ticket, inProject = false) {
-    const reason = attentionReason(ticket), phase = ticketPhase(ticket);
-    const edge = reason ? c.statusWarning : phase === "active" ? c.accent : phase === "done" ? c.statusSuccess : c.border;
+    const reason = attentionReason(ticket), phase = ticketPhase(ticket), failed = ticketStatus(ticket) === "failed";
+    const edge = failed ? c.statusDanger : reason ? c.statusWarning : phase === "active" ? c.accent : phase === "done" ? c.statusSuccess : c.border;
     const stages = data ? ticketStages(ticket, data.projects) : [];
     const context = inProject ? ticket.workflow ?? "" : `${projectLabel(ticket.project ?? UNASSIGNED)}${ticket.workflow ? ` / ${ticket.workflow}` : ""}`;
     const action = phase === "backlog" ? (ticket.project && !ticket.agent ? dispatchButton(ticket) : null)
@@ -284,7 +298,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     const id = <Text style={{ color: c.foregroundMuted, fontSize: 12, width: wide ? 40 : undefined }}>#{ticket.id}</Text>;
     const chip = !!context && <Chip c={c} label={context} icon={inProject ? "Workflow" : "FolderKanban"} />;
     const title = <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 14, fontWeight: "600", flexShrink: 1 }}>{ticket.title}</Text>;
-    const badge = reason && <Chip c={c} label={reason} tone="warning" icon="CircleAlert" />;
+    const badge = reason && <Chip c={c} label={reason} tone={failed ? "danger" : "warning"} icon={ticketStatus(ticket) === "awaiting_input" ? "MessageSquare" : "CircleAlert"} />;
     const time = <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, width: wide ? 56 : undefined, textAlign: "right" }}>{relativeTime(ticket.archived_at ?? ticket.updated_at)}</Text>;
     const pipeline = <StagePipeline c={c} stages={stages} current={ticket.stage} terminal={ticket.terminal} inline={wide} />;
     return <Pressable key={ticket.id} accessibilityRole="button" accessibilityLabel={`Open ticket ${ticket.id}: ${ticket.title}`} onPress={() => setSelectedId(ticket.id)}
@@ -359,9 +373,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     const summary = summaries.find(p => p.project === project);
     const tickets = (data?.tickets ?? []).filter(t => (project === UNASSIGNED ? !t.project : t.project === project) && (!workflow || t.workflow === workflow) && matchesSearch(t, search))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id);
-    const attention = tickets.filter(t => ticketPhase(t) !== "backlog" && ticketPhase(t) !== "archived" && !!attentionReason(t));
-    const of = (phase: string) => tickets.filter(t => ticketPhase(t) === phase && !attention.includes(t));
-    const working = of("active"), backlog = of("backlog"), done = of("done"), archived = of("archived");
+    const attention = tickets.filter(t => !!attentionReason(t));
+    const of = (status: TicketStatus) => tickets.filter(t => ticketStatus(t) === status);
+    const working = of("working"), backlog = of("backlog"), done = of("done"), archived = of("archived");
     const doneKey = `${project}:${workflow}`, showAllDone = expandedDone.has(doneKey);
     const row = (t: Ticket) => progressRow(t, true);
     return <View style={{ gap: 28 }}>
@@ -528,7 +542,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
             run: agent => { setOpeningAgent(agent.agent_id); void openAgent({ ...selected, agent }); },
           },
           accept: { pendingId: accepting.isPending ? accepting.variables?.approvalId ?? null : null, run: gateId => void acceptTicket(selected, gateId) },
-          archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: () => void archiveCompletedTicket(selected) },
+          archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: () => void archiveTicketNow(selected) },
+          delete: { pending: deleting.isPending && deleting.variables?.ticketId === selected.id, run: () => void deleteArchivedTicket(selected) },
         }} />}
     </TicketDialog>
     {selected && previewAttachment && <AttachmentViewer serverUrl={serverUrl} ticketId={selected.id} theme={theme} attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />}

@@ -4,7 +4,9 @@
 /* eslint-disable */
 import type { Agent } from './Agent.ts';
 import type { AgentHandoff } from './AgentHandoff.ts';
+import type { AgentState } from './AgentState.ts';
 import type { HumanGate } from './HumanGate.ts';
+import type { TicketStatus } from './TicketStatus.ts';
 import type { VerificationResult } from './VerificationResult.ts';
 export type Ticket = {
     agent?: Agent;
@@ -38,6 +40,12 @@ export type Ticket = {
      * When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
      */
     next_action?: Ticket.next_action;
+    status: TicketStatus;
+    /**
+     * Why the ticket has its status, for example the pending gate or what the agent is waiting for.
+     */
+    status_reason?: string;
+    agent_state?: AgentState;
 };
 export namespace Ticket {
     /**

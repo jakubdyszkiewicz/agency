@@ -174,7 +174,16 @@ paths:
   /api/v1/tickets/{id}/archive:
     post:
       operationId: archiveTicket
+      description: Archives a ticket in any stage. AWF cancels its queued handoffs
+        and wake-ups, then archives the linked Paseo workspace, which stops its
+        agents. Archived tickets keep their history and can be deleted.
       responses:
+        '409':
+          description: A dispatch, verification or handoff delivery is in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1116,14 +1125,91 @@ components:
           - yield
           description: When yield, end this turn; AWF activates the destination agent. No
             idle acknowledgement is required.
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        status_reason:
+          type: string
+          description: Why the ticket has its status, for example the pending gate or
+            what the agent is waiting for.
+          example: The developer agent is waiting for permission to use Bash.
+        agent_state:
+          $ref: '#/components/schemas/AgentState'
       required:
       - id
       - title
       - description
       - created_at
       - updated_at
+      - status
       type: object
       additionalProperties: false
+    TicketStatus:
+      type: string
+      description: |-
+        Where the ticket is in its lifecycle, independent of its workflow stage.
+        AWF derives it on every read from the ticket, its gates and handoffs, and
+        the most recent observation of the current agent. It is not stored.
+
+        - backlog: not started and no agent is linked.
+        - working: an agent is running, starting or receiving a handoff.
+        - awaiting_gate: a human gate waits for acceptance.
+        - awaiting_input: the current agent stopped without moving the ticket, is
+          waiting for a permission, or the stage has no agent.
+        - failed: a handoff or wake-up failed, or the agent session errored,
+          closed or disappeared.
+        - done: the ticket reached its terminal stage.
+        - archived: the ticket is archived.
+      enum:
+      - backlog
+      - working
+      - awaiting_gate
+      - awaiting_input
+      - failed
+      - done
+      - archived
+    AgentState:
+      type: object
+      additionalProperties: false
+      description: The latest runtime observation of the ticket's current agent. AWF
+        polls the agent runtime in the background, so the observation can be a few
+        seconds old.
+      required:
+      - agent_id
+      - state
+      - since
+      - observed_at
+      properties:
+        agent_id:
+          type: string
+        state:
+          type: string
+          description: Runtime lifecycle state. missing means the runtime no longer
+            has the session or it is archived; unknown means AWF could not observe
+            it.
+          enum:
+          - initializing
+          - running
+          - idle
+          - error
+          - closed
+          - missing
+          - unknown
+        pending_permissions:
+          type: array
+          items:
+            type: string
+          description: Tools the agent is waiting for permission to use.
+        detail:
+          type: string
+          description: Why the state could not be observed, when it is unknown.
+        since:
+          format: date-time
+          type: string
+          description: When AWF first observed the agent in this state.
+        observed_at:
+          format: date-time
+          type: string
+          description: When AWF last observed the agent.
     ArchiveResult:
       properties:
         changed:

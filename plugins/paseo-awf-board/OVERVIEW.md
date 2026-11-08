@@ -2,10 +2,11 @@ AWF Board shows live tickets from an AWF server. Open it from the Paseo sidebar
 or as a workspace tab with the Open AWF Board command. Choose what to show with
 the project selector in the board header:
 
-- **All projects** shows work in progress across every project. Tickets that
-  need a person, such as a stage waiting for acceptance or a failed handoff or wake-up,
-  are listed first under Needs your attention; the rest appear under Agents
-  working, newest first. Each row shows the project and workflow, the title, a
+- **All projects** shows work in progress across every project, grouped by the
+  ticket status AWF reports. Tickets that need a person are listed first under
+  Needs your attention. That covers a stage waiting for acceptance, an agent
+  waiting for input or permission, and a failed handoff, wake-up or agent
+  session. The rest appear under Agents working, newest first. Each row shows the project and workflow, the title, a
   progress bar through the workflow's stages with the current stage, and the
   last update.
   Project tiles summarize active, backlog and done counts; select one to open it.
@@ -31,7 +32,8 @@ workflow, ticket number, a Copy link action and every workflow stage, with the
 current one marked. Select a stage in the stepper to switch the
 details to it; they open on the current stage. While the current stage is
 shown, a banner explains anything that needs you, such as a stage waiting for
-acceptance. The main column shows the description and the selected stage's
+acceptance, an agent waiting for input or permission, or an agent session that
+stopped. The main column shows the description and the selected stage's
 checks (every transition attempt from that stage, newest first, each check with
 its status, duration and output; failed checks open automatically), gates,
 files and agent instructions. Each section can be collapsed; checks, gates and
@@ -41,7 +43,9 @@ and files without a stage appear with the current stage.
 Open an attachment for a full-window preview; the left and right
 arrow keys move between attachments, and Escape closes the preview while the
 ticket stays open. The side panel has the main action (Dispatch agent, Open agent
-thread or Archive ticket), timestamps and every agent that worked on the ticket.
+thread or Archive ticket), the ticket status, timestamps and every agent that
+worked on the ticket. The current agent shows its latest Paseo state, such as
+running or idle 4m.
 The details read the ticket's verification history from AWF while open. This
 requires an AWF server with `GET /api/v1/tickets/{id}/verifications`.
 
@@ -98,7 +102,9 @@ retried by the server; Retry wake-up retries delivery without another decision.
 Stale stage visits, workflow changes, and worker handoffs invalidate old gates.
 
 Completed tickets have Archive ticket actions on their cards and in details.
-The server first archives the ticket, then archives its saved Paseo workspace
+Any other ticket can be archived from its details with Archive ticket, after a
+confirmation, for example a backlog ticket you no longer want or an agent that
+failed or is waiting on work you are abandoning. The server first archives the ticket, then archives its saved Paseo workspace
 and all owned sessions, removing it from the active sidebar. Workspace cleanup
 works even if the agent is already archived or missing. A missing or already
 archived workspace does not block ticket archiving. Other runtime failures are
@@ -108,6 +114,8 @@ retry workspace cleanup, including for tickets archived by earlier AWF versions.
 Archived tickets are hidden by default. Expanding the Archived section shows them with archive
 timestamps while keeping active/done counts separate. Archived records remain
 readable, including their history, and cannot be transitioned or reassigned.
+An archived ticket's details offer Delete ticket, which asks for confirmation and
+then permanently removes the ticket with its history and files.
 
 Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/v1/board support, and
 an AWF server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions

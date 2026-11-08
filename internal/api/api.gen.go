@@ -28,6 +28,39 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
+// Defines values for AgentStateState.
+const (
+	AgentStateStateClosed       AgentStateState = "closed"
+	AgentStateStateError        AgentStateState = "error"
+	AgentStateStateIdle         AgentStateState = "idle"
+	AgentStateStateInitializing AgentStateState = "initializing"
+	AgentStateStateMissing      AgentStateState = "missing"
+	AgentStateStateRunning      AgentStateState = "running"
+	AgentStateStateUnknown      AgentStateState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AgentStateState enum.
+func (e AgentStateState) Valid() bool {
+	switch e {
+	case AgentStateStateClosed:
+		return true
+	case AgentStateStateError:
+		return true
+	case AgentStateStateIdle:
+		return true
+	case AgentStateStateInitializing:
+		return true
+	case AgentStateStateMissing:
+		return true
+	case AgentStateStateRunning:
+		return true
+	case AgentStateStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClaimTicketRuntime.
 const (
 	ClaimTicketRuntimePaseo ClaimTicketRuntime = "paseo"
@@ -82,18 +115,51 @@ func (e TicketNextAction) Valid() bool {
 	}
 }
 
+// Defines values for TicketStatus.
+const (
+	TicketStatusArchived      TicketStatus = "archived"
+	TicketStatusAwaitingGate  TicketStatus = "awaiting_gate"
+	TicketStatusAwaitingInput TicketStatus = "awaiting_input"
+	TicketStatusBacklog       TicketStatus = "backlog"
+	TicketStatusDone          TicketStatus = "done"
+	TicketStatusFailed        TicketStatus = "failed"
+	TicketStatusWorking       TicketStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the TicketStatus enum.
+func (e TicketStatus) Valid() bool {
+	switch e {
+	case TicketStatusArchived:
+		return true
+	case TicketStatusAwaitingGate:
+		return true
+	case TicketStatusAwaitingInput:
+		return true
+	case TicketStatusBacklog:
+		return true
+	case TicketStatusDone:
+		return true
+	case TicketStatusFailed:
+		return true
+	case TicketStatusWorking:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateDispatchStatus.
 const (
-	Failed    UpdateDispatchStatus = "failed"
-	Launching UpdateDispatchStatus = "launching"
+	UpdateDispatchStatusFailed    UpdateDispatchStatus = "failed"
+	UpdateDispatchStatusLaunching UpdateDispatchStatus = "launching"
 )
 
 // Valid indicates whether the value is a known member of the UpdateDispatchStatus enum.
 func (e UpdateDispatchStatus) Valid() bool {
 	switch e {
-	case Failed:
+	case UpdateDispatchStatusFailed:
 		return true
-	case Launching:
+	case UpdateDispatchStatusLaunching:
 		return true
 	default:
 		return false
@@ -151,6 +217,29 @@ type AgentRuntime struct {
 	Paseo *Paseo `json:"paseo,omitempty"`
 	Type  string `json:"type"`
 }
+
+// AgentState The latest runtime observation of the ticket's current agent. AWF polls the agent runtime in the background, so the observation can be a few seconds old.
+type AgentState struct {
+	AgentId string `json:"agent_id"`
+
+	// Detail Why the state could not be observed, when it is unknown.
+	Detail *string `json:"detail,omitempty"`
+
+	// ObservedAt When AWF last observed the agent.
+	ObservedAt time.Time `json:"observed_at"`
+
+	// PendingPermissions Tools the agent is waiting for permission to use.
+	PendingPermissions *[]string `json:"pending_permissions,omitempty"`
+
+	// Since When AWF first observed the agent in this state.
+	Since time.Time `json:"since"`
+
+	// State Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+	State AgentStateState `json:"state"`
+}
+
+// AgentStateState Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+type AgentStateState string
 
 // ApplyResult defines model for ApplyResult.
 type ApplyResult struct {
@@ -373,6 +462,9 @@ type Stage struct {
 type Ticket struct {
 	Agent *Agent `json:"agent,omitempty"`
 
+	// AgentState The latest runtime observation of the ticket's current agent. AWF polls the agent runtime in the background, so the observation can be a few seconds old.
+	AgentState *AgentState `json:"agent_state,omitempty"`
+
 	// Agents Latest session for each named agent on this ticket.
 	Agents      *[]Agent      `json:"agents,omitempty"`
 	ArchivedAt  *time.Time    `json:"archived_at,omitempty"`
@@ -391,8 +483,26 @@ type Ticket struct {
 	Project       *string   `json:"project,omitempty"`
 
 	// Prompt Guidance for the ticket’s current workflow stage.
-	Prompt       *string             `json:"prompt,omitempty"`
-	Stage        *string             `json:"stage,omitempty"`
+	Prompt *string `json:"prompt,omitempty"`
+	Stage  *string `json:"stage,omitempty"`
+
+	// Status Where the ticket is in its lifecycle, independent of its workflow stage.
+	// AWF derives it on every read from the ticket, its gates and handoffs, and
+	// the most recent observation of the current agent. It is not stored.
+	//
+	// - backlog: not started and no agent is linked.
+	// - working: an agent is running, starting or receiving a handoff.
+	// - awaiting_gate: a human gate waits for acceptance.
+	// - awaiting_input: the current agent stopped without moving the ticket, is
+	//   waiting for a permission, or the stage has no agent.
+	// - failed: a handoff or wake-up failed, or the agent session errored,
+	//   closed or disappeared.
+	// - done: the ticket reached its terminal stage.
+	// - archived: the ticket is archived.
+	Status TicketStatus `json:"status"`
+
+	// StatusReason Why the ticket has its status, for example the pending gate or what the agent is waiting for.
+	StatusReason *string             `json:"status_reason,omitempty"`
 	Terminal     *bool               `json:"terminal,omitempty"`
 	Title        string              `json:"title"`
 	UpdatedAt    time.Time           `json:"updated_at"`
@@ -402,6 +512,21 @@ type Ticket struct {
 
 // TicketNextAction When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
 type TicketNextAction string
+
+// TicketStatus Where the ticket is in its lifecycle, independent of its workflow stage.
+// AWF derives it on every read from the ticket, its gates and handoffs, and
+// the most recent observation of the current agent. It is not stored.
+//
+//   - backlog: not started and no agent is linked.
+//   - working: an agent is running, starting or receiving a handoff.
+//   - awaiting_gate: a human gate waits for acceptance.
+//   - awaiting_input: the current agent stopped without moving the ticket, is
+//     waiting for a permission, or the stage has no agent.
+//   - failed: a handoff or wake-up failed, or the agent session errored,
+//     closed or disappeared.
+//   - done: the ticket reached its terminal stage.
+//   - archived: the ticket is archived.
+type TicketStatus string
 
 // TransitionTicket defines model for TransitionTicket.
 type TransitionTicket struct {
@@ -6590,72 +6715,83 @@ func (sh *strictHandler) ListVerifications(w http.ResponseWriter, r *http.Reques
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"6+IQAX8AAA==",
+	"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",
+	"Vx3DJ2E/nV8+3n+8//8AAAD//wnUqrCahwAA",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

@@ -10,7 +10,7 @@ import (
 )
 
 // authenticatedTestHandler gives legacy handler tests a real authenticated admin.
-func authenticatedTestHandler(t testing.TB, store *tickets.Store, agentURL string) http.Handler {
+func authenticatedTestHandler(t testing.TB, store *tickets.Store, agentURL string, agents ...tickets.AgentObserver) http.Handler {
 	t.Helper()
 	key := []byte("test-signing-key-for-handler-tests-32-bytes")
 	now := time.Now().Unix()
@@ -18,7 +18,11 @@ func authenticatedTestHandler(t testing.TB, store *tickets.Store, agentURL strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := server.NewAuthenticated(store, agentURL, key)
+	var observer tickets.AgentObserver
+	if len(agents) > 0 {
+		observer = agents[0]
+	}
+	handler := server.NewAuthenticated(store, agentURL, key, observer)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Authorization", "Bearer "+token)
 		handler.ServeHTTP(w, r)

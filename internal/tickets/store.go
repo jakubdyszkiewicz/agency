@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"awf/internal/agentstate"
 	"awf/internal/workflow"
 
 	_ "modernc.org/sqlite"
@@ -37,6 +38,11 @@ type Ticket struct {
 	Terminal      bool                `json:"terminal,omitempty"`
 	Verification  *VerificationResult `json:"verification,omitempty"`
 	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
+
+	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
+	Status       Status                  `json:"status"`
+	StatusReason string                  `json:"status_reason,omitempty"`
+	AgentState   *agentstate.Observation `json:"agent_state,omitempty"`
 }
 
 type CreateInput struct {

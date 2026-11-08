@@ -51,7 +51,7 @@ func TestAgentTokenCannotCrossAssignmentOrUseReplacedSession(t *testing.T) {
 		}
 		return token
 	}
-	h := server.NewAuthenticated(s, "", key)
+	h := server.NewAuthenticated(s, "", key, nil)
 	request := func(token, path string) int {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("Authorization", "Bearer "+token)

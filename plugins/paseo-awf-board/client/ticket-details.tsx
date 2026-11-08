@@ -7,7 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { Attachments, type Attachment } from "./attachments";
 import { listAttachments, listVerifications } from "../shared/board";
 import { Chip, IconAction, type Colors } from "./ui";
-import { attentionReason, relativeTime, stageOrder, ticketPhase, type Snapshot, type Ticket, type Verification } from "../shared/board";
+import { agentStateLabel, attentionReason, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
 type Agent = NonNullable<Ticket["agent"]>;
 export type TicketActions = {
@@ -15,6 +15,7 @@ export type TicketActions = {
   openAgent: { canOpen(agent: Agent): boolean; label(agent: Agent): string; openingId: string | null; run(agent: Agent): void };
   accept: { pendingId: string | null; run(gateId: string): void };
   archive: { pending: boolean; run(): void };
+  delete: { pending: boolean; run(): void };
 };
 
 
@@ -78,7 +79,7 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
   // Stage-specific banners belong to the current stage; Archived applies to the whole ticket.
   const onCurrentStage = viewStage === (ticket.stage ?? "");
   const banner = (() => {
-    if (ticket.archived_at) return <Banner c={c} tone="muted" icon="Archive" title="Archived" text={`Archived ${new Date(ticket.archived_at).toLocaleString()}. Archived tickets are read-only.`} />;
+    if (ticket.archived_at) return <Banner c={c} tone="muted" icon="Archive" title="Archived" text={`Archived ${new Date(ticket.archived_at).toLocaleString()}. Archived tickets are read-only; you can delete them from the side panel.`} />;
     if (!onCurrentStage) return null;
     if (pending) return <Banner c={c} tone="warning" icon="CircleAlert" title="Waiting for your acceptance"
       text="Check the agent's work and its checks below, then accept to let it move to the next stage."
@@ -90,15 +91,24 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
         icon="RotateCw" disabled={!!actions.accept.pendingId} onPress={() => actions.accept.run(failedWake.id)} />} />;
     if (ticket.handoff?.status === "failed") return <Banner c={c} tone="danger" icon="TriangleAlert" title={`Handoff ${ticket.handoff.from_agent} → ${ticket.handoff.to_agent} failed`}
       text={`${ticket.handoff.error ?? "The next agent could not be started."} After ${ticket.handoff.attempts} attempts. Retry with: awf ticket transition ${ticket.id}`} />;
+    // The side panel offers the agent thread, so these banners only explain.
+    const status = ticketStatus(ticket), agent = ticket.agent;
+    if (status === "awaiting_input") return <Banner c={c} tone="warning" icon="MessageSquare"
+      title={ticket.agent_state?.pending_permissions?.length ? "The agent needs your permission" : agent ? "The agent is waiting for you" : "No agent is working on this stage"}
+      text={`${sentence(ticket.status_reason ?? "The ticket is not moving")}${agent ? " Open the agent thread to answer or tell it how to continue." : ""}`} />;
+    if (status === "failed") return <Banner c={c} tone="danger" icon="TriangleAlert" title="The agent stopped"
+      text={`${sentence(ticket.status_reason ?? "The agent session is no longer running")} Open the agent thread to investigate.`} />;
     return null;
   })();
   const accepted = ticket.human_gates?.filter(g => g.status === "accepted" && g.wakeup?.status !== "failed") ?? [];
 
   const side = <View style={{ gap: 18, width: wide ? 260 : undefined }}>
     <MainAction c={c} ticket={ticket} actions={actions} />
+    <ManageTicket key={`${ticket.id}:${!!ticket.archived_at}`} c={c} ticket={ticket} actions={actions} />
     <View style={{ gap: 10 }}>
       {ticket.handoff && ticket.handoff.status !== "sent" && ticket.handoff.status !== "failed" && <Property c={c} label="Handoff" value={`${ticket.handoff.from_agent} → ${ticket.handoff.to_agent}: ${ticket.handoff.status}`} />}
       {accepted.map(g => <Property key={g.id} c={c} label="Accepted" value={`${g.stage} → ${g.to}${g.wakeup ? ` · agent ${g.wakeup.status.replaceAll("_", " ")}` : ""}`} tone={c.statusSuccess} />)}
+      <Property c={c} label="Status" value={statusLabels[ticketStatus(ticket)]} tone={statusTone(c, ticketStatus(ticket))} title={ticket.status_reason} />
       <Property c={c} label="Created" value={relativeTime(ticket.created_at)} title={new Date(ticket.created_at).toLocaleString()} />
       <Property c={c} label="Updated" value={relativeTime(ticket.updated_at)} title={new Date(ticket.updated_at).toLocaleString()} />
     </View>
@@ -137,6 +147,34 @@ function MainAction({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions
   return null;
 }
 
+/**
+ * Archive for unfinished tickets (done tickets archive from the main action) and
+ * delete for archived ones. Both ask for confirmation first.
+ */
+function ManageTicket({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions: TicketActions }) {
+  const [confirming, setConfirming] = useState(false);
+  const archived = !!ticket.archived_at;
+  if (!archived && ticketPhase(ticket) === "done") return null;
+  const action = archived ? actions.delete : actions.archive;
+  const verb = archived ? "Delete" : "Archive";
+  if (!confirming) return <PrimaryButton c={c} label={`${verb} ticket`} a11y={`${verb} ticket ${ticket.id}`} icon={archived ? "Trash2" : "Archive"} wide secondary
+    disabled={action.pending} onPress={() => setConfirming(true)} />;
+  const message = archived ? "Permanently delete this ticket with its history and files? This cannot be undone."
+    : ticket.agent ? "Archive this unfinished ticket? AWF archives its Paseo workspace, which stops its agents. The ticket's history is kept."
+    : "Archive this unfinished ticket? It leaves the board; its history is kept.";
+  return <View accessibilityRole="alert" style={[s.confirm, { borderColor: archived ? c.statusDanger : c.statusWarning }]}>
+    <Text style={{ color: c.foreground, fontSize: 12, lineHeight: 17 }}>{message}</Text>
+    <View style={[s.row, { gap: 8, justifyContent: "flex-end" }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Keep ticket ${ticket.id}`} disabled={action.pending} onPress={() => setConfirming(false)} style={s.confirmButton}>
+        <Text style={{ color: c.foreground, fontSize: 12 }}>Keep</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Confirm ${verb.toLowerCase()} ticket ${ticket.id}`} disabled={action.pending} onPress={action.run} style={s.confirmButton}>
+        <Text style={{ color: archived ? c.statusDanger : c.statusWarning, fontSize: 12, fontWeight: "700" }}>{action.pending ? `${verb === "Delete" ? "Deleting" : "Archiving"}…` : verb}</Text>
+      </Pressable>
+    </View>
+  </View>;
+}
+
 function AgentList({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions: TicketActions }) {
   const agents = ticket.agents?.length ? ticket.agents : ticket.agent ? [ticket.agent] : [];
   if (!agents.length) return null;
@@ -145,16 +183,22 @@ function AgentList({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions:
     {agents.map(agent => {
       const current = agent.agent_id === ticket.agent?.agent_id;
       return <View key={agent.agent_id} style={[s.row, { gap: 8 }]}>
-        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: current && !ticket.terminal ? c.statusSuccess : c.foregroundMuted }} />
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: current && !ticket.terminal ? statusTone(c, ticketStatus(ticket)) ?? c.statusSuccess : c.foregroundMuted }} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{agent.name ?? "Paseo agent"}</Text>
-          <Text numberOfLines={1} selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>{current ? "Current" : "Previous"} · {agent.agent_id.slice(0, 8)}</Text>
+          <Text numberOfLines={1} selectable style={{ color: c.foregroundMuted, fontSize: 11 }}>{current ? ["Current", agentStateLabel(ticket)].filter(Boolean).join(" · ") : "Previous"} · {agent.agent_id.slice(0, 8)}</Text>
         </View>
         <IconAction c={c} icon="MessageSquare" label={actions.openAgent.canOpen(agent) ? "Open thread" : actions.openAgent.label(agent)} a11y={`Open ${agent.name} agent for ticket ${ticket.id}`}
           disabled={!actions.openAgent.canOpen(agent) || !!actions.openAgent.openingId} busy={actions.openAgent.openingId === agent.agent_id} onPress={() => actions.openAgent.run(agent)} />
       </View>;
     })}
   </View>;
+}
+
+const sentence = (text: string) => text.replace(/\.?$/, ".");
+
+function statusTone(c: Colors, status: TicketStatus) {
+  return ({ working: c.accent, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
 }
 
 const passed = (status: string) => ["passed", "succeeded", "success", "ok"].includes(status);
@@ -308,6 +352,8 @@ function Collapsible({ c, title, count, defaultOpen = false, indent = false, chi
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  confirm: { borderWidth: 1, borderRadius: 8, padding: 10, gap: 8 },
+  confirmButton: { paddingHorizontal: 8, paddingVertical: 6 },
   label: { fontSize: 11, fontWeight: "700", letterSpacing: 0.8 },
   link: { gap: 5, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
   step: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: "center", justifyContent: "center" },

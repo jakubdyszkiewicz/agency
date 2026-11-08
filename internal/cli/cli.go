@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"time"
 
+	"awf/internal/agentruntime"
+	"awf/internal/agentstate"
 	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
@@ -77,6 +79,9 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
+// agentStateInterval is how often AWF observes the agents of active tickets.
+const agentStateInterval = 3 * time.Second
+
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flags("serve", stderr)
 	addr := serverEnv("AWF_SERVER_ADDR", "127.0.0.1:8080")
@@ -115,12 +120,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		serverURL = agentServerURL
 	}
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
-	notificationsDone, handoffsDone := make(chan struct{}), make(chan struct{})
+	notificationsDone, handoffsDone, agentsDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx, serverURL) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
-	defer func() { stopNotifications(); <-handoffsDone; <-notificationsDone }()
+	go func() {
+		defer close(agentsDone)
+		agents.Run(notificationsCtx, agentStateInterval, store.ObservedAgents)
+	}()
+	defer func() { stopNotifications(); <-agentsDone; <-handoffsDone; <-notificationsDone }()
 	srv := &http.Server{
-		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey)), ReadHeaderTimeout: 5 * time.Second,
+		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	finished := make(chan struct{})

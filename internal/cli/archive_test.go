@@ -176,16 +176,24 @@ func TestArchiveCompletedTicketWithoutAgent(t *testing.T) {
 	}
 }
 
-func TestArchiveRejectsUnfinishedAndKeepsTicketOnRuntimeFailure(t *testing.T) {
+func TestArchiveUnfinishedTicketWithItsPaseoWorkspace(t *testing.T) {
 	f := archiveFixture(t, false)
-	if _, _, err := archiveCLI(f); err == nil {
-		t.Fatal("archived an unfinished ticket")
+	result, output, err := archiveCLI(f)
+	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.Ticket.Stage == "done" || result.WorkspaceArchive.Status != "archived" {
+		t.Fatalf("archive unfinished: %s %v", output, err)
 	}
-	before, _ := f.store.Get(context.Background(), f.id)
-	if before.ArchivedAt != nil {
-		t.Fatal("rejected archive changed ticket")
+	var out bytes.Buffer
+	if err := cli.Run(context.Background(), []string{"ticket", "delete", strconv.FormatInt(f.id, 10)}, &out, io.Discard); err != nil {
+		t.Fatalf("delete archived: %s %v", out.String(), err)
 	}
-	// Restore the fixture runtime long enough to reach done, then test an offline daemon.
+	if _, err := f.store.Get(context.Background(), f.id); !errors.Is(err, tickets.ErrNotFound) {
+		t.Fatalf("deleted ticket remains: %v", err)
+	}
+}
+
+func TestArchiveKeepsTicketOnRuntimeFailure(t *testing.T) {
+	f := archiveFixture(t, false)
+	// Reach done first, then test an offline daemon.
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Stages {
 		w.Stages[i].Verification = workflow.Verification{}

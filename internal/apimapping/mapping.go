@@ -1,6 +1,7 @@
 package apimapping
 
 import (
+	"awf/internal/agentstate"
 	"awf/internal/api"
 	"awf/internal/tickets"
 	"awf/internal/verification"
@@ -141,7 +142,10 @@ func ToVerificationResult(v tickets.VerificationResult) api.VerificationResult {
 	return api.VerificationResult{Id: v.ID, TicketId: v.TicketID, From: v.From, To: v.To, Status: v.Status, Workspace: Opt(v.Workspace), Commit: Opt(v.Commit), WorkflowDigest: v.WorkflowDigest, Definition: toVerification(v.Definition), Gates: optSlice(MapSlice(v.Gates, ToGate)), Agent: mapPtr(v.Agent, toAgent), Checks: PtrSlice(MapSlice(v.Checks, toCheck)), Error: Opt(v.Error), StartedAt: v.StartedAt, FinishedAt: v.FinishedAt}
 }
 func ToTicket(v tickets.Ticket) api.Ticket {
-	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate))}
+	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate)), Status: api.TicketStatus(v.Status), StatusReason: Opt(v.StatusReason), AgentState: mapPtr(v.AgentState, toAgentState)}
+}
+func toAgentState(o agentstate.Observation) api.AgentState {
+	return api.AgentState{AgentId: o.AgentID, State: api.AgentStateState(o.State), PendingPermissions: optSlice(o.PendingPermissions), Detail: Opt(o.Detail), Since: o.Since, ObservedAt: o.ObservedAt}
 }
 func ToAttachment(v tickets.Attachment) api.Attachment {
 	return api.Attachment{Id: v.ID, TicketId: v.TicketID, Filename: v.Filename, Mime: v.MIME, Size: int64(v.Size), CreatedAt: v.CreatedAt, Stage: Opt(v.Stage), Commit: Opt(v.Commit)}

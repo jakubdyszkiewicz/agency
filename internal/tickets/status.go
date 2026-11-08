@@ -1,0 +1,135 @@
+package tickets
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"awf/internal/agentstate"
+)
+
+// Status is where a ticket is in its lifecycle, independent of its stage.
+// It is derived on every read and never stored.
+type Status string
+
+const (
+	StatusBacklog       Status = "backlog"
+	StatusWorking       Status = "working"
+	StatusAwaitingGate  Status = "awaiting_gate"
+	StatusAwaitingInput Status = "awaiting_input"
+	StatusFailed        Status = "failed"
+	StatusDone          Status = "done"
+	StatusArchived      Status = "archived"
+)
+
+// IdleGrace is how long an agent stays idle before its ticket awaits input.
+// Agents are briefly idle between turns and while AWF delivers a wake-up.
+const IdleGrace = 10 * time.Second
+
+// AgentObserver returns the latest runtime observation of an agent.
+type AgentObserver func(agentID string) (agentstate.Observation, bool)
+
+// ApplyStatus sets the ticket's status, reason and current agent observation.
+func (t *Ticket) ApplyStatus(observe AgentObserver, now time.Time) {
+	t.AgentState = nil
+	var observation *agentstate.Observation
+	if t.Agent != nil && observe != nil && t.ArchivedAt == nil {
+		if o, ok := observe(t.Agent.AgentID); ok {
+			observation = &o
+			t.AgentState = &o
+		}
+	}
+	t.Status, t.StatusReason = deriveStatus(*t, observation, now)
+}
+
+func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
+	switch {
+	case t.ArchivedAt != nil:
+		return StatusArchived, ""
+	case t.Terminal || t.Stage == "done":
+		return StatusDone, ""
+	case t.Project == "" || (t.Stage == "backlog" && t.Agent == nil):
+		return StatusBacklog, ""
+	}
+	for _, g := range t.HumanGates {
+		if g.Status == "pending" {
+			return StatusAwaitingGate, fmt.Sprintf("Waiting for acceptance of %s (%s → %s)", g.Name, g.Stage, g.To)
+		}
+	}
+	handoff := t.Handoff
+	if handoff != nil && handoff.Stage != t.Stage {
+		handoff = nil
+	}
+	if handoff != nil && handoff.Status == "failed" {
+		return StatusFailed, withDetail(fmt.Sprintf("Handoff to the %s agent failed", handoff.ToAgent), handoff.Error)
+	}
+	for _, g := range t.HumanGates {
+		if g.Status == "accepted" && g.Wakeup != nil && g.Wakeup.Status == "failed" {
+			return StatusFailed, withDetail("Could not wake the agent after acceptance; AWF keeps retrying", g.Wakeup.Error)
+		}
+	}
+	if handoff != nil && (handoff.Status == "pending" || handoff.Status == "delivering") {
+		return StatusWorking, fmt.Sprintf("Handing off to the %s agent", handoff.ToAgent)
+	}
+	if t.Agent == nil {
+		return StatusAwaitingInput, "No agent is assigned to this stage"
+	}
+	for _, g := range t.HumanGates {
+		if g.Status == "accepted" && g.Wakeup != nil && (g.Wakeup.Status == "pending" || g.Wakeup.Status == "sending") {
+			return StatusWorking, "Waking the agent after acceptance"
+		}
+	}
+	if observation == nil {
+		return StatusWorking, ""
+	}
+	agent := "The agent"
+	if t.Agent.Name != "" {
+		agent = "The " + t.Agent.Name + " agent"
+	}
+	if len(observation.PendingPermissions) > 0 {
+		return StatusAwaitingInput, fmt.Sprintf("%s is waiting for permission to use %s", agent, strings.Join(observation.PendingPermissions, ", "))
+	}
+	switch observation.State {
+	case agentstate.Idle:
+		if now.Sub(observation.Since) < IdleGrace {
+			return StatusWorking, ""
+		}
+		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
+	case agentstate.Error:
+		return StatusFailed, agent + " stopped with an error"
+	case agentstate.Closed:
+		return StatusFailed, agent + " session is closed"
+	case agentstate.Missing:
+		return StatusFailed, agent + " session no longer exists in Paseo"
+	case agentstate.Unknown:
+		return StatusWorking, withDetail("Agent state is unknown", observation.Detail)
+	}
+	return StatusWorking, ""
+}
+
+func withDetail(message, detail string) string {
+	if detail = strings.TrimSpace(detail); detail != "" {
+		return message + ": " + detail
+	}
+	return message
+}
+
+// ObservedAgents lists the current agents of tickets that can still progress.
+func (s *Store) ObservedAgents(ctx context.Context) ([]agentstate.Target, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.host_id, a.agent_id FROM tickets t JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL
+ WHERE t.archived_at IS NULL AND t.stage <> 'done' AND a.runtime = 'paseo' ORDER BY a.agent_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var targets []agentstate.Target
+	for rows.Next() {
+		var target agentstate.Target
+		if err := rows.Scan(&target.HostID, &target.AgentID); err != nil {
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
+}

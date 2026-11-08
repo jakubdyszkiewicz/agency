@@ -17,7 +17,7 @@ func authenticatedTestHandler(t testing.TB, store *tickets.Store, agentURL strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewAuthenticated(store, agentURL, key)
+	handler := NewAuthenticated(store, agentURL, key, nil)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Authorization", "Bearer "+token)
 		handler.ServeHTTP(w, r)

@@ -531,6 +531,38 @@ var _ = Describe("the CLI against a running server", func() {
 			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Agent != nil && current.Agent.AgentId == tester
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
+	It("reports when the current Paseo agent stops, then archives and deletes the unfinished ticket", func() {
+		id := dispatchRuntime()
+		command("ticket", "transition", id)
+		// The mock agent finishes its turn without moving the ticket.
+		var waiting api.Ticket
+		Eventually(func() api.TicketStatus {
+			waiting = getTicket(id)
+			return waiting.Status
+		}, 60*time.Second, 500*time.Millisecond).Should(Equal(api.TicketStatusAwaitingInput))
+		Expect(waiting.Agent).NotTo(BeNil())
+		Expect(waiting.AgentState).NotTo(BeNil())
+		Expect(waiting.AgentState.AgentId).To(Equal(waiting.Agent.AgentId))
+		Expect(waiting.AgentState.State).To(Equal(api.AgentStateStateIdle))
+		Expect(waiting.StatusReason).To(HaveValue(ContainSubstring("waiting for input")))
+		Expect(command("ticket", "show", id)).To(ContainSubstring("Status: awaiting_input."))
+		runtimeCommand("paseo", "archive", waiting.Agent.AgentId, "--force", "--json")
+		var stopped api.Ticket
+		Eventually(func() api.TicketStatus {
+			stopped = getTicket(id)
+			return stopped.Status
+		}, 30*time.Second, 500*time.Millisecond).Should(Equal(api.TicketStatusFailed))
+		Expect(stopped.AgentState.State).To(Equal(api.AgentStateStateMissing))
+		// The user gives up on the unfinished ticket: archive it, then delete it.
+		var archived api.ArchiveResult
+		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &archived)).To(Succeed())
+		Expect(archived.Ticket.Status).To(Equal(api.TicketStatusArchived))
+		Expect(archived.Ticket.Stage).To(HaveValue(Equal("design")))
+		Expect(archived.WorkspaceArchive.Status).To(Equal("archived"))
+		command("ticket", "delete", id)
+		code, _ := run("ticket", "show", id)
+		Expect(code).NotTo(Equal(0))
+	})
 	It("dispatches real Paseo sessions, resumes named agents and delivers approval wakeups", func() {
 		id := dispatchRuntime()
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
@@ -841,14 +873,20 @@ var _ = Describe("the CLI against a running server", func() {
 		code, _ = run("ticket", "attachment", "download", id, aid, "--file", "/tmp/missing.txt")
 		Expect(code).NotTo(Equal(0))
 	})
-	It("archives only completed tickets and keeps their history across a server restart", Label("restart"), func() {
+	It("archives tickets in any stage and keeps their history across a server restart", Label("restart"), func() {
 		apply("workflow")
-		id := create()
-		code, _ := run("ticket", "archive", id)
-		Expect(code).NotTo(Equal(0))
-		command("ticket", "transition", id)
-		command("ticket", "transition", id)
+		abandoned := create()
 		var result api.ArchiveResult
+		Expect(json.Unmarshal([]byte(command("ticket", "archive", abandoned, "-o", "json")), &result)).To(Succeed())
+		Expect(result.Changed).To(BeTrue())
+		Expect(result.Ticket.Stage).To(HaveValue(Equal("backlog")))
+		Expect(result.Ticket.Status).To(Equal(api.TicketStatusArchived))
+		command("ticket", "delete", abandoned)
+		code, _ := run("ticket", "show", abandoned)
+		Expect(code).NotTo(Equal(0))
+		id := create()
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &result)).To(Succeed())
 		Expect(result.Changed).To(BeTrue())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())

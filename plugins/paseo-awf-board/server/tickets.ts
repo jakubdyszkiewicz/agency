@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, archiveTicket, createTicket, dispatchTicket, dispatchReceiptSchema, listVerifications, ticketSchema } from "../shared/board.ts";
+import { acceptStage, archiveTicket, createTicket, deleteTicket, dispatchTicket, dispatchReceiptSchema, listVerifications, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 
@@ -8,6 +8,16 @@ export async function archiveBoardTicket({ serverUrl, ticketId }: RpcInput<typeo
   const parsed = archiveTicket.output.safeParse(result);
   if (!parsed.success) throw new Error("AWF returned an incompatible archive receipt. Refresh the board to check whether the ticket was archived.");
   return parsed.data;
+}
+
+// The board deletes only archived tickets, so a stale view cannot delete active work.
+export async function deleteBoardTicket({ serverUrl, ticketId }: RpcInput<typeof deleteTicket>, token = "") {
+  const api = client(serverUrl, token);
+  const ticket = ticketSchema.safeParse(await api.getTicket({ id: String(ticketId) }));
+  if (!ticket.success) throw new Error("AWF returned an incompatible ticket. Refresh the board before deleting.");
+  if (!ticket.data.archived_at) throw new Error(`Ticket #${ticketId} is not archived. Archive it before deleting it.`);
+  await api.deleteTicket({ id: String(ticketId) });
+  return { deleted: true as const };
 }
 
 export async function acceptBoardStage({ serverUrl, ticketId, approvalId }: RpcInput<typeof acceptStage>, token = "") {

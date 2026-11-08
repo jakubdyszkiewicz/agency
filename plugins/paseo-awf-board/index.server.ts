@@ -2,8 +2,8 @@ import { list, upload, read, remove } from "./server/attachments";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { normalizeServerUrl, readBoard } from "./server/board";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./server/tickets";
-import { acceptStage, archiveTicket, createTicket, dispatchTicket, getBoard, listVerifications, preferences } from "./shared/board";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, deleteBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./server/tickets";
+import { acceptStage, archiveTicket, createTicket, deleteTicket, dispatchTicket, getBoard, listVerifications, preferences } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
@@ -23,6 +23,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(createTicket, async input => createBoardTicket(input, (await connection(input.serverUrl)).token));
   server.handle(acceptStage, async input => acceptBoardStage(input, (await connection(input.serverUrl)).token));
   server.handle(archiveTicket, async input => archiveBoardTicket(input, (await connection(input.serverUrl)).token));
+  server.handle(deleteTicket, async input => deleteBoardTicket(input, (await connection(input.serverUrl)).token));
   server.handle(dispatchTicket, async input => {
     const values = await connection(input.serverUrl);
     return dispatchBoardTicket(input, values, values.token);

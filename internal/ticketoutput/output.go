@@ -50,6 +50,13 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		if t.Stage != "" {
 			fmt.Fprintf(&text, "Current stage: %s.\n", t.Stage)
 		}
+		if t.Status != "" {
+			fmt.Fprintf(&text, "Status: %s.", t.Status)
+			if t.StatusReason != "" {
+				fmt.Fprintf(&text, " %s.", strings.TrimSuffix(t.StatusReason, "."))
+			}
+			text.WriteByte('\n')
+		}
 	}
 	if t.Description != "" {
 		fmt.Fprintf(&text, "\n## Description\n\n%s\n", t.Description)
@@ -120,8 +127,17 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		"kind": "ticket", "action": action, "id": t.ID, "title": t.Title,
 		"created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
 	}
+	if t.Status != "" {
+		metadata["status"] = t.Status
+	}
+	if t.StatusReason != "" {
+		metadata["status_reason"] = t.StatusReason
+	}
 	if t.Agent != nil {
 		metadata["agent"] = t.Agent
+	}
+	if t.AgentState != nil {
+		metadata["agent_state"] = t.AgentState
 	}
 	if t.NextAction != "" {
 		metadata["next_action"] = t.NextAction

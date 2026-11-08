@@ -28,6 +28,12 @@ export const verificationSchema = z.object({
   started_at: z.string(), finished_at: z.string().optional(), commit: z.string().optional(),
   gates: z.array(humanGateSchema).optional(),
 });
+export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_gate", "awaiting_input", "failed", "done", "archived"]);
+// The server's latest background observation of the ticket's current agent.
+export const agentStateSchema = z.object({
+  agent_id: z.string(), state: z.enum(["initializing", "running", "idle", "error", "closed", "missing", "unknown"]),
+  pending_permissions: z.array(z.string()).optional(), detail: z.string().optional(), since: z.string(), observed_at: z.string(),
+});
 export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
@@ -38,6 +44,7 @@ export const ticketSchema = z.object({
   agent:agentSessionSchema.optional(),
   agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
   verification: verificationSchema.optional(),
+  status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
 });
 const providerSettingsSchema = z.object({
   model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
@@ -98,6 +105,11 @@ export const archiveTicket = defineRpc({
   name: "ticket.archive", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.object({ ticket: ticketSchema, changed: z.boolean(), workspace_archive: z.object({ status: z.string(), error: z.string().optional() }) }),
 });
+/** Permanently deletes an archived ticket and its history. */
+export const deleteTicket = defineRpc({
+  name: "ticket.delete", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.object({ deleted: z.literal(true) }),
+});
 export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,
   schema: z.object({
@@ -156,27 +168,55 @@ export const uploadAttachment = defineRpc({ name: "attachment.upload", input: at
 export const readAttachment = defineRpc({ name: "attachment.read", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ data: z.string().max(13981016) }) });
 export const deleteAttachment = defineRpc({ name: "attachment.delete", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ deleted: z.boolean() }) });
 
+export type TicketStatus = z.infer<typeof ticketStatusSchema>;
 export type TicketPhase = "backlog" | "active" | "done" | "archived";
 
-export function ticketPhase(ticket: Ticket): TicketPhase {
+/** The server-derived status. Servers without statuses get a coarse fallback. */
+export function ticketStatus(ticket: Ticket): TicketStatus {
+  if (ticket.status) return ticket.status;
   if (ticket.archived_at) return "archived";
   if (ticket.terminal) return "done";
-  if (!ticket.stage || ticket.stage === "backlog") return "backlog";
-  return "active";
+  if (!ticket.stage || (ticket.stage === "backlog" && !ticket.agent)) return "backlog";
+  return "working";
 }
 
-// A ticket needs a person when a gate waits for acceptance or AWF could not deliver an automated message.
+export function ticketPhase(ticket: Ticket): TicketPhase {
+  const status = ticketStatus(ticket);
+  return status === "backlog" || status === "done" || status === "archived" ? status : "active";
+}
+
+/** Short label for why a ticket needs a person; the server's status_reason has the details. */
 export function attentionReason(ticket: Ticket): string | null {
-  if (ticket.archived_at) return null;
-  if (ticket.human_gates?.some(g => g.status === "pending")) return "Waiting for your acceptance";
-  if (ticket.handoff?.status === "failed") return "Handoff failed";
-  if (ticket.human_gates?.some(g => g.wakeup?.status === "failed")) return "Wake-up failed";
-  return null;
+  switch (ticketStatus(ticket)) {
+    case "awaiting_gate": return "Waiting for your acceptance";
+    case "awaiting_input":
+      if (!ticket.agent) return "No agent assigned";
+      return ticket.agent_state?.pending_permissions?.length ? "Agent needs permission" : "Agent is waiting for input";
+    case "failed":
+      if (ticket.handoff?.status === "failed" && ticket.handoff.stage === ticket.stage) return "Handoff failed";
+      if (ticket.human_gates?.some(g => g.wakeup?.status === "failed")) return "Wake-up failed";
+      return "Agent stopped";
+    default: return null;
+  }
+}
+
+export const statusLabels: Record<TicketStatus, string> = {
+  backlog: "Backlog", working: "Agent working", awaiting_gate: "Waiting for acceptance", awaiting_input: "Agent waiting for input",
+  failed: "Failed", done: "Done", archived: "Archived",
+};
+
+/** The current agent's runtime state, for example "idle 4m" or "running". */
+export function agentStateLabel(ticket: Ticket, now = Date.now()) {
+  const state = ticket.agent_state;
+  if (!state || state.agent_id !== ticket.agent?.agent_id) return null;
+  if (state.pending_permissions?.length) return "waiting for permission";
+  const since = relativeTime(state.since, now).replace(/ ago$/, "");
+  return state.state === "idle" && since !== "just now" ? `idle ${since}` : state.state;
 }
 
 export function matchesSearch(ticket: Ticket, search: string) {
   const query = search.trim().toLowerCase();
-  return !query || `${ticket.id} #${ticket.id} ${ticket.title} ${ticket.description} ${ticket.project ?? ""} ${ticket.workflow ?? ""} ${ticket.stage ?? ""} ${ticket.agent?.name ?? ""}`.toLowerCase().includes(query);
+  return !query || `${ticket.id} #${ticket.id} ${ticket.title} ${ticket.description} ${ticket.project ?? ""} ${ticket.workflow ?? ""} ${ticket.stage ?? ""} ${ticket.agent?.name ?? ""} ${statusLabels[ticketStatus(ticket)]}`.toLowerCase().includes(query);
 }
 
 const newestFirst = (a: Ticket, b: Ticket) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id;
@@ -184,8 +224,8 @@ const newestFirst = (a: Ticket, b: Ticket) => b.updated_at.localeCompare(a.updat
 /** Active tickets across all projects, with tickets that need a person listed first. */
 export function inProgress(snapshot: Snapshot, search: string) {
   const tickets = snapshot.tickets.filter(t => matchesSearch(t, search)).sort(newestFirst);
-  const attention = tickets.filter(t => ticketPhase(t) !== "backlog" && !!attentionReason(t));
-  const working = tickets.filter(t => ticketPhase(t) === "active" && !attentionReason(t));
+  const attention = tickets.filter(t => !!attentionReason(t));
+  const working = tickets.filter(t => ticketStatus(t) === "working");
   return { attention, working };
 }
 
@@ -200,7 +240,7 @@ export function projectSummaries(snapshot: Snapshot): ProjectSummary[] {
       backlog: tickets.filter(t => ticketPhase(t) === "backlog").length,
       active: tickets.filter(t => ticketPhase(t) === "active").length,
       done: tickets.filter(t => ticketPhase(t) === "done").length,
-      attention: tickets.filter(t => ticketPhase(t) !== "backlog" && !!attentionReason(t)).length,
+      attention: tickets.filter(t => !!attentionReason(t)).length,
     };
   });
 }

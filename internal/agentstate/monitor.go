@@ -46,8 +46,7 @@ type Target struct {
 
 // Inspector reads agent sessions from the runtime.
 type Inspector interface {
-	ServerID(context.Context) (string, error)
-	InspectAgent(context.Context, string) (agentruntime.AgentSnapshot, error)
+	InspectAgents(context.Context, map[string]string) (string, map[string]agentruntime.AgentResult, error)
 }
 
 // Monitor holds the latest observation of each observed agent.
@@ -73,17 +72,18 @@ func (m *Monitor) Get(agentID string) (Observation, bool) {
 	return o, ok
 }
 
-const inspectConcurrency = 4
-
 // Refresh observes the targets and forgets agents that are no longer targets.
 func (m *Monitor) Refresh(ctx context.Context, targets []Target) {
 	observed := make([]Observation, len(targets))
 	serverID, hostErr := "", error(nil)
+	var snapshots map[string]agentruntime.AgentResult
 	if len(targets) > 0 {
-		serverID, hostErr = m.inspector.ServerID(ctx)
+		ids := make(map[string]string, len(targets))
+		for _, target := range targets {
+			ids[target.AgentID] = target.HostID
+		}
+		serverID, snapshots, hostErr = m.inspector.InspectAgents(ctx, ids)
 	}
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, inspectConcurrency)
 	for i, target := range targets {
 		switch {
 		case hostErr != nil:
@@ -91,20 +91,14 @@ func (m *Monitor) Refresh(ctx context.Context, targets []Target) {
 		case target.HostID != serverID:
 			observed[i] = Observation{AgentID: target.AgentID, State: Unknown, Detail: "the agent is on another Paseo host"}
 		default:
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				select {
-				case slots <- struct{}{}:
-				case <-ctx.Done():
-					return
-				}
-				defer func() { <-slots }()
-				observed[i] = m.inspect(ctx, target.AgentID)
-			}()
+			result, ok := snapshots[target.AgentID]
+			if !ok {
+				result.Err = errors.New("Paseo did not return an agent observation")
+			}
+			observed[i] = observation(target.AgentID, result.Snapshot, result.Err)
 		}
 	}
-	wg.Wait()
+
 	if ctx.Err() != nil {
 		return
 	}
@@ -122,9 +116,8 @@ func (m *Monitor) Refresh(ctx context.Context, targets []Target) {
 	m.byAgent = next
 }
 
-func (m *Monitor) inspect(ctx context.Context, agentID string) Observation {
+func observation(agentID string, snapshot agentruntime.AgentSnapshot, err error) Observation {
 	o := Observation{AgentID: agentID}
-	snapshot, err := m.inspector.InspectAgent(ctx, agentID)
 	switch {
 	case errors.Is(err, agentruntime.ErrAgentNotFound):
 		o.State = Missing
@@ -156,8 +149,6 @@ func sameState(a, b Observation) bool {
 
 // Run refreshes the targets on every interval until the context ends.
 func (m *Monitor) Run(ctx context.Context, interval time.Duration, targets func(context.Context) ([]Target, error)) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
 	for {
 		current, err := targets(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -165,10 +156,12 @@ func (m *Monitor) Run(ctx context.Context, interval time.Duration, targets func(
 		} else if err == nil {
 			m.Refresh(ctx, current)
 		}
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }

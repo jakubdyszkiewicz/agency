@@ -19,19 +19,30 @@ type fakeInspector struct {
 	inspected []string
 }
 
-func (f *fakeInspector) ServerID(context.Context) (string, error) { return f.serverID, f.serverErr }
-func (f *fakeInspector) InspectAgent(_ context.Context, id string) (agentruntime.AgentSnapshot, error) {
+func (f *fakeInspector) InspectAgents(_ context.Context, ids map[string]string) (string, map[string]agentruntime.AgentResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.inspected = append(f.inspected, id)
-	if err := f.errs[id]; err != nil {
-		return agentruntime.AgentSnapshot{}, err
+	if f.serverErr != nil {
+		return "", nil, f.serverErr
 	}
-	snapshot, ok := f.agents[id]
-	if !ok {
-		return agentruntime.AgentSnapshot{}, agentruntime.ErrAgentNotFound
+	results := make(map[string]agentruntime.AgentResult)
+	for id, host := range ids {
+		if host != f.serverID {
+			continue
+		}
+		f.inspected = append(f.inspected, id)
+		if err := f.errs[id]; err != nil {
+			results[id] = agentruntime.AgentResult{Err: err}
+			continue
+		}
+		snapshot, ok := f.agents[id]
+		if !ok {
+			results[id] = agentruntime.AgentResult{Err: agentruntime.ErrAgentNotFound}
+			continue
+		}
+		results[id] = agentruntime.AgentResult{Snapshot: snapshot}
 	}
-	return snapshot, nil
+	return f.serverID, results, nil
 }
 
 func TestMonitorObservesAgentsAndTracksStateChanges(t *testing.T) {

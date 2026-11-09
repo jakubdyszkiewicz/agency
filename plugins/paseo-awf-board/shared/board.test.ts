@@ -112,6 +112,7 @@ test("agent state labels describe the current agent", () => {
   assert.equal(agentStateLabel(state({}), now), "idle 4m");
   assert.equal(agentStateLabel(state({ since: "2026-11-08T11:59:58Z" }), now), "idle");
   assert.equal(agentStateLabel(state({ state: "running", pending_permissions: ["Bash"] }), now), "waiting for permission");
+  assert.equal(agentStateLabel(state({ state: "closed" }), now), "inactive");
   assert.equal(agentStateLabel(state({ agent_id: "previous" }), now), null);
 });
 

@@ -211,6 +211,8 @@ export function agentStateLabel(ticket: Ticket, now = Date.now()) {
   if (!state || state.agent_id !== ticket.agent?.agent_id) return null;
   if (state.pending_permissions?.length) return "waiting for permission";
   const since = relativeTime(state.since, now).replace(/ ago$/, "");
+  // Paseo reports unloaded idle sessions as closed; a message resumes them.
+  if (state.state === "closed") return "inactive";
   return state.state === "idle" && since !== "just now" ? `idle ${since}` : state.state;
 }
 

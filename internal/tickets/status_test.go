@@ -56,7 +56,7 @@ func TestTicketStatus(t *testing.T) {
 		{"briefly idle", active, observed(agentstate.Idle, tickets.IdleGrace-time.Second), tickets.StatusWorking, ""},
 		{"idle", active, observed(agentstate.Idle, tickets.IdleGrace), tickets.StatusAwaitingInput, "The developer agent stopped without moving the ticket and is waiting for input"},
 		{"errored", active, observed(agentstate.Error, 0), tickets.StatusFailed, "The developer agent stopped with an error"},
-		{"closed", active, observed(agentstate.Closed, 0), tickets.StatusFailed, "The developer agent session is closed"},
+		{"closed sessions are unloaded but resumable", active, observed(agentstate.Closed, 0), tickets.StatusAwaitingInput, "The developer agent stopped without moving the ticket and is waiting for input"},
 		{"missing", with(func(t *tickets.Ticket) { t.Agent = &tickets.Agent{AgentID: "dev"} }), observed(agentstate.Missing, 0), tickets.StatusFailed, "The agent session no longer exists in Paseo"},
 		{"unknown keeps working", active, observed(agentstate.Unknown, 0), tickets.StatusWorking, "Agent state is unknown: on another host"},
 	}

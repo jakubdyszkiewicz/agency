@@ -3,6 +3,7 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useOverlayKeys } from "./keys";
+import { SafeArea } from "./ui";
 
 export function TicketDialog({ title, header, open, theme, onClose, children }: {
   /** Accessible dialog name. */ title: string; header?: ReactNode; open: boolean; theme: PluginSurfaceProps["theme"]; onClose(): void; children: ReactNode;
@@ -13,7 +14,8 @@ export function TicketDialog({ title, header, open, theme, onClose, children }: 
     <View style={[styles.backdrop, { padding: compact ? 0 : 32 }]}>
       {/* Clicking the dimmed area around the dialog closes it, like Escape. */}
       <Pressable testID="ticket-dialog-backdrop" accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
-      <View role="dialog" accessibilityLabel={title} style={[styles.dialog, {
+      {/* Full screen on phones, so keep the header clear of the status bar. */}
+      <SafeArea role="dialog" accessibilityLabel={title} style={[styles.dialog, {
         width: compact ? window.width : Math.min(1120, window.width - 64),
         height: compact ? window.height : window.height - 64,
         borderRadius: compact ? 0 : 14, borderColor: colors.border, backgroundColor: colors.surface1,
@@ -28,7 +30,7 @@ export function TicketDialog({ title, header, open, theme, onClose, children }: 
         <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: compact ? 20 : 28 }}>
           {children}
         </ScrollView>
-      </View>
+      </SafeArea>
     </View>
   </Modal>;
 }

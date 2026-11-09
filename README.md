@@ -597,7 +597,7 @@ Every ticket response includes a `status`, separate from its workflow stage:
 | `working` | An agent is running, starting, receiving a handoff, or being woken after acceptance. |
 | `awaiting_gate` | A human gate waits for acceptance. |
 | `awaiting_input` | The current agent stopped without moving the ticket, is waiting for a permission, or the stage has no agent. |
-| `failed` | A handoff or wake-up failed, or the agent session errored, closed or no longer exists. |
+| `failed` | A handoff or wake-up failed, or the agent session errored or no longer exists. |
 | `done` | The ticket reached its terminal stage. |
 | `archived` | The ticket is archived. |
 
@@ -612,7 +612,9 @@ observation of the current agent: its Paseo state (`initializing`, `running`,
 `idle`, `error`, `closed`, `missing` or `unknown`), any tools waiting for
 permission, `since` (when the agent entered that state) and `observed_at`. An agent
 must stay idle for 10 seconds before its ticket becomes `awaiting_input`,
-because agents are briefly idle between turns. If Paseo is unavailable or the
+because agents are briefly idle between turns. Paseo unloads sessions that stay
+idle for a while and reports them as `closed`; a message resumes them, so they
+still count as waiting for input. If Paseo is unavailable or the
 agent is on another host, the state is `unknown` and the ticket stays `working`.
 After a restart the monitor needs one poll before agent states are available.
 

@@ -2,6 +2,7 @@ declare const document: {
   createElement(tag: string): { href: string; download: string; click(): void };
 };
 import { useOverlayKeys } from "./keys";
+import { SafeArea } from "./ui";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -192,7 +193,7 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
   }
 
   return <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <View style={[styles.viewer, { backgroundColor: colors.surface0 }]}>
+      <SafeArea style={[styles.viewer, { backgroundColor: colors.surface0 }]}>
         <View style={[styles.viewerHeader, { borderColor: colors.border, backgroundColor: colors.surface1 }]}>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>{preview?.filename}</Text>
@@ -227,7 +228,7 @@ export function AttachmentViewer({ serverUrl, ticketId, theme, attachment, onClo
             <Text style={{ color: colors.foreground, fontSize: 12 }}>{zoomed ? "Fit to window" : "Zoom in"}</Text>
           </Pressable>}
         </View>
-      </View>
+      </SafeArea>
     </Modal>;
 }
 

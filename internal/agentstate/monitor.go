@@ -20,7 +20,8 @@ const (
 	Running      State = "running"
 	Idle         State = "idle"
 	Error        State = "error"
-	Closed       State = "closed"
+	// Closed means Paseo unloaded the session from memory; a message resumes it.
+	Closed State = "closed"
 	// Missing means the runtime no longer has the session or it is archived.
 	Missing State = "missing"
 	// Unknown means AWF could not observe the agent; Detail says why.

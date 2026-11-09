@@ -1,9 +1,26 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useState, type ComponentProps } from "react";
+import { ActivityIndicator, Platform, Pressable, SafeAreaView, StyleSheet, Text, View, type ViewStyle } from "react-native";
 
 export type Colors = PluginSurfaceProps["theme"]["colors"];
+
+// Paseo's web UI uses viewport-fit=cover, so a full-screen overlay reaches under
+// the iPhone status bar and home indicator unless it pads by the safe area.
+const webSafeArea = {
+  paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)",
+  paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)",
+} as unknown as ViewStyle;
+
+/**
+ * A container for full-screen overlays that keeps its content clear of the
+ * notch, status bar and home indicator. Plugin overlays built on React Native's
+ * Modal do not get the host's safe-area handling.
+ */
+export function SafeArea({ style, ...props }: ComponentProps<typeof View>) {
+  if (Platform.OS === "ios") return <SafeAreaView style={style} {...props} />;
+  return <View style={[style, Platform.OS === "web" ? webSafeArea : null]} {...props} />;
+}
 
 /** Small reusable pieces that only depend on theme colors. */
 export function Chip({ c, label, tone = "muted", icon }: { c: Colors; label: string; tone?: "muted" | "accent" | "success" | "warning" | "danger"; icon?: string }) {

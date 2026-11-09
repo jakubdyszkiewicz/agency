@@ -1155,8 +1155,8 @@ components:
         - awaiting_gate: a human gate waits for acceptance.
         - awaiting_input: the current agent stopped without moving the ticket, is
           waiting for a permission, or the stage has no agent.
-        - failed: a handoff or wake-up failed, or the agent session errored,
-          closed or disappeared.
+        - failed: a handoff or wake-up failed, or the agent session errored or
+          disappeared.
         - done: the ticket reached its terminal stage.
         - archived: the ticket is archived.
       enum:
@@ -1183,9 +1183,10 @@ components:
           type: string
         state:
           type: string
-          description: Runtime lifecycle state. missing means the runtime no longer
-            has the session or it is archived; unknown means AWF could not observe
-            it.
+          description: Runtime lifecycle state. closed means Paseo unloaded an
+            inactive session, which a message resumes; missing means the runtime no
+            longer has the session or it is archived; unknown means AWF could not
+            observe it.
           enum:
           - initializing
           - running

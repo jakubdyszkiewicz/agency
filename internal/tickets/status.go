@@ -96,10 +96,11 @@ func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) 
 			return StatusWorking, ""
 		}
 		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
+	case agentstate.Closed:
+		// Paseo unloads idle sessions; a message resumes them, so this is still waiting.
+		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
 	case agentstate.Error:
 		return StatusFailed, agent + " stopped with an error"
-	case agentstate.Closed:
-		return StatusFailed, agent + " session is closed"
 	case agentstate.Missing:
 		return StatusFailed, agent + " session no longer exists in Paseo"
 	case agentstate.Unknown:

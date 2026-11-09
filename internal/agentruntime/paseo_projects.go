@@ -24,6 +24,70 @@ type paseoProject struct {
 // paseoProjects queries the daemon directly because the CLI's project list
 // deliberately omits projectKey. Paths in the response belong to the daemon.
 func paseoProjects(ctx context.Context, expectedID string) ([]paseoProject, error) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	conn, err := openPaseo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	const requestID = "awf-project-list"
+	verified := false
+	for {
+		var envelope struct {
+			Type    string `json:"type"`
+			Reason  string `json:"reason"`
+			Message struct {
+				Type    string `json:"type"`
+				Payload struct {
+					Status    string         `json:"status"`
+					ServerID  string         `json:"serverId"`
+					RequestID string         `json:"requestId"`
+					Error     string         `json:"error"`
+					Projects  []paseoProject `json:"projects"`
+				} `json:"payload"`
+			} `json:"message"`
+		}
+		if err := websocket.JSON.Receive(conn, &envelope); err != nil {
+			return nil, fmt.Errorf("receive Paseo projects: %w", err)
+		}
+		if envelope.Type == "hello.rejected" {
+			return nil, fmt.Errorf("Paseo authentication rejected: %s (set AWF_SERVER_PASEO_PASSWORD if required)", envelope.Reason)
+		}
+		m := envelope.Message
+		if envelope.Type != "session" {
+			continue
+		}
+		if m.Type == "status" && m.Payload.Status == "server_info" {
+			if m.Payload.ServerID != expectedID {
+				return nil, errors.New("Paseo project API resolved to a different daemon")
+			}
+			if !verified {
+				verified = true
+				if err := websocket.JSON.Send(conn, map[string]any{"type": "session", "message": map[string]string{"type": "project.list.request", "requestId": requestID}}); err != nil {
+					return nil, fmt.Errorf("request Paseo projects: %w", err)
+				}
+			}
+		}
+		if m.Payload.RequestID != requestID {
+			continue
+		}
+		if m.Type == "rpc_error" {
+			return nil, fmt.Errorf("Paseo project lookup: %s", m.Payload.Error)
+		}
+		if m.Type == "project.list.response" {
+			if !verified {
+				return nil, errors.New("Paseo project API did not identify the daemon")
+			}
+			return m.Payload.Projects, nil
+		}
+	}
+}
+
+// openPaseo opens a direct daemon session; callers must set a context deadline and close it.
+func openPaseo(ctx context.Context) (*websocket.Conn, error) {
 	target := paseoHost()
 	if _, err := strconv.ParseUint(target, 10, 16); err == nil {
 		target = net.JoinHostPort("127.0.0.1", target)
@@ -84,8 +148,6 @@ func paseoProjects(ctx context.Context, expectedID string) ([]paseoProject, erro
 	if err != nil {
 		return nil, fmt.Errorf("configure Paseo connection: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
 	var conn *websocket.Conn
 	if socketPath != "" {
 		var raw net.Conn
@@ -103,67 +165,15 @@ func paseoProjects(ctx context.Context, expectedID string) ([]paseoProject, erro
 	if err != nil {
 		return nil, fmt.Errorf("connect to Paseo project API: %w", err)
 	}
-	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	_ = conn.SetDeadline(deadline)
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	hello := map[string]any{"type": "hello", "clientId": "awf-project-lookup-" + rand.Text(), "clientType": "cli", "protocolVersion": 1, "capabilities": map[string]bool{"helloRejection": true}}
+	hello := map[string]any{"type": "hello", "clientId": "awf-" + rand.Text(), "clientType": "cli", "protocolVersion": 1, "capabilities": map[string]bool{"helloRejection": true, "all_providers": true}}
 	if password != "" {
 		hello["auth"] = map[string]string{"kind": "password", "password": password}
 	}
 	if err := websocket.JSON.Send(conn, hello); err != nil {
+		_ = conn.Close()
 		return nil, fmt.Errorf("send Paseo hello: %w", err)
 	}
-	const requestID = "awf-project-list"
-	verified := false
-	for {
-		var envelope struct {
-			Type    string `json:"type"`
-			Reason  string `json:"reason"`
-			Message struct {
-				Type    string `json:"type"`
-				Payload struct {
-					Status    string         `json:"status"`
-					ServerID  string         `json:"serverId"`
-					RequestID string         `json:"requestId"`
-					Error     string         `json:"error"`
-					Projects  []paseoProject `json:"projects"`
-				} `json:"payload"`
-			} `json:"message"`
-		}
-		if err := websocket.JSON.Receive(conn, &envelope); err != nil {
-			return nil, fmt.Errorf("receive Paseo projects: %w", err)
-		}
-		if envelope.Type == "hello.rejected" {
-			return nil, fmt.Errorf("Paseo authentication rejected: %s (set AWF_SERVER_PASEO_PASSWORD if required)", envelope.Reason)
-		}
-		m := envelope.Message
-		if envelope.Type != "session" {
-			continue
-		}
-		if m.Type == "status" && m.Payload.Status == "server_info" {
-			if m.Payload.ServerID != expectedID {
-				return nil, errors.New("Paseo project API resolved to a different daemon")
-			}
-			if !verified {
-				verified = true
-				if err := websocket.JSON.Send(conn, map[string]any{"type": "session", "message": map[string]string{"type": "project.list.request", "requestId": requestID}}); err != nil {
-					return nil, fmt.Errorf("request Paseo projects: %w", err)
-				}
-			}
-		}
-		if m.Payload.RequestID != requestID {
-			continue
-		}
-		if m.Type == "rpc_error" {
-			return nil, fmt.Errorf("Paseo project lookup: %s", m.Payload.Error)
-		}
-		if m.Type == "project.list.response" {
-			if !verified {
-				return nil, errors.New("Paseo project API did not identify the daemon")
-			}
-			return m.Payload.Projects, nil
-		}
-	}
+	return conn, nil
 }

@@ -166,7 +166,11 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		stopErr := runtime.Stop(stopCtx, agent.ID)
 		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
 	}
-	if err := (agentruntime.Paseo{}).NotifyWithCLI(claimCtx, workspace.HostID, agent.ID, dispatch.ID, in.ServerURL, instructionsForAgent); err != nil {
+	// Delivery runs several Paseo CLI commands and is not retried, so it gets its
+	// own budget instead of what is left of the claim's.
+	notifyCtx, notifyCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	defer notifyCancel()
+	if err := (agentruntime.Paseo{}).NotifyWithCLI(notifyCtx, workspace.HostID, agent.ID, dispatch.ID, in.ServerURL, instructionsForAgent); err != nil {
 		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
 	}
 	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}

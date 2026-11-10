@@ -1,0 +1,49 @@
+# A stage agent writes a design; a different agent reviews it before the stage
+# can advance. The review runs after command checks and before human gates.
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  agentRuntime:
+    type: paseo
+    paseo:
+      projectKey: remote:github.com/example/project
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow AGENTS.md. Commit your work before requesting a transition: a
+        review covers committed work only. When AWF returns next_action: yield,
+        end your turn immediately.
+    - name: design-reviewer
+      provider:
+        kind: claude
+        claude:
+          model: claude-opus-5-5
+      prompt: |
+        You review work. Never modify files, commit, or transition the ticket.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write the design with acceptance criteria, commit it, then request a transition.
+          verification:
+            execution: worker-workspace
+            review:
+              maxRounds: 3
+              reviewers:
+                - name: design-review
+                  agent: design-reviewer
+                  prompt: Check the design is complete, testable and consistent with existing APIs.
+            gates:
+              - name: human-acceptance
+        - name: implement
+          agent: developer
+          prompt: Implement the approved design and add tests.

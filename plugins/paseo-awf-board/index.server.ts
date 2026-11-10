@@ -2,8 +2,8 @@ import { list, upload, read, remove } from "./server/attachments";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { normalizeServerUrl, readBoard } from "./server/board";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, deleteBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./server/tickets";
-import { acceptStage, archiveTicket, createTicket, deleteTicket, dispatchTicket, getBoard, listVerifications, preferences } from "./shared/board";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, listTicketReviews, listTicketVerifications } from "./server/tickets";
+import { acceptStage, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, listReviews, listVerifications, preferences } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
@@ -20,6 +20,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(readAttachment, async input => read(input, (await connection(input.serverUrl)).token));
   server.handle(deleteAttachment, async input => remove(input, (await connection(input.serverUrl)).token));
   server.handle(listVerifications, async input => listTicketVerifications(input, (await connection(input.serverUrl)).token));
+  server.handle(listReviews, async input => listTicketReviews(input, (await connection(input.serverUrl)).token));
+  server.handle(decideFinding, async input => decideReviewFinding(input, (await connection(input.serverUrl)).token));
   server.handle(createTicket, async input => createBoardTicket(input, (await connection(input.serverUrl)).token));
   server.handle(acceptStage, async input => acceptBoardStage(input, (await connection(input.serverUrl)).token));
   server.handle(archiveTicket, async input => archiveBoardTicket(input, (await connection(input.serverUrl)).token));

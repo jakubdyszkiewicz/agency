@@ -121,6 +121,30 @@ type Verification struct {
 	Gates     []Gate  `json:"gates,omitempty" yaml:"gates,omitempty"`
 	Execution string  `json:"execution,omitempty" yaml:"execution,omitempty"`
 	Checks    []Check `json:"checks,omitempty" yaml:"checks,omitempty"`
+	Review    *Review `json:"review,omitempty" yaml:"review,omitempty"`
+}
+
+// Review asks another named agent to review the stage's committed work. It is
+// evaluated after command checks and before gates.
+type Review struct {
+	MaxRounds int        `json:"maxRounds,omitempty" yaml:"maxRounds,omitempty"`
+	Reviewers []Reviewer `json:"reviewers" yaml:"reviewers"`
+}
+
+type Reviewer struct {
+	Name   string `json:"name" yaml:"name"`
+	Agent  string `json:"agent" yaml:"agent"`
+	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+}
+
+const DefaultReviewRounds, MaxReviewRounds = 3, 10
+
+// Rounds is the number of reviewer verdicts allowed before escalation.
+func (r Review) Rounds() int {
+	if r.MaxRounds == 0 {
+		return DefaultReviewRounds
+	}
+	return r.MaxRounds
 }
 
 type Check struct {
@@ -161,7 +185,9 @@ func (w Workflow) Stage(name string) (Stage, bool) {
 	return Stage{}, false
 }
 func (w Workflow) StageDefinition(name string) Stage { s, _ := w.Stage(name); return s }
-func (v Verification) Required() bool                { return len(v.Checks) > 0 || len(v.Gates) > 0 }
+func (v Verification) Required() bool {
+	return len(v.Checks) > 0 || len(v.Gates) > 0 || v.Review != nil
+}
 
 func (v Verification) Validate() error {
 	if v.Execution != "worker-workspace" && v.Execution != "" {
@@ -191,6 +217,22 @@ func (v Verification) Validate() error {
 		}
 		if _, err := c.Command.Duration(); err != nil {
 			return fmt.Errorf("check %q: %w", c.Name, err)
+		}
+	}
+	if r := v.Review; r != nil {
+		if v.Execution != "worker-workspace" {
+			return errors.New("review requires execution worker-workspace")
+		}
+		if r.MaxRounds < 0 || r.MaxRounds > MaxReviewRounds {
+			return fmt.Errorf("review.maxRounds must be between 1 and %d", MaxReviewRounds)
+		}
+		if len(r.Reviewers) != 1 {
+			return errors.New("review.reviewers must contain exactly one reviewer")
+		}
+		for _, rv := range r.Reviewers {
+			if !namePattern.MatchString(rv.Name) || strings.TrimSpace(rv.Agent) == "" {
+				return fmt.Errorf("invalid reviewer %q: a name and an agent are required", rv.Name)
+			}
 		}
 	}
 	names = map[string]bool{}
@@ -300,6 +342,19 @@ func (c Config) Validate() error {
 			stageNames[stage] = true
 			if def.Agent != "" && !agents[def.Agent] {
 				return fmt.Errorf("workflow %q: stage %q references unknown agent %q", name, stage, def.Agent)
+			}
+			if r := def.Verification.Review; r != nil {
+				if def.Agent == "" {
+					return fmt.Errorf("workflow %q: stage %q requires an agent to use review", name, stage)
+				}
+				for _, rv := range r.Reviewers {
+					if !agents[rv.Agent] {
+						return fmt.Errorf("workflow %q: stage %q reviewer %q references unknown agent %q", name, stage, rv.Name, rv.Agent)
+					}
+					if rv.Agent == def.Agent {
+						return fmt.Errorf("workflow %q: stage %q reviewer %q must differ from the stage agent %q", name, stage, rv.Name, def.Agent)
+					}
+				}
 			}
 
 			if !namePattern.MatchString(stage) {

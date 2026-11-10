@@ -4,9 +4,11 @@
 /* eslint-disable */
 import type { Check } from './Check.ts';
 import type { Gate } from './Gate.ts';
+import type { ReviewConfig } from './ReviewConfig.ts';
 export type Verification = {
     execution?: string;
     checks?: Array<Check>;
     gates?: Array<Gate>;
+    review?: ReviewConfig;
 };
 

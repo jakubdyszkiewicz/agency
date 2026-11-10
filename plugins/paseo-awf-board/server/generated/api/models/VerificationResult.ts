@@ -5,6 +5,7 @@
 import type { Agent } from './Agent.ts';
 import type { CheckResult } from './CheckResult.ts';
 import type { HumanGate } from './HumanGate.ts';
+import type { ReviewSummary } from './ReviewSummary.ts';
 import type { Verification } from './Verification.ts';
 export type VerificationResult = {
     agent?: Agent;
@@ -16,9 +17,13 @@ export type VerificationResult = {
     from: string;
     id: string;
     started_at: string;
+    /**
+     * running, passed, failed, waiting_for_human or waiting_for_review.
+     */
     status: string;
     ticket_id: number;
     to: string;
+    review?: ReviewSummary;
     /**
      * Digest of the workflow definition used for this verification.
      */

@@ -88,6 +88,29 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 	if err != nil {
 		return result, err
 	}
+	// A review belongs to one workflow digest, like a gate.
+	canceled, err := cancelReviews(ctx, tx, "Workflow changed", true, `stage_version = (SELECT updated_at FROM tickets WHERE id = reviews.ticket_id) AND ticket_id IN (SELECT id FROM tickets WHERE project = ?)`, result.Project)
+	if err != nil {
+		return result, err
+	}
+	// A reviewer left holding the ticket hands it back to the stage's agent, which
+	// starts a new review when it next requests the transition.
+	seen := map[int64]bool{}
+	for _, id := range canceled {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		t, err := readTicket(ctx, tx, id)
+		if err != nil {
+			return result, err
+		}
+		if t.Agent != nil && t.Agent.Name != assignedAgentName(t, config) {
+			if err := queueHandoff(ctx, tx, &t, config); err != nil {
+				return result, err
+			}
+		}
+	}
 	result.Changed = true
 	return result, tx.Commit()
 }
@@ -175,6 +198,15 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}
+	if t.Project != "" {
+		config, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Ticket{}, err
+		}
+		if err := attachReview(ctx, tx, &t, config); err != nil {
+			return Ticket{}, err
+		}
+	}
 	t.Verification, err = latestVerification(ctx, tx, id)
 	if err != nil {
 		return Ticket{}, err
@@ -218,6 +250,9 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	config, err := projectConfig(ctx, tx, t.Project)
 	if err != nil {
+		return Ticket{}, err
+	}
+	if err := cancelStaleReviews(ctx, tx, t, config); err != nil {
 		return Ticket{}, err
 	}
 	if target == "" {

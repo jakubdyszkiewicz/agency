@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, deleteBoardTicket, dispatchBoardTicket, listTicketVerifications } from "./tickets.ts";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, listTicketReviews, listTicketVerifications } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -125,4 +125,44 @@ test("deletes only archived tickets on the selected server", async t => {
   archived = true;
   assert.deepEqual(await deleteBoardTicket({ serverUrl, ticketId: 9 }), { deleted: true });
   assert.deepEqual(requests.slice(1), ["GET /awf/api/v1/tickets/9", "DELETE /awf/api/v1/tickets/9"]);
+});
+
+const review = (status: string) => ({
+  id: "review-1", ticket_id: 9, stage: "design", status, round: 1, max_rounds: 1, turn: "admin", stage_agent: "developer", reviewer: "design-review", reviewer_agent: "reviewer",
+  open_blocking_findings: 1, base_commit: "0".repeat(40), head_commit: "a".repeat(40), created_at: "2026-11-09T10:00:00Z", rounds: [],
+  findings: [{ number: 2, reviewer: "design-review", round_opened: 1, severity: "blocking", status: status === "approved" ? "dismissed" : "escalated", title: "No rollback plan", body: "Explain it.", reopen_count: 0, comments: [] }],
+});
+
+test("review history comes from the selected server", async t => {
+  const paths: string[] = [];
+  const server = createServer((req, res) => { paths.push(`${req.method} ${req.url}`); res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify([review("escalated")])); });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const reviews = await listTicketReviews({ serverUrl, ticketId: 9 });
+  assert.deepEqual(paths, ["GET /awf/api/v1/tickets/9/reviews"]);
+  assert.equal(reviews[0]!.findings[0]!.status, "escalated");
+});
+
+test("an admin decision names the exact review and finding and keeps the server's refusal", async t => {
+  let status = 200;
+  const requests: { method: string; path: string; body: unknown }[] = [];
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    requests.push({ method: req.method!, path: req.url!, body: JSON.parse(body) });
+    res.statusCode = status; res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(status === 200 ? review("approved") : { error: "F2 is dismissed, not escalated" }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const result = await decideReviewFinding({ serverUrl, ticketId: 9, reviewId: "review-1", finding: 2, decision: "dismiss", message: "  Fine as is  " });
+  assert.equal(result.status, "approved");
+  await decideReviewFinding({ serverUrl, ticketId: 9, reviewId: "review-1", finding: 2, decision: "uphold" });
+  assert.deepEqual(requests, [
+    { method: "POST", path: "/awf/api/v1/tickets/9/reviews/review-1/findings/2/decision", body: { decision: "dismiss", message: "Fine as is" } },
+    { method: "POST", path: "/awf/api/v1/tickets/9/reviews/review-1/findings/2/decision", body: { decision: "uphold" } },
+  ]);
+  status = 409;
+  await assert.rejects(decideReviewFinding({ serverUrl, ticketId: 9, reviewId: "review-1", finding: 2, decision: "dismiss" }), /HTTP 409: F2 is dismissed, not escalated/);
 });

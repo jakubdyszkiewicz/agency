@@ -19,6 +19,12 @@ type Dispatch struct {
 }
 
 func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
+	return s.BeginDispatchWithBase(ctx, id, "")
+}
+
+// BeginDispatchWithBase reserves a dispatch and records the Git revision the
+// worktree branches from; reviews diff against its merge base.
+func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string) (Dispatch, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Dispatch{}, err
@@ -58,7 +64,7 @@ func (s *Store) BeginDispatch(ctx context.Context, id int64) (Dispatch, error) {
 	dispatch := Dispatch{ID: rand.Text(), Ticket: t, Project: config}
 	addGuidance(&dispatch.Ticket, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at) VALUES (?, ?, 'preparing', ?, ?)`, dispatch.ID, id, now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref) VALUES (?, ?, 'preparing', ?, ?, ?)`, dispatch.ID, id, now, now, base); err != nil {
 		return Dispatch{}, err
 	}
 	return dispatch, tx.Commit()

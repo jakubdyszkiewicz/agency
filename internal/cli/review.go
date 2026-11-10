@@ -31,7 +31,8 @@ func newReviewClient(base, id string) (*reviewClient, error) {
 	if err != nil || n <= 0 {
 		return nil, errors.New("ticket ID must be a positive integer")
 	}
-	c, err := newAPI(base, 30*time.Second)
+	// Submitting a round runs a Git snapshot in the worker workspace (up to 60s).
+	c, err := newAPI(base, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}

@@ -39,6 +39,9 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 	if op == "transition" || op == "launchDispatch" {
 		timeout = workflow.MaxVerificationDuration + 30*time.Second
 	}
+	if op == "archive" {
+		timeout = tickets.WorkspaceArchiveTimeout + 30*time.Second
+	}
 	c, e := newAPI(base, timeout)
 	if e != nil {
 		return e

@@ -38,6 +38,9 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 			if operation == "TransitionTicket" || operation == "LaunchDispatch" || operation == "SubmitReview" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 			}
+			if operation == "ArchiveTicket" {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(tickets.WorkspaceArchiveTimeout + 30*time.Second))
+			}
 			response, err := next(ctx, w, r, request)
 			if p, ok := ctx.Value(principalKey{}).(principal); ok && r.Method != http.MethodGet && r.Method != http.MethodHead {
 				slog.Info("authorized API mutation", "subject", p.claims.Subject, "role", p.claims.Role, "operation", operation, "path", r.URL.Path, "failed", err != nil)

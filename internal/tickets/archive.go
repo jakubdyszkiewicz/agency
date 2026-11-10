@@ -22,6 +22,9 @@ type ArchiveResult struct {
 
 // Archive hides a ticket from the default board in any stage and archives its
 // Paseo workspace, which stops its agents. History is kept.
+// WorkspaceArchiveTimeout bounds the best-effort Paseo workspace archive.
+const WorkspaceArchiveTimeout = 60 * time.Second
+
 func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -83,7 +86,9 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: "unsupported linked agent runtime"}
 		return result, nil
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	// Paseo stops a workspace's live agents before archiving it, which can take
+	// several seconds on a busy host. Give up only well before the HTTP deadline.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), WorkspaceArchiveTimeout)
 	defer cancel()
 	status, err := (agentruntime.Paseo{}).ArchiveWorkspace(cleanup, t.Agent.HostID, t.Agent.WorkspaceID)
 	if err != nil {

@@ -44,6 +44,21 @@ func (t *Ticket) ApplyStatus(observe AgentObserver, now time.Time) {
 }
 
 func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
+	status, reason := deriveBaseStatus(t, observation, now)
+	// While the agents iterate on a review, say whose turn it is.
+	if r := t.Review; r != nil && status == StatusWorking && r.active() && r.Status != ReviewEscalated && t.ArchivedAt == nil {
+		if reason == "" || strings.HasPrefix(reason, "Handing off to") {
+			if reason != "" {
+				reason = reviewReason(*r) + "; " + strings.ToLower(reason[:1]) + reason[1:]
+			} else {
+				reason = reviewReason(*r)
+			}
+		}
+	}
+	return status, reason
+}
+
+func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
 	switch {
 	case t.ArchivedAt != nil:
 		return StatusArchived, ""
@@ -56,6 +71,9 @@ func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) 
 		if g.Status == "pending" {
 			return StatusAwaitingGate, fmt.Sprintf("Waiting for acceptance of %s (%s → %s)", g.Name, g.Stage, g.To)
 		}
+	}
+	if r := t.Review; r != nil && r.Status == ReviewEscalated {
+		return StatusAwaitingGate, reviewReason(*r)
 	}
 	handoff := t.Handoff
 	if handoff != nil && handoff.Stage != t.Stage {

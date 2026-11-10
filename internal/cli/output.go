@@ -128,12 +128,28 @@ func writeVerificationChecks(text *strings.Builder, result tickets.VerificationR
 
 func printVerificationFailure(out io.Writer, format outputFormat, result tickets.VerificationResult) error {
 	if format == "json" {
+		next := ""
+		if result.Status == "waiting_for_review" {
+			next = "yield"
+		}
 		return json.NewEncoder(out).Encode(struct {
 			Error        string                     `json:"error"`
+			NextAction   string                     `json:"next_action,omitempty"`
 			Verification tickets.VerificationResult `json:"verification"`
-		}{(&tickets.VerificationFailure{Result: result}).Error(), result})
+		}{(&tickets.VerificationFailure{Result: result}).Error(), next, result})
 	}
 	var body strings.Builder
+	if result.Status == "waiting_for_review" {
+		fmt.Fprintf(&body, "# Ticket %d: waiting for review\n\nThe ticket remains in %s while the reviewer works.\n", result.TicketID, result.From)
+		if r := result.Review; r != nil {
+			fmt.Fprintf(&body, "\nReview %s: **%s**, round %d of %d, turn: %s. Reviewing commit %s.\n", r.Reviewer, r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.HeadCommit)
+		}
+		if result.Error != "" {
+			fmt.Fprintf(&body, "\n%s\n", result.Error)
+		}
+		body.WriteString("\nnext_action: yield. End your turn now.\n")
+		return printMarkdown(out, map[string]any{"kind": "verification", "action": "transition", "id": result.TicketID, "attempt_id": result.ID, "stage": result.From, "requested_stage": result.To, "status": result.Status, "next_action": "yield"}, body.String())
+	}
 	if result.Status == "waiting_for_human" {
 		fmt.Fprintf(&body, "# Ticket %d: waiting for human approval\n\nThe ticket remains in %s. A human must accept the requested transition to %s.\n", result.TicketID, result.From, result.To)
 	} else {

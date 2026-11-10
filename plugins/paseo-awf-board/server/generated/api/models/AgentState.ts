@@ -8,7 +8,7 @@
 export type AgentState = {
     agent_id: string;
     /**
-     * Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+     * Runtime lifecycle state. closed means Paseo unloaded an inactive session, which a message resumes; missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
      */
     state: AgentState.state;
     /**
@@ -30,7 +30,7 @@ export type AgentState = {
 };
 export namespace AgentState {
     /**
-     * Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+     * Runtime lifecycle state. closed means Paseo unloaded an inactive session, which a message resumes; missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
      */
     export enum state {
         INITIALIZING = 'initializing',

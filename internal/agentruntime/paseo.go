@@ -181,7 +181,15 @@ func paseoCommand(ctx context.Context, output any, args ...string) error {
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return fmt.Errorf("paseo %s: %s", args[0], redact(strings.TrimSpace(string(exit.Stderr))))
+			detail := redact(strings.TrimSpace(string(exit.Stderr)))
+			if detail == "" {
+				// A killed or silent command has no stderr; report how it ended.
+				detail = exit.Error()
+			}
+			if ctx.Err() != nil {
+				detail += " (" + ctx.Err().Error() + ")"
+			}
+			return fmt.Errorf("paseo %s: %s", args[0], detail)
 		}
 		return fmt.Errorf("paseo %s: %w", args[0], err)
 	}

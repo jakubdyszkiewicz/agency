@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView as NativeScrollView } from "react-native";
 import { Attachments, type Attachment } from "./attachments";
-import { listAttachments, listVerifications } from "../shared/board";
+import { listAttachments, listReviews, listVerifications, stageReviews } from "../shared/board";
+import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
 import { Chip, IconAction, type Colors } from "./ui";
 import { agentStateLabel, attentionReason, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
@@ -16,6 +17,7 @@ export type TicketActions = {
   accept: { pendingId: string | null; run(gateId: string): void };
   archive: { pending: boolean; run(): void };
   delete: { pending: boolean; run(): void };
+  review: ReviewActions;
 };
 
 
@@ -85,6 +87,8 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
       text="Check the agent's work and its checks below, then accept to let it move to the next stage."
       action={<PrimaryButton c={c} label={actions.accept.pendingId === pending.id ? "Saving acceptance…" : "Accept stage"} a11y={`Accept stage for ticket ${ticket.id}`}
         icon="Check" disabled={!!actions.accept.pendingId} onPress={() => actions.accept.run(pending.id)} />} />;
+    if (ticket.review?.status === "escalated") return <Banner c={c} tone="warning" icon="Gavel" title="A review needs your decision"
+      text={`${sentence(ticket.status_reason ?? "The agents could not agree on every finding")} Dismiss or uphold each escalated finding in the review below.`} />;
     if (failedWake) return <Banner c={c} tone="danger" icon="BellOff" title="Stage accepted, but the agent was not notified"
       text={failedWake.wakeup?.error ?? "AWF keeps retrying the wake-up."}
       action={<PrimaryButton c={c} label={actions.accept.pendingId === failedWake.id ? "Retrying…" : "Retry wake-up"} a11y={`Retry wake-up for ticket ${ticket.id}`}
@@ -117,7 +121,7 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
 
   const main = <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 26 }}>
     {!!ticket.description.trim() && <Collapsible c={c} title="Description" defaultOpen><Markdown>{ticket.description}</Markdown></Collapsible>}
-    <StagePanel key={`${serverUrl}:${ticket.id}:${viewStage}`} theme={theme} serverUrl={serverUrl} ticket={ticket} projects={projects} stage={viewStage} onPreview={onPreview} />
+    <StagePanel key={`${serverUrl}:${ticket.id}:${viewStage}`} theme={theme} serverUrl={serverUrl} ticket={ticket} projects={projects} stage={viewStage} actions={actions} onPreview={onPreview} />
   </View>;
 
   return <View style={{ gap: 20 }}>
@@ -201,6 +205,13 @@ function statusTone(c: Colors, status: TicketStatus) {
   return ({ working: c.accent, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
 }
 
+/** Reviews exist only when the ticket has one or its workflow asks for one. */
+function reviewsPossible(ticket: Ticket, projects: Snapshot["projects"]) {
+  if (ticket.review || ticket.handoff?.purpose?.startsWith("review")) return true;
+  const workflow = ticket.workflow ? projects.find(p => p.metadata.project === ticket.project)?.spec.workflows[ticket.workflow] : undefined;
+  return !!workflow?.stages.some(st => st.verification?.review);
+}
+
 const passed = (status: string) => ["passed", "succeeded", "success", "ok"].includes(status);
 const failed = (status: string) => ["failed", "error", "timeout", "timed_out", "blocked"].includes(status);
 
@@ -208,8 +219,8 @@ const failed = (status: string) => ["failed", "error", "timeout", "timed_out", "
  * Checks, gates, files and agent instructions for one stage. Checks and gates
  * come from the transition attempts made from the stage.
  */
-function StagePanel({ theme, serverUrl, ticket, projects, stage, onPreview }: {
-  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; stage: string; onPreview(attachment: Attachment): void;
+function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPreview }: {
+  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; stage: string; actions: TicketActions; onPreview(attachment: Attachment): void;
 }) {
   const c = theme.colors;
   const verifications = useRpc(listVerifications), files = useRpc(listAttachments);
@@ -219,6 +230,13 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, onPreview }: {
   });
   // Shares its cache with the attachment list below.
   const attachments = useQuery({ queryKey: ["attachments", serverUrl, ticket.id], queryFn: () => files({ serverUrl, ticketId: ticket.id }), retry: false, refetchInterval: 5000 }).data ?? [];
+  const reviewsRpc = useRpc(listReviews);
+  const reviewHistory = useQuery({
+    queryKey: ["awf-reviews", serverUrl, ticket.id, ticket.updated_at, ticket.review?.id, ticket.review?.status, ticket.review?.round, ticket.review?.open_blocking_findings], queryFn: () => reviewsRpc({ serverUrl, ticketId: ticket.id }),
+    refetchInterval: 5000, retry: false, placeholderData: previous => previous, enabled: reviewsPossible(ticket, projects),
+  });
+  const { current: review, earlier } = stageReviews(reviewHistory.data ?? [], stage);
+  const otherStages = (reviewHistory.data ?? []).filter(r => r.stage !== stage);
   const isCurrent = stage === ticket.stage;
   const attempts = (history.data ?? []).filter(a => a.from === stage).reverse();
   const checkCount = attempts.reduce((sum, a) => sum + (a.checks?.length ?? 0), 0);
@@ -230,6 +248,13 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, onPreview }: {
   const fileCount = attachments.filter(showsFile).length;
   return <View style={{ gap: 26 }}>
     {history.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{history.error instanceof Error ? history.error.message : "Could not load checks."}</Text>}
+    {reviewHistory.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{reviewHistory.error instanceof Error ? reviewHistory.error.message : "Could not load reviews."}</Text>}
+    {review && <View style={{ gap: 10 }}>
+      <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>REVIEW</Text>
+      <ReviewCard c={c} review={review} actions={actions.review} />
+    </View>}
+    <ReviewHistory c={c} reviews={earlier} actions={actions.review} title="Earlier reviews of this stage" />
+    {!review && <ReviewHistory c={c} reviews={otherStages} actions={actions.review} title="Review history" />}
     {checkCount > 0 && <Collapsible c={c} title="Checks" count={checkCount} defaultOpen>
       {attempts.filter(a => a.checks?.length).map(attempt => <View key={attempt.id} style={{ gap: 6 }}>
         <View style={[s.row, { gap: 8 }]}>

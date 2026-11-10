@@ -212,12 +212,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '409':
-          description: Operation conflicts with the current state
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         default:
           description: Error
           content:
@@ -588,6 +582,506 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/tickets/{id}/reviews:
+    get:
+      operationId: listReviews
+      description: Every review of the ticket, oldest first, with rounds, findings and threads.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/tickets/{id}/reviews/{review}:
+    get:
+      operationId: getReview
+      description: One review with its rounds, findings and threads.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/tickets/{id}/reviews/{review}/findings:
+    post:
+      operationId: createFinding
+      description: The reviewer adds a pending finding while the review is in its turn. Pending findings can be edited or deleted until submitReview opens them.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Finding'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFinding'
+  /api/v1/tickets/{id}/reviews/{review}/findings/{finding}:
+    patch:
+      operationId: updateFinding
+      description: The reviewer edits a pending finding.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Finding'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: finding
+        in: path
+        required: true
+        description: Finding number, displayed as F1, F2 and so on.
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFinding'
+    delete:
+      operationId: deleteFinding
+      description: The reviewer deletes a pending finding.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '204':
+          description: Success
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: finding
+        in: path
+        required: true
+        description: Finding number, displayed as F1, F2 and so on.
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+  /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies:
+    post:
+      operationId: replyToFinding
+      description: The stage agent answers a finding with fixed, disputed or comment. The reviewer answers with resolved, reopened or comment.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Finding'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: finding
+        in: path
+        required: true
+        description: Finding number, displayed as F1, F2 and so on.
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyToFinding'
+  /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/decision:
+    post:
+      operationId: decideFinding
+      description: An admin dismisses or upholds an escalated finding. The last decision approves the review or grants one more round.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: finding
+        in: path
+        required: true
+        description: Finding number, displayed as F1, F2 and so on.
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideFinding'
+  /api/v1/tickets/{id}/reviews/{review}/submit:
+    post:
+      operationId: submitReview
+      description: The reviewer ends its round. AWF derives the verdict as approved, changes requested or escalated.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: review
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitReview'
   /api/v1/projects:
     put:
       operationId: applyProject
@@ -1134,6 +1628,8 @@ components:
           example: The developer agent is waiting for permission to use Bash.
         agent_state:
           $ref: '#/components/schemas/AgentState'
+        review:
+          $ref: '#/components/schemas/ReviewSummary'
       required:
       - id
       - title
@@ -1152,7 +1648,8 @@ components:
 
         - backlog: not started and no agent is linked.
         - working: an agent is running, starting or receiving a handoff.
-        - awaiting_gate: a human gate waits for acceptance.
+        - awaiting_gate: a human gate waits for acceptance, or an escalated review
+          waits for an admin decision.
         - awaiting_input: the current agent stopped without moving the ticket, is
           waiting for a permission, or the stage has no agent.
         - failed: a handoff or wake-up failed, or the agent session errored or
@@ -1525,6 +2022,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Gate'
+        review:
+          $ref: '#/components/schemas/ReviewConfig'
     VerificationResult:
       properties:
         agent:
@@ -1552,11 +2051,14 @@ components:
           type: string
         status:
           type: string
+          description: running, passed, failed, waiting_for_human or waiting_for_review.
         ticket_id:
           format: int64
           type: integer
         to:
           type: string
+        review:
+          $ref: '#/components/schemas/ReviewSummary'
         workflow_digest:
           type: string
           description: Digest of the workflow definition used for this verification.
@@ -1711,3 +2213,212 @@ components:
         agent_id:
           type: string
           description: Destination Paseo session, once provisioned.
+        purpose:
+          type: string
+          description: stage, review_request, review_response or review_result.
+        review_id:
+          type: string
+    ReviewConfig:
+      type: object
+      additionalProperties: false
+      description: Agent review required before the stage can advance. It runs after command checks and before gates.
+      properties:
+        maxRounds:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Reviewer verdicts allowed before unresolved findings escalate. Defaults to 3.
+        reviewers:
+          type: array
+          description: Reviewers of the stage. Exactly one is supported.
+          items:
+            $ref: '#/components/schemas/Reviewer'
+      required:
+      - reviewers
+    Reviewer:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Requirement name, unique in the stage.
+        agent:
+          type: string
+          description: Named agent that performs the review.
+        prompt:
+          type: string
+          description: Review instructions appended to the reviewer agent's prompt.
+      required:
+      - name
+      - agent
+    ReviewSummary:
+      type: object
+      additionalProperties: false
+      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, base_commit, head_commit, created_at]
+      properties:
+        id: {type: string}
+        ticket_id: {type: integer, format: int64}
+        stage: {type: string}
+        status:
+          type: string
+          enum: [reviewing, changes_requested, approved, escalated, canceled]
+        round: {type: integer}
+        max_rounds: {type: integer, description: Configured rounds plus rounds granted by an admin.}
+        turn:
+          type: string
+          description: Who acts next. Absent when the review is canceled.
+          enum: [reviewer, stage_agent, admin]
+        stage_agent: {type: string}
+        reviewer: {type: string, description: Reviewer requirement name.}
+        reviewer_agent: {type: string}
+        open_blocking_findings: {type: integer, description: Blocking findings that are not resolved or dismissed.}
+        base_commit: {type: string, description: Merge base of the dispatch base and the first reviewed head.}
+        head_commit: {type: string, description: Head commit of the current round.}
+        diff_range: {type: string, description: The exact git diff range for the current round.}
+        approved_commit: {type: string}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+    ReviewVerdict:
+      type: object
+      additionalProperties: false
+      required: [reviewer, agent]
+      properties:
+        reviewer: {type: string}
+        agent: {type: string}
+        verdict:
+          type: string
+          enum: [approved, changes_requested, escalated]
+        summary: {type: string}
+        submitted_at: {type: string, format: date-time}
+    ReviewRound:
+      type: object
+      additionalProperties: false
+      required: [number, scope, prev_commit, head_commit, changed_files, submitted_at, verdicts]
+      properties:
+        number: {type: integer}
+        scope: {type: string, enum: [full, incremental]}
+        prev_commit: {type: string, description: "The merge base for round 1, otherwise the previous round head."}
+        head_commit: {type: string}
+        diff_range: {type: string, description: The exact git diff range reviewed in this round.}
+        changed_files:
+          type: array
+          items: {type: string}
+        granted_by: {type: string, description: Admin who granted this round after upholding findings.}
+        submitted_at: {type: string, format: date-time}
+        verdicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewVerdict'
+    FindingComment:
+      type: object
+      additionalProperties: false
+      required: [id, round, actor, role, action, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        round: {type: integer}
+        actor: {type: string, description: Authenticated subject that wrote the comment.}
+        role: {type: string, enum: [stage_agent, reviewer, admin]}
+        action: {type: string, enum: [open, fixed, disputed, resolved, reopened, upheld, dismissed, comment]}
+        commit: {type: string}
+        message: {type: string}
+        created_at: {type: string, format: date-time}
+    Finding:
+      type: object
+      additionalProperties: false
+      required: [number, reviewer, round_opened, severity, status, title, body, reopen_count, comments]
+      properties:
+        number: {type: integer, format: int64, description: "Displayed as F1, F2 and so on."}
+        reviewer: {type: string}
+        round_opened: {type: integer}
+        severity: {type: string, enum: [blocking, suggestion]}
+        status:
+          type: string
+          enum: [pending, open, fixed, disputed, resolved, reopened, escalated, upheld, dismissed]
+        file: {type: string}
+        line: {type: integer}
+        title: {type: string}
+        body: {type: string}
+        reopen_count: {type: integer}
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/FindingComment'
+    Review:
+      type: object
+      additionalProperties: false
+      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, base_commit, head_commit, created_at, rounds, findings]
+      properties:
+        id: {type: string}
+        ticket_id: {type: integer, format: int64}
+        stage: {type: string}
+        status:
+          type: string
+          enum: [reviewing, changes_requested, approved, escalated, canceled]
+        round: {type: integer}
+        max_rounds: {type: integer}
+        turn:
+          type: string
+          enum: [reviewer, stage_agent, admin]
+        stage_agent: {type: string}
+        reviewer: {type: string}
+        reviewer_agent: {type: string}
+        open_blocking_findings: {type: integer}
+        base_commit: {type: string}
+        head_commit: {type: string}
+        approved_commit: {type: string}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        diff_range: {type: string, description: The exact git diff range for the current round.}
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewRound'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+    ReviewList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Review'
+    CreateFinding:
+      type: object
+      additionalProperties: false
+      required: [severity, title, body]
+      properties:
+        severity: {type: string, enum: [blocking, suggestion]}
+        file: {type: string}
+        line: {type: integer, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 200}
+        body: {type: string, maxLength: 20000}
+    UpdateFinding:
+      type: object
+      additionalProperties: false
+      properties:
+        severity: {type: string, enum: [blocking, suggestion]}
+        file: {type: string}
+        line: {type: integer, minimum: 0, description: Zero removes the line.}
+        title: {type: string, minLength: 1, maxLength: 200}
+        body: {type: string, maxLength: 20000}
+    ReplyToFinding:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          description: The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
+          enum: [fixed, disputed, resolved, reopened, comment]
+        message: {type: string, maxLength: 20000}
+    DecideFinding:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: {type: string, enum: [dismiss, uphold]}
+        message: {type: string, maxLength: 20000}
+    SubmitReview:
+      type: object
+      additionalProperties: false
+      properties:
+        summary: {type: string, maxLength: 20000}

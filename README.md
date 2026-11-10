@@ -477,6 +477,84 @@ to 3000 bytes. A lost terminal is reported as an error, never as a pass.
 [examples/awf-workflow-commands.yaml](examples/awf-workflow-commands.yaml)
 shows a workflow with a command check.
 
+## Agent review
+
+A stage can require another named agent to review its work before it advances.
+Review is a kind of transition verification, evaluated after command checks and
+before human gates:
+
+```yaml
+- name: design
+  agent: designer
+  verification:
+    execution: worker-workspace
+    review:
+      maxRounds: 3                    # 1..10, defaults to 3
+      reviewers:
+        - name: design-review
+          agent: design-reviewer      # a different named agent
+          prompt: Check the design is complete and testable.
+    gates:
+      - name: human-acceptance
+```
+
+[examples/awf-workflow-review.yaml](examples/awf-workflow-review.yaml) is a
+complete workflow. A review requires `execution: worker-workspace`, a stage
+`agent`, and exactly one reviewer whose agent exists and differs from the stage
+agent. The terms: the **stage agent** is `stage.agent`; the **reviewer** is the
+agent in `review.reviewers`; an **admin** holds `guards:approve`.
+
+How a review runs:
+
+1. The stage agent commits its work and runs `awf ticket transition`. AWF checks
+   Git itself in the worker workspace (no uncommitted changes, current `HEAD`,
+   the merge base with the dispatch base) and opens round 1. The response is
+   HTTP `422` with status `waiting_for_review` and `next_action: yield`, and the
+   ticket stays in its stage. AWF hands the ticket to the reviewer's session
+   with the usual durable agent handoff.
+2. The reviewer reviews the whole branch (`git diff BASE..HEAD`, printed by
+   `awf ticket review show`), adds findings with
+   `awf ticket review finding add` (`--severity blocking|suggestion`, optional
+   `--file`/`--line`, or `-f findings.yaml`), then `awf ticket review submit`.
+   Pending findings can be edited or deleted until submitted. The reviewer must
+   not change the shared worktree: submitting fails if it is dirty or `HEAD`
+   moved.
+3. AWF derives the verdict. No open blocking findings: `approved`. Otherwise
+   `changes_requested`, or `escalated` when the round was the last one.
+4. After `changes_requested` the stage agent fixes and commits, or disputes with
+   a reason, every open blocking finding (`awf ticket review reply ID F1 --fixed`
+   or `--dispute -m MESSAGE`) and runs `awf ticket transition` again. Later
+   rounds review only `previous..HEAD`: the reviewer resolves or reopens each
+   fixed or disputed finding (`--resolve`, `--reopen -m MESSAGE`) and may raise
+   new findings only on files changed in that round. History must not be
+   rewritten and a `fixed` answer needs a new commit.
+5. At the round limit unresolved findings escalate and the ticket's status is
+   `awaiting_gate`. An admin decides each escalated finding:
+   `awf ticket review decide ID F2 --dismiss|--uphold [-m MESSAGE]` or
+   `--all`. If everything is dismissed the review is approved; any upheld
+   finding grants one more round in which it must be fixed (it cannot be
+   disputed).
+6. When the review is approved AWF wakes the stage agent, which requests the
+   transition again. The approval is bound to the approved commit: command
+   checks that passed on it are not run again, and a later commit opens a new
+   round. Gates then apply as usual.
+
+A review belongs to one stage visit and workflow digest, like a gate: applying a
+different workflow cancels the active review and the next transition request
+starts a new one at round 1. Archiving a ticket cancels it too. Reviews, rounds,
+findings and threads of earlier stages stay readable
+(`GET /api/v1/tickets/{id}/reviews`, the ticket's `review` summary, and the
+board). The review base is the dispatch base stored when the ticket was
+dispatched.
+
+Authorization: agent sessions receive the project-agent scope `ticket:review`.
+It is an upper bound; AWF derives the role on every request from the token's
+agent name and the applied workflow, so only the reviewer can add findings,
+submit, or resolve and reopen, and only the stage agent can answer with fixed or
+disputed. Admins cannot add findings; decisions use the existing
+`guards:approve` scope. Agent sessions started before `ticket:review` existed
+must be dispatched again.
+
 ## Human approval gates
 
 Add a human gate to the current stage's `verification.gates` list:

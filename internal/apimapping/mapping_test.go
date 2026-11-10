@@ -86,3 +86,25 @@ func TestProviderSettingsRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewMappingPreservesContract(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	summary := tickets.ReviewSummary{ID: "r1", TicketID: 4, Stage: "design", Status: "changes_requested", Round: 2, MaxRounds: 3, Turn: "stage_agent", StageAgent: "developer", Reviewer: "design-review", ReviewerAgent: "reviewer",
+		OpenBlockingFindings: 1, BaseCommit: "b", HeadCommit: "h", DiffRange: "p..h", CreatedAt: now}
+	review := tickets.Review{ReviewSummary: summary,
+		Rounds: []tickets.ReviewRound{{Number: 2, Scope: "incremental", PrevCommit: "p", HeadCommit: "h", DiffRange: "p..h", ChangedFiles: []string{"a.md"}, GrantedBy: "admin/ops", SubmittedAt: now,
+			Verdicts: []tickets.ReviewVerdict{{Reviewer: "design-review", Agent: "reviewer", Verdict: "changes_requested", Summary: "s", SubmittedAt: &now}, {Reviewer: "other", Agent: "x"}}}},
+		Findings: []tickets.Finding{{Number: 1, Reviewer: "design-review", RoundOpened: 1, Severity: "blocking", Status: "disputed", File: "a.md", Line: 7, Title: "t", Body: "b", ReopenCount: 1,
+			Comments: []tickets.FindingComment{{ID: 9, Round: 1, Actor: "agent", Role: "stage_agent", Action: "disputed", Commit: "c", Message: "m", CreatedAt: now}}}, {Number: 2, Reviewer: "design-review", Severity: "suggestion", Status: "open", Title: "t2", Comments: []tickets.FindingComment{}}}}
+	assertSameJSON(t, review, ToReview(review))
+	assertSameJSON(t, summary, ToReviewSummary(summary))
+	approved := summary
+	approved.Status, approved.ApprovedCommit, approved.FinishedAt = "approved", "h", &now
+	assertSameJSON(t, approved, ToReviewSummary(approved))
+	assertSameJSON(t, tickets.VerificationResult{ID: "v", Status: "waiting_for_review", Review: &summary, Checks: []verification.CheckResult{}, StartedAt: now}, ToVerificationResult(tickets.VerificationResult{ID: "v", Status: "waiting_for_review", Review: &summary, Checks: []verification.CheckResult{}, StartedAt: now}))
+	config := workflow.Verification{Execution: "worker-workspace", Review: &workflow.Review{MaxRounds: 2, Reviewers: []workflow.Reviewer{{Name: "r", Agent: "a", Prompt: "p"}}}}
+	assertSameJSON(t, config, toVerification(config))
+	if got := fromVerification(toVerification(config)); !reflect.DeepEqual(got, config) {
+		t.Fatalf("review config round trip: %+v", got)
+	}
+}

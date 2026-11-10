@@ -9,11 +9,12 @@
  *
  * - backlog: not started and no agent is linked.
  * - working: an agent is running, starting or receiving a handoff.
- * - awaiting_gate: a human gate waits for acceptance.
+ * - awaiting_gate: a human gate waits for acceptance, or an escalated review
+ * waits for an admin decision.
  * - awaiting_input: the current agent stopped without moving the ticket, is
  * waiting for a permission, or the stage has no agent.
- * - failed: a handoff or wake-up failed, or the agent session errored,
- * closed or disappeared.
+ * - failed: a handoff or wake-up failed, or the agent session errored or
+ * disappeared.
  * - done: the ticket reached its terminal stage.
  * - archived: the ticket is archived.
  */

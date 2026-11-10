@@ -38,6 +38,7 @@ type Ticket struct {
 	Terminal      bool                `json:"terminal,omitempty"`
 	Verification  *VerificationResult `json:"verification,omitempty"`
 	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
+	Review        *ReviewSummary      `json:"review,omitempty"`
 
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
@@ -62,7 +63,10 @@ func (in CreateInput) Validate() error {
 	return nil
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db  *sql.DB
+	git GitInspector
+}
 
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -94,7 +98,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, git: paseoGit{}}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -182,6 +186,17 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_attachments WHERE ticket_id = ?`, id); err != nil {
 		return err
 	}
+	for _, statement := range []string{
+		`DELETE FROM review_comments WHERE finding_id IN (SELECT f.id FROM review_findings f JOIN reviews r ON r.id = f.review_id WHERE r.ticket_id = ?)`,
+		`DELETE FROM review_findings WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
+		`DELETE FROM review_verdicts WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
+		`DELETE FROM review_rounds WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
+		`DELETE FROM reviews WHERE ticket_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+			return err
+		}
+	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -207,7 +222,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 8 {
+	if version > 9 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -330,6 +345,45 @@ func migrate(db *sql.DB) error {
 	if version == 7 {
 		if _, err := tx.Exec(`ALTER TABLE ticket_agents ADD COLUMN auth_session_id TEXT NOT NULL DEFAULT '';
 		PRAGMA user_version = 8;`); err != nil {
+			return err
+		}
+		version = 8
+	}
+
+	if version == 8 {
+		if _, err := tx.Exec(`CREATE TABLE reviews (
+			id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, stage TEXT NOT NULL, stage_version TEXT NOT NULL,
+			workflow_digest TEXT NOT NULL, stage_agent TEXT NOT NULL, status TEXT NOT NULL,
+			round INTEGER NOT NULL, max_rounds INTEGER NOT NULL, base_commit TEXT NOT NULL, approved_commit TEXT,
+			checked_commit TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, finished_at TEXT
+		);
+		CREATE UNIQUE INDEX reviews_active ON reviews(ticket_id) WHERE status IN ('reviewing', 'changes_requested', 'escalated');
+		CREATE INDEX reviews_ticket ON reviews(ticket_id, created_at);
+		CREATE TABLE review_rounds (
+			review_id TEXT NOT NULL, number INTEGER NOT NULL, scope TEXT NOT NULL, prev_commit TEXT NOT NULL,
+			head_commit TEXT NOT NULL, changed_files TEXT NOT NULL, granted_by TEXT NOT NULL DEFAULT '',
+			submitted_at TEXT NOT NULL, PRIMARY KEY (review_id, number)
+		);
+		CREATE TABLE review_verdicts (
+			review_id TEXT NOT NULL, round INTEGER NOT NULL, reviewer TEXT NOT NULL, agent TEXT NOT NULL,
+			verdict TEXT, summary TEXT NOT NULL DEFAULT '', submitted_at TEXT, PRIMARY KEY (review_id, round, reviewer)
+		);
+		CREATE TABLE review_findings (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, review_id TEXT NOT NULL, number INTEGER NOT NULL, reviewer TEXT NOT NULL,
+			round_opened INTEGER NOT NULL, severity TEXT NOT NULL, status TEXT NOT NULL, file TEXT NOT NULL DEFAULT '',
+			line INTEGER, title TEXT NOT NULL, body TEXT NOT NULL, reopen_count INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (review_id, number)
+		);
+		CREATE TABLE review_comments (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL, round INTEGER NOT NULL, actor TEXT NOT NULL,
+			role TEXT NOT NULL, action TEXT NOT NULL, commit_hash TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL
+		);
+		CREATE INDEX review_comments_finding ON review_comments(finding_id, id);
+		ALTER TABLE agent_handoffs ADD COLUMN purpose TEXT NOT NULL DEFAULT 'stage';
+		ALTER TABLE agent_handoffs ADD COLUMN review_id TEXT NOT NULL DEFAULT '';
+		ALTER TABLE ticket_dispatches ADD COLUMN base_ref TEXT NOT NULL DEFAULT '';
+		PRAGMA user_version = 9;`); err != nil {
 			return err
 		}
 	}

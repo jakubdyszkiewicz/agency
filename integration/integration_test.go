@@ -660,6 +660,290 @@ var _ = Describe("the CLI against a running server", func() {
 			Expect(active.WorkspaceID).NotTo(Equal(workspace))
 		}
 	})
+	// The review specs act as the agents: they mint the credential AWF gives each
+	// named session and run the real CLI against the real server and Paseo mock.
+	type reviewTicket struct {
+		id, dir, developer, check string
+		dispatch                  string
+	}
+	agentEnv := func(id, name, binding string) string {
+		now := time.Now()
+		token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition ticket:review", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-review-" + name})
+		Expect(err).NotTo(HaveOccurred())
+		return "AWF_TOKEN=" + token
+	}
+	asAgent := func(env string, args ...string) (int, string) {
+		code, output, err := execInContainer(ctx, container, append([]string{"env", env, "awf"}, args...)...)
+		Expect(err).NotTo(HaveOccurred())
+		return code, output
+	}
+	agentCommand := func(env string, args ...string) string {
+		code, output := asAgent(env, args...)
+		Expect(code).To(Equal(0), output)
+		return output
+	}
+	setupReview := func(maxRounds int) reviewTicket {
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+    - name: reviewer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Reviewer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write the design.
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: count
+                kind: command
+                command: {run: 'echo ran >> %s', timeout: 20s}
+            review:
+              maxRounds: %d
+              reviewers:
+                - name: design-review
+                  agent: reviewer
+                  prompt: REVIEW-INSTRUCTIONS check the design.
+        - name: implement
+          agent: developer
+          prompt: Implement the design.
+`, projectKey, "/tmp/checks-"+strings.TrimPrefix(runtimeName, "runtime-")+".log", maxRounds)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Reviewed design", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
+		return reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId), check: "/tmp/checks-" + strings.TrimPrefix(runtimeName, "runtime-") + ".log"}
+	}
+	commitWork := func(rt reviewTicket, file, text string) string {
+		return strings.TrimSpace(runtimeCommand("sh", "-c", `cd "$0" && printf '%s\n' "$2" >> "$1" && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm "update $1" && git rev-parse HEAD`, rt.dir, file, text))
+	}
+	waitForTurn := func(id, agent, purpose string) api.Ticket {
+		var current api.Ticket
+		Eventually(func() bool {
+			current = getTicket(id)
+			return current.Handoff != nil && current.Handoff.Status == "sent" && current.Handoff.Purpose != nil && *current.Handoff.Purpose == purpose && current.Agent != nil && current.Agent.Name != nil && *current.Agent.Name == agent
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		return current
+	}
+	requestTransition := func(env, id string) api.VerificationError {
+		code, output := asAgent(env, "ticket", "transition", id, "-o", "json")
+		Expect(code).NotTo(Equal(0), output)
+		var failure api.VerificationError
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed(), output)
+		return failure
+	}
+	showReview := func(env, id string) api.Review {
+		var review api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(env, "ticket", "review", "show", id, "-o", "json")), &review)).To(Succeed())
+		return review
+	}
+	addFinding := func(env, id, severity, file, title string) {
+		args := []string{"ticket", "review", "finding", "add", id, "--severity", severity, "--title", title, "-m", "Details: " + title}
+		if file != "" {
+			args = append(args, "--file", file, "--line", "1")
+		}
+		agentCommand(env, args...)
+	}
+	checkRuns := func(rt reviewTicket) int {
+		count, err := strconv.Atoi(strings.TrimSpace(runtimeCommand("sh", "-c", `if [ -f "$0" ]; then wc -l < "$0"; else echo 0; fi`, rt.check)))
+		Expect(err).NotTo(HaveOccurred())
+		return count
+	}
+	reviewHistory := func(id string) api.ReviewList {
+		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		var history api.ReviewList
+		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
+		return history
+	}
+	It("runs a review loop to approval, enforces its rules and then advances the stage", func() {
+		rt := setupReview(3)
+		id := rt.id
+		// Only committed work is reviewed: AWF checks Git itself.
+		runtimeCommand("sh", "-c", `cd "$0" && echo draft > design.md`, rt.dir)
+		failure := requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("uncommitted changes")))
+		first := commitWork(rt, "design.md", "# Design")
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
+		Expect(failure.Verification.Review).NotTo(BeNil())
+		Expect(failure.Verification.Review.Round).To(Equal(1))
+		Expect(failure.Verification.Review.HeadCommit).To(Equal(first))
+		turn := waitForTurn(id, "reviewer", "review_request")
+		Expect(turn.Review).NotTo(BeNil())
+		Expect(turn.Review.Status).To(Equal(api.ReviewSummaryStatusReviewing))
+		Expect(turn.Review.MaxRounds).To(Equal(3))
+		Expect(turn.Status).To(Equal(api.TicketStatusWorking))
+		Expect(turn.StatusReason).To(HaveValue(ContainSubstring("Review design-review round 1/3: the reviewer agent is reviewing")))
+		reviewer := agentEnv(id, "reviewer", turn.Handoff.Id)
+
+		// Roles are enforced by AWF, not by the agents' good manners.
+		code, output := asAgent(reviewer, "ticket", "transition", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		code, output = asAgent(rt.developer, "ticket", "review", "finding", "add", id, "--severity", "blocking", "--title", "Not mine", "-m", "x")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = run("ticket", "review", "finding", "add", id, "--severity", "blocking", "--title", "Admins do not review", "-m", "x")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = run("ticket", "review", "decide", id, "F1", "--dismiss")
+		Expect(code).NotTo(Equal(0))
+		round := showReview(reviewer, id)
+		Expect(round.DiffRange).To(HaveValue(HaveSuffix(".." + first)))
+		Expect(agentCommand(reviewer, "ticket", "review", "show", id)).To(ContainSubstring("git diff " + *round.DiffRange))
+		Expect(agentCommand(reviewer, "ticket", "show", id)).To(ContainSubstring("REVIEW-INSTRUCTIONS"))
+
+		addFinding(reviewer, id, "blocking", "design.md", "Missing error model")
+		addFinding(reviewer, id, "suggestion", "", "Add a diagram")
+		// The reviewer must not change the shared worktree.
+		runtimeCommand("sh", "-c", `cd "$0" && echo scribble > scribble.txt`, rt.dir)
+		code, output = asAgent(reviewer, "ticket", "review", "submit", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("uncommitted changes"))
+		runtimeCommand("rm", rt.dir+"/scribble.txt")
+		var submitted api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-m", "One blocker", "-o", "json")), &submitted)).To(Succeed())
+		Expect(submitted.Status).To(Equal(api.ReviewStatusChangesRequested))
+		Expect(submitted.OpenBlockingFindings).To(Equal(1))
+		waitForTurn(id, "developer", "review_response")
+
+		// The stage agent has to answer the finding and commit a fix.
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("F1 still need a reply")))
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F1", "--fixed", "-m", "Added the error model")
+		code, output = asAgent(rt.developer, "ticket", "transition", id, "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("HEAD is still the reviewed commit"))
+		second := commitWork(rt, "design.md", "## Errors")
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
+		Expect(failure.Verification.Review.Round).To(Equal(2))
+		waitForTurn(id, "reviewer", "review_request")
+		round = showReview(reviewer, id)
+		Expect(round.DiffRange).To(HaveValue(Equal(first + ".." + second)))
+		// Later rounds only accept findings on files that changed in the round.
+		code, output = asAgent(reviewer, "ticket", "review", "finding", "add", id, "--severity", "blocking", "--file", "README.md", "--title", "Out of scope", "-m", "x")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("was not changed in round 2"))
+		agentCommand(reviewer, "ticket", "review", "reply", id, "F1", "--resolve")
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")), &submitted)).To(Succeed())
+		Expect(submitted.Status).To(Equal(api.ReviewStatusApproved))
+		Expect(submitted.ApprovedCommit).To(HaveValue(Equal(second)))
+		woken := waitForTurn(id, "developer", "review_result")
+		Expect(woken.Review.Status).To(Equal(api.ReviewSummaryStatusApproved))
+
+		// The approved head advances without repeating the command checks.
+		before := checkRuns(rt)
+		Expect(before).To(BeNumerically(">=", 2))
+		advanced := agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")
+		Expect(advanced).To(ContainSubstring(`"stage":"implement"`))
+		Expect(checkRuns(rt)).To(Equal(before))
+		history := reviewHistory(id)
+		Expect(history).To(HaveLen(1))
+		Expect(history[0].Status).To(Equal(api.ReviewStatusApproved))
+		Expect(history[0].Rounds).To(HaveLen(2))
+		Expect(history[0].Findings).To(HaveLen(2))
+		Expect(history[0].Findings[0].Status).To(Equal(api.FindingStatusResolved))
+		Expect(history[0].Findings[0].Comments).NotTo(BeEmpty())
+	})
+	It("escalates unresolved findings to an admin who upholds one and dismisses the other", func() {
+		rt := setupReview(1)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "blocking", "design.md", "No rollback plan")
+		addFinding(reviewer, id, "blocking", "design.md", "No metrics")
+		var escalated api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")), &escalated)).To(Succeed())
+		Expect(escalated.Status).To(Equal(api.ReviewStatusEscalated))
+		Expect(escalated.Turn).To(HaveValue(Equal(api.ReviewTurnAdmin)))
+		current := getTicket(id)
+		Expect(current.Status).To(Equal(api.TicketStatusAwaitingGate))
+		Expect(current.StatusReason).To(HaveValue(ContainSubstring("Review design-review escalated: 2 findings need a decision")))
+		// The loop waits for the admin: asking again changes nothing.
+		failure := requestTransition("AWF_TOKEN="+os.Getenv("AWF_INTEGRATION_TOKEN"), id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
+		code, _ := asAgent(reviewer, "ticket", "review", "decide", id, "F1", "--uphold")
+		Expect(code).NotTo(Equal(0))
+		decided := command("ticket", "review", "decide", id, "F1", "--uphold", "-m", "A rollback plan is required", "-o", "json")
+		Expect(decided).To(ContainSubstring(`"status":"escalated"`))
+		var granted api.Review
+		Expect(json.Unmarshal([]byte(command("ticket", "review", "decide", id, "F2", "--dismiss", "-o", "json")), &granted)).To(Succeed())
+		Expect(granted.Status).To(Equal(api.ReviewStatusChangesRequested))
+		Expect(granted.MaxRounds).To(Equal(2))
+		waitForTurn(id, "developer", "review_response")
+		code, output := asAgent(rt.developer, "ticket", "review", "reply", id, "F1", "--dispute", "-m", "no")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("cannot be disputed"))
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F1", "--fixed", "-m", "Added a rollback plan")
+		commitWork(rt, "design.md", "## Rollback")
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Review.Round).To(Equal(2))
+		waitForTurn(id, "reviewer", "review_request")
+		agentCommand(reviewer, "ticket", "review", "reply", id, "F1", "--resolve")
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")), &escalated)).To(Succeed())
+		Expect(escalated.Status).To(Equal(api.ReviewStatusApproved))
+		waitForTurn(id, "developer", "review_result")
+		Expect(agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"implement"`))
+		history := reviewHistory(id)
+		Expect(history).To(HaveLen(1))
+		Expect(history[0].Rounds[1].GrantedBy).To(HaveValue(HavePrefix("admin/")))
+		Expect(history[0].Findings[1].Status).To(Equal(api.FindingStatusDismissed))
+	})
+	It("lets an admin dismiss every escalated finding and wakes the stage agent", func() {
+		rt := setupReview(1)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "blocking", "", "Too vague")
+		addFinding(reviewer, id, "blocking", "", "Too long")
+		agentCommand(reviewer, "ticket", "review", "submit", id)
+		var approved api.Review
+		Expect(json.Unmarshal([]byte(command("ticket", "review", "decide", id, "--all", "--dismiss", "-m", "Good enough", "-o", "json")), &approved)).To(Succeed())
+		Expect(approved.Status).To(Equal(api.ReviewStatusApproved))
+		Expect(approved.OpenBlockingFindings).To(Equal(0))
+		waitForTurn(id, "developer", "review_result")
+		Expect(agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"implement"`))
+	})
+	It("keeps a review in progress across a server restart", Label("restart"), func() {
+		rt := setupReview(2)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "blocking", "design.md", "Unfinished section")
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		round := showReview(reviewer, id)
+		Expect(round.Status).To(Equal(api.ReviewStatusReviewing))
+		Expect(round.Findings).To(HaveLen(1))
+		Expect(round.Findings[0].Status).To(Equal(api.FindingStatusPending))
+		var submitted api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")), &submitted)).To(Succeed())
+		Expect(submitted.Status).To(Equal(api.ReviewStatusChangesRequested))
+		turn := waitForTurn(id, "developer", "review_response")
+		Expect(turn.Review.Round).To(Equal(1))
+		Expect(turn.Review.OpenBlockingFindings).To(Equal(1))
+	})
 	It("retains its real Paseo assignment and workspace across a dependency container restart", Label("restart"), func() {
 		id := dispatchRuntime()
 		command("ticket", "transition", id)

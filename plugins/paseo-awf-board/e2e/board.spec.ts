@@ -198,7 +198,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
       exact: true,
     })
     .click();
-  await expect(page.getByText("Archived tickets are read-only.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Archived tickets are read-only", { exact: false })).toBeVisible();
   await expect(
     page.getByRole("button", {
       name: `Archive ticket ${ticket.id}`,
@@ -414,4 +414,88 @@ test("automatically creates a second agent and resumes both named sessions", asy
   await poll(()=>harness.api(`/api/v1/tickets/${ticket.id}`),r=>r.body.handoff?.status==="sent" && r.body.agent.agent_id===tester,60_000);
   const sessions=await harness.paseo("ls","--global","--label",`awf-ticket=${ticket.id}`);
   expect(sessions).toHaveLength(2);
+});
+
+test("shows a review, its findings and threads, and lets an admin decide escalated findings", async ({ page, harness }) => {
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "review-e2e";
+  config.spec.agents = [
+    { name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Developer standing instructions." },
+    { name: "reviewer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Reviewer standing instructions." },
+  ];
+  config.spec.workflows = {
+    feature: {
+      stages: [
+        { name: "design", agent: "developer", prompt: "Design the reviewed change.", verification: { execution: "worker-workspace", review: { maxRounds: 1, reviewers: [{ name: "design-review", agent: "reviewer", prompt: "Check the design." }] } } },
+        { name: "implement", agent: "developer", prompt: "Implement it." },
+      ],
+    },
+  };
+  const configFile = path.posix.join(harness.root, "review-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+
+  // Acts as the named agents through the real CLI, with the credentials AWF issues them.
+  const asAgent = async (env: string, ...args: string[]) => {
+    try { return (await harness.exec("env", `AWF_TOKEN=${env}`, "awf", ...args)).stdout; }
+    catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
+  };
+  async function escalatedTicket(title: string, findings: string[]) {
+    const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "review-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
+    const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+    await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+    await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
+    const developer = harness.agentToken(ticket.id, "review-e2e", "developer", receipt.dispatch_id);
+    expect(await asAgent(developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
+    const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
+    const reviewer = harness.agentToken(ticket.id, "review-e2e", "reviewer", turn.body.handoff.id);
+    for (const [i, name] of findings.entries()) {
+      await asAgent(reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "blocking", "--file", "design.md", "--line", String(i + 1), "--title", name, "-m", `**${name}** needs work.`);
+    }
+    expect(await asAgent(reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Not convinced.", "-o", "json")).toContain('"status":"escalated"');
+    return ticket;
+  }
+  const first = await escalatedTicket("Escalated review", ["No rollback plan", "No metrics", "No limits"]);
+  const second = await escalatedTicket("Approved by dismissal", ["Too vague"]);
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  const card = page.getByRole("button", { name: `Open ticket ${first.id}: ${first.title}`, exact: true });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Review 1/1", { exact: true })).toBeVisible();
+  await expect(card.getByText("Review needs your decision", { exact: true })).toBeVisible();
+  await card.click();
+  const details = page.getByRole("dialog", { name: `#${first.id} ${first.title}`, exact: true });
+  await expect(details.getByText("A review needs your decision", { exact: true })).toBeVisible();
+  await expect(details.getByText("Round 1/1", { exact: true })).toBeVisible();
+  await expect(details.getByText("3 escalated findings need your decision", { exact: true })).toBeVisible();
+  await expect(details.getByText("Round 1 verdict (escalated): Not convinced.")).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F1: No rollback plan/ })).toBeVisible();
+  await expect(details.getByText("design.md:1", { exact: true }).first()).toBeVisible();
+
+  // Uphold one finding with a message, then dismiss the remaining ones at once.
+  await details.getByLabel("Message for F1").fill("A rollback plan is required.");
+  await details.getByRole("button", { name: "Uphold F1", exact: true }).click();
+  await expect(details.getByText("2 escalated findings need your decision", { exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F1: No rollback plan \(Upheld\)/ })).toBeVisible();
+  // Escalated findings open by themselves; the upheld one keeps its thread open.
+  await expect(details.getByText("A rollback plan is required.")).toBeVisible();
+  await details.getByLabel("Message for all escalated findings").fill("These are out of scope.");
+  await details.getByRole("button", { name: "Dismiss all", exact: true }).click();
+  await expect(details.getByText("Changes requested", { exact: true }).first()).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F2: No metrics \(Dismissed\)/ })).toBeVisible();
+  const decided = (await harness.api(`/api/v1/tickets/${first.id}/reviews`)).body[0];
+  expect(decided.status).toBe("changes_requested");
+  expect(decided.max_rounds).toBe(2);
+  expect(decided.findings.map((f: any) => f.status)).toEqual(["upheld", "dismissed", "dismissed"]);
+  expect(decided.findings[0].comments.at(-1).actor).toMatch(/^admin\//);
+
+  // Dismissing every finding approves the review.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: `Open ticket ${second.id}: ${second.title}`, exact: true }).click();
+  const other = page.getByRole("dialog", { name: `#${second.id} ${second.title}`, exact: true });
+  await other.getByRole("button", { name: "Dismiss F1", exact: true }).click();
+  await expect(other.getByText("Approved", { exact: true }).first()).toBeVisible();
+  await expect(other.getByRole("button", { name: /^Finding F1: Too vague \(Dismissed\)/ })).toBeVisible();
+  expect((await harness.api(`/api/v1/tickets/${second.id}`)).body.review.status).toBe("approved");
 });

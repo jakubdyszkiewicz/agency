@@ -1,6 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -49,6 +49,10 @@ export type Harness = {
   /** Adds an attachment through the AWF API, as an agent would with the CLI. */
   upload: (ticketId: number, file: { name: string; mimeType: string; buffer: Buffer }, stage?: string) => Promise<any>;
   writeFile: (filename: string, content: string) => Promise<void>;
+  /** Runs a command in the Paseo container, where the agents and their worktrees live. */
+  exec: (...args: string[]) => Promise<{ stdout: string; stderr: string }>;
+  /** Signs the credential AWF gives a named agent session, so tests can act as that agent. */
+  agentToken: (ticketId: number, project: string, name: string, session: string) => string;
 };
 
 export const test = base.extend<{}, { harness: Harness }>({
@@ -150,8 +154,20 @@ export const test = base.extend<{}, { harness: Harness }>({
           if (response.status !== 201) throw new Error(`Upload failed with HTTP ${response.status}: ${await response.text()}`);
           return response.json();
         };
+        const exec = (...args: string[]) => docker("exec", container, ...args);
+        const signingKey = env.AWF_INTEGRATION_SIGNING_KEY!;
+        const agentToken = (ticketId: number, projectName: string, name: string, session: string) => {
+          const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+          const now = Math.floor(Date.now() / 1000);
+          const escape = (part: string) => encodeURIComponent(part);
+          const raw = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
+            iss: "awf", aud: "awf-api", sub: ["project", projectName, "ticket", String(ticketId), "agent", name].map(escape).join("/"), role: "project_agent",
+            scope: "ticket:read ticket:transition ticket:review", iat: now - 5, exp: now + 3600, jti: randomUUID(), session_id: session,
+          })}`;
+          return `${raw}.${createHmac("sha256", signingKey).update(raw).digest("base64url")}`;
+        };
         console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; Compose project ${project}`);
-        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, upload, writeFile: writeContainerFile });
+        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, upload, writeFile: writeContainerFile, exec, agentToken });
       } catch (error) {
         if (error && typeof error === "object") {
           if ("stdout" in error) logs.push(String(error.stdout));

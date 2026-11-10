@@ -11,14 +11,22 @@ import type { AttachmentList } from '../models/AttachmentList.ts';
 import type { Board } from '../models/Board.ts';
 import type { ClaimTicket } from '../models/ClaimTicket.ts';
 import type { Config } from '../models/Config.ts';
+import type { CreateFinding } from '../models/CreateFinding.ts';
 import type { CreateTicket } from '../models/CreateTicket.ts';
+import type { DecideFinding } from '../models/DecideFinding.ts';
 import type { Dispatch } from '../models/Dispatch.ts';
 import type { Error } from '../models/Error.ts';
+import type { Finding } from '../models/Finding.ts';
 import type { LaunchDispatchReceipt } from '../models/LaunchDispatchReceipt.ts';
 import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
+import type { ReplyToFinding } from '../models/ReplyToFinding.ts';
+import type { Review } from '../models/Review.ts';
+import type { ReviewList } from '../models/ReviewList.ts';
+import type { SubmitReview } from '../models/SubmitReview.ts';
 import type { Ticket } from '../models/Ticket.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
+import type { UpdateFinding } from '../models/UpdateFinding.ts';
 import type { VerificationList } from '../models/VerificationList.ts';
 import type { CancelablePromise } from '../core/CancelablePromise.ts';
 import type { BaseHttpRequest } from '../core/BaseHttpRequest.ts';
@@ -125,6 +133,7 @@ export class DefaultService {
         });
     }
     /**
+     * Archives a ticket in any stage. AWF cancels its queued handoffs and wake-ups, then archives the linked Paseo workspace, which stops its agents. Archived tickets keep their history and can be deleted.
      * @returns ArchiveResult Success
      * @returns Error Error
      * @throws ApiError
@@ -145,7 +154,7 @@ export class DefaultService {
                 401: `Missing, invalid, expired, or revoked access token.`,
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
-                409: `Operation conflicts with the current state`,
+                409: `A dispatch, verification or handoff delivery is in progress`,
                 500: `Internal server error`,
             },
         });
@@ -347,6 +356,286 @@ export class DefaultService {
                 401: `Missing, invalid, expired, or revoked access token.`,
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Every review of the ticket, oldest first, with rounds, findings and threads.
+     * @returns ReviewList Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listReviews({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<ReviewList | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/reviews',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * One review with its rounds, findings and threads.
+     * @returns Review Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getReview({
+        id,
+        review,
+    }: {
+        id: string,
+        review: string,
+    }): CancelablePromise<Review | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/reviews/{review}',
+            path: {
+                'id': id,
+                'review': review,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The reviewer adds a pending finding while the review is in its turn. Pending findings can be edited or deleted until submitReview opens them.
+     * @returns Error Error
+     * @returns Finding Success
+     * @throws ApiError
+     */
+    public createFinding({
+        id,
+        review,
+        requestBody,
+    }: {
+        id: string,
+        review: string,
+        requestBody: CreateFinding,
+    }): CancelablePromise<Error | Finding> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/reviews/{review}/findings',
+            path: {
+                'id': id,
+                'review': review,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The reviewer edits a pending finding.
+     * @returns Finding Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public updateFinding({
+        id,
+        review,
+        finding,
+        requestBody,
+    }: {
+        id: string,
+        review: string,
+        /**
+         * Finding number, displayed as F1, F2 and so on.
+         */
+        finding: number,
+        requestBody: UpdateFinding,
+    }): CancelablePromise<Finding | Error> {
+        return this.httpRequest.request({
+            method: 'PATCH',
+            url: '/api/v1/tickets/{id}/reviews/{review}/findings/{finding}',
+            path: {
+                'id': id,
+                'review': review,
+                'finding': finding,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The reviewer deletes a pending finding.
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public deleteFinding({
+        id,
+        review,
+        finding,
+    }: {
+        id: string,
+        review: string,
+        /**
+         * Finding number, displayed as F1, F2 and so on.
+         */
+        finding: number,
+    }): CancelablePromise<Error> {
+        return this.httpRequest.request({
+            method: 'DELETE',
+            url: '/api/v1/tickets/{id}/reviews/{review}/findings/{finding}',
+            path: {
+                'id': id,
+                'review': review,
+                'finding': finding,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The stage agent answers a finding with fixed, disputed or comment. The reviewer answers with resolved, reopened or comment.
+     * @returns Finding Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public replyToFinding({
+        id,
+        review,
+        finding,
+        requestBody,
+    }: {
+        id: string,
+        review: string,
+        /**
+         * Finding number, displayed as F1, F2 and so on.
+         */
+        finding: number,
+        requestBody: ReplyToFinding,
+    }): CancelablePromise<Finding | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies',
+            path: {
+                'id': id,
+                'review': review,
+                'finding': finding,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * An admin dismisses or upholds an escalated finding. The last decision approves the review or grants one more round.
+     * @returns Review Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public decideFinding({
+        id,
+        review,
+        finding,
+        requestBody,
+    }: {
+        id: string,
+        review: string,
+        /**
+         * Finding number, displayed as F1, F2 and so on.
+         */
+        finding: number,
+        requestBody: DecideFinding,
+    }): CancelablePromise<Review | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/reviews/{review}/findings/{finding}/decision',
+            path: {
+                'id': id,
+                'review': review,
+                'finding': finding,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The reviewer ends its round. AWF derives the verdict as approved, changes requested or escalated.
+     * @returns Review Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public submitReview({
+        id,
+        review,
+        requestBody,
+    }: {
+        id: string,
+        review: string,
+        requestBody: SubmitReview,
+    }): CancelablePromise<Review | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/reviews/{review}/submit',
+            path: {
+                'id': id,
+                'review': review,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
                 500: `Internal server error`,
             },
         });

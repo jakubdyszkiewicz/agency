@@ -55,6 +55,7 @@ The existing ticket agent `agent_id` is a Paseo runtime ID, stored with runtime 
 | `guards:approve` | Approve a gate when its policy permits the principal. Initially reserved for admins. |
 | `ticket:read` | Read the ticket in the agent subject and the context needed for its work. |
 | `ticket:transition` | Request a permitted transition on that ticket as the named agent. |
+| `ticket:review` | Take part in the review of that ticket: findings, replies and review submission. The role (stage agent or reviewer) is derived from the named agent and the applied workflow on each request. |
 | `attachments:read` | Read attachments on the assigned ticket. |
 | `attachments:write` | Add or modify permitted attachments on the assigned ticket, subject to ownership. |
 
@@ -70,6 +71,10 @@ Initial API mapping, to be reflected in the OpenAPI contract before implementati
 | `acceptTicket` | Admin + `guards:approve`, subject to gate policy. The admin credential is sufficient authority for the existing human gate. |
 | `launchDispatch`, `beginDispatch`, `updateDispatch`, `claimTicket` | Admin (or, once implemented, lead) + `workers:manage`, subject to ticket and dispatch state. Runtime bootstrap and internal server calls must use a separately designed trusted mechanism; do not give ticket agents a general worker-management grant. |
 | `transitionTicket` | Admin (or, once implemented, lead) + `tickets:manage`, or the active named agent + `ticket:transition`; workflow and guard checks still apply. |
+| `listReviews`, `getReview` | Admin + `tickets:read`, or assigned agent + `ticket:read`. |
+| `createFinding`, `updateFinding`, `deleteFinding`, `submitReview` | Assigned agent + `ticket:review` and the reviewer role. Admins are denied. |
+| `replyToFinding` | Assigned agent + `ticket:review`; the stage agent may reply fixed, disputed or comment, the reviewer resolved, reopened or comment. Admins are denied. |
+| `decideFinding` | Admin + `guards:approve`. Agents are denied. |
 | `listAttachments`, `getAttachment` | Admin (or, once implemented, lead) with project ticket read access, or assigned agent + `attachments:read`. |
 | `uploadAttachment`, `deleteAttachment` | Admin (or, once implemented, lead) with project ticket management access, or assigned agent + `attachments:write` and ownership checks. |
 

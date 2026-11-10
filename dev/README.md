@@ -29,7 +29,15 @@ Use the actual returned ticket ID. To fill the board with sample data, run
 projects with two workflows each and moves tickets through their stages using
 Paseo's mock provider, so no credentials are needed. Storefront transitions run
 sample command checks (`scripts/check.sh`); some tickets are left waiting for
-acceptance and one has a failed check. Existing seed projects are skipped. The demo workflow uses Codex. The container
+acceptance and one has a failed check. A fourth project, `design-reviews`, has a
+design stage guarded by an agent review. The seed acts as the stage agent and the
+reviewer (it signs their credentials with the development signing key) and
+leaves four reviewed tickets: one approved after two rounds with resolved
+findings and threads, one approved and already moved to implementation, one in
+round 2 of 3 with fixed and disputed findings awaiting the reviewer, and one
+escalated with two findings that wait for you to **Dismiss** or **Uphold** them
+in the board. These tickets are visible only after rebuilding the Paseo image
+(`mise run dev:up`) because the seed script is baked into it. Existing seed projects are skipped. The demo workflow uses Codex. The container
 mounts the host's `${CODEX_HOME:-$HOME/.codex}` and
 `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` directories by default, so
 file-backed Codex and OpenCode credentials are available to Paseo. Set

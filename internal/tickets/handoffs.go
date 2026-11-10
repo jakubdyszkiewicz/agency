@@ -23,6 +23,8 @@ type AgentHandoff struct {
 	Attempts  int    `json:"attempts"`
 	Error     string `json:"error,omitempty"`
 	AgentID   string `json:"agent_id,omitempty"`
+	Purpose   string `json:"purpose,omitempty"`
+	ReviewID  string `json:"review_id,omitempty"`
 }
 
 // HandoffJob is an immutable assignment snapshot for the runtime adapter.
@@ -135,11 +137,11 @@ func queueHandoff(ctx context.Context, tx *sql.Tx, t *Ticket, c workflow.Config)
 	return err
 }
 
-const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id"
+const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id"
 
 func scanHandoff(row interface{ Scan(...any) error }) (AgentHandoff, error) {
 	var h AgentHandoff
-	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID)
+	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID, &h.Purpose, &h.ReviewID)
 	return h, err
 }
 
@@ -233,7 +235,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs
  WHERE (status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?)
  ORDER BY created_at,rowid LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)).Scan(
-		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
+		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -383,7 +385,18 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		return err
 	}
 	addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
-	return executor.Send(ctx, *j, *t.Agent, handoffMessage(*j, t))
+	message := handoffMessage(*j, t)
+	if j.Purpose != "" && j.Purpose != "stage" {
+		if err := attachReview(ctx, s.db, &t, c); err != nil {
+			return err
+		}
+		r, err := loadReview(ctx, s.db, j.ReviewID)
+		if err != nil {
+			return err
+		}
+		message = reviewHandoffMessage(*j, t, r)
+	}
+	return executor.Send(ctx, *j, *t.Agent, message)
 }
 
 type paseoHandoffExecutor struct{}

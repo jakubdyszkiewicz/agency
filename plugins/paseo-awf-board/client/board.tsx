@@ -10,8 +10,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, deleteTicket, dispatchTicket, getBoard,
-  inProgress, matchesSearch, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type Snapshot, type Ticket, type TicketStatus,
+  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard,
+  inProgress, matchesSearch, reviewBadge, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type Review, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
 // Screens receive route params (deep links); workspace panels keep their selection locally.
@@ -51,7 +51,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
-  const accept = useRpc(acceptStage);
+  const accept = useRpc(acceptStage), decide = useRpc(decideFinding);
   const archive = useRpc(archiveTicket), remove = useRpc(deleteTicket);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<View_>(() => viewFromParams(params));
@@ -108,6 +108,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const creation = useMutation({ mutationFn: create, retry: false });
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
   const accepting = useMutation({ mutationFn: accept, retry: false });
+  const deciding = useMutation({ mutationFn: decide, retry: false });
+  const [decisionKey, setDecisionKey] = useState<string | null>(null);
+  const decideGuard = useRef(false);
   const archiving = useMutation({ mutationFn: archive, retry: false });
   const deleting = useMutation({ mutationFn: remove, retry: false });
   const data = board.data;
@@ -233,6 +236,26 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     } finally { await board.refetch(); acceptGuard.current = false; }
   }
 
+  // An admin decision on escalated findings, one request per finding with the board's credential.
+  async function decideFindings(ticket: Ticket, review: Review, findings: number[], decision: "dismiss" | "uphold", message: string) {
+    if (decideGuard.current) return;
+    decideGuard.current = true; setAcceptError(null); setNotice(null);
+    setDecisionKey(findings.length === 1 ? `${review.id}:F${findings[0]}` : `${review.id}:all`);
+    let decided = 0;
+    try {
+      for (const finding of findings) {
+        await deciding.mutateAsync({ serverUrl, ticketId: ticket.id, reviewId: review.id, finding, decision, message: message.trim() || undefined });
+        decided++;
+      }
+      setNotice(`${decision === "dismiss" ? "Dismissed" : "Upheld"} ${decided === 1 ? `F${findings[0]}` : `${decided} findings`} for ticket #${ticket.id}. ${decision === "dismiss" ? "The stage agent will be notified once every finding is decided." : "The stage agent will be asked to fix upheld findings."}`);
+    } catch (error) {
+      setAcceptError({ id: ticket.id, message: `Could not record the decision for ticket #${ticket.id}${decided ? ` after ${decided} of ${findings.length} findings` : ""}. ${errorMessage(error)}` });
+    } finally {
+      await Promise.all([board.refetch(), queryClient.invalidateQueries({ queryKey: ["awf-reviews", serverUrl, ticket.id] })]);
+      setDecisionKey(null); decideGuard.current = false;
+    }
+  }
+
   // ---- Row actions (the ticket details have their own, labelled buttons) ----
 
   function archiveButton(ticket: Ticket) {
@@ -298,6 +321,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     const id = <Text style={{ color: c.foregroundMuted, fontSize: 12, width: wide ? 40 : undefined }}>#{ticket.id}</Text>;
     const chip = !!context && <Chip c={c} label={context} icon={inProject ? "Workflow" : "FolderKanban"} />;
     const title = <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 14, fontWeight: "600", flexShrink: 1 }}>{ticket.title}</Text>;
+    const reviewing = reviewBadge(ticket);
+    const reviewChip = reviewing && <Chip c={c} label={reviewing} tone={ticket.review?.status === "escalated" ? "danger" : "accent"} icon="Eye" />;
     const badge = reason && <Chip c={c} label={reason} tone={failed ? "danger" : "warning"} icon={ticketStatus(ticket) === "awaiting_input" ? "MessageSquare" : "CircleAlert"} />;
     const time = <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, width: wide ? 56 : undefined, textAlign: "right" }}>{relativeTime(ticket.archived_at ?? ticket.updated_at)}</Text>;
     const pipeline = <StagePipeline c={c} stages={stages} current={ticket.stage} terminal={ticket.terminal} inline={wide} />;
@@ -308,14 +333,14 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       {wide ? <>
         <View style={{ width: inProject ? 130 : 210, alignItems: "flex-start" }}>{chip}</View>
         {id}
-        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{badge}</View>
+        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{reviewChip}{badge}</View>
         <View style={{ width: 250 }}>{pipeline}</View>
         {time}
         <View style={{ width: 32, alignItems: "flex-end" }}>{action}</View>
       </> : <>
         <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>{chip}{id}</View>
         {title}
-        {badge && <View style={{ alignSelf: "flex-start" }}>{badge}</View>}
+        {(badge || reviewChip) && <View style={[s.row, { alignSelf: "flex-start", gap: 6, flexWrap: "wrap" }]}>{reviewChip}{badge}</View>}
         <View style={[s.row, { gap: 10 }]}><View style={{ flex: 1, minWidth: 0 }}>{pipeline}</View>{time}{action}</View>
       </>}
     </Pressable>;
@@ -544,6 +569,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
           accept: { pendingId: accepting.isPending ? accepting.variables?.approvalId ?? null : null, run: gateId => void acceptTicket(selected, gateId) },
           archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: () => void archiveTicketNow(selected) },
           delete: { pending: deleting.isPending && deleting.variables?.ticketId === selected.id, run: () => void deleteArchivedTicket(selected) },
+          review: { pending: decisionKey, decide: (review, findings, decision, message) => void decideFindings(selected, review, findings, decision, message) },
         }} />}
     </TicketDialog>
     {selected && previewAttachment && <AttachmentViewer serverUrl={serverUrl} ticketId={selected.id} theme={theme} attachment={previewAttachment} onClose={() => setPreviewAttachment(null)} />}

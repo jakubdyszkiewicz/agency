@@ -1,7 +1,8 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, archiveTicket, createTicket, deleteTicket, dispatchTicket, dispatchReceiptSchema, listVerifications, ticketSchema } from "../shared/board.ts";
+import { acceptStage, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, listReviews, listVerifications, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
+import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
 
 export async function archiveBoardTicket({ serverUrl, ticketId }: RpcInput<typeof archiveTicket>, token = "") {
   const result = await client(serverUrl, token).archiveTicket({ id: String(ticketId) });
@@ -46,5 +47,20 @@ export async function dispatchBoardTicket(
   const result = await client(serverUrl, token).launchDispatch({ id: String(ticketId), requestBody: { server_url: normalizeServerUrl(serverUrl), base: settings.base } });
   const parsed = dispatchReceiptSchema.safeParse(result);
   if (!parsed.success || parsed.data.ticket_id !== ticketId) throw new Error("AWF returned an incompatible dispatch receipt. Refresh the board and inspect Paseo before trying again.");
+  return parsed.data;
+}
+
+export async function listTicketReviews({ serverUrl, ticketId }: RpcInput<typeof listReviews>, token = "") {
+  const response = await client(serverUrl, token).listReviews({ id: String(ticketId) });
+  const parsed = listReviews.output.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible review history. Update the AWF server to one with GET /api/v1/tickets/{id}/reviews.");
+  return parsed.data;
+}
+
+/** Records an admin decision with the board's credential, like a gate acceptance. */
+export async function decideReviewFinding({ serverUrl, ticketId, reviewId, finding, decision, message }: RpcInput<typeof decideFinding>, token = "") {
+  const response = await client(serverUrl, token).decideFinding({ id: String(ticketId), review: reviewId, finding, requestBody: { decision: decision === "dismiss" ? DecideFinding.decision.DISMISS : DecideFinding.decision.UPHOLD, ...(message?.trim() ? { message: message.trim() } : {}) } });
+  const parsed = decideFinding.output.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible review receipt. Refresh the board; the decision may already be saved.");
   return parsed.data;
 }

@@ -21,6 +21,13 @@ Usage:
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
   awf ticket archive [--server URL] ID
+  awf ticket review show [--round N] [--server URL] ID
+  awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+  awf ticket review submit [-m SUMMARY] [--server URL] ID
+  awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+  awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+  awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+  awf ticket review finding delete [--server URL] ID FINDING
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -29,6 +36,7 @@ Usage:
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
+Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -67,6 +75,13 @@ Options may appear before or after positional arguments.
 - [awf ticket accept](#awf-ticket-accept)
 - [awf ticket delete](#awf-ticket-delete)
 - [awf ticket archive](#awf-ticket-archive)
+- [awf ticket review show](#awf-ticket-review-show)
+- [awf ticket review reply](#awf-ticket-review-reply)
+- [awf ticket review submit](#awf-ticket-review-submit)
+- [awf ticket review decide](#awf-ticket-review-decide)
+- [awf ticket review finding add](#awf-ticket-review-finding-add)
+- [awf ticket review finding edit](#awf-ticket-review-finding-edit)
+- [awf ticket review finding delete](#awf-ticket-review-finding-delete)
 - [awf ticket attachment upload](#awf-ticket-attachment-upload)
 - [awf ticket attachment list](#awf-ticket-attachment-list)
 - [awf ticket attachment download](#awf-ticket-attachment-download)
@@ -330,6 +345,186 @@ Usage of ticket archive:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket review show
+
+```text
+awf ticket review show [--round N] [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review show:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -round int
+        show the Git range of this round instead of the current one
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket review reply
+
+```text
+awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review reply:
+  -dispute
+        stage agent: the finding is not valid (requires -m)
+  -fixed
+        stage agent: the finding is fixed in the latest commit
+  -m string
+        message
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -reopen
+        reviewer: the finding still applies (requires -m)
+  -resolve
+        reviewer: the fix or dispute resolves the finding
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket review submit
+
+```text
+awf ticket review submit [-m SUMMARY] [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review submit:
+  -m string
+        summary of the round
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket review decide
+
+```text
+awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review decide:
+  -all
+        decide every escalated finding
+  -dismiss
+        close the finding
+  -m string
+        message
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -uphold
+        keep the finding; it must be fixed
+```
+
+### awf ticket review finding add
+
+```text
+awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review finding add:
+  -f string
+        YAML file with a findings list
+  -file string
+        repository-relative file the finding concerns
+  -line int
+        line in the file
+  -m string
+        finding text
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -severity string
+        blocking or suggestion
+  -title string
+        one-line title
+```
+
+### awf ticket review finding edit
+
+```text
+awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review finding edit:
+  -file string
+        repository-relative file the finding concerns
+  -line int
+        line in the file
+  -m string
+        finding text
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -severity string
+        blocking or suggestion
+  -title string
+        one-line title
+```
+
+### awf ticket review finding delete
+
+```text
+awf ticket review finding delete [--server URL] ID FINDING
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket review finding delete:
+  -file string
+        repository-relative file the finding concerns
+  -line int
+        line in the file
+  -m string
+        finding text
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -severity string
+        blocking or suggestion
+  -title string
+        one-line title
 ```
 
 ### awf ticket attachment upload

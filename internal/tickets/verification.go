@@ -31,6 +31,7 @@ type VerificationResult struct {
 	Definition     workflow.Verification      `json:"definition" yaml:"definition"`
 	Agent          *Agent                     `json:"agent,omitempty" yaml:"agent,omitempty"`
 	Gates          []HumanGate                `json:"gates,omitempty" yaml:"gates,omitempty"`
+	Review         *ReviewSummary             `json:"review,omitempty" yaml:"review,omitempty"`
 	Checks         []verification.CheckResult `json:"checks" yaml:"checks"`
 	Error          string                     `json:"error,omitempty" yaml:"error,omitempty"`
 	StartedAt      time.Time                  `json:"started_at" yaml:"started_at"`
@@ -44,6 +45,9 @@ type VerificationFailure struct {
 func (f *VerificationFailure) Error() string {
 	if f.Result.Status == "waiting_for_human" {
 		return "human approval required: " + f.Result.Error
+	}
+	if f.Result.Status == "waiting_for_review" {
+		return "review required: " + f.Result.Error
 	}
 	return "transition verification failed: " + f.Result.Error
 }
@@ -133,38 +137,70 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 
 	checkCtx, cancel := context.WithTimeout(ctx, workflow.MaxVerificationDuration)
 	defer cancel()
-	if len(spec.Checks) > 0 {
+	result.Status = "passed"
+	var rev *Review
+	var plan reviewPlan
+	var snap agentruntime.GitSnapshot
+	haveSnap, skipChecks := false, false
+	if spec.Review != nil {
+		rev, err = reviewFor(checkCtx, s.db, ticket, config)
+		if err == nil && rev != nil {
+			result.Review = &rev.ReviewSummary
+			switch rev.Status {
+			case ReviewReviewing, ReviewEscalated:
+				result.Status, err = "waiting_for_review", errors.New(waitingMessage(rev.ReviewSummary))
+			case ReviewApproved:
+				// Checks that passed on the approved commit are not repeated.
+				if snap, err = s.snapshot(checkCtx, ticket, rev); err == nil {
+					haveSnap = true
+					skipChecks = snap.Clean && snap.Head == rev.ApprovedCommit && rev.checkedCommit == snap.Head
+				}
+			}
+		}
+	}
+	if err == nil && result.Status == "passed" && len(spec.Checks) > 0 && !skipChecks {
 		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
 			err = errors.New("command verification requires a claimed Paseo workspace")
 		} else {
 			result.Workspace, result.Checks, err = (agentruntime.Paseo{}).RunChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, spec.Checks)
 		}
+		haveSnap = false
 	}
-	result.Status = "passed"
+	if err == nil && spec.Review != nil && result.Status == "passed" {
+		// The review covers committed work: AWF inspects Git itself.
+		if !haveSnap {
+			snap, err = s.snapshot(checkCtx, ticket, rev)
+		}
+		if err == nil {
+			result.Commit = snap.Head
+			if plan, err = decideReview(rev, snap); err == nil && plan.kind != "pass" {
+				result.Status = "waiting_for_review"
+				err = errors.New("Your work is committed and handed to the reviewer. End your turn now; AWF wakes you with the verdict. Do not poll or change repository files while waiting.")
+			}
+		}
+	}
+	if err == nil && result.Status == "passed" {
+		// Gates are decisions, evaluated only after all command checks and the review pass.
+		for _, requirement := range spec.Gates {
+			gate, gateErr := s.humanGate(checkCtx, ticket, result, requirement.Name)
+			if gateErr != nil {
+				err = gateErr
+				break
+			}
+			result.Gates = append(result.Gates, gate)
+			if gate.Status != "accepted" {
+				result.Status = "waiting_for_human"
+			}
+		}
+		if result.Status == "waiting_for_human" && err == nil {
+			err = errors.New("Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting.")
+		}
+	}
 	if err == nil {
-		// Gates are decisions, evaluated only after all command checks pass.
-		if err == nil {
-			for _, requirement := range spec.Gates {
-				gate, gateErr := s.humanGate(checkCtx, ticket, result, requirement.Name)
-				if gateErr != nil {
-					err = gateErr
-					break
-				}
-				result.Gates = append(result.Gates, gate)
-				if gate.Status != "accepted" {
-					result.Status = "waiting_for_human"
-				}
-			}
-			if result.Status == "waiting_for_human" && err == nil {
-				err = errors.New("Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting.")
-			}
-		}
-		if err == nil {
-			err = checkCtx.Err()
-		}
+		err = checkCtx.Err()
 	}
 	if err != nil {
-		if result.Status != "waiting_for_human" {
+		if result.Status != "waiting_for_human" && result.Status != "waiting_for_review" {
 			result.Status = "failed"
 		}
 		result.Error = err.Error()
@@ -191,6 +227,28 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	}
 	if ctx.Err() != nil {
 		result.Status, result.Error = "failed", ctx.Err().Error()
+	}
+	if result.Status == "waiting_for_review" && plan.kind != "" {
+		// A failed review write must still finish the attempt; otherwise it stays
+		// running and blocks every later transition and apply for the project.
+		if _, err := finish.ExecContext(finishCtx, `SAVEPOINT review_plan`); err != nil {
+			return Ticket{}, err
+		}
+		summary, reason, err := applyReviewPlan(finishCtx, finish, ticket, config, *spec.Review, plan, plan.snap.Head)
+		if err != nil {
+			if _, rollbackErr := finish.ExecContext(finishCtx, `ROLLBACK TO review_plan`); rollbackErr != nil {
+				return Ticket{}, rollbackErr
+			}
+			reason = "could not record the review: " + err.Error()
+		}
+		if _, err := finish.ExecContext(finishCtx, `RELEASE review_plan`); err != nil {
+			return Ticket{}, err
+		}
+		if reason != "" {
+			result.Status, result.Error = "failed", reason
+		} else {
+			result.Review = &summary
+		}
 	}
 	now := time.Now().UTC()
 	result.FinishedAt = &now

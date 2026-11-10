@@ -34,7 +34,7 @@ details to it; they open on the current stage. While the current stage is
 shown, a banner explains anything that needs you, such as a stage waiting for
 acceptance, an agent waiting for input or permission, or an agent session that
 stopped. The main column shows the description and the selected stage's
-checks (every transition attempt from that stage, newest first, each check with
+review (see below), checks (every transition attempt from that stage, newest first, each check with
 its status, duration and output; failed checks open automatically), gates,
 files and agent instructions. Each section can be collapsed; checks, gates and
 files start expanded and are hidden when the stage has none. Agents add files
@@ -128,3 +128,14 @@ The outgoing worker yields immediately; AWF does not wait for an idle session.
 ### Authentication
 
 Enter an AWF admin access token alongside the server URL in Board settings and select Connect. The board stores the token in Paseo host plugin settings and sends it as a bearer token to the configured AWF server; anyone with access to those settings can obtain it. Changing the server URL clears the token field so credentials are not accidentally sent to a different server. Use HTTPS when the connection crosses an untrusted network.
+
+Tickets in an agent review show a `Review 2/3` badge (round and maximum rounds)
+on their rows. The ticket details show the selected stage's review: its status,
+round, whose turn it is, the base and head commits and Git range, and every
+finding with its severity, location, status and thread. Earlier or canceled
+reviews of the stage, and reviews of other stages, are listed as history. When a
+review is escalated the ticket needs your decision: each escalated finding offers
+**Dismiss** and **Uphold** with an optional message, and the same two actions
+apply to all escalated findings at once. Decisions use the board's admin
+credential (`guards:approve`), like accepting a stage. Dismissing everything
+approves the review; upholding a finding gives the stage agent one more round.

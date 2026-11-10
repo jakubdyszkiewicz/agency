@@ -83,6 +83,9 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 		if err != nil {
 			return board, err
 		}
+		if err := attachReview(ctx, tx, t, byProject[t.Project]); err != nil {
+			return board, err
+		}
 	}
 	return board, nil
 }

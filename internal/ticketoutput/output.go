@@ -73,6 +73,21 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 			}
 		}
 	}
+	reviewTurn := t.Review != nil && t.Review.Status == "reviewing" && t.NextAction != "yield" && t.Agent != nil && t.Agent.Name == t.Review.ReviewerAgent
+	if r := t.Review; r != nil {
+		fmt.Fprintf(&text, "\n## Review\n\n%s: **%s**, round %d of %d, next: %s. Stage agent %s, reviewer %s (%s). %d unresolved blocking findings.\n", r.Reviewer, r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.StageAgent, r.Reviewer, r.ReviewerAgent, r.OpenBlockingFindings)
+		if r.DiffRange != "" {
+			fmt.Fprintf(&text, "\nGit range of the current round: `git diff %s`\n", r.DiffRange)
+		}
+		switch r.Status {
+		case "changes_requested":
+			fmt.Fprintf(&text, "\nStage agent: read the findings with `awf ticket review show %d`, fix and commit or dispute each open blocking finding (`awf ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`), then run `awf ticket transition %d`.\n", t.ID, t.ID, t.ID)
+		case "approved":
+			fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: run `awf ticket transition %d` again.\n", r.ApprovedCommit, t.ID)
+		case "escalated":
+			fmt.Fprintf(&text, "\nUnresolved findings were escalated. An admin decides them with `awf ticket review decide %d`; wait for AWF to wake you.\n", t.ID)
+		}
+	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
@@ -111,7 +126,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 			}
 		}
 		text.WriteString("\n## Next steps\n\n")
-		if t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim" {
+		if reviewTurn {
+			fmt.Fprintf(&text, "You are the reviewer. Do not modify files, commit, switch branches or transition the ticket.\n\n1. Show the review: `awf ticket review show %d`\n2. Inspect the exact changes with `git diff %s`.\n3. Add findings: `awf ticket review finding add %d --severity blocking|suggestion [--file FILE --line N] --title TITLE -m BODY`.\n4. In later rounds, resolve or reopen each fixed or disputed finding: `awf ticket review reply %d F1 --resolve` or `--reopen -m MESSAGE`.\n5. End the round with `awf ticket review submit %d -m SUMMARY`, then end your turn.\n", t.ID, t.Review.DiffRange, t.ID, t.ID, t.ID)
+		} else if t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim" {
 			fmt.Fprintf(&text, "Dispatch an agent to start this ticket:\n\n```sh\nawf ticket dispatch%s %d\n```\n", serverArgument(baseURL), t.ID)
 		} else if t.Terminal {
 			text.WriteString("This is a terminal stage. No next transition is required.\n")

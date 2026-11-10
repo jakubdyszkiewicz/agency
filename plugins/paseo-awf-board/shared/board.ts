@@ -15,7 +15,37 @@ export const agentSessionSchema = z.object({
 export const handoffSchema = z.object({
  id:z.string(),from_agent:z.string(),to_agent:z.string(),stage:z.string(),
  status:z.string(),attempts:z.number().int(),error:z.string().optional(),agent_id:z.string().optional(),
+ purpose:z.string().optional(), review_id:z.string().optional(),
 });
+export const reviewStatusSchema = z.enum(["reviewing", "changes_requested", "approved", "escalated", "canceled"]);
+export const reviewTurnSchema = z.enum(["reviewer", "stage_agent", "admin"]);
+/** The review of a ticket's stage, as carried by the ticket and by transition attempts. */
+export const reviewSummarySchema = z.object({
+  id: z.string(), ticket_id: z.number().int().positive(), stage: z.string(), status: reviewStatusSchema,
+  round: z.number().int(), max_rounds: z.number().int(), turn: reviewTurnSchema.optional(),
+  stage_agent: z.string(), reviewer: z.string(), reviewer_agent: z.string(),
+  open_blocking_findings: z.number().int(), base_commit: z.string(), head_commit: z.string(),
+  approved_commit: z.string().optional(), diff_range: z.string().optional(),
+  created_at: z.string(), finished_at: z.string().optional(),
+});
+export const findingStatusSchema = z.enum(["pending", "open", "fixed", "disputed", "resolved", "reopened", "escalated", "upheld", "dismissed"]);
+export const findingCommentSchema = z.object({
+  id: z.number().int(), round: z.number().int(), actor: z.string(), role: z.enum(["stage_agent", "reviewer", "admin"]),
+  action: z.enum(["open", "fixed", "disputed", "resolved", "reopened", "upheld", "dismissed", "comment"]),
+  commit: z.string().optional(), message: z.string().optional(), created_at: z.string(),
+});
+export const findingSchema = z.object({
+  number: z.number().int().positive(), reviewer: z.string(), round_opened: z.number().int(),
+  severity: z.enum(["blocking", "suggestion"]), status: findingStatusSchema,
+  file: z.string().optional(), line: z.number().int().optional(), title: z.string(), body: z.string(),
+  reopen_count: z.number().int(), comments: z.array(findingCommentSchema),
+});
+export const reviewRoundSchema = z.object({
+  number: z.number().int(), scope: z.enum(["full", "incremental"]), prev_commit: z.string(), head_commit: z.string(),
+  diff_range: z.string().optional(), changed_files: z.array(z.string()), granted_by: z.string().optional(), submitted_at: z.string(),
+  verdicts: z.array(z.object({ reviewer: z.string(), agent: z.string(), verdict: z.string().optional(), summary: z.string().optional(), submitted_at: z.string().optional() })),
+});
+export const reviewSchema = reviewSummarySchema.extend({ rounds: z.array(reviewRoundSchema), findings: z.array(findingSchema) });
 export const checkResultSchema = z.object({
   name: z.string(), kind: z.string(), command: z.string(), status: z.string(), duration_ms: z.number(),
   exit_code: z.number().int().optional(), error: z.string().optional(), working_directory: z.string().optional(),
@@ -26,7 +56,7 @@ export const verificationSchema = z.object({
   id: z.string(), from: z.string(), to: z.string(), status: z.string(),
   checks: z.array(checkResultSchema).nullable().optional(), error: z.string().optional(),
   started_at: z.string(), finished_at: z.string().optional(), commit: z.string().optional(),
-  gates: z.array(humanGateSchema).optional(),
+  gates: z.array(humanGateSchema).optional(), review: reviewSummarySchema.optional(),
 });
 export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_gate", "awaiting_input", "failed", "done", "archived"]);
 // The server's latest background observation of the ticket's current agent.
@@ -43,7 +73,7 @@ export const ticketSchema = z.object({
   human_gates: z.array(humanGateSchema).optional(),
   agent:agentSessionSchema.optional(),
   agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
-  verification: verificationSchema.optional(),
+  verification: verificationSchema.optional(), review: reviewSummarySchema.optional(),
   status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
 });
 const providerSettingsSchema = z.object({
@@ -59,7 +89,10 @@ export const agentDefinitionSchema = z.object({
   ]),
 });
 export const workflowSchema = z.object({
-  stages: z.array(z.object({ name:z.string(), agent:z.string().optional(), prompt: z.string().optional() })),
+  stages: z.array(z.object({
+    name:z.string(), agent:z.string().optional(), prompt: z.string().optional(),
+    verification: z.object({ review: z.object({ maxRounds: z.number().int().optional(), reviewers: z.array(z.object({ name: z.string(), agent: z.string(), prompt: z.string().optional() })) }).optional() }).optional(),
+  })),
 });
 export const snapshotSchema = z.object({
   projects: z.array(z.object({
@@ -75,6 +108,19 @@ export const snapshotSchema = z.object({
 export const getBoard = defineRpc({
   name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048), includeArchived: z.boolean().optional() }),
   output: snapshotSchema.extend({ serverUrl: z.string() }),
+});
+/** Every review of a ticket, oldest first, with rounds, findings and threads. */
+export const listReviews = defineRpc({
+  name: "ticket.reviews", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.array(reviewSchema),
+});
+/** An admin decision on one escalated finding. */
+export const decideFinding = defineRpc({
+  name: "ticket.review.decide", input: z.object({
+    serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), reviewId: z.string().min(1),
+    finding: z.number().int().positive(), decision: z.enum(["dismiss", "uphold"]), message: z.string().max(20000).optional(),
+  }),
+  output: reviewSchema,
 });
 /** Every transition attempt for a ticket, oldest first, with its check results. */
 export const listVerifications = defineRpc({
@@ -120,6 +166,9 @@ export const preferences = defineSettings({
 });
 export type Ticket = z.infer<typeof ticketSchema>;
 export type Verification = z.infer<typeof verificationSchema>;
+export type ReviewSummary = z.infer<typeof reviewSummarySchema>;
+export type Review = z.infer<typeof reviewSchema>;
+export type Finding = z.infer<typeof findingSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
@@ -188,7 +237,7 @@ export function ticketPhase(ticket: Ticket): TicketPhase {
 /** Short label for why a ticket needs a person; the server's status_reason has the details. */
 export function attentionReason(ticket: Ticket): string | null {
   switch (ticketStatus(ticket)) {
-    case "awaiting_gate": return "Waiting for your acceptance";
+    case "awaiting_gate": return ticket.review?.status === "escalated" ? "Review needs your decision" : "Waiting for your acceptance";
     case "awaiting_input":
       if (!ticket.agent) return "No agent assigned";
       return ticket.agent_state?.pending_permissions?.length ? "Agent needs permission" : "Agent is waiting for input";
@@ -214,6 +263,40 @@ export function agentStateLabel(ticket: Ticket, now = Date.now()) {
   // Paseo reports unloaded idle sessions as closed; a message resumes them.
   if (state.state === "closed") return "inactive";
   return state.state === "idle" && since !== "just now" ? `idle ${since}` : state.state;
+}
+
+/** Review progress for a card, for example "Review 2/3"; null unless the review is in progress. */
+export function reviewBadge(ticket: Ticket): string | null {
+  const review = ticket.review;
+  if (!review || ticket.archived_at || (review.status !== "reviewing" && review.status !== "changes_requested" && review.status !== "escalated")) return null;
+  return `Review ${review.round}/${review.max_rounds}`;
+}
+
+/** Whose turn it is in a review, in words. */
+export function reviewTurnLabel(review: ReviewSummary): string {
+  switch (review.turn) {
+    case "reviewer": return `${review.reviewer_agent} is reviewing`;
+    case "stage_agent": return review.status === "approved" ? `${review.stage_agent} requests the transition` : `${review.stage_agent} addresses the findings`;
+    case "admin": return "Waiting for an admin decision";
+    default: return "Canceled";
+  }
+}
+
+export const findingStatusLabels: Record<z.infer<typeof findingStatusSchema>, string> = {
+  pending: "Draft", open: "Open", fixed: "Fixed", disputed: "Disputed", resolved: "Resolved", reopened: "Reopened",
+  escalated: "Needs decision", upheld: "Upheld", dismissed: "Dismissed",
+};
+
+/** Findings an admin still has to decide. */
+export function escalatedFindings(review: Review): Finding[] {
+  return review.status === "escalated" ? review.findings.filter(f => f.status === "escalated") : [];
+}
+
+/** Reviews of a stage, newest first. Canceled reviews are history only. */
+export function stageReviews(reviews: readonly Review[], stage: string): { current: Review | undefined; earlier: Review[] } {
+  const ofStage = reviews.filter(r => r.stage === stage).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const current = ofStage.find(r => r.status !== "canceled") ?? ofStage[0];
+  return { current, earlier: ofStage.filter(r => r !== current) };
 }
 
 export function matchesSearch(ticket: Ticket, search: string) {

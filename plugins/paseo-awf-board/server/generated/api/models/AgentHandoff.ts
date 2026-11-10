@@ -17,5 +17,10 @@ export type AgentHandoff = {
      * Destination Paseo session, once provisioned.
      */
     agent_id?: string;
+    /**
+     * stage, review_request, review_response or review_result.
+     */
+    purpose?: string;
+    review_id?: string;
 };
 

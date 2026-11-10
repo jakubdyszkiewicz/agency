@@ -112,7 +112,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if _, err = exec.LookPath("paseo"); err != nil {
 		return nil, dispatchFailure("Paseo CLI is required for dispatch: %v", err)
 	}
-	dispatch, err := s.store.BeginDispatch(ctx, id)
+	dispatch, err := s.store.BeginDispatchWithBase(ctx, id, options.Base)
 	if err != nil {
 		return nil, err
 	}

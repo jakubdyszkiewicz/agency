@@ -76,6 +76,156 @@ func (e ClaimTicketRuntime) Valid() bool {
 	}
 }
 
+// Defines values for CreateFindingSeverity.
+const (
+	CreateFindingSeverityBlocking   CreateFindingSeverity = "blocking"
+	CreateFindingSeveritySuggestion CreateFindingSeverity = "suggestion"
+)
+
+// Valid indicates whether the value is a known member of the CreateFindingSeverity enum.
+func (e CreateFindingSeverity) Valid() bool {
+	switch e {
+	case CreateFindingSeverityBlocking:
+		return true
+	case CreateFindingSeveritySuggestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DecideFindingDecision.
+const (
+	Dismiss DecideFindingDecision = "dismiss"
+	Uphold  DecideFindingDecision = "uphold"
+)
+
+// Valid indicates whether the value is a known member of the DecideFindingDecision enum.
+func (e DecideFindingDecision) Valid() bool {
+	switch e {
+	case Dismiss:
+		return true
+	case Uphold:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingSeverity.
+const (
+	FindingSeverityBlocking   FindingSeverity = "blocking"
+	FindingSeveritySuggestion FindingSeverity = "suggestion"
+)
+
+// Valid indicates whether the value is a known member of the FindingSeverity enum.
+func (e FindingSeverity) Valid() bool {
+	switch e {
+	case FindingSeverityBlocking:
+		return true
+	case FindingSeveritySuggestion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingStatus.
+const (
+	FindingStatusDismissed FindingStatus = "dismissed"
+	FindingStatusDisputed  FindingStatus = "disputed"
+	FindingStatusEscalated FindingStatus = "escalated"
+	FindingStatusFixed     FindingStatus = "fixed"
+	FindingStatusOpen      FindingStatus = "open"
+	FindingStatusPending   FindingStatus = "pending"
+	FindingStatusReopened  FindingStatus = "reopened"
+	FindingStatusResolved  FindingStatus = "resolved"
+	FindingStatusUpheld    FindingStatus = "upheld"
+)
+
+// Valid indicates whether the value is a known member of the FindingStatus enum.
+func (e FindingStatus) Valid() bool {
+	switch e {
+	case FindingStatusDismissed:
+		return true
+	case FindingStatusDisputed:
+		return true
+	case FindingStatusEscalated:
+		return true
+	case FindingStatusFixed:
+		return true
+	case FindingStatusOpen:
+		return true
+	case FindingStatusPending:
+		return true
+	case FindingStatusReopened:
+		return true
+	case FindingStatusResolved:
+		return true
+	case FindingStatusUpheld:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingCommentAction.
+const (
+	FindingCommentActionComment   FindingCommentAction = "comment"
+	FindingCommentActionDismissed FindingCommentAction = "dismissed"
+	FindingCommentActionDisputed  FindingCommentAction = "disputed"
+	FindingCommentActionFixed     FindingCommentAction = "fixed"
+	FindingCommentActionOpen      FindingCommentAction = "open"
+	FindingCommentActionReopened  FindingCommentAction = "reopened"
+	FindingCommentActionResolved  FindingCommentAction = "resolved"
+	FindingCommentActionUpheld    FindingCommentAction = "upheld"
+)
+
+// Valid indicates whether the value is a known member of the FindingCommentAction enum.
+func (e FindingCommentAction) Valid() bool {
+	switch e {
+	case FindingCommentActionComment:
+		return true
+	case FindingCommentActionDismissed:
+		return true
+	case FindingCommentActionDisputed:
+		return true
+	case FindingCommentActionFixed:
+		return true
+	case FindingCommentActionOpen:
+		return true
+	case FindingCommentActionReopened:
+		return true
+	case FindingCommentActionResolved:
+		return true
+	case FindingCommentActionUpheld:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FindingCommentRole.
+const (
+	FindingCommentRoleAdmin      FindingCommentRole = "admin"
+	FindingCommentRoleReviewer   FindingCommentRole = "reviewer"
+	FindingCommentRoleStageAgent FindingCommentRole = "stage_agent"
+)
+
+// Valid indicates whether the value is a known member of the FindingCommentRole enum.
+func (e FindingCommentRole) Valid() bool {
+	switch e {
+	case FindingCommentRoleAdmin:
+		return true
+	case FindingCommentRoleReviewer:
+		return true
+	case FindingCommentRoleStageAgent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProviderKind.
 const (
 	Claude   ProviderKind = "claude"
@@ -94,6 +244,168 @@ func (e ProviderKind) Valid() bool {
 	case Mock:
 		return true
 	case Opencode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplyToFindingAction.
+const (
+	Comment  ReplyToFindingAction = "comment"
+	Disputed ReplyToFindingAction = "disputed"
+	Fixed    ReplyToFindingAction = "fixed"
+	Reopened ReplyToFindingAction = "reopened"
+	Resolved ReplyToFindingAction = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the ReplyToFindingAction enum.
+func (e ReplyToFindingAction) Valid() bool {
+	switch e {
+	case Comment:
+		return true
+	case Disputed:
+		return true
+	case Fixed:
+		return true
+	case Reopened:
+		return true
+	case Resolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewStatus.
+const (
+	ReviewStatusApproved         ReviewStatus = "approved"
+	ReviewStatusCanceled         ReviewStatus = "canceled"
+	ReviewStatusChangesRequested ReviewStatus = "changes_requested"
+	ReviewStatusEscalated        ReviewStatus = "escalated"
+	ReviewStatusReviewing        ReviewStatus = "reviewing"
+)
+
+// Valid indicates whether the value is a known member of the ReviewStatus enum.
+func (e ReviewStatus) Valid() bool {
+	switch e {
+	case ReviewStatusApproved:
+		return true
+	case ReviewStatusCanceled:
+		return true
+	case ReviewStatusChangesRequested:
+		return true
+	case ReviewStatusEscalated:
+		return true
+	case ReviewStatusReviewing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewTurn.
+const (
+	ReviewTurnAdmin      ReviewTurn = "admin"
+	ReviewTurnReviewer   ReviewTurn = "reviewer"
+	ReviewTurnStageAgent ReviewTurn = "stage_agent"
+)
+
+// Valid indicates whether the value is a known member of the ReviewTurn enum.
+func (e ReviewTurn) Valid() bool {
+	switch e {
+	case ReviewTurnAdmin:
+		return true
+	case ReviewTurnReviewer:
+		return true
+	case ReviewTurnStageAgent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewRoundScope.
+const (
+	Full        ReviewRoundScope = "full"
+	Incremental ReviewRoundScope = "incremental"
+)
+
+// Valid indicates whether the value is a known member of the ReviewRoundScope enum.
+func (e ReviewRoundScope) Valid() bool {
+	switch e {
+	case Full:
+		return true
+	case Incremental:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewSummaryStatus.
+const (
+	ReviewSummaryStatusApproved         ReviewSummaryStatus = "approved"
+	ReviewSummaryStatusCanceled         ReviewSummaryStatus = "canceled"
+	ReviewSummaryStatusChangesRequested ReviewSummaryStatus = "changes_requested"
+	ReviewSummaryStatusEscalated        ReviewSummaryStatus = "escalated"
+	ReviewSummaryStatusReviewing        ReviewSummaryStatus = "reviewing"
+)
+
+// Valid indicates whether the value is a known member of the ReviewSummaryStatus enum.
+func (e ReviewSummaryStatus) Valid() bool {
+	switch e {
+	case ReviewSummaryStatusApproved:
+		return true
+	case ReviewSummaryStatusCanceled:
+		return true
+	case ReviewSummaryStatusChangesRequested:
+		return true
+	case ReviewSummaryStatusEscalated:
+		return true
+	case ReviewSummaryStatusReviewing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewSummaryTurn.
+const (
+	ReviewSummaryTurnAdmin      ReviewSummaryTurn = "admin"
+	ReviewSummaryTurnReviewer   ReviewSummaryTurn = "reviewer"
+	ReviewSummaryTurnStageAgent ReviewSummaryTurn = "stage_agent"
+)
+
+// Valid indicates whether the value is a known member of the ReviewSummaryTurn enum.
+func (e ReviewSummaryTurn) Valid() bool {
+	switch e {
+	case ReviewSummaryTurnAdmin:
+		return true
+	case ReviewSummaryTurnReviewer:
+		return true
+	case ReviewSummaryTurnStageAgent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewVerdictVerdict.
+const (
+	Approved         ReviewVerdictVerdict = "approved"
+	ChangesRequested ReviewVerdictVerdict = "changes_requested"
+	Escalated        ReviewVerdictVerdict = "escalated"
+)
+
+// Valid indicates whether the value is a known member of the ReviewVerdictVerdict enum.
+func (e ReviewVerdictVerdict) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case ChangesRequested:
+		return true
+	case Escalated:
 		return true
 	default:
 		return false
@@ -166,6 +478,24 @@ func (e UpdateDispatchStatus) Valid() bool {
 	}
 }
 
+// Defines values for UpdateFindingSeverity.
+const (
+	Blocking   UpdateFindingSeverity = "blocking"
+	Suggestion UpdateFindingSeverity = "suggestion"
+)
+
+// Valid indicates whether the value is a known member of the UpdateFindingSeverity enum.
+func (e UpdateFindingSeverity) Valid() bool {
+	switch e {
+	case Blocking:
+		return true
+	case Suggestion:
+		return true
+	default:
+		return false
+	}
+}
+
 // AcceptTicket defines model for AcceptTicket.
 type AcceptTicket struct {
 	// ApprovalId Identifier of the pending human approval to accept.
@@ -205,7 +535,11 @@ type AgentHandoff struct {
 	Error     *string `json:"error,omitempty"`
 	FromAgent string  `json:"from_agent"`
 	Id        string  `json:"id"`
-	Stage     string  `json:"stage"`
+
+	// Purpose stage, review_request, review_response or review_result.
+	Purpose  *string `json:"purpose,omitempty"`
+	ReviewId *string `json:"review_id,omitempty"`
+	Stage    string  `json:"stage"`
 
 	// Status pending, delivering, sent, failed, or canceled.
 	Status  string `json:"status"`
@@ -234,11 +568,11 @@ type AgentState struct {
 	// Since When AWF first observed the agent in this state.
 	Since time.Time `json:"since"`
 
-	// State Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+	// State Runtime lifecycle state. closed means Paseo unloaded an inactive session, which a message resumes; missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
 	State AgentStateState `json:"state"`
 }
 
-// AgentStateState Runtime lifecycle state. missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
+// AgentStateState Runtime lifecycle state. closed means Paseo unloaded an inactive session, which a message resumes; missing means the runtime no longer has the session or it is archived; unknown means AWF could not observe it.
 type AgentStateState string
 
 // ApplyResult defines model for ApplyResult.
@@ -338,6 +672,18 @@ type Config struct {
 	Spec     Spec     `json:"spec"`
 }
 
+// CreateFinding defines model for CreateFinding.
+type CreateFinding struct {
+	Body     string                `json:"body"`
+	File     *string               `json:"file,omitempty"`
+	Line     *int                  `json:"line,omitempty"`
+	Severity CreateFindingSeverity `json:"severity"`
+	Title    string                `json:"title"`
+}
+
+// CreateFindingSeverity defines model for CreateFinding.Severity.
+type CreateFindingSeverity string
+
 // CreateTicket defines model for CreateTicket.
 type CreateTicket struct {
 	Description string `json:"description,omitempty"`
@@ -345,6 +691,15 @@ type CreateTicket struct {
 	Title       string `json:"title"`
 	Workflow    string `json:"workflow,omitempty"`
 }
+
+// DecideFinding defines model for DecideFinding.
+type DecideFinding struct {
+	Decision DecideFindingDecision `json:"decision"`
+	Message  *string               `json:"message,omitempty"`
+}
+
+// DecideFindingDecision defines model for DecideFinding.Decision.
+type DecideFindingDecision string
 
 // Dispatch defines model for Dispatch.
 type Dispatch struct {
@@ -357,6 +712,49 @@ type Dispatch struct {
 type Error struct {
 	Error string `json:"error"`
 }
+
+// Finding defines model for Finding.
+type Finding struct {
+	Body     string           `json:"body"`
+	Comments []FindingComment `json:"comments"`
+	File     *string          `json:"file,omitempty"`
+	Line     *int             `json:"line,omitempty"`
+
+	// Number Displayed as F1, F2 and so on.
+	Number      int64           `json:"number"`
+	ReopenCount int             `json:"reopen_count"`
+	Reviewer    string          `json:"reviewer"`
+	RoundOpened int             `json:"round_opened"`
+	Severity    FindingSeverity `json:"severity"`
+	Status      FindingStatus   `json:"status"`
+	Title       string          `json:"title"`
+}
+
+// FindingSeverity defines model for Finding.Severity.
+type FindingSeverity string
+
+// FindingStatus defines model for Finding.Status.
+type FindingStatus string
+
+// FindingComment defines model for FindingComment.
+type FindingComment struct {
+	Action FindingCommentAction `json:"action"`
+
+	// Actor Authenticated subject that wrote the comment.
+	Actor     string             `json:"actor"`
+	Commit    *string            `json:"commit,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        int64              `json:"id"`
+	Message   *string            `json:"message,omitempty"`
+	Role      FindingCommentRole `json:"role"`
+	Round     int                `json:"round"`
+}
+
+// FindingCommentAction defines model for FindingComment.Action.
+type FindingCommentAction string
+
+// FindingCommentRole defines model for FindingComment.Role.
+type FindingCommentRole string
 
 // Gate defines model for Gate.
 type Gate struct {
@@ -443,6 +841,146 @@ type ProviderSettings struct {
 	Thinking *string `json:"thinking,omitempty"`
 }
 
+// ReplyToFinding defines model for ReplyToFinding.
+type ReplyToFinding struct {
+	// Action The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
+	Action  ReplyToFindingAction `json:"action"`
+	Message *string              `json:"message,omitempty"`
+}
+
+// ReplyToFindingAction The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
+type ReplyToFindingAction string
+
+// Review defines model for Review.
+type Review struct {
+	ApprovedCommit *string   `json:"approved_commit,omitempty"`
+	BaseCommit     string    `json:"base_commit"`
+	CreatedAt      time.Time `json:"created_at"`
+
+	// DiffRange The exact git diff range for the current round.
+	DiffRange            *string       `json:"diff_range,omitempty"`
+	Findings             []Finding     `json:"findings"`
+	FinishedAt           *time.Time    `json:"finished_at,omitempty"`
+	HeadCommit           string        `json:"head_commit"`
+	Id                   string        `json:"id"`
+	MaxRounds            int           `json:"max_rounds"`
+	OpenBlockingFindings int           `json:"open_blocking_findings"`
+	Reviewer             string        `json:"reviewer"`
+	ReviewerAgent        string        `json:"reviewer_agent"`
+	Round                int           `json:"round"`
+	Rounds               []ReviewRound `json:"rounds"`
+	Stage                string        `json:"stage"`
+	StageAgent           string        `json:"stage_agent"`
+	Status               ReviewStatus  `json:"status"`
+	TicketId             int64         `json:"ticket_id"`
+	Turn                 *ReviewTurn   `json:"turn,omitempty"`
+}
+
+// ReviewStatus defines model for Review.Status.
+type ReviewStatus string
+
+// ReviewTurn defines model for Review.Turn.
+type ReviewTurn string
+
+// ReviewConfig Agent review required before the stage can advance. It runs after command checks and before gates.
+type ReviewConfig struct {
+	// MaxRounds Reviewer verdicts allowed before unresolved findings escalate. Defaults to 3.
+	MaxRounds *int `json:"maxRounds,omitempty"`
+
+	// Reviewers Reviewers of the stage. Exactly one is supported.
+	Reviewers []Reviewer `json:"reviewers"`
+}
+
+// ReviewList defines model for ReviewList.
+type ReviewList = []Review
+
+// ReviewRound defines model for ReviewRound.
+type ReviewRound struct {
+	ChangedFiles []string `json:"changed_files"`
+
+	// DiffRange The exact git diff range reviewed in this round.
+	DiffRange *string `json:"diff_range,omitempty"`
+
+	// GrantedBy Admin who granted this round after upholding findings.
+	GrantedBy  *string `json:"granted_by,omitempty"`
+	HeadCommit string  `json:"head_commit"`
+	Number     int     `json:"number"`
+
+	// PrevCommit The merge base for round 1, otherwise the previous round head.
+	PrevCommit  string           `json:"prev_commit"`
+	Scope       ReviewRoundScope `json:"scope"`
+	SubmittedAt time.Time        `json:"submitted_at"`
+	Verdicts    []ReviewVerdict  `json:"verdicts"`
+}
+
+// ReviewRoundScope defines model for ReviewRound.Scope.
+type ReviewRoundScope string
+
+// ReviewSummary defines model for ReviewSummary.
+type ReviewSummary struct {
+	ApprovedCommit *string `json:"approved_commit,omitempty"`
+
+	// BaseCommit Merge base of the dispatch base and the first reviewed head.
+	BaseCommit string    `json:"base_commit"`
+	CreatedAt  time.Time `json:"created_at"`
+
+	// DiffRange The exact git diff range for the current round.
+	DiffRange  *string    `json:"diff_range,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+
+	// HeadCommit Head commit of the current round.
+	HeadCommit string `json:"head_commit"`
+	Id         string `json:"id"`
+
+	// MaxRounds Configured rounds plus rounds granted by an admin.
+	MaxRounds int `json:"max_rounds"`
+
+	// OpenBlockingFindings Blocking findings that are not resolved or dismissed.
+	OpenBlockingFindings int `json:"open_blocking_findings"`
+
+	// Reviewer Reviewer requirement name.
+	Reviewer      string              `json:"reviewer"`
+	ReviewerAgent string              `json:"reviewer_agent"`
+	Round         int                 `json:"round"`
+	Stage         string              `json:"stage"`
+	StageAgent    string              `json:"stage_agent"`
+	Status        ReviewSummaryStatus `json:"status"`
+	TicketId      int64               `json:"ticket_id"`
+
+	// Turn Who acts next. Absent when the review is canceled.
+	Turn *ReviewSummaryTurn `json:"turn,omitempty"`
+}
+
+// ReviewSummaryStatus defines model for ReviewSummary.Status.
+type ReviewSummaryStatus string
+
+// ReviewSummaryTurn Who acts next. Absent when the review is canceled.
+type ReviewSummaryTurn string
+
+// ReviewVerdict defines model for ReviewVerdict.
+type ReviewVerdict struct {
+	Agent       string                `json:"agent"`
+	Reviewer    string                `json:"reviewer"`
+	SubmittedAt *time.Time            `json:"submitted_at,omitempty"`
+	Summary     *string               `json:"summary,omitempty"`
+	Verdict     *ReviewVerdictVerdict `json:"verdict,omitempty"`
+}
+
+// ReviewVerdictVerdict defines model for ReviewVerdict.Verdict.
+type ReviewVerdictVerdict string
+
+// Reviewer defines model for Reviewer.
+type Reviewer struct {
+	// Agent Named agent that performs the review.
+	Agent string `json:"agent"`
+
+	// Name Requirement name, unique in the stage.
+	Name string `json:"name"`
+
+	// Prompt Review instructions appended to the reviewer agent's prompt.
+	Prompt *string `json:"prompt,omitempty"`
+}
+
 // Spec defines model for Spec.
 type Spec struct {
 	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty"`
@@ -456,6 +994,11 @@ type Stage struct {
 	Name         string        `json:"name"`
 	Prompt       *string       `json:"prompt,omitempty"`
 	Verification *Verification `json:"verification,omitempty"`
+}
+
+// SubmitReview defines model for SubmitReview.
+type SubmitReview struct {
+	Summary *string `json:"summary,omitempty"`
 }
 
 // Ticket defines model for Ticket.
@@ -483,8 +1026,9 @@ type Ticket struct {
 	Project       *string   `json:"project,omitempty"`
 
 	// Prompt Guidance for the ticket’s current workflow stage.
-	Prompt *string `json:"prompt,omitempty"`
-	Stage  *string `json:"stage,omitempty"`
+	Prompt *string        `json:"prompt,omitempty"`
+	Review *ReviewSummary `json:"review,omitempty"`
+	Stage  *string        `json:"stage,omitempty"`
 
 	// Status Where the ticket is in its lifecycle, independent of its workflow stage.
 	// AWF derives it on every read from the ticket, its gates and handoffs, and
@@ -492,11 +1036,12 @@ type Ticket struct {
 	//
 	// - backlog: not started and no agent is linked.
 	// - working: an agent is running, starting or receiving a handoff.
-	// - awaiting_gate: a human gate waits for acceptance.
+	// - awaiting_gate: a human gate waits for acceptance, or an escalated review
+	//   waits for an admin decision.
 	// - awaiting_input: the current agent stopped without moving the ticket, is
 	//   waiting for a permission, or the stage has no agent.
-	// - failed: a handoff or wake-up failed, or the agent session errored,
-	//   closed or disappeared.
+	// - failed: a handoff or wake-up failed, or the agent session errored or
+	//   disappeared.
 	// - done: the ticket reached its terminal stage.
 	// - archived: the ticket is archived.
 	Status TicketStatus `json:"status"`
@@ -519,11 +1064,12 @@ type TicketNextAction string
 //
 //   - backlog: not started and no agent is linked.
 //   - working: an agent is running, starting or receiving a handoff.
-//   - awaiting_gate: a human gate waits for acceptance.
+//   - awaiting_gate: a human gate waits for acceptance, or an escalated review
+//     waits for an admin decision.
 //   - awaiting_input: the current agent stopped without moving the ticket, is
 //     waiting for a permission, or the stage has no agent.
-//   - failed: a handoff or wake-up failed, or the agent session errored,
-//     closed or disappeared.
+//   - failed: a handoff or wake-up failed, or the agent session errored or
+//     disappeared.
 //   - done: the ticket reached its terminal stage.
 //   - archived: the ticket is archived.
 type TicketStatus string
@@ -545,11 +1091,28 @@ type UpdateDispatch struct {
 // UpdateDispatchStatus Dispatch outcome after preparation: launching or failed.
 type UpdateDispatchStatus string
 
+// UpdateFinding defines model for UpdateFinding.
+type UpdateFinding struct {
+	Body *string `json:"body,omitempty"`
+	File *string `json:"file,omitempty"`
+
+	// Line Zero removes the line.
+	Line     *int                   `json:"line,omitempty"`
+	Severity *UpdateFindingSeverity `json:"severity,omitempty"`
+	Title    *string                `json:"title,omitempty"`
+}
+
+// UpdateFindingSeverity defines model for UpdateFinding.Severity.
+type UpdateFindingSeverity string
+
 // Verification defines model for Verification.
 type Verification struct {
 	Checks    *[]Check `json:"checks,omitempty"`
 	Execution *string  `json:"execution,omitempty"`
 	Gates     *[]Gate  `json:"gates,omitempty"`
+
+	// Review Agent review required before the stage can advance. It runs after command checks and before gates.
+	Review *ReviewConfig `json:"review,omitempty"`
 }
 
 // VerificationError defines model for VerificationError.
@@ -572,10 +1135,13 @@ type VerificationResult struct {
 	From       string         `json:"from"`
 	Gates      *[]HumanGate   `json:"gates,omitempty"`
 	Id         string         `json:"id"`
+	Review     *ReviewSummary `json:"review,omitempty"`
 	StartedAt  time.Time      `json:"started_at"`
-	Status     string         `json:"status"`
-	TicketId   int64          `json:"ticket_id"`
-	To         string         `json:"to"`
+
+	// Status running, passed, failed, waiting_for_human or waiting_for_review.
+	Status   string `json:"status"`
+	TicketId int64  `json:"ticket_id"`
+	To       string `json:"to"`
 
 	// WorkflowDigest Digest of the workflow definition used for this verification.
 	WorkflowDigest string  `json:"workflow_digest"`
@@ -639,6 +1205,21 @@ type LaunchDispatchJSONRequestBody = LaunchDispatchRequest
 
 // UpdateDispatchJSONRequestBody defines body for UpdateDispatch for application/json ContentType.
 type UpdateDispatchJSONRequestBody = UpdateDispatch
+
+// CreateFindingJSONRequestBody defines body for CreateFinding for application/json ContentType.
+type CreateFindingJSONRequestBody = CreateFinding
+
+// UpdateFindingJSONRequestBody defines body for UpdateFinding for application/json ContentType.
+type UpdateFindingJSONRequestBody = UpdateFinding
+
+// DecideFindingJSONRequestBody defines body for DecideFinding for application/json ContentType.
+type DecideFindingJSONRequestBody = DecideFinding
+
+// ReplyToFindingJSONRequestBody defines body for ReplyToFinding for application/json ContentType.
+type ReplyToFindingJSONRequestBody = ReplyToFinding
+
+// SubmitReviewJSONRequestBody defines body for SubmitReview for application/json ContentType.
+type SubmitReviewJSONRequestBody = SubmitReview
 
 // TransitionTicketJSONRequestBody defines body for TransitionTicket for application/json ContentType.
 type TransitionTicketJSONRequestBody = TransitionTicket
@@ -775,6 +1356,40 @@ type ClientInterface interface {
 	UpdateDispatchWithBody(ctx context.Context, id string, dispatch string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateDispatch(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListReviews request
+	ListReviews(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetReview request
+	GetReview(ctx context.Context, id string, review string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateFindingWithBody request with any body
+	CreateFindingWithBody(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateFinding(ctx context.Context, id string, review string, body CreateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteFinding request
+	DeleteFinding(ctx context.Context, id string, review string, finding int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateFindingWithBody request with any body
+	UpdateFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateFinding(ctx context.Context, id string, review string, finding int64, body UpdateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DecideFindingWithBody request with any body
+	DecideFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DecideFinding(ctx context.Context, id string, review string, finding int64, body DecideFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplyToFindingWithBody request with any body
+	ReplyToFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ReplyToFinding(ctx context.Context, id string, review string, finding int64, body ReplyToFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SubmitReviewWithBody request with any body
+	SubmitReviewWithBody(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SubmitReview(ctx context.Context, id string, review string, body SubmitReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// TransitionTicketWithBody request with any body
 	TransitionTicketWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1039,6 +1654,162 @@ func (c *Client) UpdateDispatchWithBody(ctx context.Context, id string, dispatch
 
 func (c *Client) UpdateDispatch(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateDispatchRequest(c.Server, id, dispatch, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListReviews(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListReviewsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetReview(ctx context.Context, id string, review string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetReviewRequest(c.Server, id, review)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateFindingWithBody(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateFindingRequestWithBody(c.Server, id, review, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateFinding(ctx context.Context, id string, review string, body CreateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateFindingRequest(c.Server, id, review, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteFinding(ctx context.Context, id string, review string, finding int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteFindingRequest(c.Server, id, review, finding)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateFindingRequestWithBody(c.Server, id, review, finding, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateFinding(ctx context.Context, id string, review string, finding int64, body UpdateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateFindingRequest(c.Server, id, review, finding, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DecideFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDecideFindingRequestWithBody(c.Server, id, review, finding, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DecideFinding(ctx context.Context, id string, review string, finding int64, body DecideFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDecideFindingRequest(c.Server, id, review, finding, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplyToFindingWithBody(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplyToFindingRequestWithBody(c.Server, id, review, finding, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplyToFinding(ctx context.Context, id string, review string, finding int64, body ReplyToFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplyToFindingRequest(c.Server, id, review, finding, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SubmitReviewWithBody(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubmitReviewRequestWithBody(c.Server, id, review, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SubmitReview(ctx context.Context, id string, review string, body SubmitReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubmitReviewRequest(c.Server, id, review, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1765,6 +2536,420 @@ func NewUpdateDispatchRequestWithBody(server string, id string, dispatch string,
 	return req, nil
 }
 
+// NewListReviewsRequest generates requests for ListReviews
+func NewListReviewsRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetReviewRequest generates requests for GetReview
+func NewGetReviewRequest(server string, id string, review string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateFindingRequest calls the generic CreateFinding builder with application/json body
+func NewCreateFindingRequest(server string, id string, review string, body CreateFindingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateFindingRequestWithBody(server, id, review, "application/json", bodyReader)
+}
+
+// NewCreateFindingRequestWithBody generates requests for CreateFinding with any type of body
+func NewCreateFindingRequestWithBody(server string, id string, review string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/findings", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteFindingRequest generates requests for DeleteFinding
+func NewDeleteFindingRequest(server string, id string, review string, finding int64) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "finding", finding, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/findings/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateFindingRequest calls the generic UpdateFinding builder with application/json body
+func NewUpdateFindingRequest(server string, id string, review string, finding int64, body UpdateFindingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateFindingRequestWithBody(server, id, review, finding, "application/json", bodyReader)
+}
+
+// NewUpdateFindingRequestWithBody generates requests for UpdateFinding with any type of body
+func NewUpdateFindingRequestWithBody(server string, id string, review string, finding int64, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "finding", finding, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/findings/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDecideFindingRequest calls the generic DecideFinding builder with application/json body
+func NewDecideFindingRequest(server string, id string, review string, finding int64, body DecideFindingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDecideFindingRequestWithBody(server, id, review, finding, "application/json", bodyReader)
+}
+
+// NewDecideFindingRequestWithBody generates requests for DecideFinding with any type of body
+func NewDecideFindingRequestWithBody(server string, id string, review string, finding int64, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "finding", finding, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/findings/%s/decision", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReplyToFindingRequest calls the generic ReplyToFinding builder with application/json body
+func NewReplyToFindingRequest(server string, id string, review string, finding int64, body ReplyToFindingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplyToFindingRequestWithBody(server, id, review, finding, "application/json", bodyReader)
+}
+
+// NewReplyToFindingRequestWithBody generates requests for ReplyToFinding with any type of body
+func NewReplyToFindingRequestWithBody(server string, id string, review string, finding int64, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "finding", finding, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/findings/%s/replies", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewSubmitReviewRequest calls the generic SubmitReview builder with application/json body
+func NewSubmitReviewRequest(server string, id string, review string, body SubmitReviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSubmitReviewRequestWithBody(server, id, review, "application/json", bodyReader)
+}
+
+// NewSubmitReviewRequestWithBody generates requests for SubmitReview with any type of body
+func NewSubmitReviewRequestWithBody(server string, id string, review string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "review", review, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/reviews/%s/submit", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewTransitionTicketRequest calls the generic TransitionTicket builder with application/json body
 func NewTransitionTicketRequest(server string, id string, body TransitionTicketJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -1948,6 +3133,40 @@ type ClientWithResponsesInterface interface {
 	UpdateDispatchWithBodyWithResponse(ctx context.Context, id string, dispatch string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateDispatchResponse, error)
 
 	UpdateDispatchWithResponse(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDispatchResponse, error)
+
+	// ListReviewsWithResponse request
+	ListReviewsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListReviewsResponse, error)
+
+	// GetReviewWithResponse request
+	GetReviewWithResponse(ctx context.Context, id string, review string, reqEditors ...RequestEditorFn) (*GetReviewResponse, error)
+
+	// CreateFindingWithBodyWithResponse request with any body
+	CreateFindingWithBodyWithResponse(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateFindingResponse, error)
+
+	CreateFindingWithResponse(ctx context.Context, id string, review string, body CreateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateFindingResponse, error)
+
+	// DeleteFindingWithResponse request
+	DeleteFindingWithResponse(ctx context.Context, id string, review string, finding int64, reqEditors ...RequestEditorFn) (*DeleteFindingResponse, error)
+
+	// UpdateFindingWithBodyWithResponse request with any body
+	UpdateFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateFindingResponse, error)
+
+	UpdateFindingWithResponse(ctx context.Context, id string, review string, finding int64, body UpdateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateFindingResponse, error)
+
+	// DecideFindingWithBodyWithResponse request with any body
+	DecideFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideFindingResponse, error)
+
+	DecideFindingWithResponse(ctx context.Context, id string, review string, finding int64, body DecideFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideFindingResponse, error)
+
+	// ReplyToFindingWithBodyWithResponse request with any body
+	ReplyToFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplyToFindingResponse, error)
+
+	ReplyToFindingWithResponse(ctx context.Context, id string, review string, finding int64, body ReplyToFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplyToFindingResponse, error)
+
+	// SubmitReviewWithBodyWithResponse request with any body
+	SubmitReviewWithBodyWithResponse(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitReviewResponse, error)
+
+	SubmitReviewWithResponse(ctx context.Context, id string, review string, body SubmitReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitReviewResponse, error)
 
 	// TransitionTicketWithBodyWithResponse request with any body
 	TransitionTicketWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TransitionTicketResponse, error)
@@ -2404,6 +3623,237 @@ func (r UpdateDispatchResponse) StatusCode() int {
 	return 0
 }
 
+type ListReviewsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ReviewList
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ListReviewsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListReviewsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Review
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r GetReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateFindingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *Finding
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateFindingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateFindingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteFindingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteFindingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteFindingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateFindingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Finding
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateFindingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateFindingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DecideFindingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Review
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r DecideFindingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DecideFindingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReplyToFindingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Finding
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplyToFindingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplyToFindingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SubmitReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Review
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r SubmitReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SubmitReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type TransitionTicketResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2652,6 +4102,118 @@ func (c *ClientWithResponses) UpdateDispatchWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseUpdateDispatchResponse(rsp)
+}
+
+// ListReviewsWithResponse request returning *ListReviewsResponse
+func (c *ClientWithResponses) ListReviewsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListReviewsResponse, error) {
+	rsp, err := c.ListReviews(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListReviewsResponse(rsp)
+}
+
+// GetReviewWithResponse request returning *GetReviewResponse
+func (c *ClientWithResponses) GetReviewWithResponse(ctx context.Context, id string, review string, reqEditors ...RequestEditorFn) (*GetReviewResponse, error) {
+	rsp, err := c.GetReview(ctx, id, review, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetReviewResponse(rsp)
+}
+
+// CreateFindingWithBodyWithResponse request with arbitrary body returning *CreateFindingResponse
+func (c *ClientWithResponses) CreateFindingWithBodyWithResponse(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateFindingResponse, error) {
+	rsp, err := c.CreateFindingWithBody(ctx, id, review, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateFindingResponse(rsp)
+}
+
+func (c *ClientWithResponses) CreateFindingWithResponse(ctx context.Context, id string, review string, body CreateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateFindingResponse, error) {
+	rsp, err := c.CreateFinding(ctx, id, review, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateFindingResponse(rsp)
+}
+
+// DeleteFindingWithResponse request returning *DeleteFindingResponse
+func (c *ClientWithResponses) DeleteFindingWithResponse(ctx context.Context, id string, review string, finding int64, reqEditors ...RequestEditorFn) (*DeleteFindingResponse, error) {
+	rsp, err := c.DeleteFinding(ctx, id, review, finding, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteFindingResponse(rsp)
+}
+
+// UpdateFindingWithBodyWithResponse request with arbitrary body returning *UpdateFindingResponse
+func (c *ClientWithResponses) UpdateFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateFindingResponse, error) {
+	rsp, err := c.UpdateFindingWithBody(ctx, id, review, finding, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateFindingResponse(rsp)
+}
+
+func (c *ClientWithResponses) UpdateFindingWithResponse(ctx context.Context, id string, review string, finding int64, body UpdateFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateFindingResponse, error) {
+	rsp, err := c.UpdateFinding(ctx, id, review, finding, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateFindingResponse(rsp)
+}
+
+// DecideFindingWithBodyWithResponse request with arbitrary body returning *DecideFindingResponse
+func (c *ClientWithResponses) DecideFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideFindingResponse, error) {
+	rsp, err := c.DecideFindingWithBody(ctx, id, review, finding, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDecideFindingResponse(rsp)
+}
+
+func (c *ClientWithResponses) DecideFindingWithResponse(ctx context.Context, id string, review string, finding int64, body DecideFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideFindingResponse, error) {
+	rsp, err := c.DecideFinding(ctx, id, review, finding, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDecideFindingResponse(rsp)
+}
+
+// ReplyToFindingWithBodyWithResponse request with arbitrary body returning *ReplyToFindingResponse
+func (c *ClientWithResponses) ReplyToFindingWithBodyWithResponse(ctx context.Context, id string, review string, finding int64, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplyToFindingResponse, error) {
+	rsp, err := c.ReplyToFindingWithBody(ctx, id, review, finding, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplyToFindingResponse(rsp)
+}
+
+func (c *ClientWithResponses) ReplyToFindingWithResponse(ctx context.Context, id string, review string, finding int64, body ReplyToFindingJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplyToFindingResponse, error) {
+	rsp, err := c.ReplyToFinding(ctx, id, review, finding, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplyToFindingResponse(rsp)
+}
+
+// SubmitReviewWithBodyWithResponse request with arbitrary body returning *SubmitReviewResponse
+func (c *ClientWithResponses) SubmitReviewWithBodyWithResponse(ctx context.Context, id string, review string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitReviewResponse, error) {
+	rsp, err := c.SubmitReviewWithBody(ctx, id, review, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubmitReviewResponse(rsp)
+}
+
+func (c *ClientWithResponses) SubmitReviewWithResponse(ctx context.Context, id string, review string, body SubmitReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitReviewResponse, error) {
+	rsp, err := c.SubmitReview(ctx, id, review, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubmitReviewResponse(rsp)
 }
 
 // TransitionTicketWithBodyWithResponse request with arbitrary body returning *TransitionTicketResponse
@@ -3754,6 +5316,599 @@ func ParseUpdateDispatchResponse(rsp *http.Response) (*UpdateDispatchResponse, e
 	return response, nil
 }
 
+// ParseListReviewsResponse parses an HTTP response from a ListReviewsWithResponse call
+func ParseListReviewsResponse(rsp *http.Response) (*ListReviewsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListReviewsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ReviewList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetReviewResponse parses an HTTP response from a GetReviewWithResponse call
+func ParseGetReviewResponse(rsp *http.Response) (*GetReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Review
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateFindingResponse parses an HTTP response from a CreateFindingWithResponse call
+func ParseCreateFindingResponse(rsp *http.Response) (*CreateFindingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateFindingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Finding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteFindingResponse parses an HTTP response from a DeleteFindingWithResponse call
+func ParseDeleteFindingResponse(rsp *http.Response) (*DeleteFindingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteFindingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateFindingResponse parses an HTTP response from a UpdateFindingWithResponse call
+func ParseUpdateFindingResponse(rsp *http.Response) (*UpdateFindingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateFindingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Finding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDecideFindingResponse parses an HTTP response from a DecideFindingWithResponse call
+func ParseDecideFindingResponse(rsp *http.Response) (*DecideFindingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DecideFindingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Review
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplyToFindingResponse parses an HTTP response from a ReplyToFindingWithResponse call
+func ParseReplyToFindingResponse(rsp *http.Response) (*ReplyToFindingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplyToFindingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Finding
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSubmitReviewResponse parses an HTTP response from a SubmitReviewWithResponse call
+func ParseSubmitReviewResponse(rsp *http.Response) (*SubmitReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SubmitReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Review
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseTransitionTicketResponse parses an HTTP response from a TransitionTicketWithResponse call
 func ParseTransitionTicketResponse(rsp *http.Response) (*TransitionTicketResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3954,6 +6109,30 @@ type ServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(w http.ResponseWriter, r *http.Request, id string, dispatch string)
+
+	// (GET /api/v1/tickets/{id}/reviews)
+	ListReviews(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/tickets/{id}/reviews/{review})
+	GetReview(w http.ResponseWriter, r *http.Request, id string, review string)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings)
+	CreateFinding(w http.ResponseWriter, r *http.Request, id string, review string)
+
+	// (DELETE /api/v1/tickets/{id}/reviews/{review}/findings/{finding})
+	DeleteFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64)
+
+	// (PATCH /api/v1/tickets/{id}/reviews/{review}/findings/{finding})
+	UpdateFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/decision)
+	DecideFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies)
+	ReplyToFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/submit)
+	SubmitReview(w http.ResponseWriter, r *http.Request, id string, review string)
 
 	// (POST /api/v1/tickets/{id}/transitions)
 	TransitionTicket(w http.ResponseWriter, r *http.Request, id string)
@@ -4500,6 +6679,353 @@ func (siw *ServerInterfaceWrapper) UpdateDispatch(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListReviews operation middleware
+func (siw *ServerInterfaceWrapper) ListReviews(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReviews(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReview operation middleware
+func (siw *ServerInterfaceWrapper) GetReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReview(w, r, id, review)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFinding operation middleware
+func (siw *ServerInterfaceWrapper) CreateFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFinding(w, r, id, review)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteFinding operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "finding" -------------
+	var finding int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "finding", r.PathValue("finding"), &finding, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "finding", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFinding(w, r, id, review, finding)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateFinding operation middleware
+func (siw *ServerInterfaceWrapper) UpdateFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "finding" -------------
+	var finding int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "finding", r.PathValue("finding"), &finding, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "finding", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateFinding(w, r, id, review, finding)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideFinding operation middleware
+func (siw *ServerInterfaceWrapper) DecideFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "finding" -------------
+	var finding int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "finding", r.PathValue("finding"), &finding, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "finding", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideFinding(w, r, id, review, finding)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplyToFinding operation middleware
+func (siw *ServerInterfaceWrapper) ReplyToFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "finding" -------------
+	var finding int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "finding", r.PathValue("finding"), &finding, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "finding", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplyToFinding(w, r, id, review, finding)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitReview operation middleware
+func (siw *ServerInterfaceWrapper) SubmitReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "review" -------------
+	var review string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review", r.PathValue("review"), &review, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitReview(w, r, id, review)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TransitionTicket operation middleware
 func (siw *ServerInterfaceWrapper) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 
@@ -4698,6 +7224,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatch", wrapper.LaunchDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches", wrapper.BeginDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews", wrapper.ListReviews)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}", wrapper.GetReview)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings", wrapper.CreateFinding)
+	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings/{finding}", wrapper.DeleteFinding)
+	m.HandleFunc("PATCH "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings/{finding}", wrapper.UpdateFinding)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings/{finding}/decision", wrapper.DecideFinding)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies", wrapper.ReplyToFinding)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/submit", wrapper.SubmitReview)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/transitions", wrapper.TransitionTicket)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/verifications", wrapper.ListVerifications)
 
@@ -5938,6 +8472,685 @@ func (response UpdateDispatchdefaultJSONResponse) VisitUpdateDispatchResponse(w 
 	return json.NewEncoder(w).Encode(response.Body)
 }
 
+type ListReviewsRequestObject struct {
+	Id string `json:"id"`
+}
+
+type ListReviewsResponseObject interface {
+	VisitListReviewsResponse(w http.ResponseWriter) error
+}
+
+type ListReviews200JSONResponse ReviewList
+
+func (response ListReviews200JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews400JSONResponse Error
+
+func (response ListReviews400JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListReviews401JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListReviews403JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews404JSONResponse Error
+
+func (response ListReviews404JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews409JSONResponse Error
+
+func (response ListReviews409JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviews500JSONResponse Error
+
+func (response ListReviews500JSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListReviewsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListReviewsdefaultJSONResponse) VisitListReviewsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type GetReviewRequestObject struct {
+	Id     string `json:"id"`
+	Review string `json:"review"`
+}
+
+type GetReviewResponseObject interface {
+	VisitGetReviewResponse(w http.ResponseWriter) error
+}
+
+type GetReview200JSONResponse Review
+
+func (response GetReview200JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview400JSONResponse Error
+
+func (response GetReview400JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetReview401JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetReview403JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview404JSONResponse Error
+
+func (response GetReview404JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview409JSONResponse Error
+
+func (response GetReview409JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReview500JSONResponse Error
+
+func (response GetReview500JSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetReviewdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetReviewdefaultJSONResponse) VisitGetReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type CreateFindingRequestObject struct {
+	Id     string `json:"id"`
+	Review string `json:"review"`
+	Body   *CreateFindingJSONRequestBody
+}
+
+type CreateFindingResponseObject interface {
+	VisitCreateFindingResponse(w http.ResponseWriter) error
+}
+
+type CreateFinding201JSONResponse Finding
+
+func (response CreateFinding201JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding400JSONResponse Error
+
+func (response CreateFinding400JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateFinding401JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateFinding403JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding404JSONResponse Error
+
+func (response CreateFinding404JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding409JSONResponse Error
+
+func (response CreateFinding409JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFinding500JSONResponse Error
+
+func (response CreateFinding500JSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type CreateFindingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateFindingdefaultJSONResponse) VisitCreateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type DeleteFindingRequestObject struct {
+	Id      string `json:"id"`
+	Review  string `json:"review"`
+	Finding int64  `json:"finding"`
+}
+
+type DeleteFindingResponseObject interface {
+	VisitDeleteFindingResponse(w http.ResponseWriter) error
+}
+
+type DeleteFinding204Response struct {
+}
+
+func (response DeleteFinding204Response) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteFinding400JSONResponse Error
+
+func (response DeleteFinding400JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFinding401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteFinding401JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteFinding403JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFinding404JSONResponse Error
+
+func (response DeleteFinding404JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFinding409JSONResponse Error
+
+func (response DeleteFinding409JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFinding500JSONResponse Error
+
+func (response DeleteFinding500JSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DeleteFindingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteFindingdefaultJSONResponse) VisitDeleteFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type UpdateFindingRequestObject struct {
+	Id      string `json:"id"`
+	Review  string `json:"review"`
+	Finding int64  `json:"finding"`
+	Body    *UpdateFindingJSONRequestBody
+}
+
+type UpdateFindingResponseObject interface {
+	VisitUpdateFindingResponse(w http.ResponseWriter) error
+}
+
+type UpdateFinding200JSONResponse Finding
+
+func (response UpdateFinding200JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding400JSONResponse Error
+
+func (response UpdateFinding400JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateFinding401JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateFinding403JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding404JSONResponse Error
+
+func (response UpdateFinding404JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding409JSONResponse Error
+
+func (response UpdateFinding409JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFinding500JSONResponse Error
+
+func (response UpdateFinding500JSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type UpdateFindingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateFindingdefaultJSONResponse) VisitUpdateFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type DecideFindingRequestObject struct {
+	Id      string `json:"id"`
+	Review  string `json:"review"`
+	Finding int64  `json:"finding"`
+	Body    *DecideFindingJSONRequestBody
+}
+
+type DecideFindingResponseObject interface {
+	VisitDecideFindingResponse(w http.ResponseWriter) error
+}
+
+type DecideFinding200JSONResponse Review
+
+func (response DecideFinding200JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding400JSONResponse Error
+
+func (response DecideFinding400JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DecideFinding401JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DecideFinding403JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding404JSONResponse Error
+
+func (response DecideFinding404JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding409JSONResponse Error
+
+func (response DecideFinding409JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFinding500JSONResponse Error
+
+func (response DecideFinding500JSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type DecideFindingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DecideFindingdefaultJSONResponse) VisitDecideFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type ReplyToFindingRequestObject struct {
+	Id      string `json:"id"`
+	Review  string `json:"review"`
+	Finding int64  `json:"finding"`
+	Body    *ReplyToFindingJSONRequestBody
+}
+
+type ReplyToFindingResponseObject interface {
+	VisitReplyToFindingResponse(w http.ResponseWriter) error
+}
+
+type ReplyToFinding200JSONResponse Finding
+
+func (response ReplyToFinding200JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding400JSONResponse Error
+
+func (response ReplyToFinding400JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ReplyToFinding401JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReplyToFinding403JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding404JSONResponse Error
+
+func (response ReplyToFinding404JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding409JSONResponse Error
+
+func (response ReplyToFinding409JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFinding500JSONResponse Error
+
+func (response ReplyToFinding500JSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ReplyToFindingdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReplyToFindingdefaultJSONResponse) VisitReplyToFindingResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type SubmitReviewRequestObject struct {
+	Id     string `json:"id"`
+	Review string `json:"review"`
+	Body   *SubmitReviewJSONRequestBody
+}
+
+type SubmitReviewResponseObject interface {
+	VisitSubmitReviewResponse(w http.ResponseWriter) error
+}
+
+type SubmitReview200JSONResponse Review
+
+func (response SubmitReview200JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview400JSONResponse Error
+
+func (response SubmitReview400JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SubmitReview401JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SubmitReview403JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview404JSONResponse Error
+
+func (response SubmitReview404JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview409JSONResponse Error
+
+func (response SubmitReview409JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReview500JSONResponse Error
+
+func (response SubmitReview500JSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SubmitReviewdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SubmitReviewdefaultJSONResponse) VisitSubmitReviewResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
 type TransitionTicketRequestObject struct {
 	Id   string `json:"id"`
 	Body *TransitionTicketJSONRequestBody
@@ -6155,6 +9368,30 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(ctx context.Context, request UpdateDispatchRequestObject) (UpdateDispatchResponseObject, error)
+
+	// (GET /api/v1/tickets/{id}/reviews)
+	ListReviews(ctx context.Context, request ListReviewsRequestObject) (ListReviewsResponseObject, error)
+
+	// (GET /api/v1/tickets/{id}/reviews/{review})
+	GetReview(ctx context.Context, request GetReviewRequestObject) (GetReviewResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings)
+	CreateFinding(ctx context.Context, request CreateFindingRequestObject) (CreateFindingResponseObject, error)
+
+	// (DELETE /api/v1/tickets/{id}/reviews/{review}/findings/{finding})
+	DeleteFinding(ctx context.Context, request DeleteFindingRequestObject) (DeleteFindingResponseObject, error)
+
+	// (PATCH /api/v1/tickets/{id}/reviews/{review}/findings/{finding})
+	UpdateFinding(ctx context.Context, request UpdateFindingRequestObject) (UpdateFindingResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/decision)
+	DecideFinding(ctx context.Context, request DecideFindingRequestObject) (DecideFindingResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies)
+	ReplyToFinding(ctx context.Context, request ReplyToFindingRequestObject) (ReplyToFindingResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/reviews/{review}/submit)
+	SubmitReview(ctx context.Context, request SubmitReviewRequestObject) (SubmitReviewResponseObject, error)
 
 	// (POST /api/v1/tickets/{id}/transitions)
 	TransitionTicket(ctx context.Context, request TransitionTicketRequestObject) (TransitionTicketResponseObject, error)
@@ -6653,6 +9890,260 @@ func (sh *strictHandler) UpdateDispatch(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ListReviews operation middleware
+func (sh *strictHandler) ListReviews(w http.ResponseWriter, r *http.Request, id string) {
+	var request ListReviewsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListReviews(ctx, request.(ListReviewsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReviews")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReviewsResponseObject); ok {
+		if err := validResponse.VisitListReviewsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetReview operation middleware
+func (sh *strictHandler) GetReview(w http.ResponseWriter, r *http.Request, id string, review string) {
+	var request GetReviewRequestObject
+
+	request.Id = id
+	request.Review = review
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetReview(ctx, request.(GetReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetReviewResponseObject); ok {
+		if err := validResponse.VisitGetReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFinding operation middleware
+func (sh *strictHandler) CreateFinding(w http.ResponseWriter, r *http.Request, id string, review string) {
+	var request CreateFindingRequestObject
+
+	request.Id = id
+	request.Review = review
+
+	var body CreateFindingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateFinding(ctx, request.(CreateFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFindingResponseObject); ok {
+		if err := validResponse.VisitCreateFindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFinding operation middleware
+func (sh *strictHandler) DeleteFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64) {
+	var request DeleteFindingRequestObject
+
+	request.Id = id
+	request.Review = review
+	request.Finding = finding
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteFinding(ctx, request.(DeleteFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFindingResponseObject); ok {
+		if err := validResponse.VisitDeleteFindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateFinding operation middleware
+func (sh *strictHandler) UpdateFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64) {
+	var request UpdateFindingRequestObject
+
+	request.Id = id
+	request.Review = review
+	request.Finding = finding
+
+	var body UpdateFindingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateFinding(ctx, request.(UpdateFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateFindingResponseObject); ok {
+		if err := validResponse.VisitUpdateFindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideFinding operation middleware
+func (sh *strictHandler) DecideFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64) {
+	var request DecideFindingRequestObject
+
+	request.Id = id
+	request.Review = review
+	request.Finding = finding
+
+	var body DecideFindingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DecideFinding(ctx, request.(DecideFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideFindingResponseObject); ok {
+		if err := validResponse.VisitDecideFindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReplyToFinding operation middleware
+func (sh *strictHandler) ReplyToFinding(w http.ResponseWriter, r *http.Request, id string, review string, finding int64) {
+	var request ReplyToFindingRequestObject
+
+	request.Id = id
+	request.Review = review
+	request.Finding = finding
+
+	var body ReplyToFindingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReplyToFinding(ctx, request.(ReplyToFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplyToFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReplyToFindingResponseObject); ok {
+		if err := validResponse.VisitReplyToFindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SubmitReview operation middleware
+func (sh *strictHandler) SubmitReview(w http.ResponseWriter, r *http.Request, id string, review string) {
+	var request SubmitReviewRequestObject
+
+	request.Id = id
+	request.Review = review
+
+	var body SubmitReviewJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SubmitReview(ctx, request.(SubmitReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SubmitReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SubmitReviewResponseObject); ok {
+		if err := validResponse.VisitSubmitReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // TransitionTicket operation middleware
 func (sh *strictHandler) TransitionTicket(w http.ResponseWriter, r *http.Request, id string) {
 	var request TransitionTicketRequestObject
@@ -6715,83 +10206,117 @@ func (sh *strictHandler) ListVerifications(w http.ResponseWriter, r *http.Reques
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"H4sIAAAAAAAC/+w97W7kNpKvQugOOGAhf44nG/f8mmQ2E99Ndo3YyRyQGRhssdTiWiIVkmrbGRi417jX",
-	"uyc58Euiuqnulsd2Mhv9srtFkcVifVex+lOS8armDJiSyexTIkDWnEkwH77jYk4JAaY/ZJwpYEr/i+u6",
-	"pBlWlLODf0puHsusgArr//5dQJ7Mkn876GY+sE/lwd+E4CK5v79PEwIyE7TWkySz5HWjCmBKzwoE1YKy",
-	"jNa4RFQixhXCjSq4oL8BQTkXSBVUIl6DMDAgLpAAyRuRwX5ynyY/sW7804P+A5WSskWKKFvikpIUwW1N",
-	"BZDUArbk10AQzjKQEil+DWw/0bO4ifW6r7MManVJs2uwUBJC9ey4PBd6m4rqA8lxKSFN6uArsyHBl7i8",
-	"omarfdDOiMZpTkEgniNVAKqBEcoWqGgqzJB/GSluAKzVfpImcIuruoRk1k6+d3T8IkmTirJ3wBaqSGZH",
-	"aaLuaj1GKkHZIkmT270F39Nf7slrWu/x2u5gr+aUKRDJTIkG9MYF/Npo/CSzX3rgf2zn5PN/Qqb0UVrM",
-	"YJbBA/Gy7Vi/14h4ixXo1bICs4WlGQfJnPMSMEuG4E66l6LgLzzdjYBcv+OOs49jDWGJaQXkCptZcy4q",
-	"/V9CsII9RStI0vV3Ci4H52O4gnW6+TuuDBdyvQ9kAEICagESmObP+Z1lQWUoFkmQknK2H1tcNMzAFVv8",
-	"hotrWeMM4tCtoNzP1G0o7XDVw8zgSbyBnDJqNznqTDya1rZQC17VaujRkhJN+Jsp8NyPW92wWTSYZ3Bb",
-	"32NGeJ5/Bp31j/8NSEWZla3nWAL3J5wizjJABiL9GUj0zLFSUNVWobiHWgQs9B7TBIwgjWEsF7y6wp5l",
-	"1h4PkLBUeAFDT1Qj1/fnhGCKCJR0CcL8r0k7RTmmpZPcmZY65cAWFR8EdOUUDXEGOwve9bC3kAaoGzzs",
-	"HzuGGnHYtT7GrZRoBt37lbftzDwdhPNCaaG6Dcr+wVwWgEqsQCrkuB3xuQSxdHre6jArdf5DoqwRQosm",
-	"g8199Pr9d6jmZSnNKCe13DSUmS/nOLteCN4wkiLJzVfhAhlmaA4IoxxukISMMyIRLw0JjBDSBBSm5Trd",
-	"vS/uzJL6tAFlvCmJsW7mHgpNeTcFMESVtnwads34TVyu+hecJlhdCJhBR4mlaufu0KJn3E13OFa5qkFU",
-	"1MiACD9dct5DOpXoBlOl7QxtrXXvajujkaCXpwoqGcWe+wILge8MF1On/Qf2mFMR3aQ9cyotunffsvSE",
-	"21/P8R0qaQ7ZXVa6Y9xHlbX/UAWYWSx4omMclZwtQKAC2ydOjmrxYo8Yi6ygSyCv/GG7afTGOgJxm0PU",
-	"2mesqYxk0aoMl/Q3a3+JhjH7HyWl3pkVtFozcgnE2G8G0iRN3GIB9w7weKBgLV78efQpMCoF6rq8+xFk",
-	"U461gDaYYWaoWWGrePIDt1ho9gAeH07VWvObRK6z+XvGkKOJba++9y/0t7Ampe0KHRZiS0UxoxTOimq8",
-	"AZvxqqIRqfSt+R5hKXlGjZ93Q1VhGbZdy8q/pi45Jlb3Bu7I0fw4e0FiTJsJ0DM6abhuWdASBm04K8Vb",
-	"4UCZ+uqkWyOwXKohQ1bS32DHOVprZUWEOktaP/0MDAlYUriJGixmgasd9xqzYboZAnw6pDgU9M5hM029",
-	"o9IcVasHNpF6QIoRBfENx4KMtYescJA7g/AtZzm1LlNTlniu0a0d2nVwLJ52n7kTAZtnjos3mXQrxjD+",
-	"bQHZ9QMYGDOyHSV22H2aXFO22b/cLKodKZlZBjfxMBHdbWXdTGts/OjKntEOzDvsusAtVVcZJ7uKgbEI",
-	"C52ZyCMCQmx4dKVEw0xoLa6rpCK8UUMT8EZtm0BrFG0mEiogU1zcjTvzwAHyBxabswW03XL/EKOkU2Ja",
-	"PSyyFpj4jxH5ShNCZY1VVsSdbvcQ0S5o10ht0PJOIRhVYCIdVjPgNqDn5+7rA/+tC+A9FPCiCzCshG3L",
-	"kt9YoEJfTANMF8xoK8W1f6NnAIJ4npv9MK4KEJ0z0kLcE3yewEYA2oW6HufIgvCVN7utK/3x4XNuDns9",
-	"MJC6MToWZYxOMo5gCtGwuNNGK3AiZCU6jm9p1VTI8TXy/Gqi5AKkpnAsEUZvefusT8NHh1XMoHHi4c3u",
-	"EkfDHseEUe1j48v0ZxDShRL7ez53gdPX52doaQe9QlUjjaePb/KD5VHUp/dKYcXxdKkNpB9387hFohNV",
-	"oDDBamtO4wc/Tgv6GrJt4y/0mPVQeIuJVpy3ALh5o2g3puKDRHMPQZ8ezIiDruTuUyiqSng8caOJOi/5",
-	"zaOJBQtfDP1e34xE/UDIK0Dlblb0OPd42B9JurVju/ybt9hGbHHIylsBwg6LLfp2l8jnTgmGmM0UW7HL",
-	"Yo2UYia9NjKf5GLUgymqniu+25R0vDG8GG0mj3OB00TxiJ+OxaL10308WmAmDcYR9nFPnx9cMcc4i27/",
-	"Bl9DU28N+NhRW51zn1RQPEm9mR2cWWhsb/bW3+GGZYUXFD9CBtTmukbEwu3DTVnAFav4KU+0tbzWNzEX",
-	"mFlhGAFw2MTYnF0dl+DsjQ6XTT103WrrxxUN+/mZOgyvnkiYe+pivR2idqGLXxuQEbqYY7lVNWpjxXnN",
-	"0Qfl1tTqqIyziViLq0bE51UFZdqo3H5WwUSp3WgMUT8Edtj44NTuIe7Y2uc+4zdiYU1dm9T7f8FdxNo1",
-	"GeJMcCn39ARt3cA13LUerITSlBKgkme49ENWg5cVVzBbUFU08/2MVwfu2UEXyt8JHxrMKEo6vE6W/jNa",
-	"+ucBu46J3ZW4IbBr+cQFKK15pTFBOIHbh7zoz8X7+nai1IOiZVJ2naQJr4GZaN/HqECzEdexi8drcSx7",
-	"eYmH9KBXiECOm1JJzVoaZpsT4BVVyqYEtsjcFv7RYK6QxGDIdu3NcWf/AKWwWXivAXjhuGBsRDCov9iY",
-	"sgjHejto96TAarlSJO3hfcUNqN2eQDTO5v02Y6JbKnbUF94YH4vKcTb/hlKrJQiau7LObbv+ORy7s4P1",
-	"8AjyTifdWcpt9cHWd2yBTY+0+pLjna2k8TUHORcIcFYYEUJcoJazsJKvV5ixE9CrROnrGUZ5fw/xGDeG",
-	"gPoh660b8fVz+jXtSF8tNOZ25tVeCem27ODOvgqDW3WFMxW1O0zxyx2FkqQIGHFn2Aj2ylSO6NeWeg/G",
-	"PyVBOZ8rlfo7R5SUgHB2zfhNCWQBlavc8ewQVpqYlaK6zkBpHM4IARrBoGfEWaFxgnLBq162wLzZswJ/",
-	"6XLYxlv+uKlUaBuyaz0Xb+TVcLxg2NYOJU5/X28bSjDLwNWi+4q0//uf/+1q0rzIjGwxOdN/bXKkAINw",
-	"kAoIshUa+wNFSVsDHtsDaRd2bPvWlQAs4/R1F2zMlC9RZSupGplaUWK306sq13yDuEA3BVaD9WB9XFwa",
-	"Al1CqQXnjvVj6Bssi3hZph7KcDlUkuOCtWvvNTUZLYEeqnR8nc6maO9AjEeZuq7wqHrCs7ePljKG1dnF",
-	"QH3s+wIEhOdPJaLMUEBb/ZYiygjogzdqJDdPV4j+A9PCiICgS9AEpLUNLEHcaZFAOmlgV0nNFEb0IswI",
-	"chJcpvrTB6YHVtq9FJCZJdcLQ1fqQc+Uvz4iFdcS7QP7wPZMDWjJFzP3BAvNenpBxjv6Kym7Nm/sIZdo",
-	"miHMuueu2C61E2hKNXc9MqBLE/7z0JsZfFTQ6JWZfmhuXxhu0Y+kIXPcXnXov0RZ3ahZJMkqFa9rVyPE",
-	"G4UqbtbuYVR+YKjHTDhgJ1Pm7ApSF2C43OPAgGCLoWfdbgxv42vYa+qwUrrjdG9rmNg4kFSvbssP9ThC",
-	"Ja5rwMJhVgv4WUhnRlMAMYTgWbmlpb22WHK2Qpv++1BluVPu6giSNOmdQ/jZoDhJE7snr3o6ayaq+i7b",
-	"sO9nlxf02e8fLrPT1pF6rJ692UdG88umrktqEGWjBJWpHDDn0LtIZQyBFlVmyVf6JcKhu1jlh1sSw2UJ",
-	"Yj8aalkTIz8ZcfPATNJAmmX3ZNlQeX9bScEblfEKEM4VCFQLqLFNMM9QaUKYjm/tsYfU0z7uiOJjqLXC",
-	"54+Sp9sgq39e0TOjClQhux5R42ZqxSJWPdxC1gya2uOsZW8orxW3bdz4Y+bxPl91RzOBK9NuO8pRBZBx",
-	"+2H1mCKjntJhfQh1dcBvs927KuKI7xde49rd2d9494gyKouRJqC2YB6BJXoOZNxhjJn9YqzF+ui50WjC",
-	"SxuAV4QuXE5oVTbr773B1tqL3YnajEF7yTdkqb7jAC/mh9nJyfHp13l2lB2dnOJ8np9kX5+efpXPT49P",
-	"jv+K4eQITr46OZ2fvjjJ8Mnpy9PTo/lfv355PP/65cuhmqI2P7iTRR6URGtacEnXNqW2io8e7bYc1DvN",
-	"mNx43+aHxzBzcAvvs2pbB8kmrsO2XGJ7Hzg9I3YzFGN4b607ayUaN6VVVogLAiJFc1A3AAzRqi5pRpX3",
-	"AIzRry099/LO0S8b8DQXAtiZfeFoS7W2A38IIZF7HI+l60aeXjSxLCFrBFV3FxoBLrmrzXjxulFF9+k7",
-	"T2X/+f4yWb3bd0EXDIgLT3V34V+1d/tdgKqUHFnHUmp/UXDta8qM12Acwfamf1Bjqg/OnI3x9w0oHYkX",
-	"StX22j5luZVaNgyQaFBen59ZxW3ze8nR/uH+oc+Q4Joms+TF/uH+iyRNaqwKs/UDXNOD5dHB3N87WFjj",
-	"v21IcEaSWfIWlL2YoN8UuAIFQiazX9bu6LOsbAi0Towz1mV7ZVFPgiTDtSx4rFiW6ll+bcAUCtjoeULt",
-	"pFetA5MGXQ7WrrZ/TPt9H44PDx+tbYLFQaRtwkVjqEDj+uQR1xts03BmuzP4cJtd92houhYfB71mEual",
-	"F9tf6jpn3KfJy+fZngJh3GVTmWA9cGcsYSdPnhaC9sF92rJIeM2mbiJcYi4JnrfpfXc433By92gA+9nv",
-	"+xLPF3g/FeGH1x//1OR/cnj69Nv7R9sMJuMsL2mmZHd3Lsg2WBt74kh58Mn9d79Jg3WcuaLDjNLRGrHT",
-	"OXWPizsmi6ie1gR5Ss3T4/s/L/OdPP322rolxhXKeWPvBP6JmSy4Alq7kro+a/XuPjyN2ustsZPuO3q0",
-	"tcNVJ86bOO/ZOe/gEyX3NlhQgq2n6TPgG/N9y4DbtZuJ8XyOYjuJ1EdMzDAxw2MzQzpozD0ntR9OumRi",
-	"n38hXXJgqzOGLbpeC8+nYrHHtxJ7YD93hKTr7Tlx9+/D3VNs5o8rcLouYAMSxw74MrX6as+yif0n9p/Y",
-	"P2T/tuWZHAzQvqNSvQ7GfWkyoN8MbhICk4X/PA5yXJ/+ZDoqBq0Gn4Cd0tUQ0HeukWK/y1crHn2XRzS/",
-	"U7ZAJbwuXXOh9tWthjRWBBA0afwMCHfq2jnUpzMGlivse7Cz85eDv/TJoS1umlOGzUqr861zAr4JO2oa",
-	"7Lb7ogJxQRem+Pxbu+7e5V1tf1viyWLmYY/LSRL+PubQ0Ytn+KWTjuzgNgMgEkn6G6CSaq6YLKCYBXTw",
-	"qfuwQ1j/yWV4ZBIcrjnlCSYz6MvNE3zR7HP4BNaC5780KQATg4pPibcM3lBZc0nj97QDYe+tsRTZ1hu2",
-	"7SVD319eniMHsOni6ibb32ghpe36F642d++clzS7i3aVUcJ43V1ltGkXsqRwYy4rdkA6OLat/d97oV20",
-	"Zy+syVh7HFhqsvTzmmtRSDKa55QtNq9yP0m7Sdo9uZFheilvqNMJukd/OUmdEOpnzulM2dopoDsFdGOS",
-	"hgS3pOPCpt9W8QuSN/F+kM8seeLNSmMOuOlUYG9wexZ/Frnwx6NF2FCi+g0sKHtyYnyiYFoL96SIJkU0",
-	"KaIB5j/45P+/H5YDKz0+ni0iQLoVf3cFt4KDnTTbFMebJM8keXqSp2uUv8HuWGur9OXYwWugT873JHl+",
-	"V8lzcnz8aCCtt2OKgBcOcn21bGc8wwPSdb5rfz1/Eo6tcAw73YQlXyvTmPaJ4S+O2F4rSEDGBWlb53Qt",
-	"AHlJQCr7K8mpJRX/W1ym/QwSpgbT9lzUL9oOjKZTsJ+c1+B+6329AO3nHtxfWAnaWkOuSXZO+YhnkQJB",
-	"Vx3DJ2E/nV8+3n+8//8AAAD//wnUqrCahwAA",
+	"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",
+	"6cPdh7v/DwAA//9G0yb9L9EAAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

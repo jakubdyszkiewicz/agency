@@ -131,3 +131,47 @@ func TestNamedAgentsStagesAndGatesValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewConfiguration(t *testing.T) {
+	data, err := os.ReadFile("../../examples/awf-workflow-review.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := string(data)
+	config, err := workflow.Parse(strings.NewReader(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := config.Spec.Workflows["feature"].Stages[0].Verification.Review
+	if review == nil || review.Rounds() != 3 || len(review.Reviewers) != 1 || review.Reviewers[0].Agent != "design-reviewer" {
+		t.Fatalf("review: %+v", review)
+	}
+	if !config.Spec.Workflows["feature"].Stages[0].Verification.Required() {
+		t.Fatal("review alone must count as verification")
+	}
+	if got := (workflow.Review{}).Rounds(); got != 3 {
+		t.Fatalf("default rounds: %d", got)
+	}
+	reviewer := "                - name: design-review\n                  agent: design-reviewer\n"
+	for name, input := range map[string]string{
+		"needs worker workspace":  strings.Replace(valid, "            execution: worker-workspace\n", "", 1),
+		"two reviewers":           strings.Replace(valid, reviewer, reviewer+"                - name: second\n                  agent: developer\n", 1),
+		"no reviewers":            strings.Replace(valid, reviewer, "", 1),
+		"unknown reviewer agent":  strings.Replace(valid, "agent: design-reviewer\n                  prompt", "agent: nobody\n                  prompt", 1),
+		"reviewer is stage agent": strings.Replace(valid, "agent: design-reviewer\n                  prompt", "agent: developer\n                  prompt", 1),
+		"too many rounds":         strings.Replace(valid, "maxRounds: 3", "maxRounds: 11", 1),
+		"negative rounds":         strings.Replace(valid, "maxRounds: 3", "maxRounds: -1", 1),
+		"invalid reviewer name":   strings.Replace(valid, "name: design-review\n", "name: bad/name\n", 1),
+		"stage without agent":     strings.Replace(valid, "          agent: developer\n          prompt: Write the design", "          prompt: Write the design", 1),
+		"unknown review field":    strings.Replace(valid, "maxRounds: 3", "maxRounds: 3\n              autoApprove: true", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if input == valid {
+				t.Fatal("mutation did not apply")
+			}
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+}

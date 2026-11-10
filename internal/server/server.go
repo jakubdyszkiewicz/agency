@@ -35,7 +35,7 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 				writeError(w, http.StatusForbidden, "forbidden")
 				return nil, nil
 			}
-			if operation == "TransitionTicket" || operation == "LaunchDispatch" {
+			if operation == "TransitionTicket" || operation == "LaunchDispatch" || operation == "SubmitReview" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
 			}
 			response, err := next(ctx, w, r, request)
@@ -234,6 +234,8 @@ func storeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, tickets.ErrInvalid):
 		writeError(w, 400, err.Error())
+	case errors.Is(err, tickets.ErrForbidden):
+		writeError(w, 403, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound):
 		writeError(w, 404, err.Error())
 	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict), errors.Is(err, tickets.ErrVerificationBusy):

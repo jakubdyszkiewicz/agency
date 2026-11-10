@@ -119,6 +119,9 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	}
 	t.Agent = &Agent{Name: name, Runtime: in.Runtime, HostID: in.HostID, WorkspaceID: in.WorkspaceID, AgentID: in.AgentID, ClaimedAt: now}
 	t.UpdatedAt = now
+	if _, err := tx.ExecContext(ctx, `UPDATE reviews SET status = 'canceled', finished_at = ? WHERE ticket_id = ? AND status IN ('reviewing', 'changes_requested', 'escalated')`, now.Format(time.RFC3339Nano), id); err != nil {
+		return Ticket{}, err
+	}
 	if reservation != "" {
 		if _, err := tx.ExecContext(ctx, `UPDATE ticket_dispatches SET status = 'launched', updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), reservation); err != nil {
 			return Ticket{}, err

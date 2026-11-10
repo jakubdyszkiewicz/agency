@@ -33,6 +33,13 @@ const usage = `Usage:
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
   awf ticket archive [--server URL] ID
+  awf ticket review show [--round N] [--server URL] ID
+  awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+  awf ticket review submit [-m SUMMARY] [--server URL] ID
+  awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+  awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+  awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+  awf ticket review finding delete [--server URL] ID FINDING
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -41,6 +48,7 @@ const usage = `Usage:
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
+Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -221,11 +229,14 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim or transition; run awf --help")
+		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim, transition, accept, archive, review or attachment; run awf --help")
 	}
 	action := args[0]
 	if action == "attachment" {
 		return attachmentCommand(ctx, args[1:], out, stderr)
+	}
+	if action == "review" {
+		return reviewCommand(ctx, args[1:], out, stderr)
 	}
 	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" && action != "archive" {
 		return fmt.Errorf("unknown ticket command %q", action)

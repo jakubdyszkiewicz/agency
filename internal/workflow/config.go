@@ -25,10 +25,19 @@ type Metadata struct {
 
 type Spec struct {
 	// Repository is the project's repository as HOST/OWNER/NAME.
-	Repository   string              `json:"repository" yaml:"repository"`
-	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty" yaml:"agentRuntime,omitempty"`
-	Agents       []AgentDefinition   `json:"agents,omitempty" yaml:"agents,omitempty"`
-	Workflows    map[string]Workflow `json:"workflows" yaml:"workflows"`
+	Repository   string            `json:"repository" yaml:"repository"`
+	AgentRuntime *AgentRuntime     `json:"agentRuntime,omitempty" yaml:"agentRuntime,omitempty"`
+	Agents       []AgentDefinition `json:"agents,omitempty" yaml:"agents,omitempty"`
+	// Lead is the optional long-lived agent that grooms features, dispatches
+	// tickets and answers the workers' questions.
+	Lead      *Lead               `json:"lead,omitempty" yaml:"lead,omitempty"`
+	Workflows map[string]Workflow `json:"workflows" yaml:"workflows"`
+}
+
+// Lead configures the project lead: a named agent that no stage or reviewer uses.
+type Lead struct {
+	Agent  string `json:"agent" yaml:"agent"`
+	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
 }
 
 type AgentRuntime struct {
@@ -389,6 +398,27 @@ func (c Config) Validate() error {
 			if kind != a.Provider.Kind && value != nil {
 				return fmt.Errorf("agent %q: provider settings %q do not match kind %q", a.Name, kind, a.Provider.Kind)
 			}
+		}
+	}
+	workerAgents := map[string]bool{}
+	for _, w := range c.Spec.Workflows {
+		for _, def := range w.Stages {
+			workerAgents[def.Agent] = true
+			if r := def.Verification.Review; r != nil {
+				for _, rv := range r.Reviewers {
+					workerAgents[rv.Agent] = true
+				}
+			}
+		}
+	}
+	if lead := c.Spec.Lead; lead != nil {
+		switch {
+		case !agents[lead.Agent]:
+			return fmt.Errorf("spec.lead.agent %q must name an agent in spec.agents", lead.Agent)
+		case workerAgents[lead.Agent]:
+			return fmt.Errorf("spec.lead.agent %q is used by a stage or reviewer; the lead needs its own agent definition", lead.Agent)
+		case c.Spec.AgentRuntime == nil || c.Spec.AgentRuntime.Type != "paseo":
+			return errors.New("spec.lead requires a paseo agentRuntime")
 		}
 	}
 	for name, w := range c.Spec.Workflows {

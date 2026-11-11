@@ -287,10 +287,17 @@ func TestStagePrompts(t *testing.T) {
 	expected := "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nImplement the approved design and add tests.\nAddress findings from both reviewers before moving to done."
 	run("ticket", "transition", id)
 	moved := run("ticket", "transition", id)
-	if moved["stage"] != "implement" || moved["prompt"] != expected {
+	// AWF appends how to ask and message; without spec.lead it names the admin
+	// and never a lead.
+	withGuidance := func(prompt any) bool {
+		text, _ := prompt.(string)
+		rest, found := strings.CutPrefix(text, expected+"\n\n")
+		return found && strings.Contains(rest, "awf ticket question ask "+id) && strings.Contains(rest, "Ask the admin") && !strings.Contains(strings.ToLower(rest), "lead")
+	}
+	if moved["stage"] != "implement" || !withGuidance(moved["prompt"]) {
 		t.Fatalf("destination prompt: %+v", moved)
 	}
-	if shown := run("ticket", "show", id); shown["prompt"] != expected {
+	if shown := run("ticket", "show", id); !withGuidance(shown["prompt"]) {
 		t.Fatalf("resume prompt: %+v", shown)
 	}
 	// Change the server's applied instructions, then resume and retry the same stage.
@@ -305,7 +312,7 @@ func TestStagePrompts(t *testing.T) {
 	}
 	run("apply", "-f", file)
 	expected = strings.Replace(expected, "Implement the approved design and add tests.", "Follow the revised implementation plan.", 1)
-	if shown := run("ticket", "show", id); shown["prompt"] != expected || shown["updated_at"] != moved["updated_at"] {
+	if shown := run("ticket", "show", id); !withGuidance(shown["prompt"]) || !strings.HasPrefix(shown["prompt"].(string), expected) || shown["updated_at"] != moved["updated_at"] {
 		t.Fatalf("updated guidance on resume: %+v", shown)
 	}
 
@@ -315,7 +322,7 @@ func TestStagePrompts(t *testing.T) {
 	if err == nil || out.Len() != 0 {
 		t.Fatalf("failed transition output: %q, error: %v", out.String(), err)
 	}
-	if shown := run("ticket", "show", id); shown["stage"] != "implement" || shown["prompt"] != expected {
+	if shown := run("ticket", "show", id); shown["stage"] != "implement" || !withGuidance(shown["prompt"]) {
 		t.Fatalf("failed move changed guidance: %+v", shown)
 	}
 	// Prompt-less stages and unassigned tickets must not leak previous instructions.

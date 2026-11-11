@@ -738,6 +738,63 @@ The latter reports `archived`, `not_active` (already archived or not found), `no
 option as **Show archived** and counts archived tickets separately from active
 and completed work.
 
+## Project lead
+
+A project can have a lead: one long-lived agent that grooms features with you,
+creates and dispatches tickets in its project, answers the workers' questions
+and steers them. It is optional. A project without `spec.lead` works exactly as
+before, and workers' questions go to you.
+
+```yaml
+spec:
+  agents:
+    - name: lead
+      provider: {kind: claude, claude: {model: claude-opus-5-5, thinking: high}}
+      prompt: Groom features with the admin before creating tickets.
+  lead:
+    agent: lead            # an agent no stage or reviewer uses
+    prompt: Prefer finishing features over starting new ones.
+```
+
+See [examples/awf-workflow-lead.yaml](examples/awf-workflow-lead.yaml). Applying
+a configuration never starts the lead; an admin does:
+
+```sh
+awf project lead start example-project            # runs in the project's main directory
+awf project lead start example-project --replace  # fresh session, same project
+awf project lead stop example-project
+awf project lead show example-project
+```
+
+The lead runs in the project's main Paseo directory (the checkout you also use,
+without a worktree or a new branch), and AWF never archives that workspace. It
+receives `AWF_SERVER` and an `AWF_TOKEN` that works for its project only, and no
+Paseo settings. The token belongs to the lead session: stopping or replacing the
+lead, or removing `spec.lead`, makes it fail with `401`. The lead may dispatch
+without your approval, with `--base` only. It cannot apply configuration, approve
+gates, decide findings, move tickets between stages or delete tickets.
+
+Everything between the lead and a worker goes through AWF, which records it on
+the ticket, delivers it with Paseo and picks the recipient:
+
+```sh
+awf ticket list [--workflow W] [--status S]          # the lead's view of its project
+awf ticket edit 42 --title T --description D         # backlog tickets only
+awf ticket question ask 42 -m "Which wins?"          # worker; ends its turn
+awf ticket question list [--status open|escalated]
+awf ticket question answer 42 Q1 -m "Z wins."        # lead or admin; wakes the worker
+awf ticket question escalate 42 Q1 -m "Needs you."   # lead only
+awf ticket message send 42 [--interrupt] -m "..."    # lead/admin to the worker, worker to the lead
+awf ticket message list 42
+```
+
+Without a running lead, questions are escalated to you (shown under Needs your
+attention on the board) and worker messages stay on the ticket. Answers and
+messages to a worker are queued behind its current turn and wake it when idle;
+`--interrupt` steers into the running turn. A question belongs to one stage
+visit and one agent session: moving the ticket or replacing the agent cancels
+it. See [docs/project-lead-design.md](docs/project-lead-design.md).
+
 ## Ticket status
 
 Every ticket response includes a `status`, separate from its workflow stage:
@@ -746,6 +803,7 @@ Every ticket response includes a `status`, separate from its workflow stage:
 | --- | --- |
 | `backlog` | Not started and no agent is linked. |
 | `working` | An agent is running, starting, receiving a handoff, or being woken after acceptance. |
+| `awaiting_lead` | The worker asked a question and the project lead has it. It needs no person. |
 | `awaiting_gate` | A human gate waits for acceptance, an escalated review waits for an admin decision, or a pull request is ready to merge or escalated. |
 | `awaiting_input` | The current agent stopped without moving the ticket, is waiting for a permission, the stage has no agent, or the pull request was closed without merging. |
 | `awaiting_external` | The ticket waits for something outside AWF that is not an admin decision, such as CI or reviewers on GitHub. |

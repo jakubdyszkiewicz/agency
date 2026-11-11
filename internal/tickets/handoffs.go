@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"awf/internal/agentruntime"
+	"awf/internal/agentstate"
 	"awf/internal/workflow"
 )
 
@@ -28,6 +29,39 @@ type AgentHandoff struct {
 	ReviewID  string `json:"review_id,omitempty"`
 
 	PullRequestID string `json:"pull_request_id,omitempty"`
+	// Behavior is how a question or message is delivered: steered into the
+	// recipient's running turn, or queued until it is idle.
+	Behavior string `json:"behavior,omitempty"`
+	// Label says what a question or message delivery carries.
+	Label string `json:"label,omitempty"`
+
+	// QuestionID and MessageID link answers and messages to their records.
+	QuestionID, MessageID int64 `json:"-"`
+	ref                   string
+}
+
+const (
+	purposeQuestion = "question"
+	purposeMessage  = "message"
+)
+
+// collaboration reports whether the handoff carries an answer or a message to
+// the ticket's current agent rather than a stage assignment.
+func (h AgentHandoff) collaboration() bool {
+	return h.Purpose == purposeQuestion || h.Purpose == purposeMessage
+}
+
+func (h *AgentHandoff) setLabel() {
+	switch h.Purpose {
+	case purposeQuestion:
+		h.Label = "the answer to " + h.ref
+	case purposeMessage:
+		from := "an admin"
+		if h.FromAgent == string(RoleLead) {
+			from = "the lead"
+		}
+		h.Label = "message " + h.ref + " from " + from
+	}
 }
 
 // HandoffJob is an immutable assignment snapshot for the runtime adapter.
@@ -100,7 +134,7 @@ func backfillAgentNames(tx *sql.Tx) error {
 
 func pendingHandoff(ctx context.Context, db querier, id int64) error {
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed')`, id).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message')`, id).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -140,11 +174,13 @@ func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) err
 	return err
 }
 
-const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id,pull_request_id"
+const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id,pull_request_id,behavior,COALESCE(question_id,0),COALESCE(message_id,0)," +
+	"COALESCE((SELECT 'Q'||number FROM ticket_questions WHERE id=question_id),(SELECT 'M'||number FROM ticket_messages WHERE id=message_id),'')"
 
 func scanHandoff(row interface{ Scan(...any) error }) (AgentHandoff, error) {
 	var h AgentHandoff
-	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID, &h.Purpose, &h.ReviewID, &h.PullRequestID)
+	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID, &h.Purpose, &h.ReviewID, &h.PullRequestID, &h.Behavior, &h.QuestionID, &h.MessageID, &h.ref)
+	h.setLabel()
 	return h, err
 }
 
@@ -175,7 +211,14 @@ func loadExecution(ctx context.Context, tx *sql.Tx, t *Ticket) error {
 	if err != nil {
 		return err
 	}
-	h, err := scanHandoff(tx.QueryRowContext(ctx, `SELECT `+handoffColumns+` FROM agent_handoffs WHERE ticket_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, t.ID))
+	t.Delivery = nil
+	d, err := scanHandoff(tx.QueryRowContext(ctx, `SELECT `+handoffColumns+` FROM agent_handoffs WHERE ticket_id=? AND purpose IN ('question','message') AND status IN ('pending','delivering') ORDER BY created_at,rowid LIMIT 1`, t.ID))
+	if err == nil {
+		t.Delivery = &d
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	h, err := scanHandoff(tx.QueryRowContext(ctx, `SELECT `+handoffColumns+` FROM agent_handoffs WHERE ticket_id=? AND purpose NOT IN ('question','message') ORDER BY created_at DESC,rowid DESC LIMIT 1`, t.ID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -237,16 +280,16 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	var j HandoffJob
 	var source string
 	now := time.Now().UTC()
-	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs
- WHERE (status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?)
- ORDER BY created_at,rowid LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)).Scan(
-		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	id, err := s.nextHandoff(ctx, tx, now)
+	if err != nil || id == "" {
+		return err
 	}
+	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs WHERE id=?`, id).Scan(
+		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Behavior, &j.QuestionID, &j.MessageID, &j.ref, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
 	if err != nil {
 		return err
 	}
+	j.setLabel()
 	j.sourceJSON = source
 	j.ServerURL = serverURL
 	if err := json.Unmarshal([]byte(source), &j.Source); err != nil {
@@ -260,7 +303,24 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	if err != nil {
 		return err
 	}
-	if !jobCurrent(j, t, c) {
+	if j.collaboration() {
+		current, err := collaborationCurrent(ctx, tx, j, t)
+		if err != nil {
+			return err
+		}
+		if !current {
+			reason := "The ticket or its agent changed before delivery"
+			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error=? WHERE id=?`, reason, j.ID); err != nil {
+				return err
+			}
+			if j.MessageID != 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE ticket_messages SET status='canceled',cancel_reason=? WHERE id=? AND status='pending'`, strings.ToLower(reason[:1])+reason[1:], j.MessageID); err != nil {
+					return err
+				}
+			}
+			return tx.Commit()
+		}
+	} else if !jobCurrent(j, t, c) {
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='Ticket, assignment, or workflow changed before delivery' WHERE id=?`, j.ID); err != nil {
 			return err
 		}
@@ -330,7 +390,9 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	status, detail := "sent", ""
 	if deliverErr != nil {
 		status, detail = "pending", deliverErr.Error()
-		if j.Attempts >= 3 {
+		// Answers and messages are retried until they arrive or go stale; the
+		// ticket status reports the failure after enough attempts.
+		if j.Attempts >= 3 && !j.collaboration() {
 			status = "failed"
 		}
 		if len(detail) > 2000 {
@@ -339,7 +401,44 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	}
 	_, err = s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
 		status, detail, j.AgentID, time.Now().UTC().Add(time.Duration(1<<min(j.Attempts, 6))*time.Second).Format(time.RFC3339Nano), j.ID, lease)
+	if err == nil && status == "sent" && j.MessageID != 0 {
+		_, err = s.db.ExecContext(finishCtx, `UPDATE ticket_messages SET status='delivered',delivered_at=? WHERE id=? AND status='pending'`, time.Now().UTC().Format(time.RFC3339Nano), j.MessageID)
+	}
 	return err
+}
+
+// nextHandoff picks the next due delivery. An answer or message with queued
+// behavior waits while its recipient is observed working, so it never cuts into
+// a running turn; Paseo's send has no queued mode, so AWF queues it itself.
+func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (string, error) {
+	stamp := now.Format(time.RFC3339Nano)
+	rows, err := tx.QueryContext(ctx, `SELECT id,behavior,agent_id FROM agent_handoffs
+ WHERE (status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?)
+ ORDER BY created_at,rowid LIMIT 50`, stamp, stamp)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, behavior, agentID string
+		if err := rows.Scan(&id, &behavior, &agentID); err != nil {
+			return "", err
+		}
+		if behavior == "queue" && s.recipientBusy(agentID) {
+			continue
+		}
+		return id, nil
+	}
+	return "", rows.Err()
+}
+
+// recipientBusy reports whether the agent is observed in a running turn.
+func (s *Store) recipientBusy(agentID string) bool {
+	if s.observe == nil || agentID == "" {
+		return false
+	}
+	o, ok := s.observe(agentID)
+	return ok && (o.State == agentstate.Running || o.State == agentstate.Initializing || len(o.PendingPermissions) > 0)
 }
 
 func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor HandoffExecutor) error {
@@ -381,12 +480,23 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	if err != nil {
 		return err
 	}
-	if !jobCurrent(*j, t, c) {
+	if j.collaboration() {
+		current, err := collaborationCurrent(ctx, tx, *j, t)
+		if err != nil {
+			return err
+		}
+		if !current {
+			return errors.New("ticket or agent changed during delivery; the message will not be sent")
+		}
+	} else if !jobCurrent(*j, t, c) {
 		return errors.New("ticket or assignment changed during handoff; destination will not be activated")
 	}
 	now := time.Now().UTC()
-	if t.Agent.AgentID != j.AgentID {
+	if !j.collaboration() && t.Agent.AgentID != j.AgentID {
 		if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at=? WHERE ticket_id=? AND released_at IS NULL`, now.Format(time.RFC3339Nano), t.ID); err != nil {
+			return err
+		}
+		if err := cancelCollaboration(ctx, tx, t.ID, "ticket agent replaced"); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents(ticket_id,name,runtime,host_id,workspace_id,agent_id,claimed_at,auth_session_id) VALUES(?,?,?,?,?,?,?,?)`,
@@ -401,9 +511,14 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	addGuidance(&t, c)
 	message := handoffMessage(*j, t)
 	switch {
+	case j.collaboration():
+		message, err = s.collaborationMessage(ctx, *j, t)
+		if err != nil {
+			return err
+		}
 	case strings.HasPrefix(j.Purpose, "pull_request"):
 		w, err := loadPullRequest(ctx, s.db, `id = ?`, j.PullRequestID)
 		if err != nil {

@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
+import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
@@ -84,5 +84,44 @@ export async function resumeTicketPullRequest({ serverUrl, ticketId, watchId, ro
 export async function moveOnBoardTicket({ serverUrl, ticketId }: RpcInput<typeof moveOnTicket>, token = "") {
   const parsed = ticketSchema.safeParse(await client(serverUrl, token).transitionTicket({ id: String(ticketId), requestBody: {} }));
   if (!parsed.success) throw new Error("AWF returned an incompatible ticket. Refresh the board; the ticket may already have moved on.");
+  return parsed.data;
+}
+
+/** The ticket's questions and messages with their delivery status. */
+export async function readConversation({ serverUrl, ticketId }: RpcInput<typeof getConversation>, token = "") {
+  const api = client(serverUrl, token);
+  const [questions, messages] = await Promise.all([api.listTicketQuestions({ id: String(ticketId) }), api.listTicketMessages({ id: String(ticketId) })]);
+  const parsed = getConversation.output.safeParse({ questions, messages });
+  if (!parsed.success) throw new Error("AWF returned an incompatible conversation. Update the AWF server to one with questions and messages.");
+  return parsed.data;
+}
+
+/** Answers a question with the board's admin credential; AWF delivers the answer to the worker. */
+export async function answerBoardQuestion({ serverUrl, ticketId, number, body }: RpcInput<typeof answerTicketQuestion>, token = "") {
+  const response = await client(serverUrl, token).answerQuestion({ id: String(ticketId), number: `Q${number}`, requestBody: { body } });
+  const parsed = questionSchema.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible answer receipt. Refresh the board; the answer may already be saved.");
+  return parsed.data;
+}
+
+/** Sends a message to the ticket's current worker. AWF decides the recipient. */
+export async function sendBoardMessage({ serverUrl, ticketId, body, interrupt }: RpcInput<typeof sendTicketMessage>, token = "") {
+  const response = await client(serverUrl, token).sendMessage({ id: String(ticketId), requestBody: { body, ...(interrupt ? { interrupt: true } : {}) } });
+  const parsed = messageSchema.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible message receipt. Refresh the board; the message may already be saved.");
+  return parsed.data;
+}
+
+/** Starts the lead, or replaces it, never retried: AWF reserves one lead session per project. */
+export async function startBoardLead({ serverUrl, project, replace }: RpcInput<typeof startLead>, token = "") {
+  const response = await client(serverUrl, token).startLead({ project, requestBody: { server_url: normalizeServerUrl(serverUrl), ...(replace ? { replace: true } : {}) } });
+  const parsed = leadReceiptSchema.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible lead receipt. Refresh the board and inspect Paseo before trying again.");
+  return parsed.data;
+}
+
+export async function stopBoardLead({ serverUrl, project }: RpcInput<typeof stopLead>, token = "") {
+  const parsed = leadSessionSchema.safeParse(await client(serverUrl, token).stopLead({ project }));
+  if (!parsed.success) throw new Error("AWF returned an incompatible lead receipt. Refresh the board; the lead may already be stopped.");
   return parsed.data;
 }

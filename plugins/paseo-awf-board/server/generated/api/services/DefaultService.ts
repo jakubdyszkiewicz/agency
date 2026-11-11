@@ -15,20 +15,29 @@ import type { CreateFinding } from '../models/CreateFinding.ts';
 import type { CreateTicket } from '../models/CreateTicket.ts';
 import type { DecideFinding } from '../models/DecideFinding.ts';
 import type { Dispatch } from '../models/Dispatch.ts';
+import type { EditTicket } from '../models/EditTicket.ts';
 import type { Error } from '../models/Error.ts';
 import type { EscalatePullRequest } from '../models/EscalatePullRequest.ts';
 import type { Finding } from '../models/Finding.ts';
 import type { LaunchDispatchReceipt } from '../models/LaunchDispatchReceipt.ts';
 import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
+import type { LeadReceipt } from '../models/LeadReceipt.ts';
+import type { LeadSession } from '../models/LeadSession.ts';
+import type { LeadState } from '../models/LeadState.ts';
 import type { PullRequest } from '../models/PullRequest.ts';
 import type { PullRequestList } from '../models/PullRequestList.ts';
 import type { PullRequestSummary } from '../models/PullRequestSummary.ts';
+import type { QuestionText } from '../models/QuestionText.ts';
 import type { ReplyToFinding } from '../models/ReplyToFinding.ts';
 import type { ResumePullRequest } from '../models/ResumePullRequest.ts';
 import type { Review } from '../models/Review.ts';
 import type { ReviewList } from '../models/ReviewList.ts';
+import type { SendMessage } from '../models/SendMessage.ts';
+import type { StartLead } from '../models/StartLead.ts';
 import type { SubmitReview } from '../models/SubmitReview.ts';
 import type { Ticket } from '../models/Ticket.ts';
+import type { TicketMessage } from '../models/TicketMessage.ts';
+import type { TicketQuestion } from '../models/TicketQuestion.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
 import type { UpdateFinding } from '../models/UpdateFinding.ts';
@@ -134,6 +143,33 @@ export class DefaultService {
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Change the title and description of an unclaimed backlog ticket.
+     * @returns Ticket Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public editTicket({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: EditTicket,
+    }): CancelablePromise<Ticket | Error> {
+        return this.httpRequest.request({
+            method: 'PATCH',
+            url: '/api/v1/tickets/{id}',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
             },
         });
     }
@@ -952,6 +988,265 @@ export class DefaultService {
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The project's lead: whether spec.lead is configured, the current session and its latest observation (absent when no lead is running), and recent ended sessions. 404 only when the project does not exist.
+     * @returns LeadState Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getLead({
+        project,
+    }: {
+        project: string,
+    }): CancelablePromise<LeadState | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/projects/{project}/lead',
+            path: {
+                'project': project,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Admin starts the project lead in the project's main directory, or replaces the current lead session.
+     * @returns LeadReceipt Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public startLead({
+        project,
+        requestBody,
+    }: {
+        project: string,
+        requestBody: StartLead,
+    }): CancelablePromise<LeadReceipt | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/projects/{project}/lead',
+            path: {
+                'project': project,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Admin ends the current lead session. The Paseo agent is stopped; the workspace is never archived. 404 when no lead is running.
+     * @returns LeadSession Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public stopLead({
+        project,
+    }: {
+        project: string,
+    }): CancelablePromise<LeadSession | Error> {
+        return this.httpRequest.request({
+            method: 'DELETE',
+            url: '/api/v1/projects/{project}/lead',
+            path: {
+                'project': project,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Questions of the ticket, oldest first.
+     * @returns TicketQuestion Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listTicketQuestions({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Array<TicketQuestion> | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/questions',
+            path: {
+                'id': id,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * The ticket's current agent asks for a decision and stops until it is answered.
+     * @returns Error Error
+     * @returns TicketQuestion Success
+     * @throws ApiError
+     */
+    public askQuestion({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: QuestionText,
+    }): CancelablePromise<Error | TicketQuestion> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/questions',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * The project lead or an admin answers a question; AWF wakes the worker with the answer.
+     * @returns TicketQuestion Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public answerQuestion({
+        id,
+        number,
+        requestBody,
+    }: {
+        id: string,
+        number: string,
+        requestBody: QuestionText,
+    }): CancelablePromise<TicketQuestion | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/questions/{number}/answer',
+            path: {
+                'id': id,
+                'number': number,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * The project lead hands a question to an admin with a note.
+     * @returns TicketQuestion Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public escalateQuestion({
+        id,
+        number,
+        requestBody,
+    }: {
+        id: string,
+        number: string,
+        requestBody: QuestionText,
+    }): CancelablePromise<TicketQuestion | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/questions/{number}/escalate',
+            path: {
+                'id': id,
+                'number': number,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Messages of the ticket with their delivery status, oldest first.
+     * @returns TicketMessage Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listTicketMessages({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Array<TicketMessage> | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/messages',
+            path: {
+                'id': id,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Sends a message. AWF derives the recipient from the caller: the project lead or an admin writes to the ticket's current agent, a worker writes to the project's lead.
+     * @returns Error Error
+     * @returns TicketMessage Success
+     * @throws ApiError
+     */
+    public sendMessage({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: SendMessage,
+    }): CancelablePromise<Error | TicketMessage> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/messages',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Questions across tickets. Leads see their own project only.
+     * @returns TicketQuestion Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listQuestions({
+        project,
+        status,
+    }: {
+        project?: string,
+        status?: string,
+    }): CancelablePromise<Array<TicketQuestion> | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/questions',
+            query: {
+                'project': project,
+                'status': status,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
             },
         });
     }

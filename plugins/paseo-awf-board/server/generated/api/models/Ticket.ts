@@ -8,6 +8,7 @@ import type { AgentState } from './AgentState.ts';
 import type { HumanGate } from './HumanGate.ts';
 import type { PullRequestSummary } from './PullRequestSummary.ts';
 import type { ReviewSummary } from './ReviewSummary.ts';
+import type { TicketQuestion } from './TicketQuestion.ts';
 import type { TicketStatus } from './TicketStatus.ts';
 import type { VerificationResult } from './VerificationResult.ts';
 export type Ticket = {
@@ -50,6 +51,11 @@ export type Ticket = {
     agent_state?: AgentState;
     review?: ReviewSummary;
     pull_request?: PullRequestSummary;
+    /**
+     * Subject that created the ticket. Empty for tickets created before project leads.
+     */
+    created_by?: string;
+    question?: TicketQuestion;
 };
 export namespace Ticket {
     /**

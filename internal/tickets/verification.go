@@ -271,13 +271,16 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		if _, err := finish.ExecContext(finishCtx, `INSERT INTO ticket_transitions (ticket_id, from_stage, to_stage, created_at) VALUES (?, ?, ?, ?)`, ticket.ID, ticket.Stage, target, now.Format(time.RFC3339Nano)); err != nil {
 			return Ticket{}, err
 		}
+		if err := cancelQuestions(finishCtx, finish, ticket.ID, "ticket moved to "+target); err != nil {
+			return Ticket{}, err
+		}
 	}
 	if result.Status == "passed" {
 		ticket.PreviousStage, ticket.Stage, ticket.UpdatedAt, ticket.Verification = ticket.Stage, target, now, &result
 		if err := queueHandoff(finishCtx, finish, &ticket, config); err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&ticket, config.Spec.Workflows[ticket.Workflow], config.Spec.Agents...)
+		addGuidance(&ticket, config)
 		if err := loadExecution(finishCtx, finish, &ticket); err != nil {
 			return Ticket{}, err
 		}

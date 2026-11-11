@@ -4,6 +4,7 @@ import { currentScreenLink, replaceScreenParams } from "./navigation";
 import { TicketDetails, TicketHeader } from "./ticket-details";
 import { Chip, IconAction, StagePipeline } from "./ui";
 import { PullRequestChips } from "./pull-request";
+import { AnswerForm, LeadBar } from "./lead";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -11,8 +12,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, moveOnTicket, pullRequestCard, resumePullRequest,
-  inProgress, matchesSearch, reviewBadge, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type Review, type Snapshot, type Ticket, type TicketStatus,
+  acceptStage, agentLinkState, answerTicketQuestion, answerableQuestion, archiveTicket, attentionReason, canDispatch, sendTicketMessage, startLead, stopLead, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, moveOnTicket, pullRequestCard, resumePullRequest,
+  inProgress, matchesSearch, reviewBadge, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type LeadState, type Question, type Review, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
 // Screens receive route params (deep links); workspace panels keep their selection locally.
@@ -54,6 +55,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
   const accept = useRpc(acceptStage), decide = useRpc(decideFinding), resume = useRpc(resumePullRequest), moveOn = useRpc(moveOnTicket);
   const archive = useRpc(archiveTicket), remove = useRpc(deleteTicket);
+  const answerRpc = useRpc(answerTicketQuestion), sendRpc = useRpc(sendTicketMessage), startLeadRpc = useRpc(startLead), stopLeadRpc = useRpc(stopLead);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<View_>(() => viewFromParams(params));
   // Section headings the user collapsed. Archived starts collapsed so archived tickets load only on request.
@@ -113,12 +115,17 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const [decisionKey, setDecisionKey] = useState<string | null>(null);
   const decideGuard = useRef(false);
   const [prAction, setPrAction] = useState<"resume" | "move_on" | null>(null);
+  const answering = useMutation({ mutationFn: answerRpc, retry: false });
+  const sending = useMutation({ mutationFn: sendRpc, retry: false });
+  const [leadAction, setLeadAction] = useState<"start" | "replace" | "stop" | null>(null);
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const leadGuard = useRef(false), conversationGuard = useRef(false);
   const archiving = useMutation({ mutationFn: archive, retry: false });
   const deleting = useMutation({ mutationFn: remove, retry: false });
   const data = board.data;
   const summaries = data ? projectSummaries(data) : [];
-  const progress = data ? inProgress(data, search) : { attention: [], working: [], waiting: [] };
-  const allProgress = data ? inProgress(data, "") : { attention: [], working: [], waiting: [] };
+  const progress = data ? inProgress(data, search) : { attention: [], working: [], waiting: [], lead: [] };
+  const allProgress = data ? inProgress(data, "") : { attention: [], working: [], waiting: [], lead: [] };
   const project = view.kind === "project" ? view.project : "";
   const selected = data?.tickets.find(ticket => ticket.id === selectedId);
   useEffect(() => {
@@ -128,6 +135,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     setAgentError(`Ticket #${selectedId} was not found on this AWF server.`);
   }, [selectedId, data, selected, includeArchived, board.isPlaceholderData, board.isFetching]);
   const projectWorkflows = data?.projects.find(p => p.metadata.project === project)?.spec.workflows ?? {};
+  // The lead UI exists only for projects that configure spec.lead (or still have a session after it was removed).
+  const leadProjectConfig = data?.projects.find(p => p.metadata.project === project)?.spec.lead;
+  const projectLead = data?.leads?.find(l => l.project === project);
   const wide = width >= 820;
   const pad = wide ? 28 : 16;
   const input = [s.input, { color: c.foreground, backgroundColor: c.surface1, borderColor: c.border }];
@@ -270,6 +280,56 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     }
   }
 
+  // An admin's answer or message, with the board's credential. AWF delivers it to the worker.
+  async function answerQuestionNow(ticket: Ticket, question: Question, body: string) {
+    if (conversationGuard.current) return;
+    conversationGuard.current = true; setAcceptError(null); setNotice(null);
+    try {
+      await answering.mutateAsync({ serverUrl, ticketId: ticket.id, number: question.number, body });
+      setNotice(`Answered ${question.label} on ticket #${ticket.id}. AWF delivers the answer and wakes the worker.`);
+    } catch (error) {
+      setAcceptError({ id: ticket.id, message: `Could not answer ${question.label} on ticket #${ticket.id}. ${errorMessage(error)}` });
+    } finally {
+      await Promise.all([board.refetch(), queryClient.invalidateQueries({ queryKey: ["awf-conversation", serverUrl, ticket.id] })]);
+      conversationGuard.current = false;
+    }
+  }
+
+  async function sendMessageNow(ticket: Ticket, body: string, interrupt: boolean) {
+    if (conversationGuard.current) return;
+    conversationGuard.current = true; setAcceptError(null); setNotice(null);
+    try {
+      const message = await sending.mutateAsync({ serverUrl, ticketId: ticket.id, body, interrupt });
+      setNotice(`Message ${message.label} recorded on ticket #${ticket.id}. AWF delivers it to the current agent.`);
+    } catch (error) {
+      setAcceptError({ id: ticket.id, message: `Could not send the message for ticket #${ticket.id}. ${errorMessage(error)}` });
+    } finally {
+      await Promise.all([board.refetch(), queryClient.invalidateQueries({ queryKey: ["awf-conversation", serverUrl, ticket.id] })]);
+      conversationGuard.current = false;
+    }
+  }
+
+  // Starting, replacing and stopping the lead are never retried automatically: AWF reserves one lead session per project.
+  async function runLead(kind: "start" | "replace" | "stop") {
+    if (leadGuard.current || !project) return;
+    leadGuard.current = true; setLeadError(null); setNotice(null); setLeadAction(kind);
+    try {
+      if (kind === "stop") { await stopLeadRpc({ serverUrl, project }); setNotice(`Stopped the lead of ${project}. Its unanswered questions went to you.`); }
+      else { await startLeadRpc({ serverUrl, project, replace: kind === "replace" }); setNotice(`${kind === "replace" ? "Replaced" : "Started"} the lead of ${project}. Open its thread to groom features.`); }
+    } catch (error) { setLeadError(`Could not ${kind} the lead of ${project}. ${errorMessage(error)} Refresh the board before trying again: the action may already have succeeded.`); }
+    finally { await board.refetch(); setLeadAction(null); leadGuard.current = false; }
+  }
+
+  async function openLeadThread(session: NonNullable<LeadState["session"]>) {
+    if (!navigation?.openAgent || !session.agent_id) return;
+    setLeadError(null);
+    try {
+      const result = await getPaseoClient(session.host_id).agents.ref(session.agent_id).refresh();
+      if (!result) throw new Error("The lead's agent is no longer available on its Paseo host.");
+      navigation.openAgent({ agentId: session.agent_id, serverId: session.host_id });
+    } catch (error) { setLeadError(`Could not open the lead thread. ${errorMessage(error)}`); }
+  }
+
   // ---- Row actions (the ticket details have their own, labelled buttons) ----
 
   function archiveButton(ticket: Ticket) {
@@ -362,6 +422,16 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     </Pressable>;
   }
 
+  // A question that waits for an admin gets its answer form right in the list.
+  function attentionRow(ticket: Ticket, inProject = false) {
+    const question = answerableQuestion(ticket);
+    return <View key={ticket.id} style={{ gap: 6 }}>
+      {progressRow(ticket, inProject)}
+      {question && ticket.question?.needs_admin && <AnswerForm c={c} question={question} pending={answering.isPending && answering.variables?.ticketId === ticket.id}
+        onAnswer={body => void answerQuestionNow(ticket, question, body)} />}
+    </View>;
+  }
+
   function section(heading: string, count: number | null, tone: string, children: ReactNode) {
     const open = !collapsed.has(heading);
     return <View style={{ gap: 10 }}>
@@ -379,7 +449,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
 
   function progressView() {
     const backlog = summaries.reduce((sum, p) => sum + p.backlog, 0);
-    const empty = !progress.attention.length && !progress.working.length && !progress.waiting.length;
+    const empty = !progress.attention.length && !progress.working.length && !progress.waiting.length && !progress.lead.length;
     return <View style={{ gap: 28 }}>
       {wide && summaries.length > 0 && <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
         {summaries.map(p => <Pressable key={p.project} accessibilityRole="button" accessibilityLabel={`Open project ${projectLabel(p.project)}`}
@@ -398,9 +468,10 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
           </View>
         </Pressable>)}
       </View>}
-      {progress.attention.length > 0 && section("Needs your attention", progress.attention.length, c.statusWarning, progress.attention.map(t => progressRow(t)))}
+      {progress.attention.length > 0 && section("Needs your attention", progress.attention.length, c.statusWarning, progress.attention.map(t => attentionRow(t)))}
       {progress.working.length > 0 && section("Agents working", progress.working.length, c.accent, progress.working.map(t => progressRow(t)))}
       {progress.waiting.length > 0 && section("Waiting for CI or reviewers", progress.waiting.length, c.foregroundMuted, progress.waiting.map(t => progressRow(t)))}
+      {progress.lead.length > 0 && section("Waiting for the project lead", progress.lead.length, c.foregroundMuted, progress.lead.map(t => progressRow(t)))}
       {empty && <View style={[s.empty, { borderColor: c.border }]}>
         <Icon name="Coffee" size={22} color={c.foregroundMuted} />
         <Text style={{ color: c.foreground, fontWeight: "600" }}>{search ? "No in-progress tickets match your search" : "Nothing in progress"}</Text>
@@ -417,6 +488,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id);
     const attention = tickets.filter(t => !!attentionReason(t));
     const of = (status: TicketStatus) => tickets.filter(t => ticketStatus(t) === status);
+    const waitingForLead = of("awaiting_lead");
     const working = of("working"), backlog = of("backlog"), done = of("done"), archived = of("archived");
     const doneKey = `${project}:${workflow}`, showAllDone = expandedDone.has(doneKey);
     const row = (t: Ticket) => progressRow(t, true);
@@ -427,8 +499,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
         <Text style={{ color: c.foreground, fontWeight: "600" }}>{search ? "No tickets match your search" : "No tickets yet"}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Create a ticket to add it to the backlog.</Text>
       </View>}
-      {attention.length > 0 && section("Needs your attention", attention.length, c.statusWarning, attention.map(row))}
+      {attention.length > 0 && section("Needs your attention", attention.length, c.statusWarning, attention.map(t => attentionRow(t, true)))}
       {working.length > 0 && section("Agents working", working.length, c.accent, working.map(row))}
+      {waitingForLead.length > 0 && section("Waiting for the project lead", waitingForLead.length, c.foregroundMuted, waitingForLead.map(row))}
       {backlog.length > 0 && section("Backlog", backlog.length, c.foregroundMuted, backlog.map(row))}
       {done.length > 0 && section("Done", done.length, c.statusSuccess, <>
         {(showAllDone ? done : done.slice(0, DONE_PREVIEW)).map(row)}
@@ -487,8 +560,13 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
           </Pressable>)}
       </ScrollView>
     </View>}
-    {(agentError || archiveError || acceptError || dispatchError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
-      <Text style={{ color: c.statusDanger }}>{agentError ?? archiveError ?? acceptError?.message ?? dispatchError ?? settings.saveError ?? errorMessage(board.error)}</Text>
+    {view.kind === "project" && !!leadProjectConfig && <LeadBar c={c} lead={projectLead} actions={{
+      pending: leadAction, start: replace => void runLead(replace ? "replace" : "start"), stop: () => void runLead("stop"),
+      openThread: () => { if (projectLead?.session) void openLeadThread(projectLead.session); },
+      ...(() => { const link = agentLinkState(projectLead?.session ? { runtime: "paseo", host_id: projectLead.session.host_id, agent_id: projectLead.session.agent_id, claimed_at: projectLead.session.created_at } : undefined, hosts, !!navigation?.openAgent); return { canOpen: link.canOpen, openLabel: link.label }; })(),
+    }} />}
+    {(agentError || archiveError || acceptError || dispatchError || leadError || settings.saveError || board.error) && <View accessibilityRole="alert" style={[s.notice, { borderColor: c.statusDanger, backgroundColor: c.surface1 }]}>
+      <Text style={{ color: c.statusDanger }}>{agentError ?? archiveError ?? acceptError?.message ?? dispatchError ?? leadError ?? settings.saveError ?? errorMessage(board.error)}</Text>
       {board.error && data && <Text style={{ color: c.foregroundMuted }}>Showing the last snapshot. Refresh to retry.</Text>}
     </View>}
     {!!notice && <View accessibilityRole="alert" style={[s.notice, s.row, { borderColor: c.statusSuccess, backgroundColor: c.surface1 }]}>
@@ -593,6 +671,12 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
               return pr.status === "closed" ? `Resumed ticket #${selected.id}. The agent will open a new pull request.` : `Resumed the pull request of ticket #${selected.id}. The next poll opens a round.`;
             }),
             moveOn: () => void runPullRequestAction(selected, "move_on", async () => { await moveOn({ serverUrl, ticketId: selected.id }); return `Ticket #${selected.id} moved on without a merge.`; }),
+          },
+          conversation: {
+            answering: answering.isPending && answering.variables?.ticketId === selected.id ? answering.variables.number : null,
+            answer: (question, body) => void answerQuestionNow(selected, question, body),
+            sending: sending.isPending && sending.variables?.ticketId === selected.id,
+            send: (body, interrupt) => void sendMessageNow(selected, body, interrupt),
           },
           review: { pending: decisionKey, decide: (review, findings, decision, message) => void decideFindings(selected, review, findings, decision, message) },
         }} />}

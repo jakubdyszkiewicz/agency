@@ -15,7 +15,7 @@ export const agentSessionSchema = z.object({
 export const handoffSchema = z.object({
  id:z.string(),from_agent:z.string(),to_agent:z.string(),stage:z.string(),
  status:z.string(),attempts:z.number().int(),error:z.string().optional(),agent_id:z.string().optional(),
- purpose:z.string().optional(), review_id:z.string().optional(),
+ purpose:z.string().optional(), review_id:z.string().optional(), label:z.string().optional(), behavior:z.enum(["steer", "queue"]).optional(),
 });
 export const reviewStatusSchema = z.enum(["reviewing", "changes_requested", "approved", "escalated", "canceled"]);
 export const reviewTurnSchema = z.enum(["reviewer", "stage_agent", "admin"]);
@@ -58,7 +58,7 @@ export const verificationSchema = z.object({
   started_at: z.string(), finished_at: z.string().optional(), commit: z.string().optional(),
   gates: z.array(humanGateSchema).optional(), review: reviewSummarySchema.optional(),
 });
-export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_gate", "awaiting_input", "awaiting_external", "failed", "done", "archived"]);
+export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_lead", "awaiting_gate", "awaiting_input", "awaiting_external", "failed", "done", "archived"]);
 export const pullRequestItemSchema = z.object({
   label: z.string(), kind: z.enum(["thread", "comment", "check"]), url: z.string(), author: z.string().optional(),
   path: z.string().optional(), line: z.number().int().optional(), excerpt: z.string().optional(),
@@ -92,6 +92,32 @@ export const agentStateSchema = z.object({
   agent_id: z.string(), state: z.enum(["initializing", "running", "idle", "error", "closed", "missing", "unknown"]),
   pending_permissions: z.array(z.string()).optional(), detail: z.string().optional(), since: z.string(), observed_at: z.string(),
 });
+/** A worker's request for a decision; it blocks the worker until it has an answer. */
+export const questionSchema = z.object({
+  ticket_id: z.number().int().positive(), project: z.string().optional(), ticket_title: z.string().optional(),
+  number: z.number().int(), label: z.string(), stage: z.string(), agent_name: z.string(), body: z.string(),
+  status: z.enum(["open", "escalated", "answered", "canceled"]),
+  escalation: z.string().optional(), escalated_by: z.string().optional(), answer: z.string().optional(), answered_by: z.string().optional(),
+  cancel_reason: z.string().optional(), needs_admin: z.boolean().optional(), delivery_error: z.string().optional(),
+  created_at: z.string(), finished_at: z.string().optional(),
+});
+/** A note between the lead (or an admin) and a ticket's worker. */
+export const messageSchema = z.object({
+  ticket_id: z.number().int().positive(), number: z.number().int(), label: z.string(), stage: z.string(), sender: z.string(),
+  direction: z.enum(["to_worker", "to_lead"]), agent_name: z.string().optional(), body: z.string(), interrupt: z.boolean(),
+  status: z.enum(["pending", "delivered", "canceled", "unrouted"]), cancel_reason: z.string().optional(),
+  created_at: z.string(), delivered_at: z.string().optional(),
+});
+export const leadSessionSchema = z.object({
+  id: z.string(), project: z.string(), agent_name: z.string(), status: z.enum(["preparing", "launching", "active", "failed", "ended"]),
+  host_id: z.string(), workspace_id: z.string(), agent_id: z.string(), error: z.string().optional(), started_by: z.string(),
+  created_at: z.string(), ended_at: z.string().optional(), ended_by: z.string().optional(),
+});
+/** The lead of a project: its current session and latest observation. */
+export const leadStateSchema = z.object({
+  project: z.string(), configured: z.boolean(), session: leadSessionSchema.optional(), agent_state: agentStateSchema.optional(),
+  recent: z.array(leadSessionSchema).optional(),
+});
 export const ticketSchema = z.object({
   id: z.number().int().positive(), title: z.string(), description: z.string(),
   project: z.string().optional(), workflow: z.string().optional(), stage: z.string().optional(),
@@ -103,6 +129,7 @@ export const ticketSchema = z.object({
   agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
   verification: verificationSchema.optional(), review: reviewSummarySchema.optional(), pull_request: pullRequestSummarySchema.optional(),
   status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
+  created_by: z.string().optional(), question: questionSchema.optional(),
 });
 const providerSettingsSchema = z.object({
   model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
@@ -130,10 +157,12 @@ export const snapshotSchema = z.object({
       repository: z.string(),
       agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectKey: z.string() }).optional() }).optional(),
       agents: z.array(agentDefinitionSchema).optional(),
+      lead: z.object({ agent: z.string(), prompt: z.string().optional() }).optional(),
       workflows: z.record(z.string(), workflowSchema),
     }),
   })),
   tickets: z.array(ticketSchema),
+  leads: z.array(leadStateSchema).nullish(),
 });
 export const getBoard = defineRpc({
   name: "board.read", input: z.object({ serverUrl: z.string().min(1).max(2048), includeArchived: z.boolean().optional() }),
@@ -204,6 +233,38 @@ export const deleteTicket = defineRpc({
   name: "ticket.delete", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.object({ deleted: z.literal(true) }),
 });
+/** The questions and messages of a ticket, for its conversation section. */
+export const getConversation = defineRpc({
+  name: "ticket.conversation", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.object({ questions: z.array(questionSchema), messages: z.array(messageSchema) }),
+});
+/** An admin answers a question, overriding the lead when it is still open. */
+export const answerTicketQuestion = defineRpc({
+  name: "ticket.question.answer", input: z.object({
+    serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), number: z.number().int().positive(), body: z.string().trim().min(1, "Enter an answer.").max(8192),
+  }),
+  output: questionSchema,
+});
+/** An admin writes to the ticket's current worker. */
+export const sendTicketMessage = defineRpc({
+  name: "ticket.message.send", input: z.object({
+    serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), body: z.string().trim().min(1, "Enter a message.").max(8192), interrupt: z.boolean().optional(),
+  }),
+  output: messageSchema,
+});
+export const leadReceiptSchema = z.object({
+  project: z.string(), session_id: z.string(), agent_runtime: z.literal("paseo"), status: z.string(), agent_id: z.string().min(1),
+  workspace: z.object({ workspace_id: z.string(), directory: z.string(), host_id: z.string() }),
+});
+/** Starts the project's lead in its main directory, or replaces the running one. */
+export const startLead = defineRpc({
+  name: "lead.start", input: z.object({ serverUrl: z.string().min(1).max(2048), project: z.string().min(1), replace: z.boolean().optional() }),
+  output: leadReceiptSchema,
+});
+export const stopLead = defineRpc({
+  name: "lead.stop", input: z.object({ serverUrl: z.string().min(1).max(2048), project: z.string().min(1) }),
+  output: leadSessionSchema,
+});
 export const preferences = defineSettings({
   id: "connection", scope: "host", version: 1,
   schema: z.object({
@@ -221,6 +282,9 @@ export type PullRequestSummary = z.infer<typeof pullRequestSummarySchema>;
 export type PullRequestItem = z.infer<typeof pullRequestItemSchema>;
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
+export type Question = z.infer<typeof questionSchema>;
+export type Message = z.infer<typeof messageSchema>;
+export type LeadState = z.infer<typeof leadStateSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
 export function canDispatch(ticket: Ticket, projects: Snapshot["projects"]) {
@@ -289,6 +353,7 @@ export function ticketPhase(ticket: Ticket): TicketPhase {
 export function attentionReason(ticket: Ticket): string | null {
   switch (ticketStatus(ticket)) {
     case "awaiting_input":
+      if (ticket.question?.needs_admin) return "Question needs your answer";
       if (ticket.pull_request?.status === "closed") return "Pull request closed";
       if (!ticket.agent) return "No agent assigned";
       return ticket.agent_state?.pending_permissions?.length ? "Agent needs permission" : "Agent is waiting for input";
@@ -297,6 +362,8 @@ export function attentionReason(ticket: Ticket): string | null {
       if (ticket.pull_request?.ready) return "Waiting for merge";
       return ticket.review?.status === "escalated" ? "Review needs your decision" : "Waiting for your acceptance";
     case "failed":
+      if (ticket.question?.delivery_error) return "Cannot reach the project lead";
+      if (ticket.status_reason?.startsWith("Could not deliver")) return "Delivery failing";
       if (ticket.pull_request?.status === "failed") return "Pull request watch failing";
       if (ticket.handoff?.status === "failed" && ticket.handoff.stage === ticket.stage) return "Handoff failed";
       if (ticket.human_gates?.some(g => g.wakeup?.status === "failed")) return "Wake-up failed";
@@ -306,7 +373,7 @@ export function attentionReason(ticket: Ticket): string | null {
 }
 
 export const statusLabels: Record<TicketStatus, string> = {
-  backlog: "Backlog", working: "Agent working", awaiting_gate: "Waiting for acceptance", awaiting_input: "Agent waiting for input",
+  backlog: "Backlog", working: "Agent working", awaiting_lead: "Waiting for the project lead", awaiting_gate: "Waiting for acceptance", awaiting_input: "Agent waiting for input",
   awaiting_external: "Waiting for CI or reviewers",
   failed: "Failed", done: "Done", archived: "Archived",
 };
@@ -418,7 +485,9 @@ export function inProgress(snapshot: Snapshot, search: string) {
   const working = tickets.filter(t => ticketStatus(t) === "working");
   // Waiting on CI or reviewers needs no person, so it is listed apart from both.
   const waiting = tickets.filter(t => ticketStatus(t) === "awaiting_external");
-  return { attention, working, waiting };
+  // A worker that asked the project lead needs no person either: the lead answers.
+  const lead = tickets.filter(t => ticketStatus(t) === "awaiting_lead");
+  return { attention, working, waiting, lead };
 }
 
 export type ProjectSummary = { project: string; backlog: number; active: number; done: number; attention: number };
@@ -455,4 +524,53 @@ export function relativeTime(iso: string, now = Date.now()) {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   return days < 30 ? `${days}d ago` : new Date(iso).toLocaleDateString();
+}
+
+/** The question an admin can answer now: escalated, or open while no lead is running. */
+export function answerableQuestion(ticket: Ticket): Question | undefined {
+  const q = ticket.question;
+  return q && !ticket.archived_at && (q.status === "open" || q.status === "escalated") ? q : undefined;
+}
+
+/** An admin can write to the worker of a ticket that has a current agent. */
+export function canMessageWorker(ticket: Ticket): boolean {
+  return !!ticket.agent && !ticket.archived_at && !ticket.terminal && !!ticket.project && ticket.stage !== "backlog";
+}
+
+export function createdByLabel(ticket: Ticket): string | null {
+  if (!ticket.created_by) return null;
+  return /^project\/[^/]+\/lead\//.test(ticket.created_by) ? "the project lead" : ticket.created_by;
+}
+
+export type ConversationEntry = { kind: "question"; at: string; question: Question } | { kind: "message"; at: string; message: Message };
+
+/** Questions and messages of one stage in one timeline, oldest first. */
+export function conversationOf(stage: string, questions: readonly Question[], messages: readonly Message[]): ConversationEntry[] {
+  return [
+    ...questions.filter(q => q.stage === stage).map((question): ConversationEntry => ({ kind: "question", at: question.created_at, question })),
+    ...messages.filter(m => m.stage === stage).map((message): ConversationEntry => ({ kind: "message", at: message.created_at, message })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Who sent a message, from the authenticated subject AWF recorded. */
+export function senderLabel(message: Message): string {
+  if (/^project\/[^/]+\/lead\//.test(message.sender)) return "the project lead";
+  if (message.direction === "to_lead") return `the ${message.agent_name ?? "worker"} agent`;
+  return message.sender.replace(/^admin\//, "") ? `admin ${message.sender.replace(/^admin\//, "")}` : "an admin";
+}
+
+/** The lead's state for a project header. */
+export function leadStatus(lead: LeadState | undefined, now = Date.now()) {
+  const session = lead?.session;
+  if (!session) return { label: "No lead running", tone: "muted" as const, running: false, canOpen: false };
+  if (session.status === "preparing" || session.status === "launching") return { label: "Lead starting", tone: "accent" as const, running: true, canOpen: false };
+  const observed = lead?.agent_state;
+  if (!observed) return { label: "Lead active", tone: "accent" as const, running: true, canOpen: true };
+  if (observed.pending_permissions?.length) return { label: `Lead waiting for permission to use ${observed.pending_permissions.join(", ")}`, tone: "warning" as const, running: true, canOpen: true };
+  switch (observed.state) {
+    case "running": case "initializing": return { label: "Lead working", tone: "accent" as const, running: true, canOpen: true };
+    case "idle": case "closed": return { label: `Lead idle${observed.state === "idle" ? ` ${relativeTime(observed.since, now).replace(/ ago$/, "")}`.replace(/ just now$/, "") : ""}`, tone: "muted" as const, running: true, canOpen: true };
+    case "error": case "missing": return { label: "Lead stopped", tone: "danger" as const, running: true, canOpen: observed.state === "error" };
+    default: return { label: "Lead state unknown", tone: "muted" as const, running: true, canOpen: true };
+  }
 }

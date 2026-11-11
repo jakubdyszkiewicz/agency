@@ -224,17 +224,25 @@ const reviewProject = {
   },
 };
 
-// The credential AWF gives a named agent session; the session binds it to one agent.
-function agentToken(project, ticketId, name, session) {
-  if (!process.env.AWF_SIGNING_KEY) throw new Error("AWF_SIGNING_KEY is required to seed reviews; run mise run dev:seed");
+// Signs a credential like the one AWF issues; the session binds it to one agent session.
+function sign(subject, role, scope, session) {
+  if (!process.env.AWF_SIGNING_KEY) throw new Error("AWF_SIGNING_KEY is required to act as an agent; run mise run dev:seed");
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const raw = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
-    iss: "awf", aud: "awf-api", sub: ["project", project, "ticket", String(ticketId), "agent", name].map(encodeURIComponent).join("/"), role: "project_agent",
-    scope: "ticket:read ticket:transition ticket:review", iat: now - 5, exp: now + 24 * 3600, jti: randomUUID(), session_id: session,
+    iss: "awf", aud: "awf-api", sub: subject.map(encodeURIComponent).join("/"), role,
+    scope, iat: now - 5, exp: now + 24 * 3600, jti: randomUUID(), session_id: session,
   })}`;
   return `${raw}.${createHmac("sha256", process.env.AWF_SIGNING_KEY).update(raw).digest("base64url")}`;
 }
+
+// The credential AWF gives a named ticket agent session.
+const agentToken = (project, ticketId, name, session) =>
+  sign(["project", project, "ticket", String(ticketId), "agent", name], "project_agent", "ticket:read ticket:transition ticket:review", session);
+
+// The credential AWF gives a project lead session.
+const leadToken = (project, name, session) =>
+  sign(["project", project, "lead", name], "project_lead", "projects:read tickets:read tickets:manage workers:manage", session);
 
 async function must(response, what) {
   if (!response.ok && response.status !== 422) throw new Error(`${what} failed (${response.status}): ${response.text}`);
@@ -409,3 +417,115 @@ async function seedReviews() {
 
 await seedReviews();
 console.log("Reviewed design tickets ready.");
+
+// ---- Project lead ----
+//
+// mobile-app has a running project lead (a mock agent). The seed acts as the
+// lead and its workers with the credentials AWF would give them: the lead
+// creates and dispatches tickets, workers ask it questions, and the two
+// exchange messages, all through AWF. internal-tools has no lead, so its
+// worker's question goes straight to the admin.
+
+const leadProject = {
+  name: "mobile-app",
+  agents: [
+    agent("lead", "You are the lead of the mobile app. Groom features with the admin and turn them into small tickets."),
+    agent("developer", "Build features for the iOS and Android apps."),
+  ],
+  lead: { agent: "lead", prompt: "Prefer finishing features over starting new ones." },
+  workflows: {
+    feature: workflow([["design", "developer", "Plan the change."], ["implement", "developer", "Implement it."], ["done"]]),
+  },
+};
+const noLeadProject = {
+  name: "internal-tools",
+  agents: [agent("developer", "Maintain internal tools.")],
+  workflows: {
+    feature: workflow([["design", "developer", "Plan the change."], ["implement", "developer", "Implement it."], ["done"]]),
+  },
+};
+
+async function applyProject(project) {
+  const key = await registerProject(project);
+  const applied = await api("PUT", "/api/v1/projects", {
+    apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
+    spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, ...(project.lead ? { lead: project.lead } : {}), workflows: project.workflows },
+  });
+  if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
+}
+
+async function ok(response, what) {
+  if (!response.ok) throw new Error(`${what} failed (${response.status}): ${response.text}`);
+  return response.body;
+}
+
+// A ticket dispatched by `token` (the lead, or the admin when omitted) and moved
+// to its first stage. Returns the ticket ID and its worker's credential.
+async function workingTicket(project, title, description, token) {
+  const created = await ok(await api("POST", "/api/v1/tickets", { project, workflow: "feature", title, description }, token), `create "${title}"`);
+  const options = token ? { server_url: server, base: "main" } : { server_url: server, base: "main", provider: "mock", model: "e2e-fast-stream", mode: "load-test" };
+  const dispatched = await ok(await api("POST", `/api/v1/tickets/${created.id}/dispatch`, options, token), `dispatch "${title}"`);
+  const current = await waitFor(created.id, t => !!t.agent && (!t.handoff || t.handoff.status === "sent"));
+  await ok(await api("POST", `/api/v1/tickets/${created.id}/transitions`, { agent_id: current.agent.agent_id }), `start "${title}"`);
+  return { id: created.id, worker: agentToken(project, created.id, "developer", dispatched.dispatch_id) };
+}
+
+async function seedLead() {
+  if ((await api("GET", `/api/v1/projects/${leadProject.name}`)).status !== 404) { console.log(`${leadProject.name}: already exists, skipped`); return; }
+  if (!process.env.AWF_SIGNING_KEY) { console.log(`${leadProject.name}: skipped, AWF_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
+  const P = leadProject.name;
+  await applyProject(leadProject);
+  // Leads never start on apply; the admin starts them.
+  const started = await ok(await api("POST", `/api/v1/projects/${P}/lead`, { server_url: server }), "start the lead");
+  const lead = leadToken(P, "lead", started.session_id);
+  const ask = (t, body) => api("POST", `/api/v1/tickets/${t.id}/questions`, { body }, t.worker).then(r => ok(r, "ask"));
+  // Answers and messages to a worker are on their way while the status says "Delivering …".
+  const answered = id => waitFor(id, t => !(t.status_reason ?? "").startsWith("Delivering") && (!t.handoff || ["sent", "canceled"].includes(t.handoff.status)));
+
+  // 1. Groomed by the lead and left in backlog.
+  await ok(await api("POST", "/api/v1/tickets", { project: P, workflow: "feature", title: "Tablet layout", description: "Two-pane layout on screens wider than 900 dp: list on the left, details on the right.\n\nAcceptance criteria:\n- Rotating keeps the selected item.\n- Phones keep the single-pane layout." }, lead), "create backlog ticket");
+  console.log(`${P}/feature Tablet layout (created by the lead, backlog)`);
+
+  // 2. A question waiting for the lead.
+  {
+    const t = await workingTicket(P, "Offline mode for saved articles", "Saved articles open without a connection.", lead);
+    await ask(t, "Should offline articles include images? That roughly triples storage per article.");
+    console.log(`${P}/feature #${t.id} question waiting for the lead`);
+  }
+
+  // 3. Answered by the lead, then a message exchange while implementing.
+  {
+    const t = await workingTicket(P, "Push notification preferences", "Let users choose which notifications they receive.", lead);
+    const q = await ask(t, "The design lists five categories, but the backend only knows three. Add the missing two to the backend, or merge them in the app?");
+    await ok(await api("POST", `/api/v1/tickets/${t.id}/questions/${q.number}/answer`, { body: "Merge them in the app. Backend changes are out of scope; there is a separate ticket for that." }, lead), "answer");
+    await answered(t.id);
+    const current = await waitFor(t.id, tk => !!tk.agent);
+    await ok(await api("POST", `/api/v1/tickets/${t.id}/transitions`, { agent_id: current.agent.agent_id }), "advance to implement");
+    await ok(await api("POST", `/api/v1/tickets/${t.id}/messages`, { body: "Please keep the settings screen accessible: every toggle needs a label for screen readers." }, lead), "lead message");
+    await answered(t.id);
+    await ok(await api("POST", `/api/v1/tickets/${t.id}/messages`, { body: "Done for the toggles. The system permission prompt is outside the app and cannot be labelled." }, t.worker), "worker reply");
+    console.log(`${P}/feature #${t.id} answered question and lead/worker messages`);
+  }
+
+  // 4. Escalated by the lead: waits for the admin.
+  {
+    const t = await workingTicket(P, "Biometric login", "Sign in with Face ID or fingerprint.", lead);
+    const q = await ask(t, "Should biometric login also unlock payments, or only sign-in?");
+    await ok(await api("POST", `/api/v1/tickets/${t.id}/questions/${q.number}/escalate`, { body: "Unlocking payments with biometrics is a security and compliance decision; needs your call." }, lead), "escalate");
+    console.log(`${P}/feature #${t.id} question escalated to the admin`);
+  }
+}
+
+async function seedNoLead() {
+  if ((await api("GET", `/api/v1/projects/${noLeadProject.name}`)).status !== 404) { console.log(`${noLeadProject.name}: already exists, skipped`); return; }
+  if (!process.env.AWF_SIGNING_KEY) { console.log(`${noLeadProject.name}: skipped, AWF_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
+  await applyProject(noLeadProject);
+  const t = await workingTicket(noLeadProject.name, "Bulk user import", "Import users from a CSV file in the admin console.");
+  await ok(await api("POST", `/api/v1/tickets/${t.id}/questions`, { body: "Should duplicates by email update the existing user or be skipped?" }, t.worker), "ask");
+  await ok(await api("POST", `/api/v1/tickets/${t.id}/messages`, { body: "FYI: the CSV parser in the repository does not handle quoted newlines; I am replacing it." }, t.worker), "worker message");
+  console.log(`${noLeadProject.name}/feature #${t.id} question waiting for the admin (no lead)`);
+}
+
+await seedLead();
+await seedNoLead();
+console.log("Project lead samples ready.");

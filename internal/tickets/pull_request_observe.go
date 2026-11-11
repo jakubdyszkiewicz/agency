@@ -387,9 +387,12 @@ func pullRequestBusy(ctx context.Context, db dbq, ticketID int64) (bool, error) 
 	return false, nil
 }
 
+// pendingHandoffCount counts stage handoffs and wake-ups still on their way.
+// Answers and messages to the worker are delivered alongside them and do not
+// hold back a round or the merge notice.
 func pendingHandoffCount(ctx context.Context, db dbq, ticketID int64) (int, error) {
 	var n int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed')`, ticketID).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed') AND purpose NOT IN ('question', 'message')`, ticketID).Scan(&n)
 	return n, err
 }
 
@@ -516,6 +519,9 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_transitions (ticket_id, from_stage, to_stage, created_at) VALUES (?, ?, ?, ?)`, t.ID, t.Stage, target, stamp); err != nil {
+		return err
+	}
+	if err := cancelQuestions(ctx, tx, t.ID, "ticket moved to "+target); err != nil {
 		return err
 	}
 	result := VerificationResult{ID: rand.Text(), TicketID: t.ID, From: t.Stage, To: target, Status: "passed", WorkflowDigest: configDigest(c), Agent: t.Agent, Actor: actor, PullRequest: summary,

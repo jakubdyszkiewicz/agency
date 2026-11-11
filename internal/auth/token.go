@@ -133,3 +133,19 @@ func TicketID(s string) (int64, error) {
 	}
 	return n, nil
 }
+
+// Peek reads a token's claims without verifying its signature. Clients use it
+// only to pick defaults, such as a lead's project; the server verifies every
+// token it receives.
+func Peek(token string) (Claims, bool) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return Claims{}, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var c Claims
+	if err != nil || json.Unmarshal(payload, &c) != nil {
+		return Claims{}, false
+	}
+	return c, true
+}

@@ -161,7 +161,7 @@ func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 			t.PreviousStage = e.From
 		}
 	}
-	addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+	addGuidance(&t, config)
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}

@@ -23,26 +23,41 @@ const key = records.find(record => record.projectId === registered.projectId)?.p
 if (!key) throw new Error("Paseo did not save the demo project key");
 if (!process.env.AWF_TOKEN) throw new Error("AWF_TOKEN is required for demo setup");
 const authorization = `Bearer ${process.env.AWF_TOKEN}`;
+// The demo project has a project lead. It is configured but not started: start
+// it with `mise run dev:run -- project lead start awf-demo` (it uses Codex).
+const leadAgent = { name: "lead", provider: { kind: "codex", codex: {} }, prompt: "You are the lead of the AWF demo project. Groom features with the admin and turn them into small tickets." };
+const lead = { agent: "lead" };
+const apply = async config => {
+  const response = await fetch(`${server}/api/v1/projects`, { method: "PUT", headers: { "content-type": "application/json", authorization }, body: JSON.stringify(config) });
+  if (!response.ok) throw new Error(`Could not apply demo workflow (${response.status}): ${await response.text()}`);
+};
 const existing = await fetch(`${server}/api/v1/projects/awf-demo`, { headers: { authorization } });
 if (existing.status === 404) {
-  const config = {
+  await apply({
     apiVersion: "awf/v1", kind: "Project", metadata: { project: "awf-demo" },
     spec: {
       repository: "github.com/example/awf-demo",
       agentRuntime: { type: "paseo", paseo: { projectKey: key } },
-      agents: [{ name: "developer", provider: { kind: "codex", codex: {} }, prompt: "Follow the project instructions and describe the changes you make." }],
+      agents: [{ name: "developer", provider: { kind: "codex", codex: {} }, prompt: "Follow the project instructions and describe the changes you make." }, leadAgent],
+      lead,
       workflows: { feature: { stages: [
         { name: "design", agent: "developer", prompt: "Inspect the task and describe a concise plan." },
         { name: "implement", agent: "developer", prompt: "Implement the requested change and check your work." },
       ] } },
     },
-  };
-  const response = await fetch(`${server}/api/v1/projects`, { method: "PUT", headers: { "content-type": "application/json", authorization }, body: JSON.stringify(config) });
-  if (!response.ok) throw new Error(`Could not apply demo workflow (${response.status}): ${await response.text()}`);
+  });
+  console.log(`Demo project registered: ${project} (${key}) with a project lead; start it with: mise run dev:run -- project lead start awf-demo`);
 } else if (!existing.ok) {
   throw new Error(`Could not check demo workflow (${existing.status}): ${await existing.text()}`);
 } else {
   const saved = await existing.json();
   if (saved.spec?.agentRuntime?.paseo?.projectKey !== key) throw new Error(`The existing awf-demo workflow refers to another Paseo project. Use the original AWF_DEV_WORKSPACE or update the workflow deliberately; it was not overwritten.`);
+  // Demo projects created before leads existed get one; nothing else changes.
+  // A project whose agents already include "lead" was customized: leave it alone.
+  if (!saved.spec.lead && !(saved.spec.agents ?? []).some(a => a.name === leadAgent.name)) {
+    await apply({ ...saved, spec: { ...saved.spec, agents: [...(saved.spec.agents ?? []), leadAgent], lead } });
+    console.log(`Demo project registered: ${project} (${key}). Added a project lead; start it with: mise run dev:run -- project lead start awf-demo`);
+  } else {
+    console.log(`Demo project registered: ${project} (${key}). Existing workflows were left unchanged.`);
+  }
 }
-console.log(`Demo project registered: ${project} (${key}). Existing workflows were left unchanged.`);

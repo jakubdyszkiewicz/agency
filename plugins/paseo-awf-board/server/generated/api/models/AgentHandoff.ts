@@ -18,10 +18,21 @@ export type AgentHandoff = {
      */
     agent_id?: string;
     /**
-     * stage, review_request, review_response, review_result, pull_request or pull_request_merged.
+     * stage, review_request, review_response, review_result, pull_request, pull_request_merged, question or message.
      */
     purpose?: string;
     review_id?: string;
     pull_request_id?: string;
+    /**
+     * For question and message purposes, what is delivered, for example "the answer to Q2".
+     */
+    label?: string;
+    behavior?: AgentHandoff.behavior;
 };
+export namespace AgentHandoff {
+    export enum behavior {
+        STEER = 'steer',
+        QUEUE = 'queue',
+    }
+}
 

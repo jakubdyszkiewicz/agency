@@ -181,7 +181,9 @@ func TestLeadAuthorizationTable(t *testing.T) {
 			{"edit other", "PATCH", fmt.Sprintf("/api/v1/tickets/%d", otherBack), `{"title":"x"}`, 404},
 			{"edit dispatched", "PATCH", fmt.Sprintf("/api/v1/tickets/%d", own), `{"title":"x"}`, 409},
 			{"archive other", "POST", fmt.Sprintf("/api/v1/tickets/%d/archive", otherBack), "", 404},
-			{"delete own", "DELETE", fmt.Sprintf("/api/v1/tickets/%d", backlog), "", 403},
+			{"delete other", "DELETE", fmt.Sprintf("/api/v1/tickets/%d", otherBack), "", 404},
+			{"delete foreign", "DELETE", fmt.Sprintf("/api/v1/tickets/%d", foreign), "", 404},
+			{"delete missing", "DELETE", "/api/v1/tickets/9999", "", 404},
 			{"accept", "POST", fmt.Sprintf("/api/v1/tickets/%d/accept", own), `{"approval_id":"x"}`, 403},
 			{"claim", "POST", fmt.Sprintf("/api/v1/tickets/%d/claim", backlog), `{"runtime":"paseo","host_id":"h","agent_id":"a"}`, 403},
 			{"begin dispatch", "POST", fmt.Sprintf("/api/v1/tickets/%d/dispatches", backlog), "", 403},
@@ -245,6 +247,25 @@ func TestLeadAuthorizationTable(t *testing.T) {
 		}
 		if code, body := h.do(h.leadToken, "POST", fmt.Sprintf("/api/v1/tickets/%d/archive", v.Id), ""); code != 200 {
 			t.Fatalf("archive: %d %s", code, body)
+		}
+		if code, body := h.do(h.leadToken, "DELETE", fmt.Sprintf("/api/v1/tickets/%d", v.Id), ""); code != 204 {
+			t.Fatalf("delete archived: %d %s", code, body)
+		}
+		if code, body := h.do(h.adminToken, "GET", fmt.Sprintf("/api/v1/tickets/%d", v.Id), ""); code != 404 {
+			t.Fatalf("deleted ticket still readable: %d %s", code, body)
+		}
+	})
+	t.Run("lead deletes a backlog ticket of its project", func(t *testing.T) {
+		code, body := h.do(h.leadToken, "POST", "/api/v1/tickets", `{"title":"Created by mistake","workflow":"feature"}`)
+		var v api.Ticket
+		if code != 201 || json.Unmarshal(body, &v) != nil {
+			t.Fatalf("create: %d %s", code, body)
+		}
+		if code, body := h.do(h.leadToken, "DELETE", fmt.Sprintf("/api/v1/tickets/%d", v.Id), ""); code != 204 {
+			t.Fatalf("delete backlog: %d %s", code, body)
+		}
+		if code, body := h.do(h.adminToken, "GET", fmt.Sprintf("/api/v1/tickets/%d", v.Id), ""); code != 404 {
+			t.Fatalf("deleted ticket still readable: %d %s", code, body)
 		}
 	})
 	t.Run("lead uploads and deletes its own attachment", func(t *testing.T) {

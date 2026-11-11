@@ -692,6 +692,7 @@ finishes.
 `awf ticket delete` (`DELETE /api/v1/tickets/{id}`) permanently removes a ticket
 with its history and attachments. The board offers Delete only for archived
 tickets, so archive a ticket first to stop its agents and clean up its workspace.
+A project lead can delete tickets of its own project.
 
 After saving the ticket archive, AWF uses the saved workspace ID on the linked
 local Paseo host. It runs `paseo workspace archive WORKSPACE_ID --json`, archiving
@@ -749,8 +750,9 @@ without a worktree or a new branch), and AWF never archives that workspace. It
 receives `AWF_SERVER` and an `AWF_TOKEN` that works for its project only, and no
 Paseo settings. The token belongs to the lead session: stopping or replacing the
 lead, or removing `spec.lead`, makes it fail with `401`. The lead may dispatch
-without your approval, with `--base` only. It cannot apply configuration, approve
-gates, decide findings, move tickets between stages or delete tickets.
+without your approval, with `--base` only. It can archive and delete tickets of
+its project. It cannot apply configuration, approve gates, decide findings or move
+tickets between stages.
 
 Everything between the lead and a worker goes through AWF, which records it on
 the ticket, delivers it with Paseo and picks the recipient:

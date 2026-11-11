@@ -1775,7 +1775,7 @@ spec:
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(And(ContainSubstring("404"), ContainSubstring("no lead is running")))
 	})
-	It("lets the lead create, edit and dispatch tickets of its own project and denies it everything else", func() {
+	It("lets the lead create, edit, delete and dispatch tickets of its own project and denies it everything else", func() {
 		leadWorkflow(true)
 		_, lead := startLead(false)
 		var created api.Ticket
@@ -1804,7 +1804,7 @@ spec:
 		foreignID := strconv.FormatInt(foreign.Id, 10)
 		ticketIDs = append(ticketIDs, foreignID)
 		for _, args := range [][]string{
-			{"ticket", "show", foreignID}, {"ticket", "edit", foreignID, "--title", "x"}, {"ticket", "archive", foreignID}, {"ticket", "dispatch", foreignID},
+			{"ticket", "show", foreignID}, {"ticket", "edit", foreignID, "--title", "x"}, {"ticket", "archive", foreignID}, {"ticket", "delete", foreignID}, {"ticket", "dispatch", foreignID},
 			{"ticket", "message", "send", foreignID, "-m", "x"}, {"ticket", "question", "list", "--project", otherName}, {"project", "show", otherName},
 		} {
 			code, output := asLead(lead, args...)
@@ -1814,8 +1814,16 @@ spec:
 		code, output := asLead(lead, "ticket", "create", "--project", otherName, "--workflow", "feature", "--title", "Elsewhere")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
+		// The lead deletes tickets of its own project.
+		var mistake api.Ticket
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "Created by mistake", "-o", "json")), &mistake)).To(Succeed())
+		mistakeID := strconv.FormatInt(mistake.Id, 10)
+		agentCommand(lead, "ticket", "delete", mistakeID)
+		code, output = run("ticket", "show", mistakeID)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
 		// Admin powers stay with admins.
-		for _, args := range [][]string{{"ticket", "transition", id}, {"ticket", "delete", id}, {"apply", "-f", testDir + "/runtime.yaml"}, {"project", "lead", "stop", "runtime"}} {
+		for _, args := range [][]string{{"ticket", "transition", id}, {"apply", "-f", testDir + "/runtime.yaml"}, {"project", "lead", "stop", "runtime"}} {
 			code, output := asLead(lead, args...)
 			Expect(code).NotTo(Equal(0), strings.Join(args, " "))
 			Expect(output).To(ContainSubstring("403"), strings.Join(args, " "))

@@ -106,6 +106,10 @@ depends = ["go:test", "board:test"]
 description = "Run containerized AWF, CLI and Paseo mock-provider integration tests"
 run = "./integration/run.sh"
 
+[tasks.e2e]
+description = "Run on-demand E2E tests with real OpenCode agents (not deterministic; uses paid model calls)"
+run = "./e2e/run.sh"
+
 [tasks.'dev:up']
 description = "Build and start the local AWF and Paseo development environment"
 run = ["mise run build", "mise run board:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload awf-board", "./dev/demo.sh"]

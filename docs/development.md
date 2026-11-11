@@ -11,7 +11,7 @@ mise run check
 mise run test
 ```
 
-`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
+`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. `mise run e2e` runs [real-agent E2E tests](../e2e/README.md) on demand: real OpenCode agents work tickets through AWF, so the tests are not deterministic, call a paid model, and do not run in CI. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
 
 ## Architecture
 

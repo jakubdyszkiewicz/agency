@@ -9,3 +9,4 @@ playwright-report/
 test-results/
 /.dev/
 /paseo.json
+/.e2e/

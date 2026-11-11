@@ -26,6 +26,11 @@ separate containers. Use generated OpenAPI Go models for API-shaped output.
 Docker is required.
 Real-model E2E tests are not part of this suite.
 
+`mise run e2e` runs on-demand E2E tests in `e2e/` with real OpenCode agents
+(see `e2e/README.md`). They are not deterministic and call a paid model, so
+they are not run in CI. Run them only when asked or when changing what agents
+are told or how they drive AWF.
+
 ## Feature documentation
 
 Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and features/concepts documentation under `docs/`, along with affected Project YAML fields, environment variables, examples, and diagrams. Keep `README.md` and site navigation current when adding or changing entry points.

@@ -7,7 +7,7 @@ RUN CGO_ENABLED=0 go build -o /awf ./cmd/awf
 
 FROM node:24-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git tini ca-certificates gh && rm -rf /var/lib/apt/lists/*
-ARG PASEO_VERSION=0.14.0
+ARG PASEO_VERSION=0.15.4
 RUN npm install -g "@getpaseo/cli@${PASEO_VERSION}"
 COPY plugins/paseo-awf-board/package.json plugins/paseo-awf-board/package-lock.json /opt/awf-board/
 RUN cd /opt/awf-board && npm ci

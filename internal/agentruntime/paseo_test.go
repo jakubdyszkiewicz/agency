@@ -3,15 +3,13 @@ package agentruntime_test
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"awf/internal/agentruntime"
 )
 
-func TestHandoffNotificationDoesNotDependOnResumedSessionEnvironment(t *testing.T) {
+func TestNotificationSendsMessageVerbatimWithoutAmbientSessionEnvironment(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PASEO_AGENT_ID", "ambient-parent-must-not-propagate")
 	t.Setenv("PASEO_AGENT_CWD", "ambient-cwd-must-not-propagate")
@@ -39,27 +37,17 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	p := agentruntime.Paseo{}
-	for range 2 {
-		if err := p.NotifyWithCLI(context.Background(), "host", "target", "handoff", "http://127.0.0.1:9999", "awf ticket show 3"); err != nil {
-			t.Fatal(err)
-		}
+	// The agent's session supplies AWF_SERVER, AWF_TOKEN and PASEO_AGENT_ID, so
+	// the message is delivered as written.
+	const message = "Run awf ticket show 3 and awf project show p."
+	if err := (agentruntime.Paseo{}).Notify(context.Background(), "host", "target", message); err != nil {
+		t.Fatal(err)
 	}
 	data, err := os.ReadFile(messageFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, command, ok := strings.Cut(string(data), "\n\n")
-	if !ok {
-		t.Fatalf("missing command: %s", data)
-	}
-	// Parse the exact emitted shell words without executing the CLI.
-	output, err := exec.Command("sh", "-c", "set -- "+command+"; printf '%s\\n' \"$@\"").CombinedOutput()
-	if err != nil {
-		t.Fatalf("invalid shell command: %s %v", output, err)
-	}
-	words := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(words) != 6 || words[0] != "AWF_SERVER=http://127.0.0.1:9999" || words[1] != "PASEO_AGENT_ID=target" || words[2] != "awf" || strings.Join(words[3:], " ") != "ticket show 3" {
-		t.Fatalf("resumed invocation lost endpoint, identity, path, or arguments: %#v", words)
+	if string(data) != message {
+		t.Fatalf("message was rewritten: %q", data)
 	}
 }

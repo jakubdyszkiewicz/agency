@@ -224,9 +224,9 @@ The admin's answer:
 }
 
 // RunLeadNotifications delivers questions and worker messages to project leads.
-func (s *Store) RunLeadNotifications(ctx context.Context, serverURL string) {
+func (s *Store) RunLeadNotifications(ctx context.Context) {
 	notify := func(ctx context.Context, lead LeadSession, id, message string) error {
-		return (agentruntime.Paseo{}).NotifyLeadWithCLI(ctx, lead.HostID, lead.AgentID, serverURL, message)
+		return (agentruntime.Paseo{}).Notify(ctx, lead.HostID, lead.AgentID, message)
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()

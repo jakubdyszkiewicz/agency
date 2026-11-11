@@ -238,8 +238,8 @@ func loadExecution(ctx context.Context, tx *sql.Tx, t *Ticket) error {
 func handoffMessage(j HandoffJob, t Ticket) string {
 	return fmt.Sprintf(`AWF handoff %s: you are the named agent %s for ticket %d, stage %s.
 AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.
-Use AWF_SERVER=%s. Before doing any work, run:
-awf ticket show --server '%s' %d
+Before doing any work, run:
+awf ticket show %d
 Confirm agent.agent_id is %s (your assigned session ID), stage is %s, and handoff.id is %s. If any differs, stop: this assignment is stale.
 This exact handoff ID may be delivered more than once; do not repeat work already completed for this ID.
 A different handoff ID is a new stage assignment: re-evaluate current changes and findings, and reuse earlier evidence only after confirming it still applies.
@@ -256,7 +256,7 @@ When the stage work is complete, request an appropriate transition with awf tick
 Follow the transition response. If next_action is yield, end your turn; AWF will activate the next named agent.
 If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.
 No next transition is required from a terminal stage.
-`, j.ID, j.ToAgent, t.ID, t.Stage, j.ServerURL, j.ServerURL, t.ID, j.AgentID, t.Stage, j.ID, t.Title, t.Description, t.Prompt, t.ID)
+`, j.ID, j.ToAgent, t.ID, t.Stage, t.ID, j.AgentID, t.Stage, j.ID, t.Title, t.Description, t.Prompt, t.ID)
 }
 
 func jobCurrent(j HandoffJob, t Ticket, c workflow.Config) bool {
@@ -573,7 +573,7 @@ func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, e
 	}, j.Source.HostID, j.Source.WorkspaceID)
 }
 func (paseoHandoffExecutor) Send(ctx context.Context, j HandoffJob, a Agent, message string) error {
-	return (agentruntime.Paseo{}).NotifyWithCLI(ctx, a.HostID, a.AgentID, j.ID, j.ServerURL, message)
+	return (agentruntime.Paseo{}).Notify(ctx, a.HostID, a.AgentID, message)
 }
 func (s *Store) RunHandoffs(ctx context.Context, serverURL string) {
 	ticker := time.NewTicker(time.Second)

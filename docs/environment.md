@@ -47,7 +47,7 @@ AWF dispatch supplies worker context. Manual administration can set the followin
 | `AWF_PASEO_WORKSPACE_ID` | Unset | Default optional `claim --workspace-id`. |
 | `AWF_DISPATCH_ID` | Unset | Associates a worker claim with its reserved dispatch. Usually injected by dispatch. |
 
-Dispatched workers also receive their own `AWF_SERVER` and a scoped `AWF_TOKEN`. Project leads receive those two variables with a project- and lead-session-scoped token; there are no new lead-specific environment variables. For lead credentials, ticket creation/listing and question listing default to the token's project. A lead uses AWF for worker collaboration and receives no Paseo connection settings. A ticket-agent credential does not grant admin authority to apply projects, claim workers, or accept gates. Changing an identity variable does not grant access beyond the signed token and active session assignment.
+Dispatched workers also receive their own `AWF_SERVER` and a scoped `AWF_TOKEN`, and Paseo sets `PASEO_AGENT_ID`. Paseo 0.15.0 or later keeps the launch environment when it resumes an agent, so AWF's instructions, handoffs and wake-ups use plain `awf` commands and do not repeat the server URL or session ID. Project leads receive those two variables with a project- and lead-session-scoped token; there are no new lead-specific environment variables. For lead credentials, ticket creation/listing and question listing default to the token's project. A lead uses AWF for worker collaboration and receives no Paseo connection settings. A ticket-agent credential does not grant admin authority to apply projects, claim workers, or accept gates. Changing an identity variable does not grant access beyond the signed token and active session assignment.
 
 ## Local installation
 

@@ -593,7 +593,7 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 	var b strings.Builder
 	fmt.Fprintf(&b, "AWF handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
 	b.WriteString("AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
-	fmt.Fprintf(&b, "Use AWF_SERVER=%s. Before doing any work, run:\nawf ticket show --server '%s' %d\n", j.ServerURL, j.ServerURL, t.ID)
+	fmt.Fprintf(&b, "Before doing any work, run:\nawf ticket show %d\n", t.ID)
 	fmt.Fprintf(&b, "Confirm agent.agent_id is %s (your assigned session ID) and stage is %s. If either differs, stop: this assignment is stale.\n", j.AgentID, t.Stage)
 	b.WriteString("This exact handoff ID may be delivered more than once; do not repeat work already completed for this ID.\n\n")
 	fmt.Fprintf(&b, "Ticket: %s\n%s\n\n", t.Title, t.Description)

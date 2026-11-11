@@ -62,17 +62,3 @@ func TestFindLeadAgentUsesTheSessionLabel(t *testing.T) {
 		t.Fatalf("label filter: %s", data)
 	}
 }
-
-func TestLeadNotificationNamesTheServerAndKeepsPaseoOutOfTheCommand(t *testing.T) {
-	log := filepath.Join(t.TempDir(), "message")
-	t.Setenv("TEST_MESSAGE", log)
-	fakePaseo(t, "#!/bin/sh\ncase \"$1\" in\nstatus) printf '{\"serverId\":\"host\"}' ;;\ninspect) printf '{\"Id\":\"lead\",\"Archived\":false}' ;;\nsend) for a in \"$@\"; do last=\"$a\"; done; printf '%s' \"$last\" > \"$TEST_MESSAGE\"; printf '{}' ;;\n*) exit 1 ;;\nesac\n")
-	if err := (Paseo{}).NotifyLeadWithCLI(context.Background(), "host", "lead", "http://awf:8080", "run awf ticket show 3 and awf project show p"); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(log)
-	text := string(data)
-	if !strings.Contains(text, "AWF_SERVER='http://awf:8080' awf ticket show 3") || !strings.Contains(text, "AWF_SERVER='http://awf:8080' awf project show p") || strings.Contains(text, "PASEO_AGENT_ID") {
-		t.Fatalf("message: %s", text)
-	}
-}

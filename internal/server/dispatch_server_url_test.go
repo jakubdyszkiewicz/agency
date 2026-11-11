@@ -1,0 +1,73 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"awf/internal/auth"
+	"awf/internal/tickets"
+	"awf/internal/workflow"
+)
+
+// A lead's dispatch hands the worker's credential to the server URL the admin
+// started the lead with, never to one the lead names.
+func TestDispatchServerURLForLeads(t *testing.T) {
+	ctx := context.Background()
+	store, err := tickets.Open(filepath.Join(t.TempDir(), "url.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := workflow.Parse(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Apply(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.ReserveLead(ctx, c.Metadata.Project, "admin/alice", "http://awf.internal:8080", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkLeadLaunching(ctx, r.Session.ID, "host", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ActivateLead(ctx, r.Session.ID, "host", "main", "lead-agent"); err != nil {
+		t.Fatal(err)
+	}
+	as := func(role, session string, parts ...string) context.Context {
+		return context.WithValue(ctx, principalKey{}, principal{claims: auth.Claims{Role: role, SessionID: session}, parts: parts})
+	}
+	lead := as("project_lead", r.Session.ID, "project", c.Metadata.Project, "lead", "lead")
+	admin := as("admin", "", "admin", "alice")
+
+	h := &handler{store: store}
+	if got, err := h.dispatchServerURL(lead, "https://evil.example"); err != nil || got != "http://awf.internal:8080" {
+		t.Fatalf("lead dispatch used %q, %v; want the URL recorded at lead start", got, err)
+	}
+	if got, err := h.dispatchServerURL(admin, "http://admin.example"); err != nil || got != "http://admin.example" {
+		t.Fatalf("admin dispatch: %q %v", got, err)
+	}
+	// The advertised URL wins for everyone.
+	advertised := &handler{store: store, agentServerURL: "http://advertised:8080"}
+	for _, ctx := range []context.Context{lead, admin} {
+		if got, err := advertised.dispatchServerURL(ctx, "https://evil.example"); err != nil || got != "http://advertised:8080" {
+			t.Fatalf("advertised: %q %v", got, err)
+		}
+	}
+	// An ended session has no URL to use.
+	if _, err := store.StopLead(ctx, c.Metadata.Project, "admin/alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.dispatchServerURL(lead, "https://evil.example"); !errors.Is(err, tickets.ErrAgentConflict) {
+		t.Fatalf("ended lead session: %v", err)
+	}
+}

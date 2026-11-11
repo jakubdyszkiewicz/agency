@@ -85,7 +85,7 @@ func newLeadFixture(t *testing.T, withLead, startLead bool) *leadFixture {
 
 func (f *leadFixture) startLead(agentID string, replace bool) tickets.LeadSession {
 	f.t.Helper()
-	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", replace)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", replace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -142,11 +142,11 @@ func (l *leadSink) notify(_ context.Context, lead tickets.LeadSession, _, messag
 
 func TestLeadSessionLifecycle(t *testing.T) {
 	f := newLeadFixture(t, true, false)
-	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", false)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", false); !errors.Is(err, tickets.ErrLeadConflict) {
+	if _, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false); !errors.Is(err, tickets.ErrLeadConflict) {
 		t.Fatalf("second start without replace: %v", err)
 	}
 	if err := f.store.AuthLead(f.ctx, "example-project", "lead", r.Session.ID); err == nil {
@@ -204,7 +204,7 @@ func TestLeadStateWithoutSpecLead(t *testing.T) {
 
 func TestLeadNeedsSpecLeadAndApplyEndsTheSession(t *testing.T) {
 	plain := newLeadFixture(t, false, false)
-	if _, err := plain.store.ReserveLead(plain.ctx, "example-project", "admin/alice", false); !errors.Is(err, tickets.ErrInvalid) {
+	if _, err := plain.store.ReserveLead(plain.ctx, "example-project", "admin/alice", "http://awf.test", false); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("start without spec.lead: %v", err)
 	}
 	f := newLeadFixture(t, true, true)

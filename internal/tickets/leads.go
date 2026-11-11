@@ -41,6 +41,9 @@ type LeadSession struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	EndedAt     *time.Time `json:"ended_at,omitempty"`
 	EndedBy     string     `json:"ended_by,omitempty"`
+	// ServerURL is the AWF URL the lead was started with. Workers the lead
+	// dispatches get it; a lead cannot choose another.
+	ServerURL string `json:"-"`
 }
 
 // LeadState is the lead of one project with its latest observation.
@@ -52,13 +55,13 @@ type LeadState struct {
 	Recent     []LeadSession           `json:"recent,omitempty"`
 }
 
-const leadColumns = `id, project, agent_name, status, runtime, host_id, workspace_id, agent_id, error, started_by, created_at, ended_at, ended_by`
+const leadColumns = `id, project, agent_name, status, runtime, host_id, workspace_id, agent_id, error, started_by, created_at, ended_at, ended_by, server_url`
 
 func scanLead(row interface{ Scan(...any) error }) (LeadSession, error) {
 	var l LeadSession
 	var created string
 	var ended sql.NullString
-	err := row.Scan(&l.ID, &l.Project, &l.AgentName, &l.Status, &l.Runtime, &l.HostID, &l.WorkspaceID, &l.AgentID, &l.Error, &l.StartedBy, &created, &ended, &l.EndedBy)
+	err := row.Scan(&l.ID, &l.Project, &l.AgentName, &l.Status, &l.Runtime, &l.HostID, &l.WorkspaceID, &l.AgentID, &l.Error, &l.StartedBy, &created, &ended, &l.EndedBy, &l.ServerURL)
 	if err != nil {
 		return l, err
 	}
@@ -104,10 +107,10 @@ type LeadReservation struct {
 	Replaced *LeadSession
 }
 
-// ReserveLead reserves the project's only lead session. A current session is
-// ended first when replace is set, and the call fails with ErrLeadConflict
-// otherwise.
-func (s *Store) ReserveLead(ctx context.Context, project, startedBy string, replace bool) (LeadReservation, error) {
+// ReserveLead reserves the project's only lead session, recording the server
+// URL its workers will get. A current session is ended first when replace is
+// set, and the call fails with ErrLeadConflict otherwise.
+func (s *Store) ReserveLead(ctx context.Context, project, startedBy, serverURL string, replace bool) (LeadReservation, error) {
 	var r LeadReservation
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -139,9 +142,9 @@ func (s *Store) ReserveLead(ctx context.Context, project, startedBy string, repl
 		current.Status, current.EndedAt, current.EndedBy = LeadEnded, &now, startedBy
 		r.Replaced = current
 	}
-	r.Session = LeadSession{ID: rand.Text(), Project: project, AgentName: config.Spec.Lead.Agent, Status: LeadPreparing, Runtime: "paseo", StartedBy: startedBy, CreatedAt: now}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO lead_sessions (id, project, agent_name, status, runtime, started_by, created_at) VALUES (?, ?, ?, ?, 'paseo', ?, ?)`,
-		r.Session.ID, project, r.Session.AgentName, LeadPreparing, startedBy, now.Format(time.RFC3339Nano)); err != nil {
+	r.Session = LeadSession{ID: rand.Text(), Project: project, AgentName: config.Spec.Lead.Agent, Status: LeadPreparing, Runtime: "paseo", StartedBy: startedBy, CreatedAt: now, ServerURL: serverURL}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO lead_sessions (id, project, agent_name, status, runtime, started_by, created_at, server_url) VALUES (?, ?, ?, ?, 'paseo', ?, ?, ?)`,
+		r.Session.ID, project, r.Session.AgentName, LeadPreparing, startedBy, now.Format(time.RFC3339Nano), serverURL); err != nil {
 		return r, err
 	}
 	r.Project = config
@@ -258,6 +261,16 @@ func (s *Store) StopLead(ctx context.Context, project, by string) (LeadSession, 
 	}
 	current.Status, current.EndedAt, current.EndedBy = LeadEnded, &now, by
 	return *current, tx.Commit()
+}
+
+// LeadServerURL is the server URL recorded for an active lead session.
+func (s *Store) LeadServerURL(ctx context.Context, project, sessionID string) (string, error) {
+	var url string
+	err := s.db.QueryRowContext(ctx, `SELECT server_url FROM lead_sessions WHERE id = ? AND project = ? AND status = 'active'`, sessionID, project).Scan(&url)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrAgentConflict
+	}
+	return url, err
 }
 
 // AuthLead checks that a lead credential's session is the project's active one.

@@ -74,7 +74,7 @@ func newLeadHarness(t *testing.T) *leadHarness {
 	h.own, h.foreign, h.backlog, h.otherBack = mk("example-project", true), mk("other", true), mk("example-project", false), mk("other", false)
 	h.session = h.startLead("lead-agent")
 	// The other project has a lead too, so a token for it would be valid.
-	if r, err := store.ReserveLead(ctx, "other", "admin/alice", false); err != nil {
+	if r, err := store.ReserveLead(ctx, "other", "admin/alice", "http://awf.test", false); err != nil {
 		t.Fatal(err)
 	} else if err := store.MarkLeadLaunching(ctx, r.Session.ID, "host", "ws"); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func newLeadHarness(t *testing.T) *leadHarness {
 }
 
 func (h *leadHarness) startLead(agentID string) tickets.LeadSession {
-	r, err := h.store.ReserveLead(h.ctx, "example-project", "admin/alice", true)
+	r, err := h.store.ReserveLead(h.ctx, "example-project", "admin/alice", "http://awf.test", true)
 	if err != nil {
 		h.t.Fatal(err)
 	}

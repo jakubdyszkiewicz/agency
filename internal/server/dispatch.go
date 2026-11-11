@@ -85,6 +85,28 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 	return in, agentruntime.Paseo{}, nil
 }
 
+// dispatchServerURL is the AWF URL a dispatched worker gets with its
+// credential. The advertised URL wins. A lead's dispatch uses the URL the admin
+// started the lead with and ignores the requested one; a lead could otherwise
+// send a worker's token to another server.
+func (s *handler) dispatchServerURL(ctx context.Context, requested string) (string, error) {
+	if s.agentServerURL != "" {
+		return s.agentServerURL, nil
+	}
+	project, ok := leadProject(ctx)
+	if !ok {
+		return requested, nil
+	}
+	url, err := s.store.LeadServerURL(ctx, project, leadSessionID(ctx))
+	if err != nil {
+		return "", err
+	}
+	if url == "" {
+		return "", fmt.Errorf("%w: this lead session has no recorded server URL; restart it with awf project lead start --replace", tickets.ErrConflict)
+	}
+	return url, nil
+}
+
 func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (api.LaunchDispatchResponseObject, error) {
 	id, err := ticketID(r.Id)
 	if err != nil {
@@ -98,8 +120,8 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 			return nil, fmt.Errorf("%w: a project lead may set --base only; provider, model, thinking, mode and runtime come from the configuration", tickets.ErrInvalid)
 		}
 	}
-	if s.agentServerURL != "" {
-		options.ServerUrl = s.agentServerURL
+	if options.ServerUrl, err = s.dispatchServerURL(ctx, options.ServerUrl); err != nil {
+		return nil, err
 	}
 	ticket, err := s.store.Get(ctx, id)
 	if err != nil {

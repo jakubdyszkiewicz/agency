@@ -449,6 +449,14 @@ func migrate(db *sql.DB) error {
 		if _, err := tx.Exec(migrateLead); err != nil {
 			return err
 		}
+		version = 11
+	}
+	if version == 11 {
+		// The server URL a lead was started with; its dispatches use it.
+		if _, err := tx.Exec(`ALTER TABLE lead_sessions ADD COLUMN server_url TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 12;`); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()

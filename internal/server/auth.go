@@ -190,6 +190,14 @@ func caller(ctx context.Context) tickets.Caller {
 	return tickets.Caller{}
 }
 
+// leadSessionID is the lead session a lead's credential is bound to.
+func leadSessionID(ctx context.Context) string {
+	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_lead" {
+		return p.claims.SessionID
+	}
+	return ""
+}
+
 // leadProject is the project a lead is restricted to.
 func leadProject(ctx context.Context) (string, bool) {
 	p, ok := ctx.Value(principalKey{}).(principal)

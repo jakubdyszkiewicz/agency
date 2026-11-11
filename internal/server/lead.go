@@ -114,7 +114,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 	if _, err := exec.LookPath("paseo"); err != nil {
 		return nil, dispatchFailure("Paseo CLI is required to start the lead: %v", err)
 	}
-	reservation, err := s.store.ReserveLead(ctx, project, actorSubject(ctx), replace)
+	reservation, err := s.store.ReserveLead(ctx, project, actorSubject(ctx), serverURL, replace)
 	if err != nil {
 		return nil, err
 	}

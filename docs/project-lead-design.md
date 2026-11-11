@@ -544,7 +544,7 @@ Update `openapi/openapi.yaml` first and run `mise run generate`.
 
 | Operation | Method and path | Notes |
 | --- | --- | --- |
-| `getLead` | `GET /api/v1/projects/{project}/lead` | Current session (or `404`), observation, and recent ended sessions. |
+| `getLead` | `GET /api/v1/projects/{project}/lead` | Whether `spec.lead` is configured, the current session if a lead is running, its observation, and recent ended sessions. `404` only for an unknown project. |
 | `startLead` | `POST /api/v1/projects/{project}/lead` | Body: `replace`. Returns a receipt like `LaunchDispatchReceipt`. |
 | `stopLead` | `DELETE /api/v1/projects/{project}/lead` | Ends the current session. |
 | `editTicket` | `PATCH /api/v1/tickets/{id}` | `title`, `description`; unclaimed backlog tickets only. |

@@ -322,3 +322,22 @@ func TestWorkerAndAdminRoles(t *testing.T) {
 		})
 	}
 }
+
+func TestGetLeadReportsNoRunningLeadAsState(t *testing.T) {
+	h := newLeadHarness(t)
+	if code, body := h.do(h.adminToken, "DELETE", "/api/v1/projects/example-project/lead", ""); code != 200 {
+		t.Fatalf("stop: %d %s", code, body)
+	}
+	code, body := h.do(h.adminToken, "GET", "/api/v1/projects/example-project/lead", "")
+	var state api.LeadState
+	if code != 200 || json.Unmarshal(body, &state) != nil || !state.Configured || state.Session != nil || state.Recent == nil || len(*state.Recent) == 0 {
+		t.Fatalf("lead without a session: %d %s", code, body)
+	}
+	code, body = h.do(h.adminToken, "DELETE", "/api/v1/projects/example-project/lead", "")
+	if code != 404 || !strings.Contains(string(body), "no lead is running") || strings.Contains(string(body), "ticket") {
+		t.Fatalf("second stop: %d %s", code, body)
+	}
+	if code, body := h.do(h.adminToken, "GET", "/api/v1/projects/missing/lead", ""); code != 404 {
+		t.Fatalf("unknown project: %d %s", code, body)
+	}
+}

@@ -1661,7 +1661,7 @@ paths:
   /api/v1/projects/{project}/lead:
     get:
       operationId: getLead
-      description: "The project's current lead session, its latest observation and recent ended sessions. 404 when no lead session is current."
+      description: "The project's lead: whether spec.lead is configured, the current session and its latest observation (absent when no lead is running), and recent ended sessions. 404 only when the project does not exist."
       parameters:
       - name: project
         in: path
@@ -1719,7 +1719,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     delete:
       operationId: stopLead
-      description: "Admin ends the current lead session. The Paseo agent is stopped; the workspace is never archived."
+      description: "Admin ends the current lead session. The Paseo agent is stopped; the workspace is never archived. 404 when no lead is running."
       parameters:
       - name: project
         in: path

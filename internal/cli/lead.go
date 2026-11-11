@@ -99,8 +99,13 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Project %s lead\n\n", project)
-	if s := state.Session; s != nil {
+	switch s := state.Session; {
+	case s != nil:
 		fmt.Fprintf(&b, "Session %s: **%s**, agent %s (%s), started by %s at %s.\n", s.Id, s.Status, s.AgentName, s.AgentId, s.StartedBy, s.CreatedAt.Format(time.RFC3339))
+	case state.Configured:
+		fmt.Fprintf(&b, "No lead is running. Start it with `awf project lead start %s`. Until then, workers' questions go to the admin.\n", project)
+	default:
+		b.WriteString("This project has no lead: its configuration has no `spec.lead`. Workers' questions go to the admin.\n")
 	}
 	if o := state.AgentState; o != nil {
 		fmt.Fprintf(&b, "\nObserved: %s since %s.", o.State, o.Since.Format(time.RFC3339))
@@ -119,5 +124,5 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 			b.WriteByte('\n')
 		}
 	}
-	return printMarkdown(out, map[string]any{"kind": "lead", "action": "show", "project": project, "configured": state.Configured}, b.String())
+	return printMarkdown(out, map[string]any{"kind": "lead", "action": "show", "project": project, "configured": state.Configured, "running": state.Session != nil}, b.String())
 }

@@ -181,11 +181,24 @@ func TestLeadSessionLifecycle(t *testing.T) {
 	if err := f.store.AuthLead(f.ctx, "example-project", "lead", second.ID); err == nil {
 		t.Fatal("stopped session still authenticates")
 	}
-	if _, err := f.store.Lead(f.ctx, "example-project"); !errors.Is(err, tickets.ErrNotFound) {
-		t.Fatalf("lead after stop: %v", err)
+	// No running lead is a state, not an error; stopping again is.
+	state, err = f.store.Lead(f.ctx, "example-project")
+	if err != nil || state.Session != nil || state.AgentState != nil || !state.Configured || len(state.Recent) < 2 {
+		t.Fatalf("lead after stop: %+v %v", state, err)
 	}
-	if _, err := f.store.StopLead(f.ctx, "example-project", "admin/alice"); !errors.Is(err, tickets.ErrNotFound) {
+	if _, err := f.store.StopLead(f.ctx, "example-project", "admin/alice"); !errors.Is(err, tickets.ErrNoLead) || errors.Is(err, tickets.ErrNotFound) || strings.Contains(err.Error(), "ticket") {
 		t.Fatalf("second stop: %v", err)
+	}
+	if _, err := f.store.Lead(f.ctx, "missing-project"); !errors.Is(err, tickets.ErrProjectNotFound) {
+		t.Fatalf("lead of an unknown project: %v", err)
+	}
+}
+
+func TestLeadStateWithoutSpecLead(t *testing.T) {
+	f := newLeadFixture(t, false, false)
+	state, err := f.store.Lead(f.ctx, "example-project")
+	if err != nil || state.Configured || state.Session != nil || len(state.Recent) != 0 {
+		t.Fatalf("lead state without spec.lead: %+v %v", state, err)
 	}
 }
 

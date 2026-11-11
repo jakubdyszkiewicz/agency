@@ -15,6 +15,9 @@ import (
 // ErrLeadConflict reports that the project already has a lead session.
 var ErrLeadConflict = errors.New("project lead conflicts")
 
+// ErrNoLead reports that the project has no running lead session to act on.
+var ErrNoLead = errors.New("no lead is running")
+
 const (
 	LeadPreparing = "preparing"
 	LeadLaunching = "launching"
@@ -247,7 +250,7 @@ func (s *Store) StopLead(ctx context.Context, project, by string) (LeadSession, 
 		return LeadSession{}, err
 	}
 	if current == nil {
-		return LeadSession{}, fmt.Errorf("%w: project %q has no current lead session", ErrNotFound, project)
+		return LeadSession{}, fmt.Errorf("%w for project %q", ErrNoLead, project)
 	}
 	now := time.Now().UTC()
 	if err := endLead(ctx, tx, *current, by, true, now); err != nil {
@@ -270,8 +273,8 @@ func (s *Store) AuthLead(ctx context.Context, project, agentName, sessionID stri
 	return nil
 }
 
-// Lead returns the project's current session and recently ended ones. It
-// reports ErrNotFound when the project has no current session.
+// Lead returns the project's current session, if any, and recently ended ones.
+// A project without a running lead is not an error: Session is nil.
 func (s *Store) Lead(ctx context.Context, project string) (LeadState, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -282,10 +285,9 @@ func (s *Store) Lead(ctx context.Context, project string) (LeadState, error) {
 	if err != nil {
 		return state, err
 	}
-	if state.Session == nil {
-		return state, fmt.Errorf("%w: project %q has no current lead session", ErrNotFound, project)
+	if state.Session != nil {
+		state.applyObservation(s.observe)
 	}
-	state.applyObservation(s.observe)
 	return state, nil
 }
 

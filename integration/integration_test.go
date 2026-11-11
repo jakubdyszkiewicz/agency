@@ -1704,8 +1704,8 @@ spec:
 	It("does not start a lead on apply, then starts it in the project's main directory with only AWF's settings", func() {
 		leadWorkflow(true)
 		code, output := run("project", "lead", "show", "runtime")
-		Expect(code).NotTo(Equal(0))
-		Expect(output).To(ContainSubstring("404"))
+		Expect(code).To(Equal(0), output)
+		Expect(output).To(And(ContainSubstring("running: false"), ContainSubstring("No lead is running"), Not(ContainSubstring("ticket not found"))))
 		receipt, lead := startLead(false)
 		Expect(receipt.Workspace.Directory).To(Equal(testDir + "/project"))
 		Expect(receipt.AgentRuntime).To(Equal("paseo"))
@@ -1768,8 +1768,12 @@ spec:
 			found = found || w.WorkspaceID == second.Workspace.WorkspaceId
 		}
 		Expect(found).To(BeTrue(), "the main directory workspace must survive stopping the lead")
-		code, _ = run("project", "lead", "show", "runtime")
+		code, output = run("project", "lead", "show", "runtime")
+		Expect(code).To(Equal(0), output)
+		Expect(output).To(ContainSubstring("No lead is running"))
+		code, output = run("project", "lead", "stop", "runtime")
 		Expect(code).NotTo(Equal(0))
+		Expect(output).To(And(ContainSubstring("404"), ContainSubstring("no lead is running")))
 	})
 	It("lets the lead create, edit and dispatch tickets of its own project and denies it everything else", func() {
 		leadWorkflow(true)

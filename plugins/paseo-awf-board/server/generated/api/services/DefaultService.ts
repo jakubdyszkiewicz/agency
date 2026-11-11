@@ -992,7 +992,7 @@ export class DefaultService {
         });
     }
     /**
-     * The project's current lead session, its latest observation and recent ended sessions. 404 when no lead session is current.
+     * The project's lead: whether spec.lead is configured, the current session and its latest observation (absent when no lead is running), and recent ended sessions. 404 only when the project does not exist.
      * @returns LeadState Success
      * @returns Error Error
      * @throws ApiError
@@ -1042,7 +1042,7 @@ export class DefaultService {
         });
     }
     /**
-     * Admin ends the current lead session. The Paseo agent is stopped; the workspace is never archived.
+     * Admin ends the current lead session. The Paseo agent is stopped; the workspace is never archived. 404 when no lead is running.
      * @returns LeadSession Success
      * @returns Error Error
      * @throws ApiError

@@ -26,6 +26,12 @@ separate containers. Use generated OpenAPI Go models for API-shaped output.
 Docker is required.
 Real-model E2E tests are not part of this suite.
 
+## Feature documentation
+
+Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and features/concepts documentation under `docs/`, along with affected Project YAML fields, environment variables, examples, and diagrams. Keep `README.md` and site navigation current when adding or changing entry points.
+
+Regenerate the CLI reference with `mise run docs:generate` for command or flag changes; do not edit `docs/cli.md` by hand. API reference changes must follow the OpenAPI workflow below. Run `mise run docs:check` to build the documentation site and validate its links and assets. Verify that documented YAML examples can be applied and that diagrams reflect the implemented behavior.
+
 ## API changes
 
 Treat `openapi/openapi.yaml` as the source of truth for the server API. Start every API contract change by updating the OpenAPI spec, then run `mise run generate` to regenerate the Go server and client code and the board's TypeScript client. Include the generated changes alongside the spec and update the implementation and consumers to match. Do not edit generated files by hand.

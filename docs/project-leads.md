@@ -1,0 +1,138 @@
+# Project leads and worker collaboration
+
+A project lead is an optional, long-lived agent that grooms features with an operator, creates and dispatches tickets in its project, answers worker questions, and sends guidance. Workers still own their stage work; human approvals remain with the operator.
+
+![Collaboration: an admin starts and grooms work with the lead; the lead creates and dispatches tickets through AWF. Worker questions yield the turn and route through AWF to the lead or admin. Answers wake the assigned worker.](diagrams/project-lead.svg)
+
+## Configure a lead
+
+Use the [complete lead example](../examples/awf-workflow-lead.yaml), replacing its repository and provider settings. A complete minimal project looks like:
+
+```yaml
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: my-project
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: lead
+      provider:
+        kind: claude
+        claude: {}
+      prompt: Groom features with the admin before creating tickets.
+    - name: developer
+      provider:
+        kind: codex
+        codex: {}
+      prompt: Follow project conventions and add regression coverage.
+  lead:
+    agent: lead
+    prompt: Prefer finishing features over starting new ones.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement and test the change.
+```
+
+`spec.lead.agent` must reference an agent that no workflow stage or reviewer uses. A lead requires a Paseo runtime. Its provider settings come from the named agent, and `spec.lead.prompt` adds project-specific instructions. See [Project YAML](project-yaml.md).
+
+Applying this document configures the lead but does not launch it. Projects without a configured or running lead still support workflows, dispatch, review, gates, and PR stages; questions go to the operator instead.
+
+## Start, inspect, replace, and stop
+
+An admin controls the lead lifecycle:
+
+```sh
+awf apply -f examples/awf-workflow-lead.yaml
+awf project lead start example-project
+awf project lead show example-project
+awf project lead start example-project --replace
+awf project lead stop example-project
+```
+
+Use your applied project name. Talk to the lead in its Paseo thread to groom work. The board exposes lead state and lifecycle actions in the project view.
+
+The lead runs in the project's main Paseo directory: the shared checkout, with its current branch and uncommitted changes. It does not get a ticket worktree or a new branch. Workers dispatched by the lead get their own isolated ticket worktrees. Stopping or replacing a lead stops its agent but never archives the shared workspace; the old thread stays readable.
+
+Only one current lead session is allowed per project. Starting again without `--replace` returns a conflict. Replacement starts fresh; the lead rebuilds context from tickets, questions, and messages. Store durable decisions on tickets rather than only in the lead's thread.
+
+Removing `spec.lead` or changing `lead.agent` ends the current session during apply. Other agent/provider/prompt changes apply to the next session; use `--replace` to pick them up. An ended lead's token fails on subsequent authentication with `401`.
+
+## Groom and dispatch tickets
+
+As a lead, the CLI defaults ticket creation/listing and question listing to the project in its scoped token. Admins can select a project explicitly:
+
+```sh
+awf ticket list --project example-project --workflow feature --status backlog
+awf ticket create --project example-project --workflow feature --title "Add dark mode"
+awf ticket edit 42 --title "Follow the system color preference" --description-file task.md
+awf ticket dispatch 42 --base main
+```
+
+Replace `42` with the returned ticket ID. Listing also supports `--archived` to include archived tickets. Edits change title and description on unclaimed backlog tickets only; they are rejected once a dispatch is preparing/launching or a worker is linked. Send a message when requirements change after dispatch.
+
+A lead may dispatch without another approval, using `--base` but no runtime/provider/model overrides. Worker URLs come from the lead session's recorded server URL, with `AWF_SERVER_ADVERTISED_URL` taking precedence. A lead cannot redirect dispatched credentials to a different requested URL.
+
+## Ask a blocking question
+
+A worker uses its own current ticket-session credential:
+
+```sh
+awf ticket question ask 42 -m "Should empty input return an error or an empty result?"
+```
+
+The response supplies a question label such as `Q1` and `next_action: yield`. The worker must end its turn, leave repository files unchanged, and stop polling or transitioning while waiting. AWF records and delivers the question. With an active lead, the ticket reports `awaiting_lead`. Without one, the question is escalated to the operator and the ticket reports `awaiting_input`.
+
+The lead or admin reads and answers:
+
+```sh
+awf ticket question list --project example-project --status open
+awf ticket question show 42 Q1
+awf ticket question answer 42 Q1 -m "Return an empty result; match the existing parser."
+```
+
+If a lead needs a human decision, it escalates rather than guessing:
+
+```sh
+awf ticket question escalate 42 Q1 -m "This changes the public contract; please decide."
+```
+
+Only the lead escalates; the admin answers with `question answer`. The board shows escalated questions under **Needs your attention** and exposes the ticket conversation. Use `question list --status escalated` to find them from the CLI.
+
+An answer is stored before delivery to the worker. Delivery is queued behind its current turn and wakes it when idle. Questions belong to one stage visit and one worker session: a stage change or reassignment cancels stale questions rather than delivering an answer to a different owner.
+
+## Send a nonblocking message
+
+Lead/admin messages target the current worker; worker messages target the project lead. AWF chooses the recipient and records the exchange on the ticket:
+
+```sh
+awf ticket message send 42 -m "Include the empty-input case in the regression tests."
+awf ticket message list 42
+```
+
+A worker can continue after sending a message. A question is the blocking alternative when it needs an answer before proceeding. Without an active lead, worker messages remain on the ticket as `unrouted` for the operator.
+
+Messages to a worker normally wait behind the current turn. A lead or admin can steer into the running turn when necessary:
+
+```sh
+awf ticket message send 42 --interrupt -m "Pause the implementation; the API contract changed."
+```
+
+Workers cannot use `--interrupt`. The conversation view combines `Q1` questions and `M1` messages with delivery/cancellation state; `message list -o json` returns separate `questions` and `messages` arrays.
+
+## Permissions and recovery
+
+| Identity | Authority |
+| --- | --- |
+| Admin | Starts/stops/replaces leads, answers escalated questions, and retains approval/configuration authority. |
+| Project lead | Reads its project, creates/edits/archives tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
+| Ticket worker | Reads its ticket, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead. |
+
+A lead cannot apply project configuration, transition tickets, approve gates, decide review findings, resume escalated PR watches, or delete tickets. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
+
+If a lead stops, is replaced, or loses its configuration, unanswered questions fall back to the admin or are delivered to the new lead. Inspect `project lead show` and the ticket conversation for delivery errors. Already delivered messages remain in the recorded history for a replacement lead to read. Archiving a ticket cancels its outstanding collaboration deliveries along with other queued work.

@@ -1,0 +1,41 @@
+# Development and documentation
+
+Run project tasks through mise from the repository root:
+
+```sh
+mise install
+mise run board:install
+mise tasks
+mise run build
+mise run check
+mise run test
+```
+
+`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
+
+## Architecture
+
+The Go server owns SQLite and applies workflow and authorization rules. The CLI performs data operations over HTTP. The Paseo board consumes the same generated API client. Paseo manages projects, worktrees, agent sessions, and command execution; AWF tracks their association to tickets.
+
+`openapi/openapi.yaml` is the source of truth for the API. Start API contract changes there, then run `mise run generate`. Include generated Go server/client and board TypeScript client changes with the contract; do not edit generated files by hand. Extend `integration/` for runtime and CLI/server contracts.
+
+## Documentation site
+
+```sh
+mise run docs:check
+mise run docs:serve
+# Alternate listener:
+PORT=4322 HOST=127.0.0.1 mise run docs:serve
+```
+
+The static output is `.dev/docs`, served by default on port 4321. Build with `mise run docs:build` for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
+
+Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, board test guide, and runnable example downloads so links work when hosted independently of the repository.
+
+## Generated references
+
+`mise run docs:generate` regenerates `docs/cli.md` from command synopses and live flag help. `docs:build` runs it automatically. Include its diff when commands or flags change. Existing Go tests and CI reject stale CLI docs.
+
+The API endpoint index and explorer are built directly from `openapi/openapi.yaml`. Rebuild the site after changing the contract. The explorer includes all operations, request bodies, parameters, responses, and component schemas; no separate endpoint list is maintained by hand.
+
+The Project YAML reference follows `internal/workflow/config.go`. Update it when parser fields or validation change. Example YAML documents in `examples/` are copied to the site at build time.

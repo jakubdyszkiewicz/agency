@@ -4,6 +4,10 @@ A Go server and CLI for an agentic workflow board. Define project workflows in
 YAML, create tickets, and move them between stages. The server owns SQLite;
 every CLI operation goes through HTTP.
 
+Read the [project documentation](docs/index.md) for setup, features, Project YAML,
+environment variables, and the API reference. Preview the searchable documentation
+site with `mise run docs:serve` (port 4321).
+
 See the generated [CLI reference](docs/cli.md) for command syntax, flags, and defaults.
 
 For a containerized local play environment with the Paseo UI and board, see
@@ -874,8 +878,8 @@ database, including persistence across restarts, migration from the original
 schema, workflow replacement, transitions, deletion, and failure cases.
 
 The original design notes and illustrative examples are in [docs/research](docs/research).
-Artifact checks, asynchronous reviews, worker ownership, full history APIs, and
-a web board are future increments.
+See the [features guide](docs/features.md) for current runtime, review, approval,
+and board capabilities and their limits.
 
 The Paseo board also has [headless browser integration tests](plugins/paseo-awf-board/e2e/README.md).
 They run an isolated Paseo daemon and AWF server in separate Docker containers with temporary

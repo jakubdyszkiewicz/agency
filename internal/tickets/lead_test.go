@@ -679,7 +679,6 @@ func TestMessagesNeedAWorker(t *testing.T) {
 	}
 }
 
-
 func TestQueuedDeliveryWaitsForTheRecipientToBeIdle(t *testing.T) {
 	f := newLeadFixture(t, true, true)
 	state := agentstate.Running

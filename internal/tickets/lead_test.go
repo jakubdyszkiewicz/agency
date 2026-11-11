@@ -701,6 +701,12 @@ func TestMessagesNeedAWorker(t *testing.T) {
 	if _, err := f.store.Archive(scoped, f.ticket.ID); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("cross-project archive: %v", err)
 	}
+	if err := f.store.Delete(scoped, backlog.ID); !errors.Is(err, tickets.ErrNotFound) {
+		t.Fatalf("cross-project delete: %v", err)
+	}
+	if _, err := f.store.Get(f.ctx, backlog.ID); err != nil {
+		t.Fatalf("cross-project delete removed the ticket: %v", err)
+	}
 	if _, err := f.store.Create(scoped, tickets.CreateInput{Title: "x", Project: "example-project", Workflow: "feature"}); !errors.Is(err, tickets.ErrForbidden) {
 		t.Fatalf("cross-project create: %v", err)
 	}
@@ -815,7 +821,7 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "http://awf:8080", "example-project"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "http://awf:8080", "example-project"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}

@@ -123,6 +123,7 @@ export class DefaultService {
         });
     }
     /**
+     * Permanently deletes a ticket with its history and attachments. It does not stop the ticket's agents; archive a dispatched ticket first. A project lead may delete tickets of its own project only.
      * @returns Error Error
      * @throws ApiError
      */

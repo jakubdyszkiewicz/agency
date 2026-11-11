@@ -74,6 +74,13 @@ awf ticket edit 42 --title "Follow the system color preference" --description-fi
 awf ticket dispatch 42 --base main
 ```
 
+A lead can also archive and delete tickets of its project:
+
+```sh
+awf ticket archive 42
+awf ticket delete 42
+```
+
 Replace `42` with the returned ticket ID. Listing also supports `--archived` to include archived tickets. Edits change title and description on unclaimed backlog tickets only; they are rejected once a dispatch is preparing/launching or a worker is linked. Send a message when requirements change after dispatch.
 
 A lead may dispatch without another approval, using `--base` but no runtime/provider/model overrides. Worker URLs come from the lead session's recorded server URL, with `AWF_SERVER_ADVERTISED_URL` taking precedence. A lead cannot redirect dispatched credentials to a different requested URL.
@@ -130,9 +137,9 @@ Workers cannot use `--interrupt`. The conversation view combines `Q1` questions 
 | Identity | Authority |
 | --- | --- |
 | Admin | Starts/stops/replaces leads, answers escalated questions, and retains approval/configuration authority. |
-| Project lead | Reads its project, creates/edits/archives tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
+| Project lead | Reads its project, creates/edits/archives/deletes tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
 | Ticket worker | Reads its ticket, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead. |
 
-A lead cannot apply project configuration, transition tickets, approve gates, decide review findings, resume escalated PR watches, or delete tickets. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
+A lead cannot apply project configuration, transition tickets, approve gates, decide review findings, or resume escalated PR watches. It can delete tickets of its own project in any stage; its instructions tell it to archive a dispatched ticket first, because deletion does not stop agents. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
 
 If a lead stops, is replaced, or loses its configuration, unanswered questions fall back to the admin or are delivered to the new lead. Inspect `project lead show` and the ticket conversation for delivery errors. Already delivered messages remain in the recorded history for a replacement lead to read. Archiving a ticket cancels its outstanding collaboration deliveries along with other queued work.

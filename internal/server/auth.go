@@ -130,14 +130,14 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 }
 
 // leadScopes maps what a project lead may do to the scope it needs. Operations
-// not listed, such as applying configuration, approving gates, transitioning
-// or deleting tickets, are denied.
+// not listed, such as applying configuration, approving gates or transitioning
+// tickets, are denied.
 var leadScopes = map[string]string{
 	"GetBoard": "tickets:read", "GetProject": "projects:read", "GetLead": "projects:read",
 	"GetTicket": "tickets:read", "ListVerifications": "tickets:read", "ListReviews": "tickets:read", "GetReview": "tickets:read",
 	"ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read",
 	"ListTicketQuestions": "tickets:read", "ListTicketMessages": "tickets:read", "ListQuestions": "tickets:read",
-	"CreateTicket": "tickets:manage", "EditTicket": "tickets:manage", "ArchiveTicket": "tickets:manage",
+	"CreateTicket": "tickets:manage", "EditTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "DeleteTicket": "tickets:manage",
 	"UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage",
 	"LaunchDispatch": "workers:manage", "AnswerQuestion": "workers:manage", "EscalateQuestion": "workers:manage", "SendMessage": "workers:manage",
 }

@@ -1,6 +1,7 @@
 package ticketoutput
 
 import (
+	"awf/internal/auth"
 	"awf/internal/tickets"
 	"encoding/json"
 	"fmt"
@@ -15,7 +16,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	if action == "claim" && t.Agent == nil {
 		return fmt.Errorf("server did not return a ticket agent association")
 	}
-	if caller := os.Getenv("PASEO_AGENT_ID"); caller != "" && t.Agent != nil && t.Agent.AgentID != caller && action != "claim" {
+	claims, _ := auth.Peek(os.Getenv("AWF_TOKEN"))
+	lead := claims.Role == "project_lead"
+	if caller := os.Getenv("PASEO_AGENT_ID"); caller != "" && !lead && t.Agent != nil && t.Agent.AgentID != caller && action != "claim" {
 		t.NextAction = "yield"
 		t.Prompt = ""
 		t.NextStages = nil
@@ -91,6 +94,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	if p := t.PullRequest; p != nil {
 		writePullRequest(&text, t, *p)
 	}
+	if q := t.Question; q != nil {
+		writeQuestion(&text, t, *q, lead)
+	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
@@ -112,6 +118,10 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		text.WriteString("\n## Next steps\n\nThis ticket is archived. No further work is required.\n")
 	} else if t.NextAction == "yield" && t.PullRequest != nil && t.PullRequest.Stage == t.Stage && t.PullRequest.RoundOpen == false && isActivePullRequest(*t.PullRequest) {
 		fmt.Fprintf(&text, "\n## Next steps\n\nNo round is open. AWF watches PR #%d and wakes you when something needs you. End your turn now; do not poll GitHub or change repository files.\n", t.PullRequest.Number)
+	} else if !lead && t.NextAction == "yield" && t.Question != nil && (t.Question.Status == tickets.QuestionOpen || t.Question.Status == tickets.QuestionEscalated) {
+		fmt.Fprintf(&text, "\n## Waiting for an answer\n\nYou asked %s. End your turn now; AWF wakes you with the answer. Do not transition the ticket, poll, or change repository files while you wait.\n", t.Question.Label)
+	} else if lead && t.Project != "" {
+		fmt.Fprintf(&text, "\n## Next steps\n\nYou are viewing this ticket as the project lead. Dispatch a backlog ticket with `awf ticket dispatch %d`, send its worker a message with `awf ticket message send %d -m MESSAGE`, and read questions and messages with `awf ticket question show %d` and `awf ticket message list %d`. Stage transitions belong to the worker.\n", t.ID, t.ID, t.ID, t.ID)
 	} else if t.NextAction == "yield" {
 		text.WriteString("\n## Agent handoff\n\nYour turn is complete. End your turn now; do not perform the destination stage or change repository files. AWF will create or resume the assigned agent and send its instructions. No idle acknowledgement is needed.\n")
 		if t.Handoff != nil {
@@ -169,6 +179,12 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.ArchivedAt != nil {
 		metadata["archived_at"] = t.ArchivedAt
+	}
+	if t.Question != nil {
+		metadata["question"] = map[string]any{"label": t.Question.Label, "status": t.Question.Status}
+	}
+	if t.CreatedBy != "" {
+		metadata["created_by"] = t.CreatedBy
 	}
 	if p := t.PullRequest; p != nil {
 		metadata["pull_request"] = map[string]any{"number": p.Number, "url": p.URL, "status": p.Status, "round": p.Round, "max_rounds": p.MaxRounds, "round_open": p.RoundOpen, "ready": p.Ready}
@@ -323,4 +339,28 @@ func writePullRequest(text *strings.Builder, t tickets.Ticket, p tickets.PullReq
 	if p.RoundOpen && t.NextAction != "yield" {
 		fmt.Fprintf(text, "\nHandle the round: read the threads and comments in full with gh, fix and reply, commit and push, then run `awf ticket transition %d` and end your turn. Run `awf ticket pr escalate %d -m MESSAGE` if you cannot make progress.\n", t.ID, t.ID)
 	}
+}
+
+func writeQuestion(text *strings.Builder, t tickets.Ticket, q tickets.Question, lead bool) {
+	fmt.Fprintf(text, "\n## Question %s\n\n%s asked in stage %s: **%s**.\n\n%s\n", q.Label, "The "+q.AgentName+" agent", q.Stage, q.Status, quoteBlock(q.Body))
+	if q.Escalation != "" {
+		fmt.Fprintf(text, "\nEscalation: %s\n", q.Escalation)
+	}
+	if q.Answer != "" {
+		fmt.Fprintf(text, "\nAnswered by %s:\n\n%s\n", q.AnsweredBy, quoteBlock(q.Answer))
+	}
+	if q.CancelReason != "" {
+		fmt.Fprintf(text, "\nCanceled: %s\n", q.CancelReason)
+	}
+	if lead && q.Status == tickets.QuestionOpen {
+		fmt.Fprintf(text, "\nAnswer it with `awf ticket question answer %d %s -m ANSWER`, or escalate it with `awf ticket question escalate %d %s -m NOTE`.\n", t.ID, q.Label, t.ID, q.Label)
+	}
+}
+
+func quoteBlock(body string) string {
+	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = "> " + l
+	}
+	return strings.Join(lines, "\n")
 }

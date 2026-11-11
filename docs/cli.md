@@ -11,8 +11,13 @@ Usage:
   awf serve
   awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
-  awf project show [--server URL] PROJECT
-  awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
+  awf project show [--server URL] [PROJECT]
+  awf project lead start [--replace] [--server URL] PROJECT
+  awf project lead stop [--server URL] PROJECT
+  awf project lead show [--server URL] PROJECT
+  awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
+  awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+  awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
   awf ticket show [--server URL] ID
   awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
   awf ticket instructions [--server URL] ID
@@ -30,6 +35,13 @@ Usage:
   awf ticket review finding delete [--server URL] ID FINDING
   awf ticket pr escalate -m MESSAGE [--server URL] ID
   awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+  awf ticket question ask -m MESSAGE [--server URL] ID
+  awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+  awf ticket question show [--server URL] ID [Q1]
+  awf ticket question answer -m MESSAGE [--server URL] ID Q1
+  awf ticket question escalate -m MESSAGE [--server URL] ID Q1
+  awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+  awf ticket message list [--server URL] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -41,6 +53,7 @@ AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
+The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -70,7 +83,12 @@ Options may appear before or after positional arguments.
 - [awf token issue](#awf-token-issue)
 - [awf apply](#awf-apply)
 - [awf project show](#awf-project-show)
+- [awf project lead start](#awf-project-lead-start)
+- [awf project lead stop](#awf-project-lead-stop)
+- [awf project lead show](#awf-project-lead-show)
 - [awf ticket create](#awf-ticket-create)
+- [awf ticket list](#awf-ticket-list)
+- [awf ticket edit](#awf-ticket-edit)
 - [awf ticket show](#awf-ticket-show)
 - [awf ticket dispatch](#awf-ticket-dispatch)
 - [awf ticket instructions](#awf-ticket-instructions)
@@ -88,6 +106,13 @@ Options may appear before or after positional arguments.
 - [awf ticket review finding delete](#awf-ticket-review-finding-delete)
 - [awf ticket pr escalate](#awf-ticket-pr-escalate)
 - [awf ticket pr resume](#awf-ticket-pr-resume)
+- [awf ticket question ask](#awf-ticket-question-ask)
+- [awf ticket question list](#awf-ticket-question-list)
+- [awf ticket question show](#awf-ticket-question-show)
+- [awf ticket question answer](#awf-ticket-question-answer)
+- [awf ticket question escalate](#awf-ticket-question-escalate)
+- [awf ticket message send](#awf-ticket-message-send)
+- [awf ticket message list](#awf-ticket-message-list)
 - [awf ticket attachment upload](#awf-ticket-attachment-upload)
 - [awf ticket attachment list](#awf-ticket-attachment-list)
 - [awf ticket attachment download](#awf-ticket-attachment-download)
@@ -144,7 +169,7 @@ Usage of apply:
 ### awf project show
 
 ```text
-awf project show [--server URL] PROJECT
+awf project show [--server URL] [PROJECT]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -159,10 +184,66 @@ Usage of project show:
         awf server URL (default "http://127.0.0.1:8080")
 ```
 
+### awf project lead start
+
+```text
+awf project lead start [--replace] [--server URL] PROJECT
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of project lead start:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -replace
+        end the current lead session and start a new one
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf project lead stop
+
+```text
+awf project lead stop [--server URL] PROJECT
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of project lead stop:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf project lead show
+
+```text
+awf project lead show [--server URL] PROJECT
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of project lead show:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
 ### awf ticket create
 
 ```text
-awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
+awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -183,6 +264,56 @@ Usage of ticket create:
         ticket title (required)
   -workflow string
         workflow name (requires --project)
+```
+
+### awf ticket list
+
+```text
+awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket list:
+  -archived
+        include archived tickets
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -project string
+        only tickets of this project (defaults to the lead's project)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -status string
+        only tickets with this status, such as working or awaiting_input
+  -workflow string
+        only tickets of this workflow
+```
+
+### awf ticket edit
+
+```text
+awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket edit:
+  -description string
+        new description
+  -description-file string
+        read the new description from a file
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -title string
+        new title
 ```
 
 ### awf ticket show
@@ -571,6 +702,146 @@ Usage of ticket pr resume:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -rounds int
         extra rounds to grant (defaults to one when the rounds are used up)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket question ask
+
+```text
+awf ticket question ask -m MESSAGE [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket question ask:
+  -m string
+        your question (required)
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket question list
+
+```text
+awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket question list:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -project string
+        only questions of this project (defaults to the lead's project)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -status string
+        only questions with this status: open or escalated
+```
+
+### awf ticket question show
+
+```text
+awf ticket question show [--server URL] ID [Q1]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket question show:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket question answer
+
+```text
+awf ticket question answer -m MESSAGE [--server URL] ID Q1
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket question answer:
+  -m string
+        the answer (required)
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket question escalate
+
+```text
+awf ticket question escalate -m MESSAGE [--server URL] ID Q1
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket question escalate:
+  -m string
+        why the admin must decide (required)
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket message send
+
+```text
+awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket message send:
+  -interrupt
+        steer into the worker's running turn (lead and admin only)
+  -m string
+        the message (required)
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket message list
+
+```text
+awf ticket message list [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket message list:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
 ```

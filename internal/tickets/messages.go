@@ -154,8 +154,6 @@ func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body 
 			return Message{}, fmt.Errorf("%w: the ticket is archived or done", ErrConflict)
 		case t.Agent == nil:
 			return Message{}, fmt.Errorf("%w: the ticket has no worker yet; edit the ticket instead", ErrConflict)
-		case t.Stage == "backlog":
-			return Message{}, fmt.Errorf("%w: the ticket is in backlog; edit the ticket instead", ErrConflict)
 		}
 		m.Direction, m.AgentName, m.Status = ToWorker, t.Agent.Name, MessagePending
 	default:

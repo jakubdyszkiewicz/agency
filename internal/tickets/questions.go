@@ -129,7 +129,9 @@ const deliveryFailureAttempts = 5
 // attachQuestion adds the open or most recent question of the stage visit.
 func attachQuestion(ctx context.Context, db dbq, t *Ticket, c workflow.Config) error {
 	t.Question = nil
-	if t.Project == "" || t.Stage == "backlog" {
+	// A dispatched worker is claimed before its first transition, so a claimed
+	// backlog ticket is live; an unclaimed one has no questions.
+	if t.Project == "" || (t.Stage == "backlog" && t.Agent == nil) {
 		return nil
 	}
 	q, err := scanQuestion(db.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM `+questionTables+` WHERE q.ticket_id = ? AND q.stage_version = ? AND q.status <> 'canceled' ORDER BY q.number DESC LIMIT 1`, t.ID, stageVersion(*t)))
@@ -215,8 +217,8 @@ func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body 
 	switch {
 	case t.ArchivedAt != nil:
 		return Question{}, fmt.Errorf("%w: archived tickets cannot ask questions", ErrConflict)
-	case t.Stage == "backlog" || terminalStage(config, t):
-		return Question{}, fmt.Errorf("%w: ask a question from a working stage", ErrConflict)
+	case terminalStage(config, t):
+		return Question{}, fmt.Errorf("%w: the ticket is done", ErrConflict)
 	}
 	var open int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_questions WHERE ticket_id = ? AND status IN ('open','escalated')`, ticketID).Scan(&open); err != nil {

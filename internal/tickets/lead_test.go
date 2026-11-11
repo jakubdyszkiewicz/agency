@@ -908,3 +908,52 @@ func TestCollaborationStatusPrecedenceAndReasons(t *testing.T) {
 		})
 	}
 }
+
+// A dispatched worker is claimed before its first transition. While the ticket
+// is still in backlog, edits are refused and the worker is reached by messages
+// and questions instead; the two routes must not point at each other.
+func TestClaimedBacklogTicketTakesMessagesAndQuestions(t *testing.T) {
+	f := newLeadFixture(t, true, true)
+	t2, err := f.store.Create(f.ctx, tickets.CreateInput{Title: "Add import", Project: "example-project", Workflow: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t2, err = f.store.Claim(f.ctx, t2.ID, tickets.ClaimInput{Runtime: "paseo", HostID: "host", WorkspaceID: "ws-2", AgentID: "dev-2", AuthSessionID: "binding-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if t2.Stage != "backlog" || t2.Agent == nil {
+		t.Fatalf("claimed ticket: %s %+v", t2.Stage, t2.Agent)
+	}
+	title := "Renamed"
+	if _, err := f.store.Edit(f.ctx, t2.ID, tickets.EditInput{Title: &title}); !errors.Is(err, tickets.ErrConflict) || !strings.Contains(err.Error(), "message") {
+		t.Fatalf("edit of a claimed ticket: %v", err)
+	}
+	m, err := f.store.SendMessage(f.ctx, t2.ID, f.leadCaller(), "Also accept TSV.", false)
+	if err != nil || m.Direction != tickets.ToWorker {
+		t.Fatalf("lead message in the claimed backlog window: %+v %v", m, err)
+	}
+	worker := tickets.Caller{Role: tickets.RoleWorker, Subject: fmt.Sprintf("project/example-project/ticket/%d/agent/developer", t2.ID), Project: "example-project", Agent: "developer", AgentID: "dev-2", Session: "binding-2"}
+	q, err := f.store.AskQuestion(f.ctx, t2.ID, worker, "Which delimiter wins when both appear?")
+	if err != nil || q.Status != tickets.QuestionOpen {
+		t.Fatalf("ask in the claimed backlog window: %+v %v", q, err)
+	}
+	if r, err := f.store.SendMessage(f.ctx, t2.ID, worker, "Starting with the parser.", false); err != nil || r.Direction != tickets.ToLead || r.Status != tickets.MessagePending {
+		t.Fatalf("worker message in the claimed backlog window: %+v %v", r, err)
+	}
+	got, err := f.store.Get(f.ctx, t2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.ApplyStatus(nil, time.Now())
+	if got.Question == nil || got.Question.Label != q.Label || got.Status != tickets.StatusAwaitingLead {
+		t.Fatalf("status in the claimed backlog window: %s %q %+v", got.Status, got.StatusReason, got.Question)
+	}
+	// An unclaimed backlog ticket is edited, not messaged.
+	t3, err := f.store.Create(f.ctx, tickets.CreateInput{Title: "Add sync", Project: "example-project", Workflow: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SendMessage(f.ctx, t3.ID, f.leadCaller(), "hello", false); !errors.Is(err, tickets.ErrConflict) || !strings.Contains(err.Error(), "edit the ticket") {
+		t.Fatalf("message to an unclaimed ticket: %v", err)
+	}
+}

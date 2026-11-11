@@ -6,6 +6,7 @@ import type { Agent } from './Agent.ts';
 import type { AgentHandoff } from './AgentHandoff.ts';
 import type { AgentState } from './AgentState.ts';
 import type { HumanGate } from './HumanGate.ts';
+import type { PullRequestSummary } from './PullRequestSummary.ts';
 import type { ReviewSummary } from './ReviewSummary.ts';
 import type { TicketStatus } from './TicketStatus.ts';
 import type { VerificationResult } from './VerificationResult.ts';
@@ -48,6 +49,7 @@ export type Ticket = {
     status_reason?: string;
     agent_state?: AgentState;
     review?: ReviewSummary;
+    pull_request?: PullRequestSummary;
 };
 export namespace Ticket {
     /**

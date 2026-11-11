@@ -83,7 +83,8 @@ var _ = Describe("the CLI against a running server", func() {
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "15s"},
+					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
 				}, Started: true,
@@ -688,6 +689,7 @@ kind: Project
 metadata:
   project: runtime
 spec:
+  repository: github.com/example/project
   agentRuntime: {type: paseo, paseo: {projectKey: %s}}
   agents:
     - name: developer
@@ -924,6 +926,371 @@ spec:
 		waitForTurn(id, "developer", "review_result")
 		Expect(agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"implement"`))
 	})
+	// The pull request specs act as the stage agent: the real CLI runs in the
+	// worker container, Git pushes go to a bare repository standing in for
+	// origin, and the fake gh on the AWF server answers AWF's GitHub reads from a
+	// state file the spec edits (the agent's own gh work is simulated there too).
+	type prTicket struct {
+		reviewTicket
+		repoName, branch, origin string
+		gh                       *fakeGitHub
+	}
+	setupPR := func(maxRounds int) *prTicket {
+		suffix := strings.TrimPrefix(runtimeName, "runtime-")
+		repoName := "pr-" + suffix
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/%s
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+    - name: tester
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Independent tester standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+        - name: pull-request
+          agent: developer
+          prompt: PR-STAGE-PROMPT open the pull request.
+          pullRequest: {maxRounds: %d}
+        - name: testing
+          agent: tester
+          prompt: DESTINATION-TESTER-PROMPT inspect the merged change.
+`, repoName, projectKey, maxRounds)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Babysat change", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		origin := testDir + "/origin.git"
+		runtimeCommand("git", "init", "-q", "--bare", origin)
+		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
+		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
+			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
+		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		pt.gh.publish()
+		command("ticket", "transition", id)
+		agentCommand(pt.developer, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("pull-request")))
+		return pt
+	}
+	gitIn := func(dir string, args ...string) string {
+		return strings.TrimSpace(runtimeCommand(append([]string{"git", "-C", dir, "-c", "user.name=AWF-Test", "-c", "user.email=awf-test@example.invalid"}, args...)...))
+	}
+	// pushWork commits in the ticket worktree and pushes the branch to origin.
+	pushWork := func(pt *prTicket, file, text string) string {
+		head := commitWork(pt.reviewTicket, file, text)
+		gitIn(pt.dir, "push", "-q", "origin", "HEAD:refs/heads/"+pt.branch)
+		return head
+	}
+	waitForRound := func(id string, round int) api.Ticket {
+		var current api.Ticket
+		Eventually(func() bool {
+			current = getTicket(id)
+			return current.PullRequest != nil && current.PullRequest.Round == round && current.PullRequest.RoundOpen && current.Handoff != nil &&
+				current.Handoff.Status == "sent" && current.Handoff.Purpose != nil && *current.Handoff.Purpose == "pull_request"
+		}, 120*time.Second, time.Second).Should(BeTrue(), "round %d did not open", round)
+		return current
+	}
+	eventuallyTicket := func(id, what string, check func(api.Ticket) bool) api.Ticket {
+		var current api.Ticket
+		Eventually(func() bool {
+			current = getTicket(id)
+			return check(current)
+		}, 120*time.Second, time.Second).Should(BeTrue(), what)
+		return current
+	}
+	agentLogs := func(ticket api.Ticket) string {
+		return runtimeCommand("paseo", "logs", ticket.Agent.AgentId, "--tail", "300", "--json")
+	}
+	alice := func(id, text string, at time.Time) ghComment {
+		return ghComment{ID: id, Author: "alice", Body: text, Database: 5000 + len(id), At: at}
+	}
+	startWatch := func(pt *prTicket) *ghPR {
+		head := pushWork(pt, "feature.txt", "first version")
+		pr := pt.gh.open(7, pt.branch, head)
+		failure := requestTransition(pt.developer, pt.id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(failure.Verification.PullRequest).NotTo(BeNil())
+		Expect(failure.Verification.PullRequest.Number).To(Equal(7))
+		Expect(failure.Verification.PullRequest.AgentLogin).To(Equal("awf-bot"))
+		return pr
+	}
+	It("looks after a pull request through failed CI, a disputed review thread and approval until it is merged", func() {
+		pt := setupPR(5)
+		id := pt.id
+		Expect(getTicket(id).Prompt).To(HaveValue(And(ContainSubstring("PR-STAGE-PROMPT"), ContainSubstring("gh pr create --base main"))))
+
+		// Without a PR, AWF says what to do and starts nothing.
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("No open PR has head " + pt.branch + ". Push the branch and open it with gh pr create --base main")))
+		runtimeCommand("sh", "-c", `cd "$0" && echo scratch > scratch.txt`, pt.dir)
+		pr := pt.gh.open(7, pt.branch, strings.Repeat("0", 40))
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("uncommitted changes")))
+		runtimeCommand("rm", pt.dir+"/scratch.txt")
+		head := pushWork(pt, "feature.txt", "first version")
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("Run git pull --no-rebase")))
+		pr.Head = head
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(failure.Verification.PullRequest.Round).To(Equal(0))
+		watching := getTicket(id)
+		Expect(watching.Stage).To(HaveValue(Equal("pull-request")))
+		Expect(watching.NextAction).To(HaveValue(Equal(api.Yield)))
+		Expect(watching.PullRequest).NotTo(BeNil())
+		Expect(watching.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusWatching))
+		Expect(agentCommand(pt.developer, "ticket", "show", id)).To(ContainSubstring("No round is open"))
+
+		// CI fails on the PR's head: AWF wakes the agent with the failed check.
+		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "FAILURE", Run: 101}}
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Items).To(HaveLen(1))
+		Expect(turn.PullRequest.Items[0].Label).To(Equal("K1"))
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("round 1 of 5"), ContainSubstring("K1 unit failure"), ContainSubstring("workflow run 101")))
+		Expect(agentCommand(pt.developer, "ticket", "show", id)).To(ContainSubstring("K1 [check] **open**"))
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("K1 (unit) still fails on the same commit")))
+		head = pushWork(pt, "feature.txt", "fix the failing test")
+		pr.Head, pr.Checks = head, []ghCheck{{Name: "unit", Status: "IN_PROGRESS", Run: 102}}
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("Round 1 of PR #7 is complete")))
+		waiting := eventuallyTicket(id, "waiting for CI", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingExternal && t.StatusReason != nil && strings.Contains(*t.StatusReason, "waiting for CI")
+		})
+		Expect(waiting.PullRequest.RoundOpen).To(BeFalse())
+
+		// A reviewer opens a thread; the agent disputes it without changing code.
+		now := time.Now()
+		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 102}}
+		pr.Threads = []ghThread{{ID: "TH1", Comments: []ghComment{alice("c1", "Please rename the feature file", now.Add(-time.Minute))}}}
+		pt.gh.publish()
+		turn = waitForRound(id, 2)
+		Expect(turn.PullRequest.Items).To(HaveLen(1))
+		Expect(turn.PullRequest.Items[0].Label).To(Equal("T1"))
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("round 2 of 5"), ContainSubstring("T1 alice on feature.txt:1"), ContainSubstring("Please rename the feature file")))
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("T1"), ContainSubstring("has no reply from awf-bot"))))
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "I am not renaming it: the name is public API.", Database: 5002, At: now.Add(time.Minute)})
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		answered := eventuallyTicket(id, "waiting for alice", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingExternal && t.StatusReason != nil && strings.Contains(*t.StatusReason, "waiting for alice to answer T1")
+		})
+		Expect(answered.PullRequest.Round).To(Equal(2))
+
+		// Alice accepts the dispute and approves: the PR is ready, and a human merges it.
+		pr.Threads[0].Resolved, pr.Decision = true, "APPROVED"
+		pt.gh.publish()
+		ready := eventuallyTicket(id, "ready to merge", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingGate && t.StatusReason != nil && strings.Contains(*t.StatusReason, "PR #7 is ready to merge")
+		})
+		Expect(ready.PullRequest.Ready).To(BeTrue())
+		// An admin cannot move a ticket on while its PR is open.
+		code, output := run("ticket", "transition", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("Merge or close it on GitHub first"))
+		// The agent's request never moves the ticket either.
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("pull-request")))
+		pr.State, pr.Merged, pr.MergedBy, pr.MergeCommit = "MERGED", true, "alice", strings.Repeat("c", 40)
+		pt.gh.publish()
+		moved := eventuallyTicket(id, "moved to testing", func(t api.Ticket) bool {
+			return t.Stage != nil && *t.Stage == "testing" && t.Handoff != nil && t.Handoff.Status == "sent" && t.Agent != nil && t.Agent.Name != nil && *t.Agent.Name == "tester"
+		})
+		Expect(moved.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusMerged))
+		Expect(moved.PullRequest.MergeCommit).To(HaveValue(Equal(strings.Repeat("c", 40))))
+		Expect(moved.PullRequest.MergedBy).To(HaveValue(Equal("alice")))
+		Expect(moved.Prompt).To(HaveValue(ContainSubstring("DESTINATION-TESTER-PROMPT")))
+		Expect(moved.Verification).NotTo(BeNil())
+		Expect(moved.Verification.Actor).To(HaveValue(Equal("awf/pull-request")))
+		Expect(moved.Verification.Status).To(Equal("passed"))
+
+		// AWF only reads GitHub, with its own token and without its secrets.
+		calls := pt.gh.calls()
+		Expect(len(calls)).To(BeNumerically(">", 3))
+		for _, call := range calls {
+			Expect(call.Mutation).To(BeFalse())
+			Expect(call.Args).To(Equal([]string{"api", "graphql"}))
+			Expect(call.Token).To(Equal("integration-token"))
+			Expect(call.AWFEnv).To(BeEmpty())
+		}
+	})
+	It("wakes the agent for a merge conflict and for a push by someone else", func() {
+		pt := setupPR(5)
+		id := pt.id
+		pr := startWatch(pt)
+		// Another commit lands on main, so the PR conflicts with it.
+		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > main-news.txt && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm 'main moves on'`, testDir)
+		pr.Mergeable, pr.MergeState = "CONFLICTING", "DIRTY"
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsConflict))
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("merge origin/main into your branch"))
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("in conflict with its base branch"), ContainSubstring("needs a new commit"))))
+		gitIn(pt.dir, "merge", "-q", "--no-edit", "main")
+		gitIn(pt.dir, "push", "-q", "origin", "HEAD:refs/heads/"+pt.branch)
+		pr.Head, pr.Mergeable, pr.MergeState = gitIn(pt.dir, "rev-parse", "HEAD"), "MERGEABLE", "CLEAN"
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+
+		// Someone else pushes to the branch.
+		clone := testDir + "/clone"
+		runtimeCommand("git", "clone", "-q", pt.origin, clone)
+		gitIn(clone, "checkout", "-q", pt.branch)
+		runtimeCommand("sh", "-c", `cd "$0" && echo theirs > theirs.txt && git add -A && git -c user.name=Someone -c user.email=someone@example.invalid commit -qm 'a colleague fixes a typo' && git push -q origin HEAD:refs/heads/"$1"`, clone, pt.branch)
+		pr.Head = gitIn(clone, "rev-parse", "HEAD")
+		pt.gh.publish()
+		turn = waitForRound(id, 2)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsHeadMoved))
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("someone else pushed"))
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("is not in your branch")))
+		gitIn(pt.dir, "pull", "-q", "--no-rebase", "origin", pt.branch)
+		Expect(gitIn(pt.dir, "rev-parse", "HEAD")).To(Equal(pr.Head))
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(getTicket(id).PullRequest.RoundOpen).To(BeFalse())
+	})
+	It("waits for a human when the pull request is closed and lets an admin start over", func() {
+		pt := setupPR(5)
+		id := pt.id
+		pr := startWatch(pt)
+		pr.State = "CLOSED"
+		pt.gh.publish()
+		closed := eventuallyTicket(id, "closed", func(t api.Ticket) bool { return t.Status == api.TicketStatusAwaitingInput })
+		Expect(closed.StatusReason).To(HaveValue(Equal("PR #7 was closed without merging")))
+		Expect(closed.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusClosed))
+		// The agent is not woken, and an agent cannot resume the PR.
+		code, output := asAgent(pt.developer, "ticket", "pr", "resume", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		resumed := command("ticket", "pr", "resume", id, "-m", "Reviewers rejected the approach; do it differently and open a new PR", "-o", "json")
+		Expect(resumed).To(ContainSubstring(`"status":"abandoned"`))
+		turn := waitForTurn(id, "developer", "pull_request")
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("start over"), ContainSubstring("Reviewers rejected the approach")))
+		head := pushWork(pt, "feature.txt", "second attempt")
+		pt.gh.open(8, pt.branch, head)
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(failure.Verification.PullRequest.Number).To(Equal(8))
+		Expect(failure.Verification.PullRequest.Round).To(Equal(0))
+		fresh := getTicket(id)
+		Expect(fresh.PullRequest.Number).To(Equal(8))
+		Expect(fresh.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusWatching))
+	})
+	It("lets an admin move a ticket on after its pull request was closed", func() {
+		pt := setupPR(5)
+		id := pt.id
+		pr := startWatch(pt)
+		code, output := run("ticket", "transition", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("Merge or close it on GitHub first"))
+		pr.State = "CLOSED"
+		pt.gh.publish()
+		eventuallyTicket(id, "closed", func(t api.Ticket) bool { return t.Status == api.TicketStatusAwaitingInput })
+		moved := command("ticket", "transition", id, "-o", "json")
+		Expect(moved).To(ContainSubstring(`"stage":"testing"`))
+		current := eventuallyTicket(id, "handed to the tester", func(t api.Ticket) bool {
+			return t.Handoff != nil && t.Handoff.Status == "sent" && t.Agent != nil && t.Agent.Name != nil && *t.Agent.Name == "tester"
+		})
+		Expect(current.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusAbandoned))
+		Expect(current.Verification.Actor).To(HaveValue(HavePrefix("admin/")))
+	})
+	It("escalates to an admin on request and when the round limit is reached, and resumes", func() {
+		pt := setupPR(2)
+		id := pt.id
+		pr := startWatch(pt)
+		now := time.Now()
+		pr.Threads = []ghThread{{ID: "TH1", Comments: []ghComment{alice("c1", "Why is this needed?", now.Add(-time.Hour))}}}
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		// Only the stage agent escalates.
+		code, output := run("ticket", "pr", "escalate", id, "-m", "I am the admin")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		var escalated api.PullRequestSummary
+		Expect(json.Unmarshal([]byte(agentCommand(pt.developer, "ticket", "pr", "escalate", id, "-m", "CI is broken on main", "-o", "json")), &escalated)).To(Succeed())
+		Expect(escalated.Status).To(Equal(api.PullRequestSummaryStatusEscalated))
+		stopped := getTicket(id)
+		Expect(stopped.Status).To(Equal(api.TicketStatusAwaitingGate))
+		Expect(stopped.StatusReason).To(HaveValue(ContainSubstring("the developer agent asks for help: CI is broken on main")))
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("escalated")))
+		code, output = asAgent(pt.developer, "ticket", "pr", "resume", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		command("ticket", "pr", "resume", id, "-m", "main is repaired, answer the reviewer")
+		turn = waitForRound(id, 2)
+		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("main is repaired"), ContainSubstring("Message from admin/")))
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "It removes a race.", Database: 5002, At: now.Add(time.Minute)})
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		// The reviewer is not convinced: a third round is needed, but only two are allowed.
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, alice("c3", "That does not answer my question.", now.Add(2*time.Minute)))
+		pt.gh.publish()
+		limited := eventuallyTicket(id, "round limit", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingGate && t.StatusReason != nil && strings.Contains(*t.StatusReason, "all 2 rounds used")
+		})
+		Expect(limited.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusEscalated))
+		Expect(limited.PullRequest.Round).To(Equal(2))
+		command("ticket", "pr", "resume", id, "--rounds", "3", "-m", "answer her directly")
+		turn = waitForRound(id, 3)
+		Expect(turn.PullRequest.MaxRounds).To(Equal(5))
+	})
+	It("keeps a pull request round open across a server restart", Label("restart"), func() {
+		pt := setupPR(5)
+		id := pt.id
+		pr := startWatch(pt)
+		now := time.Now()
+		pr.Threads = []ghThread{{ID: "TH1", Comments: []ghComment{alice("c1", "Please add a test", now.Add(-time.Hour))}}}
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		restarted := getTicket(id)
+		Expect(restarted.PullRequest.RoundOpen).To(BeTrue())
+		Expect(restarted.PullRequest.Round).To(Equal(1))
+		Expect(restarted.PullRequest.Items).To(HaveLen(1))
+		Expect(agentLogs(turn)).To(ContainSubstring("Please add a test"))
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "Added in the next commit.", Database: 5002, At: now.Add(time.Minute)})
+		head := pushWork(pt, "feature.txt", "add a test")
+		pr.Head = head
+		pt.gh.publish()
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		// Polling resumes after the restart and sees the merge.
+		pr.State, pr.Merged, pr.MergedBy, pr.MergeCommit = "MERGED", true, "alice", strings.Repeat("d", 40)
+		pt.gh.publish()
+		eventuallyTicket(id, "moved to testing", func(t api.Ticket) bool { return t.Stage != nil && *t.Stage == "testing" })
+	})
 	It("keeps a review in progress across a server restart", Label("restart"), func() {
 		rt := setupReview(2)
 		id := rt.id
@@ -1014,7 +1381,15 @@ spec:
 		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
 		Expect(project.Spec.AgentRuntime).NotTo(BeNil())
 		Expect(project.Spec.AgentRuntime.Paseo).NotTo(BeNil())
-		Expect(project.Spec.AgentRuntime.Paseo.ProjectKey).To(Equal("remote:github.com/example/project"))
+		Expect(project.Spec.AgentRuntime.Paseo.ProjectKey).To(HaveValue(Equal("remote:github.com/example/project")))
+		// Without an explicit key it is inferred from spec.repository.
+		inferred := strings.Replace(string(fixture), "spec:\n", "spec:\n  agentRuntime:\n    type: paseo\n", 1)
+		inferred = strings.Replace(inferred, "github.com/example/project", "github.com/example/inferred", 1)
+		Expect(copyData([]byte(inferred), "/tmp/key.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/key.yaml")
+		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
+		Expect(project.Spec.Repository).To(Equal("github.com/example/inferred"))
+		Expect(project.Spec.AgentRuntime.Paseo.ProjectKey).To(HaveValue(Equal("remote:github.com/example/inferred")))
 	})
 	It("round-trips named agents and stage lists and keeps gates separate from checks", func() {
 		apply("agents")
@@ -1244,6 +1619,136 @@ spec:
 	})
 
 })
+
+// ghPR is a pull request as the fake gh on the AWF server reports it. The
+// tests edit it and publish it to the state file the fake reads.
+type ghPR struct {
+	Number                                           int
+	Branch, Head, Base, State, MergedBy, MergeCommit string
+	Merged, Draft                                    bool
+	Mergeable, MergeState, Decision                  string
+	Checks                                           []ghCheck
+	Threads                                          []ghThread
+	Comments                                         []ghComment
+}
+
+type ghCheck struct {
+	Name, Status, Conclusion string
+	Run                      int
+}
+
+type ghComment struct {
+	ID, Author, Body string
+	Database         int
+	At               time.Time
+}
+
+type ghThread struct {
+	ID       string
+	Resolved bool
+	Comments []ghComment
+}
+
+func ghUser(login string) map[string]any {
+	return map[string]any{"__typename": "User", "login": login}
+}
+
+func (p *ghPR) node(repo string) map[string]any {
+	checks := []any{}
+	for _, c := range p.Checks {
+		var conclusion any
+		if c.Conclusion != "" {
+			conclusion = c.Conclusion
+		}
+		checks = append(checks, map[string]any{"__typename": "CheckRun", "name": c.Name, "status": c.Status, "conclusion": conclusion,
+			"detailsUrl": fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, c.Run), "checkSuite": map[string]any{"workflowRun": map[string]any{"databaseId": c.Run}}})
+	}
+	page := map[string]any{"hasNextPage": false, "endCursor": ""}
+	comment := func(c ghComment) map[string]any {
+		return map[string]any{"id": c.ID, "databaseId": c.Database, "author": ghUser(c.Author), "body": c.Body, "url": fmt.Sprintf("https://github.com/%s/pull/%d#discussion_%s", repo, p.Number, c.ID), "createdAt": c.At.UTC().Format(time.RFC3339)}
+	}
+	threads := []any{}
+	for _, t := range p.Threads {
+		comments := []any{}
+		for _, c := range t.Comments {
+			comments = append(comments, comment(c))
+		}
+		threads = append(threads, map[string]any{"id": t.ID, "isResolved": t.Resolved, "isOutdated": false, "path": "feature.txt", "line": 1, "comments": map[string]any{"pageInfo": page, "nodes": comments}})
+	}
+	conversation := []any{}
+	for _, c := range p.Comments {
+		conversation = append(conversation, comment(c))
+	}
+	var decision, mergedBy, mergeCommit, mergedAt any
+	if p.Decision != "" {
+		decision = p.Decision
+	}
+	if p.Merged {
+		mergedBy, mergeCommit, mergedAt = map[string]any{"login": p.MergedBy}, map[string]any{"oid": p.MergeCommit}, time.Now().UTC().Format(time.RFC3339)
+	}
+	return map[string]any{"id": fmt.Sprintf("PR_%d", p.Number), "number": p.Number, "url": fmt.Sprintf("https://github.com/%s/pull/%d", repo, p.Number),
+		"state": p.State, "merged": p.Merged, "mergedAt": mergedAt, "isDraft": p.Draft, "author": ghUser("awf-bot"), "mergedBy": mergedBy, "mergeCommit": mergeCommit,
+		"headRefName": p.Branch, "headRefOid": p.Head, "baseRefName": p.Base, "isCrossRepository": false,
+		"mergeable": p.Mergeable, "mergeStateStatus": p.MergeState, "reviewDecision": decision, "reviewRequests": map[string]any{"nodes": []any{}},
+		"commits":       map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": p.Head, "statusCheckRollup": map[string]any{"contexts": map[string]any{"pageInfo": page, "nodes": checks}}}}}},
+		"reviewThreads": map[string]any{"pageInfo": page, "nodes": threads},
+		"comments":      map[string]any{"pageInfo": page, "nodes": conversation},
+		"reviews":       map[string]any{"pageInfo": page, "nodes": []any{}}}
+}
+
+// fakeGitHub publishes pull requests to the fake gh on the AWF server.
+type fakeGitHub struct {
+	ctx         context.Context
+	awf         testcontainers.Container
+	owner, name string
+	prs         map[int]*ghPR
+}
+
+func (g *fakeGitHub) repository() string { return g.owner + "/" + g.name }
+
+// open registers a new open PR for a branch and publishes it.
+func (g *fakeGitHub) open(number int, branch, head string) *ghPR {
+	pr := &ghPR{Number: number, Branch: branch, Head: head, Base: "main", State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN",
+		Checks: []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 100 + number}}}
+	g.prs[number] = pr
+	g.publish()
+	return pr
+}
+
+// publish writes the state file atomically, so that a poll never reads half of it.
+func (g *fakeGitHub) publish() {
+	nodes := map[string]any{}
+	for number, pr := range g.prs {
+		nodes[strconv.Itoa(number)] = pr.node(g.repository())
+	}
+	data, err := json.Marshal(map[string]any{"pullRequests": nodes})
+	Expect(err).NotTo(HaveOccurred())
+	path := fmt.Sprintf("/tmp/fake-gh/%s__%s.json", g.owner, g.name)
+	Expect(g.awf.CopyToContainer(g.ctx, data, path+".tmp", 0o644)).To(Succeed())
+	code, output, err := execInContainer(g.ctx, g.awf, "mv", path+".tmp", path)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(code).To(Equal(0), output)
+}
+
+type ghCall struct {
+	Args     []string `json:"args"`
+	Mutation bool     `json:"mutation"`
+	AWFEnv   []string `json:"awfEnv"`
+	Token    string   `json:"token"`
+}
+
+func (g *fakeGitHub) calls() []ghCall {
+	code, output, err := execInContainer(g.ctx, g.awf, "cat", "/tmp/fake-gh/calls.log")
+	Expect(err).NotTo(HaveOccurred())
+	Expect(code).To(Equal(0), output)
+	var calls []ghCall
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		var call ghCall
+		Expect(json.Unmarshal([]byte(line), &call)).To(Succeed(), line)
+		calls = append(calls, call)
+	}
+	return calls
+}
 
 func createStandalone(command func(...string) string) string {
 	var ticket api.Ticket

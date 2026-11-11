@@ -14,7 +14,13 @@ import (
 
 // GitSnapshotRequest names the revisions a review needs. Base is the dispatch
 // base ref and Previous is the head of the previously reviewed round.
-type GitSnapshotRequest struct{ Base, Previous string }
+type GitSnapshotRequest struct {
+	Base, Previous string
+	// Branch asks for the branch HEAD is on.
+	Branch bool
+	// Ancestors are commits whose ancestry of HEAD is reported.
+	Ancestors []string
+}
 
 // GitSnapshot is AWF's own observation of the worker workspace.
 type GitSnapshot struct {
@@ -25,6 +31,12 @@ type GitSnapshot struct {
 	Ancestor              bool
 	ChangedFiles          []string
 	ChangedFilesTruncated bool
+	// Branch is the branch HEAD is on; empty when HEAD is detached or Branch
+	// was not requested.
+	Branch string
+	// AncestorOf reports, for each requested commit, whether it is an
+	// ancestor of HEAD (or HEAD itself).
+	AncestorOf map[string]bool
 }
 
 const maxSnapshotFiles = 250
@@ -39,6 +51,16 @@ func snapshotScript(req GitSnapshotRequest) string {
 	b.WriteString(`e s "$(git status --porcelain 2>&1 | head -n 20)"; e h "$(git rev-parse HEAD 2>&1)"; `)
 	if req.Base != "" {
 		b.WriteString("e m \"$(git merge-base HEAD " + shellQuote(req.Base) + " 2>&1)\"; ")
+	}
+	if req.Branch {
+		b.WriteString(`e b "$(git symbolic-ref --short -q HEAD 2>/dev/null)"; `)
+	}
+	if len(req.Ancestors) > 0 {
+		b.WriteString(`r=""; for c in`)
+		for _, commit := range req.Ancestors {
+			b.WriteString(" " + shellQuote(commit))
+		}
+		b.WriteString(`; do if git merge-base --is-ancestor "$c" HEAD >/dev/null 2>&1; then r="${r}y"; else r="${r}n"; fi; done; e q "$r"; `)
 	}
 	if req.Previous != "" {
 		prev := shellQuote(req.Previous)
@@ -82,6 +104,24 @@ func parseSnapshot(stdout string, req GitSnapshotRequest) (GitSnapshot, error) {
 		}
 		if !commitPattern.MatchString(s.MergeBase) {
 			return s, fmt.Errorf("no merge base between HEAD and %s: %s", req.Base, s.MergeBase)
+		}
+	}
+	if req.Branch {
+		if s.Branch, err = decode("b"); err != nil {
+			return s, err
+		}
+	}
+	if len(req.Ancestors) > 0 {
+		answers, err := decode("q")
+		if err != nil {
+			return s, err
+		}
+		if len(answers) != len(req.Ancestors) {
+			return s, errors.New("unreadable Git ancestry output")
+		}
+		s.AncestorOf = make(map[string]bool, len(answers))
+		for i, commit := range req.Ancestors {
+			s.AncestorOf[commit] = answers[i] == 'y'
 		}
 	}
 	if req.Previous != "" {

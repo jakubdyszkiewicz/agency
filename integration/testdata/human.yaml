@@ -3,6 +3,7 @@ kind: Project
 metadata:
   project: integration
 spec:
+  repository: github.com/example/project
   workflows:
     feature:
       stages:

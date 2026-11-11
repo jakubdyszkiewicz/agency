@@ -69,7 +69,8 @@ func TestProviderSettingsRoundTrip(t *testing.T) {
 			config := workflow.Config{
 				APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "providers"},
 				Spec: workflow.Spec{
-					Agents: []workflow.AgentDefinition{{Name: "developer", Provider: provider}},
+					Repository: "github.com/example/project",
+					Agents:     []workflow.AgentDefinition{{Name: "developer", Provider: provider}},
 					Workflows: map[string]workflow.Workflow{"feature": {
 
 						Stages: []workflow.Stage{{Name: "work", Agent: "developer"}},
@@ -107,4 +108,31 @@ func TestReviewMappingPreservesContract(t *testing.T) {
 	if got := fromVerification(toVerification(config)); !reflect.DeepEqual(got, config) {
 		t.Fatalf("review config round trip: %+v", got)
 	}
+}
+
+func TestPullRequestMappingPreservesContract(t *testing.T) {
+	config := workflow.Config{
+		APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "pr"},
+		Spec: workflow.Spec{
+			Repository:   "github.com/example/project",
+			AgentRuntime: &workflow.AgentRuntime{Type: "paseo"},
+			Agents:       []workflow.AgentDefinition{{Name: "developer", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}}},
+			Workflows: map[string]workflow.Workflow{"feature": {Stages: []workflow.Stage{
+				{Name: "implement", Agent: "developer"},
+				{Name: "pull-request", Agent: "developer", PullRequest: &workflow.PullRequest{MaxRounds: 7}},
+			}}},
+		},
+	}.Normalized()
+	if err := config.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	mapped := ToConfig(config)
+	if mapped.Spec.Repository != "github.com/example/project" || mapped.Spec.Workflows["feature"].Stages[1].PullRequest == nil || *mapped.Spec.Workflows["feature"].Stages[1].PullRequest.MaxRounds != 7 {
+		t.Fatalf("mapped: %+v", mapped.Spec)
+	}
+	if mapped.Spec.AgentRuntime.Paseo == nil || mapped.Spec.AgentRuntime.Paseo.ProjectKey == nil || *mapped.Spec.AgentRuntime.Paseo.ProjectKey != "remote:github.com/example/project" {
+		t.Fatalf("the inferred project key is part of the contract: %+v", mapped.Spec.AgentRuntime)
+	}
+	assertSameJSON(t, config, mapped)
+	assertSameJSON(t, config, FromConfig(mapped))
 }

@@ -3,6 +3,7 @@ kind: Project
 metadata:
   project: runtime
 spec:
+  repository: github.com/example/project
   agentRuntime:
     type: paseo
     paseo:

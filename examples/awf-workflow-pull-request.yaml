@@ -1,0 +1,46 @@
+# The developer implements the change, then opens a pull request and looks
+# after it until a human merges it. AWF watches the PR on GitHub, wakes the
+# agent when a check fails, a review comment needs an answer, the branch
+# conflicts or someone else pushes, and moves the ticket on at the merge.
+#
+# The AWF server needs the gh CLI and a read-only AWF_SERVER_GITHUB_TOKEN. The
+# agent works with the bot account configured in its own environment.
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow AGENTS.md. When AWF returns next_action: yield, end your turn.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the change and its tests, commit, then request a transition.
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: go test -race ./...
+        - name: pull-request
+          agent: developer
+          prompt: |
+            Open the PR with gh. Describe what changed, why, and how it was
+            tested, following the repository's PR template. Request review
+            from alice and add the label awf.
+          pullRequest:
+            maxRounds: 20

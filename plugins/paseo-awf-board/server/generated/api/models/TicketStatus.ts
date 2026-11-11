@@ -9,10 +9,14 @@
  *
  * - backlog: not started and no agent is linked.
  * - working: an agent is running, starting or receiving a handoff.
- * - awaiting_gate: a human gate waits for acceptance, or an escalated review
- * waits for an admin decision.
+ * - awaiting_gate: a human gate waits for acceptance, an escalated review
+ * waits for an admin decision, or a pull request is ready to merge or
+ * escalated.
  * - awaiting_input: the current agent stopped without moving the ticket, is
- * waiting for a permission, or the stage has no agent.
+ * waiting for a permission, the stage has no agent, or the pull request of
+ * a pull request stage was closed without merging.
+ * - awaiting_external: the ticket waits for something outside AWF that is not
+ * an admin decision, such as CI or reviewers on GitHub.
  * - failed: a handoff or wake-up failed, or the agent session errored or
  * disappeared.
  * - done: the ticket reached its terminal stage.
@@ -23,6 +27,7 @@ export enum TicketStatus {
     WORKING = 'working',
     AWAITING_GATE = 'awaiting_gate',
     AWAITING_INPUT = 'awaiting_input',
+    AWAITING_EXTERNAL = 'awaiting_external',
     FAILED = 'failed',
     DONE = 'done',
     ARCHIVED = 'archived',

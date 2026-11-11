@@ -24,6 +24,8 @@ type Metadata struct {
 }
 
 type Spec struct {
+	// Repository is the project's repository as HOST/OWNER/NAME.
+	Repository   string              `json:"repository" yaml:"repository"`
 	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty" yaml:"agentRuntime,omitempty"`
 	Agents       []AgentDefinition   `json:"agents,omitempty" yaml:"agents,omitempty"`
 	Workflows    map[string]Workflow `json:"workflows" yaml:"workflows"`
@@ -35,7 +37,7 @@ type AgentRuntime struct {
 }
 
 type Paseo struct {
-	ProjectKey string `json:"projectKey" yaml:"projectKey"`
+	ProjectKey string `json:"projectKey,omitempty" yaml:"projectKey,omitempty"`
 	Host       string `json:"host,omitempty" yaml:"host,omitempty"`
 }
 
@@ -104,6 +106,24 @@ type Stage struct {
 	Prompt       string       `json:"prompt,omitempty" yaml:"prompt,omitempty"`
 	Terminal     bool         `json:"-" yaml:"-"`
 	Verification Verification `json:"verification,omitempty" yaml:"verification,omitempty"`
+	// PullRequest marks a stage whose agent opens a pull request and looks
+	// after it until a human merges it.
+	PullRequest *PullRequest `json:"pullRequest,omitempty" yaml:"pullRequest,omitempty"`
+}
+
+// PullRequest configures a pull request stage.
+type PullRequest struct {
+	MaxRounds int `json:"maxRounds,omitempty" yaml:"maxRounds,omitempty"`
+}
+
+const DefaultPullRequestRounds, MaxPullRequestRounds = 20, 100
+
+// Rounds is how many times AWF may wake the agent before it asks an admin.
+func (p PullRequest) Rounds() int {
+	if p.MaxRounds == 0 {
+		return DefaultPullRequestRounds
+	}
+	return p.MaxRounds
 }
 
 type Transition struct {
@@ -185,6 +205,38 @@ func (w Workflow) Stage(name string) (Stage, bool) {
 	return Stage{}, false
 }
 func (w Workflow) StageDefinition(name string) Stage { s, _ := w.Stage(name); return s }
+func (v Verification) empty() bool {
+	return len(v.Checks) == 0 && len(v.Gates) == 0 && v.Review == nil && v.Execution == ""
+}
+
+// Repository is a parsed HOST/OWNER/NAME.
+type Repository struct{ Host, Owner, Name string }
+
+func (r Repository) String() string { return r.Host + "/" + r.Owner + "/" + r.Name }
+
+var repositoryPattern = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9.-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9._-]+)$`)
+
+// ParseRepository parses HOST/OWNER/NAME.
+func ParseRepository(value string) (Repository, error) {
+	m := repositoryPattern.FindStringSubmatch(value)
+	if m == nil {
+		return Repository{}, fmt.Errorf("repository %q must look like HOST/OWNER/NAME, for example github.com/example/project", value)
+	}
+	return Repository{Host: m[1], Owner: m[2], Name: m[3]}, nil
+}
+
+// PaseoProjectKey is the configured Paseo project key, or the key Paseo gives
+// a project whose Git remote is the repository.
+func (c Config) PaseoProjectKey() string {
+	if p := c.Spec.AgentRuntime; p != nil && p.Paseo != nil && strings.TrimSpace(p.Paseo.ProjectKey) != "" {
+		return p.Paseo.ProjectKey
+	}
+	if c.Spec.Repository != "" {
+		return "remote:" + c.Spec.Repository
+	}
+	return ""
+}
+
 func (v Verification) Required() bool {
 	return len(v.Checks) > 0 || len(v.Gates) > 0 || v.Review != nil
 }
@@ -283,6 +335,18 @@ func (c Config) Normalized() Config {
 		workflows[name] = w
 	}
 	c.Spec.Workflows = workflows
+	if rt := c.Spec.AgentRuntime; rt != nil && rt.Type == "paseo" {
+		copied := Paseo{}
+		if rt.Paseo != nil {
+			copied = *rt.Paseo
+		}
+		if strings.TrimSpace(copied.ProjectKey) == "" && c.Spec.Repository != "" {
+			copied.ProjectKey = "remote:" + c.Spec.Repository
+		}
+		runtime := *rt
+		runtime.Paseo = &copied
+		c.Spec.AgentRuntime = &runtime
+	}
 	return c
 }
 
@@ -296,9 +360,16 @@ func (c Config) Validate() error {
 	if len(c.Spec.Workflows) == 0 {
 		return errors.New("spec.workflows must contain at least one workflow")
 	}
+	if c.Spec.Repository == "" {
+		return errors.New("spec.repository is required: name the project's repository as HOST/OWNER/NAME, for example github.com/example/project")
+	}
+	repository, err := ParseRepository(c.Spec.Repository)
+	if err != nil {
+		return fmt.Errorf("spec.repository: %w", err)
+	}
 	if runtime := c.Spec.AgentRuntime; runtime != nil {
-		if runtime.Type != "paseo" || runtime.Paseo == nil || strings.TrimSpace(runtime.Paseo.ProjectKey) == "" {
-			return errors.New("agentRuntime requires type paseo and paseo.projectKey")
+		if runtime.Type != "paseo" || c.PaseoProjectKey() == "" {
+			return errors.New("agentRuntime requires type paseo")
 		}
 	}
 	agents := map[string]bool{}
@@ -328,6 +399,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("workflow %q: stages must contain at least one working stage", name)
 		}
 		stageNames := map[string]bool{}
+		pullRequestStages := 0
 		for _, def := range w.Stages {
 			stage := def.Name
 			if stage == "backlog" || stage == "done" {
@@ -354,6 +426,24 @@ func (c Config) Validate() error {
 					if rv.Agent == def.Agent {
 						return fmt.Errorf("workflow %q: stage %q reviewer %q must differ from the stage agent %q", name, stage, rv.Name, def.Agent)
 					}
+				}
+			}
+
+			if pr := def.PullRequest; pr != nil {
+				pullRequestStages++
+				switch {
+				case pullRequestStages > 1:
+					return fmt.Errorf("workflow %q: at most one stage may have a pullRequest block", name)
+				case def.Agent == "":
+					return fmt.Errorf("workflow %q: stage %q requires an agent to use pullRequest", name, stage)
+				case c.Spec.AgentRuntime == nil || c.Spec.AgentRuntime.Type != "paseo":
+					return fmt.Errorf("workflow %q: stage %q uses pullRequest, which requires a paseo agentRuntime", name, stage)
+				case repository.Host != "github.com":
+					return fmt.Errorf("workflow %q: stage %q uses pullRequest, which requires a github.com repository (spec.repository is %q)", name, stage, c.Spec.Repository)
+				case !def.Verification.empty():
+					return fmt.Errorf("workflow %q: stage %q may not combine pullRequest with verification", name, stage)
+				case pr.MaxRounds < 0 || pr.MaxRounds > MaxPullRequestRounds:
+					return fmt.Errorf("workflow %q: stage %q pullRequest.maxRounds must be between 1 and %d", name, stage, MaxPullRequestRounds)
 				}
 			}
 

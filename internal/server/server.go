@@ -203,6 +203,9 @@ func (s *handler) TransitionTicket(ctx context.Context, r api.TransitionTicketRe
 		return nil, e
 	}
 	var v tickets.Ticket
+	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "admin" {
+		ctx = tickets.WithActor(ctx, p.claims.Subject)
+	}
 	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
 		v, e = s.store.TransitionAsBound(ctx, id, "", p.actor, p.parts[1], p.parts[5], p.claims.SessionID)
 	} else {

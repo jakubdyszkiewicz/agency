@@ -16,10 +16,15 @@ import type { CreateTicket } from '../models/CreateTicket.ts';
 import type { DecideFinding } from '../models/DecideFinding.ts';
 import type { Dispatch } from '../models/Dispatch.ts';
 import type { Error } from '../models/Error.ts';
+import type { EscalatePullRequest } from '../models/EscalatePullRequest.ts';
 import type { Finding } from '../models/Finding.ts';
 import type { LaunchDispatchReceipt } from '../models/LaunchDispatchReceipt.ts';
 import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
+import type { PullRequest } from '../models/PullRequest.ts';
+import type { PullRequestList } from '../models/PullRequestList.ts';
+import type { PullRequestSummary } from '../models/PullRequestSummary.ts';
 import type { ReplyToFinding } from '../models/ReplyToFinding.ts';
+import type { ResumePullRequest } from '../models/ResumePullRequest.ts';
 import type { Review } from '../models/Review.ts';
 import type { ReviewList } from '../models/ReviewList.ts';
 import type { SubmitReview } from '../models/SubmitReview.ts';
@@ -627,6 +632,140 @@ export class DefaultService {
             path: {
                 'id': id,
                 'review': review,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Every pull request watch of the ticket, oldest first. A watch records the PR a pull request stage looks after.
+     * @returns PullRequestList Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listPullRequests({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<PullRequestList | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/pull-requests',
+            path: {
+                'id': id,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * One pull request watch with its latest observation, checks, rounds and items.
+     * @returns PullRequest Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getPullRequest({
+        id,
+        pr,
+    }: {
+        id: string,
+        /**
+         * Pull request watch ID.
+         */
+        pr: string,
+    }): CancelablePromise<PullRequest | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/pull-requests/{pr}',
+            path: {
+                'id': id,
+                'pr': pr,
+            },
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * The stage agent stops the loop during a round and asks an admin for help.
+     * @returns PullRequestSummary Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public escalatePullRequest({
+        id,
+        pr,
+        requestBody,
+    }: {
+        id: string,
+        /**
+         * Pull request watch ID.
+         */
+        pr: string,
+        requestBody: EscalatePullRequest,
+    }): CancelablePromise<PullRequestSummary | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/pull-requests/{pr}/escalate',
+            path: {
+                'id': id,
+                'pr': pr,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                400: `Invalid request`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                409: `Operation conflicts with the current state`,
+                500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * An admin continues an escalated watch, optionally granting extra rounds, or ends a watch whose PR was closed so that the stage agent can open a new PR.
+     * @returns PullRequestSummary Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public resumePullRequest({
+        id,
+        pr,
+        requestBody,
+    }: {
+        id: string,
+        /**
+         * Pull request watch ID.
+         */
+        pr: string,
+        requestBody: ResumePullRequest,
+    }): CancelablePromise<PullRequestSummary | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/pull-requests/{pr}/resume',
+            path: {
+                'id': id,
+                'pr': pr,
             },
             body: requestBody,
             mediaType: 'application/json',

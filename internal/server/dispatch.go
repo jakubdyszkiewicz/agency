@@ -31,7 +31,7 @@ func value(p *string) string {
 func runtimeRequest(config workflow.Config, workflowName string, options api.LaunchDispatchRequest) (agentruntime.Request, agentruntime.Runtime, error) {
 	runtime := config.Spec.AgentRuntime
 	if runtime == nil || runtime.Paseo == nil {
-		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime.paseo.projectKey in the project workflow before dispatching")
+		return agentruntime.Request{}, nil, errors.New("configure spec.agentRuntime (type paseo) in the project workflow before dispatching")
 	}
 	name := value(options.Runtime)
 	if name == "" {
@@ -43,7 +43,6 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 	if runtime.Paseo.Host != "" {
 		return agentruntime.Request{}, nil, errors.New("remote Paseo dispatch is not supported yet; use a project on the local Paseo daemon")
 	}
-	p := runtime.Paseo
 	w, ok := config.Spec.Workflows[workflowName]
 	if !ok {
 		return agentruntime.Request{}, nil, fmt.Errorf("workflow %q does not exist", workflowName)
@@ -54,7 +53,7 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 		return agentruntime.Request{}, nil, fmt.Errorf("start stage %q must reference a configured agent before dispatching", w.StartStage)
 	}
 	settings := a.Provider.Settings()
-	in := agentruntime.Request{ProjectKey: p.ProjectKey, AgentName: a.Name, Provider: a.Provider.PaseoName(), Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
+	in := agentruntime.Request{ProjectKey: config.PaseoProjectKey(), AgentName: a.Name, Provider: a.Provider.PaseoName(), Model: settings.Model, Thinking: settings.Thinking, Mode: settings.Mode, Base: options.Base}
 	providerKind := a.Provider.Kind
 	if value(options.Provider) != "" {
 		in.Provider = value(options.Provider)

@@ -28,6 +28,8 @@ Usage:
   awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
   awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
   awf ticket review finding delete [--server URL] ID FINDING
+  awf ticket pr escalate -m MESSAGE [--server URL] ID
+  awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -37,6 +39,8 @@ AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
+Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
+AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -82,6 +86,8 @@ Options may appear before or after positional arguments.
 - [awf ticket review finding add](#awf-ticket-review-finding-add)
 - [awf ticket review finding edit](#awf-ticket-review-finding-edit)
 - [awf ticket review finding delete](#awf-ticket-review-finding-delete)
+- [awf ticket pr escalate](#awf-ticket-pr-escalate)
+- [awf ticket pr resume](#awf-ticket-pr-resume)
 - [awf ticket attachment upload](#awf-ticket-attachment-upload)
 - [awf ticket attachment list](#awf-ticket-attachment-list)
 - [awf ticket attachment download](#awf-ticket-attachment-download)
@@ -525,6 +531,48 @@ Usage of ticket review finding delete:
         blocking or suggestion
   -title string
         one-line title
+```
+
+### awf ticket pr escalate
+
+```text
+awf ticket pr escalate -m MESSAGE [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket pr escalate:
+  -m string
+        what blocks you (required)
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket pr resume
+
+```text
+awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket pr resume:
+  -m string
+        message for the stage agent's wake-up
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -rounds int
+        extra rounds to grant (defaults to one when the rounds are used up)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
 ```
 
 ### awf ticket attachment upload

@@ -1082,6 +1082,240 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SubmitReview'
+  /api/v1/tickets/{id}/pull-requests:
+    get:
+      operationId: listPullRequests
+      description: Every pull request watch of the ticket, oldest first. A watch records the PR a pull request stage looks after.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullRequestList'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/tickets/{id}/pull-requests/{pr}:
+    get:
+      operationId: getPullRequest
+      description: One pull request watch with its latest observation, checks, rounds and items.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullRequest'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: pr
+        in: path
+        required: true
+        description: Pull request watch ID.
+        schema:
+          type: string
+  /api/v1/tickets/{id}/pull-requests/{pr}/escalate:
+    post:
+      operationId: escalatePullRequest
+      description: The stage agent stops the loop during a round and asks an admin for help.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullRequestSummary'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: pr
+        in: path
+        required: true
+        description: Pull request watch ID.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalatePullRequest'
+  /api/v1/tickets/{id}/pull-requests/{pr}/resume:
+    post:
+      operationId: resumePullRequest
+      description: An admin continues an escalated watch, optionally granting extra rounds, or ends a watch whose PR was closed so that the stage agent can open a new PR.
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullRequestSummary'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Operation conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: pr
+        in: path
+        required: true
+        description: Pull request watch ID.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResumePullRequest'
   /api/v1/projects:
     put:
       operationId: applyProject
@@ -1630,6 +1864,8 @@ components:
           $ref: '#/components/schemas/AgentState'
         review:
           $ref: '#/components/schemas/ReviewSummary'
+        pull_request:
+          $ref: '#/components/schemas/PullRequestSummary'
       required:
       - id
       - title
@@ -1648,10 +1884,14 @@ components:
 
         - backlog: not started and no agent is linked.
         - working: an agent is running, starting or receiving a handoff.
-        - awaiting_gate: a human gate waits for acceptance, or an escalated review
-          waits for an admin decision.
+        - awaiting_gate: a human gate waits for acceptance, an escalated review
+          waits for an admin decision, or a pull request is ready to merge or
+          escalated.
         - awaiting_input: the current agent stopped without moving the ticket, is
-          waiting for a permission, or the stage has no agent.
+          waiting for a permission, the stage has no agent, or the pull request of
+          a pull request stage was closed without merging.
+        - awaiting_external: the ticket waits for something outside AWF that is not
+          an admin decision, such as CI or reviewers on GitHub.
         - failed: a handoff or wake-up failed, or the agent session errored or
           disappeared.
         - done: the ticket reached its terminal stage.
@@ -1661,6 +1901,7 @@ components:
       - working
       - awaiting_gate
       - awaiting_input
+      - awaiting_external
       - failed
       - done
       - archived
@@ -1972,16 +2213,18 @@ components:
       properties:
         projectKey:
           type: string
-          description: Paseo cross-host project key used to select a local project.
+          description: Paseo cross-host project key used to select a local project. Optional; defaults to remote:REPOSITORY.
           example: remote:github.com/example/project
         host:
           type: string
-      required:
-      - projectKey
     Spec:
       type: object
       additionalProperties: false
       properties:
+        repository:
+          type: string
+          description: The project's repository as HOST/OWNER/NAME.
+          example: github.com/example/project
         agentRuntime:
           $ref: '#/components/schemas/AgentRuntime'
         agents:
@@ -1993,6 +2236,7 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/Workflow'
       required:
+      - repository
       - workflows
     Stage:
       type: object
@@ -2006,6 +2250,8 @@ components:
           type: string
         verification:
           $ref: '#/components/schemas/Verification'
+        pullRequest:
+          $ref: '#/components/schemas/PullRequestConfig'
       required:
       - name
     Verification:
@@ -2051,7 +2297,7 @@ components:
           type: string
         status:
           type: string
-          description: running, passed, failed, waiting_for_human or waiting_for_review.
+          description: running, passed, failed, waiting_for_human, waiting_for_review or waiting_for_pull_request.
         ticket_id:
           format: int64
           type: integer
@@ -2059,6 +2305,11 @@ components:
           type: string
         review:
           $ref: '#/components/schemas/ReviewSummary'
+        pull_request:
+          $ref: '#/components/schemas/PullRequestSummary'
+        actor:
+          type: string
+          description: Who moved the ticket when AWF or an admin did, for example awf/pull-request.
         workflow_digest:
           type: string
           description: Digest of the workflow definition used for this verification.
@@ -2215,8 +2466,10 @@ components:
           description: Destination Paseo session, once provisioned.
         purpose:
           type: string
-          description: stage, review_request, review_response or review_result.
+          description: stage, review_request, review_response, review_result, pull_request or pull_request_merged.
         review_id:
+          type: string
+        pull_request_id:
           type: string
     ReviewConfig:
       type: object
@@ -2422,3 +2675,147 @@ components:
       additionalProperties: false
       properties:
         summary: {type: string, maxLength: 20000}
+    PullRequestConfig:
+      type: object
+      additionalProperties: false
+      description: Marks a stage whose agent opens a pull request and looks after it until a human merges it.
+      properties:
+        maxRounds:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: How many times AWF may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
+    PullRequestChecks:
+      type: object
+      additionalProperties: false
+      required: [total, passed, failed, pending]
+      properties:
+        total: {type: integer}
+        passed: {type: integer, description: "Succeeded, skipped or neutral checks."}
+        failed: {type: integer}
+        pending: {type: integer, description: Checks that have not concluded.}
+    PullRequestItem:
+      type: object
+      additionalProperties: false
+      description: Something on the PR that the agent must answer or fix.
+      required: [label, kind, url, status]
+      properties:
+        label: {type: string, description: "T1 for a review thread, C1 for a conversation comment or review body, K1 for a failed check."}
+        kind: {type: string, enum: [thread, comment, check]}
+        url: {type: string}
+        author: {type: string}
+        path: {type: string}
+        line: {type: integer}
+        excerpt: {type: string}
+        run_id: {type: string, description: Workflow run of a failed check.}
+        reply_to: {type: string, description: REST comment ID to reply to in a review thread.}
+        status: {type: string, enum: [open, answered, rerun, resolved]}
+    PullRequestCheck:
+      type: object
+      additionalProperties: false
+      required: [name, status]
+      properties:
+        name: {type: string}
+        status: {type: string, description: "completed, in_progress or queued."}
+        conclusion: {type: string, description: "success, failure, timed_out, cancelled, startup_failure, action_required, neutral, skipped or stale."}
+        url: {type: string}
+        run_id: {type: string}
+    PullRequestRound:
+      type: object
+      additionalProperties: false
+      required: [number, start_head, conditions, items, opened_at]
+      properties:
+        number: {type: integer}
+        start_head: {type: string}
+        remote_head: {type: string}
+        conditions:
+          type: array
+          items: {type: string, enum: [conflict, behind, head_moved]}
+        items:
+          type: array
+          items: {type: string}
+        granted_by: {type: string}
+        message: {type: string}
+        opened_at: {type: string, format: date-time}
+        submitted_at: {type: string, format: date-time}
+        submitted_head: {type: string}
+    PullRequestSummary:
+      type: object
+      additionalProperties: false
+      required: [id, ticket_id, stage, repository, number, url, status, agent_login, head_branch, base_branch, round, max_rounds, round_open, ready, checks, conditions, items, created_at]
+      properties:
+        id: {type: string, description: Watch ID.}
+        ticket_id: {type: integer, format: int64}
+        stage: {type: string}
+        stage_agent: {type: string}
+        repository: {type: string}
+        number: {type: integer}
+        url: {type: string}
+        status:
+          type: string
+          description: failed is reported while polling GitHub keeps failing; the watch recovers on the next successful observation.
+          enum: [watching, escalated, closed, merged, abandoned, failed]
+        agent_login: {type: string, description: "GitHub login of the PR author: the bot account of the agent."}
+        head_branch: {type: string}
+        base_branch: {type: string}
+        draft: {type: boolean}
+        round: {type: integer}
+        max_rounds: {type: integer, description: Configured rounds plus rounds granted by an admin.}
+        round_open: {type: boolean, description: True while the stage agent handles a round.}
+        ready: {type: boolean, description: The PR is ready to merge.}
+        checks:
+          $ref: '#/components/schemas/PullRequestChecks'
+        conditions:
+          type: array
+          items: {type: string, enum: [conflict, behind, head_moved]}
+        items:
+          type: array
+          description: The items of the current round, or of the latest round when none is open.
+          items:
+            $ref: '#/components/schemas/PullRequestItem'
+        open_items: {type: integer, description: "Items that need work now, across the watch."}
+        review_decision: {type: string}
+        escalation: {type: string}
+        poll_error: {type: string}
+        observed_at: {type: string, format: date-time}
+        merge_commit: {type: string}
+        merged_at: {type: string, format: date-time}
+        merged_by: {type: string}
+        warning: {type: string}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+    PullRequest:
+      type: object
+      additionalProperties: false
+      required: [summary, check_runs, rounds, items]
+      properties:
+        summary:
+          $ref: '#/components/schemas/PullRequestSummary'
+        check_runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/PullRequestCheck'
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/PullRequestRound'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PullRequestItem'
+    PullRequestList:
+      type: array
+      items:
+        $ref: '#/components/schemas/PullRequestSummary'
+    EscalatePullRequest:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: {type: string, minLength: 1, maxLength: 20000}
+    ResumePullRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        rounds: {type: integer, minimum: 1, maximum: 100, description: Extra rounds to grant. Defaults to one when the rounds are used up.}
+        message: {type: string, maxLength: 20000, description: Included in the stage agent's wake-up.}

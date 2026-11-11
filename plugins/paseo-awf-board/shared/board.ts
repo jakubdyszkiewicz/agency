@@ -58,7 +58,35 @@ export const verificationSchema = z.object({
   started_at: z.string(), finished_at: z.string().optional(), commit: z.string().optional(),
   gates: z.array(humanGateSchema).optional(), review: reviewSummarySchema.optional(),
 });
-export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_gate", "awaiting_input", "failed", "done", "archived"]);
+export const ticketStatusSchema = z.enum(["backlog", "working", "awaiting_gate", "awaiting_input", "awaiting_external", "failed", "done", "archived"]);
+export const pullRequestItemSchema = z.object({
+  label: z.string(), kind: z.enum(["thread", "comment", "check"]), url: z.string(), author: z.string().optional(),
+  path: z.string().optional(), line: z.number().int().optional(), excerpt: z.string().optional(),
+  status: z.enum(["open", "answered", "rerun", "resolved"]),
+});
+export const pullRequestConditionSchema = z.enum(["conflict", "behind", "head_moved"]);
+/** The active or latest pull request watch of a ticket, as carried by the ticket. */
+export const pullRequestSummarySchema = z.object({
+  id: z.string(), ticket_id: z.number().int().positive(), stage: z.string(), repository: z.string(),
+  number: z.number().int(), url: z.string(),
+  status: z.enum(["watching", "escalated", "closed", "merged", "abandoned", "failed"]),
+  agent_login: z.string(), head_branch: z.string(), base_branch: z.string(), draft: z.boolean().optional(),
+  round: z.number().int(), max_rounds: z.number().int(), round_open: z.boolean(), ready: z.boolean(),
+  checks: z.object({ total: z.number().int(), passed: z.number().int(), failed: z.number().int(), pending: z.number().int() }),
+  conditions: z.array(pullRequestConditionSchema).nullish(), items: z.array(pullRequestItemSchema).nullish(),
+  open_items: z.number().int().optional(), review_decision: z.string().optional(),
+  escalation: z.string().optional(), poll_error: z.string().optional(), merge_commit: z.string().optional(),
+  merged_by: z.string().optional(), warning: z.string().optional(),
+});
+export const pullRequestSchema = z.object({
+  summary: pullRequestSummarySchema,
+  check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().optional(), url: z.string().optional() })).nullish(),
+  rounds: z.array(z.object({
+    number: z.number().int(), conditions: z.array(pullRequestConditionSchema).nullish(), items: z.array(z.string()).nullish(),
+    granted_by: z.string().optional(), message: z.string().optional(), opened_at: z.string(), submitted_at: z.string().optional(),
+  })).nullish(),
+  items: z.array(pullRequestItemSchema).nullish(),
+});
 // The server's latest background observation of the ticket's current agent.
 export const agentStateSchema = z.object({
   agent_id: z.string(), state: z.enum(["initializing", "running", "idle", "error", "closed", "missing", "unknown"]),
@@ -73,7 +101,7 @@ export const ticketSchema = z.object({
   human_gates: z.array(humanGateSchema).optional(),
   agent:agentSessionSchema.optional(),
   agents:z.array(agentSessionSchema).optional(), handoff:handoffSchema.optional(), next_action:z.literal("yield").optional(),
-  verification: verificationSchema.optional(), review: reviewSummarySchema.optional(),
+  verification: verificationSchema.optional(), review: reviewSummarySchema.optional(), pull_request: pullRequestSummarySchema.optional(),
   status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
 });
 const providerSettingsSchema = z.object({
@@ -91,6 +119,7 @@ export const agentDefinitionSchema = z.object({
 export const workflowSchema = z.object({
   stages: z.array(z.object({
     name:z.string(), agent:z.string().optional(), prompt: z.string().optional(),
+    pullRequest: z.object({ maxRounds: z.number().int().optional() }).optional(),
     verification: z.object({ review: z.object({ maxRounds: z.number().int().optional(), reviewers: z.array(z.object({ name: z.string(), agent: z.string(), prompt: z.string().optional() })) }).optional() }).optional(),
   })),
 });
@@ -98,6 +127,7 @@ export const snapshotSchema = z.object({
   projects: z.array(z.object({
     apiVersion: z.literal("awf/v1"), kind: z.literal("Project"),
     metadata: z.object({ project: z.string() }), spec: z.object({
+      repository: z.string(),
       agentRuntime: z.object({ type: z.string(), paseo: z.object({ projectKey: z.string() }).optional() }).optional(),
       agents: z.array(agentDefinitionSchema).optional(),
       workflows: z.record(z.string(), workflowSchema),
@@ -121,6 +151,24 @@ export const decideFinding = defineRpc({
     finding: z.number().int().positive(), decision: z.enum(["dismiss", "uphold"]), message: z.string().max(20000).optional(),
   }),
   output: reviewSchema,
+});
+/** One pull request watch with its check runs, rounds and items. */
+export const getPullRequestDetail = defineRpc({
+  name: "ticket.pullrequest", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), watchId: z.string().min(1) }),
+  output: pullRequestSchema,
+});
+/** An admin continues an escalated watch, or ends a closed one so the agent opens a new PR. */
+export const resumePullRequest = defineRpc({
+  name: "ticket.pullrequest.resume", input: z.object({
+    serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), watchId: z.string().min(1),
+    rounds: z.number().int().positive().max(1000).optional(), message: z.string().max(20000).optional(),
+  }),
+  output: pullRequestSummarySchema,
+});
+/** An admin moves a ticket past a pull request stage without a merge. */
+export const moveOnTicket = defineRpc({
+  name: "ticket.moveon", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: ticketSchema,
 });
 /** Every transition attempt for a ticket, oldest first, with its check results. */
 export const listVerifications = defineRpc({
@@ -169,6 +217,9 @@ export type Verification = z.infer<typeof verificationSchema>;
 export type ReviewSummary = z.infer<typeof reviewSummarySchema>;
 export type Review = z.infer<typeof reviewSchema>;
 export type Finding = z.infer<typeof findingSchema>;
+export type PullRequestSummary = z.infer<typeof pullRequestSummarySchema>;
+export type PullRequestItem = z.infer<typeof pullRequestItemSchema>;
+export type PullRequest = z.infer<typeof pullRequestSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
 export type Snapshot = z.infer<typeof snapshotSchema>;
 
@@ -237,11 +288,16 @@ export function ticketPhase(ticket: Ticket): TicketPhase {
 /** Short label for why a ticket needs a person; the server's status_reason has the details. */
 export function attentionReason(ticket: Ticket): string | null {
   switch (ticketStatus(ticket)) {
-    case "awaiting_gate": return ticket.review?.status === "escalated" ? "Review needs your decision" : "Waiting for your acceptance";
     case "awaiting_input":
+      if (ticket.pull_request?.status === "closed") return "Pull request closed";
       if (!ticket.agent) return "No agent assigned";
       return ticket.agent_state?.pending_permissions?.length ? "Agent needs permission" : "Agent is waiting for input";
+    case "awaiting_gate":
+      if (ticket.pull_request?.status === "escalated") return "Pull request needs your decision";
+      if (ticket.pull_request?.ready) return "Waiting for merge";
+      return ticket.review?.status === "escalated" ? "Review needs your decision" : "Waiting for your acceptance";
     case "failed":
+      if (ticket.pull_request?.status === "failed") return "Pull request watch failing";
       if (ticket.handoff?.status === "failed" && ticket.handoff.stage === ticket.stage) return "Handoff failed";
       if (ticket.human_gates?.some(g => g.wakeup?.status === "failed")) return "Wake-up failed";
       return "Agent stopped";
@@ -251,6 +307,7 @@ export function attentionReason(ticket: Ticket): string | null {
 
 export const statusLabels: Record<TicketStatus, string> = {
   backlog: "Backlog", working: "Agent working", awaiting_gate: "Waiting for acceptance", awaiting_input: "Agent waiting for input",
+  awaiting_external: "Waiting for CI or reviewers",
   failed: "Failed", done: "Done", archived: "Archived",
 };
 
@@ -270,6 +327,54 @@ export function reviewBadge(ticket: Ticket): string | null {
   const review = ticket.review;
   if (!review || ticket.archived_at || (review.status !== "reviewing" && review.status !== "changes_requested" && review.status !== "escalated")) return null;
   return `Review ${review.round}/${review.max_rounds}`;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What a pull request needs from the agent now, for example "2 threads, 1 failed check". */
+export function openItemsLabel(items: readonly PullRequestItem[]): string | null {
+  const open = items.filter(i => i.status === "open");
+  const count = (kind: PullRequestItem["kind"]) => open.filter(i => i.kind === kind).length;
+  const parts = [
+    count("thread") && plural(count("thread"), "thread"),
+    count("comment") && plural(count("comment"), "comment"),
+    count("check") && plural(count("check"), "failed check"),
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : null;
+}
+
+/** CI progress, for example "CI 5/7"; red when a check failed. Null when the PR has no checks. */
+export function checksBadge(pr: PullRequestSummary): { label: string; tone: "danger" | "success" | "muted" } | null {
+  const { total, passed, failed } = pr.checks;
+  if (!total) return null;
+  return { label: `CI ${passed}/${total}`, tone: failed > 0 ? "danger" : passed === total ? "success" : "muted" };
+}
+
+/** What a card in a pull request stage shows; null once the watch is no longer live. */
+export function pullRequestCard(ticket: Ticket) {
+  const pr = ticket.pull_request;
+  if (!pr || ticket.archived_at || (pr.status === "merged" || pr.status === "abandoned")) return null;
+  return {
+    number: pr.number, url: pr.url, status: pr.status,
+    checks: checksBadge(pr), items: openItemsLabel(pr.items ?? []),
+    ready: pr.ready && pr.status !== "closed",
+  };
+}
+
+/** Admin can resume an escalated watch, or a closed one to start a new attempt. */
+export function canResumePullRequest(ticket: Ticket): boolean {
+  const pr = ticket.pull_request;
+  return !!pr && !ticket.archived_at && pr.stage === ticket.stage && (pr.status === "escalated" || pr.status === "closed");
+}
+
+/** Admin can move on when the stage's PR was closed, or when the agent never opened one. */
+export function canMoveOn(ticket: Ticket, workflow: Workflow | undefined): boolean {
+  if (ticket.archived_at || ticket.terminal || !ticket.stage) return false;
+  const stage = workflow?.stages.find(s => s.name === ticket.stage);
+  if (!stage?.pullRequest && !ticket.pull_request) return false;
+  const pr = ticket.pull_request?.stage === ticket.stage ? ticket.pull_request : undefined;
+  if (pr) return pr.status === "closed";
+  return !!stage?.pullRequest && ["failed", "awaiting_input"].includes(ticketStatus(ticket));
 }
 
 /** Whose turn it is in a review, in words. */
@@ -311,7 +416,9 @@ export function inProgress(snapshot: Snapshot, search: string) {
   const tickets = snapshot.tickets.filter(t => matchesSearch(t, search)).sort(newestFirst);
   const attention = tickets.filter(t => !!attentionReason(t));
   const working = tickets.filter(t => ticketStatus(t) === "working");
-  return { attention, working };
+  // Waiting on CI or reviewers needs no person, so it is listed apart from both.
+  const waiting = tickets.filter(t => ticketStatus(t) === "awaiting_external");
+  return { attention, working, waiting };
 }
 
 export type ProjectSummary = { project: string; backlog: number; active: number; done: number; attention: number };

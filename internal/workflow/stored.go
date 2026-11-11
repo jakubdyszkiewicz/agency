@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // DecodeStored upgrades persisted project definitions to the current contract.
@@ -90,6 +91,15 @@ func DecodeStored(data []byte) (Config, error) {
 	}
 	for _, key := range []string{"provider", "model", "thinking", "mode"} {
 		delete(paseo, key)
+	}
+	// Projects stored before spec.repository existed keep the repository their
+	// Paseo project key names.
+	if repository, _ := spec["repository"].(string); repository == "" {
+		if key, _ := paseo["projectKey"].(string); strings.HasPrefix(key, "remote:") {
+			if _, err := ParseRepository(strings.TrimPrefix(key, "remote:")); err == nil {
+				spec["repository"] = strings.TrimPrefix(key, "remote:")
+			}
+		}
 	}
 	upgraded, err := json.Marshal(root)
 	if err != nil {

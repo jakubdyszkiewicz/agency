@@ -341,3 +341,40 @@ func TestGetLeadReportsNoRunningLeadAsState(t *testing.T) {
 		t.Fatalf("unknown project: %d %s", code, body)
 	}
 }
+
+// A worker's credential belongs to one session: once the ticket's agent is
+// replaced, the old credential can no longer ask, message or read.
+func TestReplacedWorkerCredentialIsRefused(t *testing.T) {
+	h := newLeadHarness(t)
+	own := h.own.ID
+	ask := func(token string) int {
+		code, _ := h.do(token, "POST", fmt.Sprintf("/api/v1/tickets/%d/questions", own), `{"body":"Which wins?"}`)
+		return code
+	}
+	send := func(token string) int {
+		code, _ := h.do(token, "POST", fmt.Sprintf("/api/v1/tickets/%d/messages", own), `{"body":"FYI"}`)
+		return code
+	}
+	list := func(token string) int {
+		code, _ := h.do(token, "GET", fmt.Sprintf("/api/v1/tickets/%d/messages", own), "")
+		return code
+	}
+	if code := send(h.workerToken); code != 201 && code != 200 {
+		t.Fatalf("current worker sends: %d", code)
+	}
+	if _, err := h.store.Claim(h.ctx, own, tickets.ClaimInput{Runtime: "paseo", HostID: "host", WorkspaceID: "ws", AgentID: "dev-2", Handoff: true, AuthSessionID: "binding-2"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func(string) int{"ask": ask, "send": send, "list": list} {
+		if code := call(h.workerToken); code != 403 {
+			t.Fatalf("%s with the replaced credential: %d", name, code)
+		}
+	}
+	fresh, err := tickets.AgentToken("example-project", own, "developer", "binding-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := list(fresh); code != 200 {
+		t.Fatalf("the new session lists: %d", code)
+	}
+}

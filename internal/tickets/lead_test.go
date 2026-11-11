@@ -1079,3 +1079,62 @@ func TestWorkerMessageWaitsForAStartingLead(t *testing.T) {
 		t.Fatalf("next lead: %v %+v", err, sink)
 	}
 }
+
+// An existing version-10 database migrates to the lead schema with its data
+// intact, and the live stage handoff keeps its one-per-ticket guarantee.
+func TestMigrateVersion10DatabaseToLeads(t *testing.T) {
+	f := newLeadFixture(t, true, false)
+	f.store.Close()
+	f.exec(`DROP TABLE lead_sessions; DROP TABLE ticket_questions; DROP TABLE ticket_messages; DROP TABLE lead_notifications;
+DROP INDEX agent_handoffs_active; DROP INDEX agent_handoffs_collaboration;
+ALTER TABLE agent_handoffs DROP COLUMN question_id; ALTER TABLE agent_handoffs DROP COLUMN message_id; ALTER TABLE agent_handoffs DROP COLUMN behavior;
+ALTER TABLE tickets DROP COLUMN created_by; ALTER TABLE ticket_dispatches DROP COLUMN dispatched_by;
+CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed');
+INSERT INTO agent_handoffs (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, next_attempt_at, created_at)
+ VALUES ('stage-handoff', ?, 'developer', 'reviewer', 'design', 'v', 'd', '{}', '2000-01-01T00:00:00Z', '2000-01-01T00:00:00Z');
+PRAGMA user_version = 10;`, f.ticket.ID)
+	s, err := tickets.Open(f.path)
+	if err != nil {
+		t.Fatalf("migrate a version-10 database: %v", err)
+	}
+	defer s.Close()
+	got, err := s.Get(f.ctx, f.ticket.ID)
+	if err != nil || got.Title != f.ticket.Title || got.Agent == nil || got.Stage != f.ticket.Stage {
+		t.Fatalf("ticket after migration: %+v %v", got, err)
+	}
+	db, err := sql.Open("sqlite", f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version int
+	var purpose, behavior, createdBy string
+	var questionID sql.NullInt64
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 12 {
+		t.Fatalf("version %d %v", version, err)
+	}
+	if err := db.QueryRow(`SELECT purpose, behavior, question_id FROM agent_handoffs WHERE id = 'stage-handoff'`).Scan(&purpose, &behavior, &questionID); err != nil || purpose != "stage" || behavior != "steer" || questionID.Valid {
+		t.Fatalf("existing handoff: %q %q %v %v", purpose, behavior, questionID, err)
+	}
+	if err := db.QueryRow(`SELECT created_by FROM tickets WHERE id = ?`, f.ticket.ID).Scan(&createdBy); err != nil || createdBy != "" {
+		t.Fatalf("created_by: %q %v", createdBy, err)
+	}
+	for _, table := range []string{"lead_sessions", "ticket_questions", "ticket_messages", "lead_notifications"} {
+		if _, err := db.Exec(`SELECT count(*) FROM ` + table); err != nil {
+			t.Fatalf("table %s: %v", table, err)
+		}
+	}
+	if _, err := db.Exec(`SELECT server_url FROM lead_sessions`); err != nil {
+		t.Fatalf("lead_sessions.server_url: %v", err)
+	}
+	// Still one live stage handoff per ticket, but answers and messages may
+	// queue beside it.
+	if _, err := db.Exec(`INSERT INTO agent_handoffs (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, next_attempt_at, created_at)
+ VALUES ('second-stage', ?, 'developer', 'reviewer', 'design', 'v', 'd', '{}', 'x', 'x')`, f.ticket.ID); err == nil {
+		t.Fatal("a second live stage handoff was accepted")
+	}
+	if _, err := db.Exec(`INSERT INTO agent_handoffs (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, next_attempt_at, created_at, purpose)
+ VALUES ('a-message', ?, 'admin', 'developer', 'design', 'v', 'd', '{}', 'x', 'x', 'message')`, f.ticket.ID); err != nil {
+		t.Fatalf("a message beside a live stage handoff: %v", err)
+	}
+}

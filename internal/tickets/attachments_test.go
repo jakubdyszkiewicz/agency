@@ -48,7 +48,7 @@ func TestAttachmentStagesFollowTicketAndListAcrossStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	c := workflow.Config{APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "test"}, Spec: workflow.Spec{Workflows: map[string]workflow.Workflow{"feature": {Stages: []workflow.Stage{{Name: "work"}}}}}}
+	c := workflow.Config{APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "test"}, Spec: workflow.Spec{Repository: "github.com/example/project", Workflows: map[string]workflow.Workflow{"feature": {Stages: []workflow.Stage{{Name: "work"}}}}}}
 	if _, err := s.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}

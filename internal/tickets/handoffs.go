@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
@@ -25,6 +26,8 @@ type AgentHandoff struct {
 	AgentID   string `json:"agent_id,omitempty"`
 	Purpose   string `json:"purpose,omitempty"`
 	ReviewID  string `json:"review_id,omitempty"`
+
+	PullRequestID string `json:"pull_request_id,omitempty"`
 }
 
 // HandoffJob is an immutable assignment snapshot for the runtime adapter.
@@ -112,7 +115,7 @@ func retryHandoff(ctx context.Context, tx *sql.Tx, id int64) error {
 }
 
 // queueHandoff is part of the stage-change transaction. No runtime calls occur here.
-func queueHandoff(ctx context.Context, tx *sql.Tx, t *Ticket, c workflow.Config) error {
+func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) error {
 	if t.Agent == nil || c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
 		return nil
 	}
@@ -137,11 +140,11 @@ func queueHandoff(ctx context.Context, tx *sql.Tx, t *Ticket, c workflow.Config)
 	return err
 }
 
-const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id"
+const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id,pull_request_id"
 
 func scanHandoff(row interface{ Scan(...any) error }) (AgentHandoff, error) {
 	var h AgentHandoff
-	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID, &h.Purpose, &h.ReviewID)
+	err := row.Scan(&h.ID, &h.FromAgent, &h.ToAgent, &h.Stage, &h.Status, &h.Attempts, &h.Error, &h.AgentID, &h.Purpose, &h.ReviewID, &h.PullRequestID)
 	return h, err
 }
 
@@ -214,7 +217,9 @@ No next transition is required from a terminal stage.
 }
 
 func jobCurrent(j HandoffJob, t Ticket, c workflow.Config) bool {
-	if t.ArchivedAt != nil || t.Stage != j.Stage || stageVersion(t) != j.stageVersion || configDigest(c) != j.digest || t.Agent == nil {
+	// A pull request round outlives workflow changes: the PR still exists.
+	pullRequest := strings.HasPrefix(j.Purpose, "pull_request")
+	if t.ArchivedAt != nil || t.Stage != j.Stage || stageVersion(t) != j.stageVersion || (!pullRequest && configDigest(c) != j.digest) || t.Agent == nil {
 		return false
 	}
 	return agentJSON(t.Agent) == j.sourceJSON || (j.AgentID != "" && t.Agent.AgentID == j.AgentID && t.Agent.WorkspaceID == j.Source.WorkspaceID && t.Agent.HostID == j.Source.HostID)
@@ -235,7 +240,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs
  WHERE (status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?)
  ORDER BY created_at,rowid LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)).Scan(
-		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
+		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -262,6 +267,18 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 		return tx.Commit()
 	}
 	j.Ticket = t
+	if strings.HasPrefix(j.Purpose, "pull_request") {
+		current, err := pullRequestHandoffCurrent(ctx, tx, j)
+		if err != nil {
+			return err
+		}
+		if !current {
+			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='The pull request changed before delivery' WHERE id=?`, j.ID); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+	}
 	j.Definition, _ = c.Agent(j.ToAgent)
 	var preflightErr error
 	if j.AgentID == "" {
@@ -386,7 +403,28 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	}
 	addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
 	message := handoffMessage(*j, t)
-	if j.Purpose != "" && j.Purpose != "stage" {
+	switch {
+	case strings.HasPrefix(j.Purpose, "pull_request"):
+		w, err := loadPullRequest(ctx, s.db, `id = ?`, j.PullRequestID)
+		if err != nil {
+			return err
+		}
+		round, err := currentRound(ctx, s.db, w)
+		if err != nil {
+			return err
+		}
+		if w.Status == PRAbandoned {
+			round = nil
+		}
+		items, err := loadItems(ctx, s.db, w.ID)
+		if err != nil {
+			return err
+		}
+		if err := attachPullRequest(ctx, s.db, &t, c); err != nil {
+			return err
+		}
+		message = pullRequestHandoffMessage(*j, t, w, round, items, w.roundLimit(c, t))
+	case j.Purpose != "" && j.Purpose != "stage":
 		if err := attachReview(ctx, s.db, &t, c); err != nil {
 			return err
 		}

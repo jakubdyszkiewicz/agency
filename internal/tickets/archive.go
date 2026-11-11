@@ -66,6 +66,14 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		if _, err := cancelReviews(ctx, tx, "Ticket archived", false, `ticket_id = ?`, id); err != nil {
 			return ArchiveResult{}, err
 		}
+		// Archiving ends the watch; the PR itself is left alone on GitHub.
+		if w, err := activeWatch(ctx, tx, id); err != nil {
+			return ArchiveResult{}, err
+		} else if w != nil {
+			if err := abandonWatch(ctx, tx, w, "Ticket archived"); err != nil {
+				return ArchiveResult{}, err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE approval_notifications SET status = 'canceled', last_error = 'Ticket archived' WHERE status IN ('pending', 'failed') AND approval_id IN (SELECT id FROM human_approvals WHERE ticket_id = ?)`, id); err != nil {
 			return ArchiveResult{}, err
 		}

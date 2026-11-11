@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
 	"time"
 
@@ -40,6 +41,8 @@ const usage = `Usage:
   awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
   awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
   awf ticket review finding delete [--server URL] ID FINDING
+  awf ticket pr escalate -m MESSAGE [--server URL] ID
+  awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -49,6 +52,8 @@ AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
+Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
+AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -127,8 +132,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if agentServerURL != "" {
 		serverURL = agentServerURL
 	}
+	pollInterval, err := githubPollInterval()
+	if err != nil {
+		return err
+	}
+	warnPullRequestSetup(ctx, store, stderr)
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
-	notificationsDone, handoffsDone, agentsDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	notificationsDone, handoffsDone, agentsDone, pullRequestsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx, serverURL) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
@@ -136,7 +146,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		defer close(agentsDone)
 		agents.Run(notificationsCtx, agentStateInterval, store.ObservedAgents)
 	}()
-	defer func() { stopNotifications(); <-agentsDone; <-handoffsDone; <-notificationsDone }()
+	go func() { defer close(pullRequestsDone); store.RunPullRequests(notificationsCtx, pollInterval) }()
+	defer func() { stopNotifications(); <-agentsDone; <-handoffsDone; <-notificationsDone; <-pullRequestsDone }()
 	srv := &http.Server{
 		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
@@ -229,7 +240,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim, transition, accept, archive, review or attachment; run awf --help")
+		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim, transition, accept, archive, review, pr or attachment; run awf --help")
 	}
 	action := args[0]
 	if action == "attachment" {
@@ -237,6 +248,9 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	if action == "review" {
 		return reviewCommand(ctx, args[1:], out, stderr)
+	}
+	if action == "pr" {
+		return pullRequestCommand(ctx, args[1:], out, stderr)
 	}
 	if action != "create" && action != "delete" && action != "show" && action != "dispatch" && action != "instructions" && action != "claim" && action != "transition" && action != "accept" && action != "archive" {
 		return fmt.Errorf("unknown ticket command %q", action)
@@ -342,4 +356,37 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	}
 	return printTicket(out, *format, action, *baseURL, result)
+}
+
+// Bounds of AWF_SERVER_GITHUB_POLL_INTERVAL.
+const (
+	minGitHubPollInterval = 15 * time.Second
+	maxGitHubPollInterval = 15 * time.Minute
+)
+
+func githubPollInterval() (time.Duration, error) {
+	value := os.Getenv("AWF_SERVER_GITHUB_POLL_INTERVAL")
+	if value == "" {
+		return time.Minute, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d < minGitHubPollInterval || d > maxGitHubPollInterval {
+		return 0, fmt.Errorf("AWF_SERVER_GITHUB_POLL_INTERVAL must be a duration between %s and %s, for example 60s", minGitHubPollInterval, maxGitHubPollInterval)
+	}
+	return d, nil
+}
+
+// warnPullRequestSetup logs when a project has a pull request stage but the
+// server cannot read GitHub.
+func warnPullRequestSetup(ctx context.Context, store *tickets.Store, stderr io.Writer) {
+	has, err := store.HasPullRequestStages(ctx)
+	if err != nil || !has {
+		return
+	}
+	if os.Getenv("AWF_SERVER_GITHUB_TOKEN") == "" {
+		fmt.Fprintln(stderr, "warning: a project has a pull request stage but AWF_SERVER_GITHUB_TOKEN is not set; AWF cannot watch pull requests")
+	}
+	if _, err := exec.LookPath("gh"); err != nil {
+		fmt.Fprintln(stderr, "warning: a project has a pull request stage but the gh CLI is not installed on the AWF server; AWF cannot watch pull requests")
+	}
 }

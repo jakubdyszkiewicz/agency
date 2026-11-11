@@ -32,6 +32,8 @@ type VerificationResult struct {
 	Agent          *Agent                     `json:"agent,omitempty" yaml:"agent,omitempty"`
 	Gates          []HumanGate                `json:"gates,omitempty" yaml:"gates,omitempty"`
 	Review         *ReviewSummary             `json:"review,omitempty" yaml:"review,omitempty"`
+	PullRequest    *PullRequestSummary        `json:"pull_request,omitempty" yaml:"pull_request,omitempty"`
+	Actor          string                     `json:"actor,omitempty" yaml:"actor,omitempty"`
 	Checks         []verification.CheckResult `json:"checks" yaml:"checks"`
 	Error          string                     `json:"error,omitempty" yaml:"error,omitempty"`
 	StartedAt      time.Time                  `json:"started_at" yaml:"started_at"`
@@ -48,6 +50,9 @@ func (f *VerificationFailure) Error() string {
 	}
 	if f.Result.Status == "waiting_for_review" {
 		return "review required: " + f.Result.Error
+	}
+	if f.Result.Status == "waiting_for_pull_request" {
+		return "pull request: " + f.Result.Error
 	}
 	return "transition verification failed: " + f.Result.Error
 }

@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"awf/internal/agentstate"
+	"awf/internal/github"
 	"awf/internal/workflow"
 
 	_ "modernc.org/sqlite"
@@ -39,6 +41,7 @@ type Ticket struct {
 	Verification  *VerificationResult `json:"verification,omitempty"`
 	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
 	Review        *ReviewSummary      `json:"review,omitempty"`
+	PullRequest   *PullRequestSummary `json:"pull_request,omitempty"`
 
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
@@ -64,8 +67,11 @@ func (in CreateInput) Validate() error {
 }
 
 type Store struct {
-	db  *sql.DB
-	git GitInspector
+	db           *sql.DB
+	git          GitInspector
+	host         github.PullRequestHost
+	pollWake     chan struct{}
+	pollInterval time.Duration
 }
 
 func Open(path string) (*Store, error) {
@@ -98,7 +104,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db, git: paseoGit{}}, nil
+	return &Store{db: db, git: paseoGit{}, host: github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN")), pollWake: make(chan struct{}, 1), pollInterval: time.Minute}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -187,6 +193,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	for _, statement := range []string{
+		`DELETE FROM pull_request_items WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
+		`DELETE FROM pull_request_rounds WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
+		`DELETE FROM pull_requests WHERE ticket_id = ?`,
 		`DELETE FROM review_comments WHERE finding_id IN (SELECT f.id FROM review_findings f JOIN reviews r ON r.id = f.review_id WHERE r.ticket_id = ?)`,
 		`DELETE FROM review_findings WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
 		`DELETE FROM review_verdicts WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
@@ -222,7 +231,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 9 {
+	if version > 10 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -384,6 +393,38 @@ func migrate(db *sql.DB) error {
 		ALTER TABLE agent_handoffs ADD COLUMN review_id TEXT NOT NULL DEFAULT '';
 		ALTER TABLE ticket_dispatches ADD COLUMN base_ref TEXT NOT NULL DEFAULT '';
 		PRAGMA user_version = 9;`); err != nil {
+			return err
+		}
+		version = 9
+	}
+
+	if version == 9 {
+		if _, err := tx.Exec(`CREATE TABLE pull_requests (
+			id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, stage TEXT NOT NULL, stage_version TEXT NOT NULL, stage_agent TEXT NOT NULL,
+			repository TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL, agent_login TEXT NOT NULL, head_branch TEXT NOT NULL,
+			base_branch TEXT NOT NULL, status TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 0, extra_rounds INTEGER NOT NULL DEFAULT 0,
+			round_open INTEGER NOT NULL DEFAULT 0, submitted_head TEXT NOT NULL, observation TEXT NOT NULL DEFAULT '{}', observed_at TEXT,
+			poll_failures INTEGER NOT NULL DEFAULT 0, poll_error TEXT NOT NULL DEFAULT '', escalation TEXT NOT NULL DEFAULT '',
+			merge_commit TEXT, merged_at TEXT, merged_by TEXT, created_at TEXT NOT NULL, finished_at TEXT,
+			next_poll_at TEXT, no_check_polls INTEGER NOT NULL DEFAULT 0, warning TEXT NOT NULL DEFAULT '',
+			resume_message TEXT NOT NULL DEFAULT '', resume_by TEXT NOT NULL DEFAULT ''
+		);
+		CREATE UNIQUE INDEX pull_requests_active ON pull_requests(ticket_id) WHERE status IN ('watching', 'escalated', 'closed');
+		CREATE INDEX pull_requests_ticket ON pull_requests(ticket_id, created_at);
+		CREATE TABLE pull_request_rounds (
+			pull_request_id TEXT NOT NULL, number INTEGER NOT NULL, start_head TEXT NOT NULL, remote_head TEXT NOT NULL,
+			conditions TEXT NOT NULL, items TEXT NOT NULL, granted_by TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+			opened_at TEXT NOT NULL, submitted_at TEXT, submitted_head TEXT, PRIMARY KEY (pull_request_id, number)
+		);
+		CREATE TABLE pull_request_items (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, pull_request_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,
+			external_id TEXT NOT NULL, reply_to TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, author TEXT NOT NULL DEFAULT '',
+			path TEXT NOT NULL DEFAULT '', line INTEGER, excerpt TEXT NOT NULL DEFAULT '', run_id TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL, last_external_at TEXT NOT NULL, last_agent_at TEXT,
+			UNIQUE (pull_request_id, label), UNIQUE (pull_request_id, kind, external_id)
+		);
+		ALTER TABLE agent_handoffs ADD COLUMN pull_request_id TEXT NOT NULL DEFAULT '';
+		PRAGMA user_version = 10;`); err != nil {
 			return err
 		}
 	}

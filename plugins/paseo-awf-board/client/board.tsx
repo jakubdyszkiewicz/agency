@@ -3,6 +3,7 @@ import { TicketDialog } from "./ticket-dialog";
 import { currentScreenLink, replaceScreenParams } from "./navigation";
 import { TicketDetails, TicketHeader } from "./ticket-details";
 import { Chip, IconAction, StagePipeline } from "./ui";
+import { PullRequestChips } from "./pull-request";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -10,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard,
+  acceptStage, agentLinkState, archiveTicket, attentionReason, canDispatch, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, moveOnTicket, pullRequestCard, resumePullRequest,
   inProgress, matchesSearch, reviewBadge, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type Review, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
@@ -51,7 +52,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const c = theme.colors, serverUrl = settings.values.serverUrl;
   const readBoard = useRpc(getBoard);
   const create = useRpc(createTicket), dispatch = useRpc(dispatchTicket), queryClient = useQueryClient();
-  const accept = useRpc(acceptStage), decide = useRpc(decideFinding);
+  const accept = useRpc(acceptStage), decide = useRpc(decideFinding), resume = useRpc(resumePullRequest), moveOn = useRpc(moveOnTicket);
   const archive = useRpc(archiveTicket), remove = useRpc(deleteTicket);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<View_>(() => viewFromParams(params));
@@ -111,12 +112,13 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const deciding = useMutation({ mutationFn: decide, retry: false });
   const [decisionKey, setDecisionKey] = useState<string | null>(null);
   const decideGuard = useRef(false);
+  const [prAction, setPrAction] = useState<"resume" | "move_on" | null>(null);
   const archiving = useMutation({ mutationFn: archive, retry: false });
   const deleting = useMutation({ mutationFn: remove, retry: false });
   const data = board.data;
   const summaries = data ? projectSummaries(data) : [];
-  const progress = data ? inProgress(data, search) : { attention: [], working: [] };
-  const allProgress = data ? inProgress(data, "") : { attention: [], working: [] };
+  const progress = data ? inProgress(data, search) : { attention: [], working: [], waiting: [] };
+  const allProgress = data ? inProgress(data, "") : { attention: [], working: [], waiting: [] };
   const project = view.kind === "project" ? view.project : "";
   const selected = data?.tickets.find(ticket => ticket.id === selectedId);
   useEffect(() => {
@@ -256,6 +258,18 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     }
   }
 
+  // Admin actions on a ticket's pull request stage, with the board's credential.
+  async function runPullRequestAction(ticket: Ticket, kind: "resume" | "move_on", run: () => Promise<string>) {
+    if (decideGuard.current) return;
+    decideGuard.current = true; setAcceptError(null); setNotice(null); setPrAction(kind);
+    try { setNotice(await run()); }
+    catch (error) { setAcceptError({ id: ticket.id, message: `Could not ${kind === "resume" ? "resume the pull request" : "move on"} for ticket #${ticket.id}. ${errorMessage(error)}` }); }
+    finally {
+      await Promise.all([board.refetch(), queryClient.invalidateQueries({ queryKey: ["awf-pull-request", serverUrl, ticket.id] })]);
+      setPrAction(null); decideGuard.current = false;
+    }
+  }
+
   // ---- Row actions (the ticket details have their own, labelled buttons) ----
 
   function archiveButton(ticket: Ticket) {
@@ -298,7 +312,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
 
   const menu = menuOpen && <View style={[s.menu, { backgroundColor: c.surface0, borderColor: c.border, top: wide ? 64 : 52, left: pad }]}>
     {menuItem("All projects", "Show all projects", view.kind === "progress", () => openView({ kind: "progress" }), "LayoutList",
-      `${allProgress.working.length} working · ${allProgress.attention.length} need attention`, allProgress.attention.length)}
+      `${allProgress.working.length} working · ${allProgress.waiting.length} waiting · ${allProgress.attention.length} need attention`, allProgress.attention.length)}
     <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />
     <ScrollView style={{ maxHeight: 360 }}>
       {summaries.map(p => menuItem(projectLabel(p.project), `Show project ${projectLabel(p.project)}`, project === p.project, () => openView({ kind: "project", project: p.project }),
@@ -322,6 +336,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     const chip = !!context && <Chip c={c} label={context} icon={inProject ? "Workflow" : "FolderKanban"} />;
     const title = <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 14, fontWeight: "600", flexShrink: 1 }}>{ticket.title}</Text>;
     const reviewing = reviewBadge(ticket);
+    const pr = pullRequestCard(ticket);
+    const prChips = pr && <PullRequestChips c={c} card={pr} />;
     const reviewChip = reviewing && <Chip c={c} label={reviewing} tone={ticket.review?.status === "escalated" ? "danger" : "accent"} icon="Eye" />;
     const badge = reason && <Chip c={c} label={reason} tone={failed ? "danger" : "warning"} icon={ticketStatus(ticket) === "awaiting_input" ? "MessageSquare" : "CircleAlert"} />;
     const time = <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, width: wide ? 56 : undefined, textAlign: "right" }}>{relativeTime(ticket.archived_at ?? ticket.updated_at)}</Text>;
@@ -333,14 +349,14 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       {wide ? <>
         <View style={{ width: inProject ? 130 : 210, alignItems: "flex-start" }}>{chip}</View>
         {id}
-        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{reviewChip}{badge}</View>
+        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{prChips}{reviewChip}{badge}</View>
         <View style={{ width: 250 }}>{pipeline}</View>
         {time}
         <View style={{ width: 32, alignItems: "flex-end" }}>{action}</View>
       </> : <>
         <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>{chip}{id}</View>
         {title}
-        {(badge || reviewChip) && <View style={[s.row, { alignSelf: "flex-start", gap: 6, flexWrap: "wrap" }]}>{reviewChip}{badge}</View>}
+        {(badge || reviewChip || prChips) && <View style={[s.row, { alignSelf: "flex-start", gap: 6, flexWrap: "wrap" }]}>{prChips}{reviewChip}{badge}</View>}
         <View style={[s.row, { gap: 10 }]}><View style={{ flex: 1, minWidth: 0 }}>{pipeline}</View>{time}{action}</View>
       </>}
     </Pressable>;
@@ -363,7 +379,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
 
   function progressView() {
     const backlog = summaries.reduce((sum, p) => sum + p.backlog, 0);
-    const empty = !progress.attention.length && !progress.working.length;
+    const empty = !progress.attention.length && !progress.working.length && !progress.waiting.length;
     return <View style={{ gap: 28 }}>
       {wide && summaries.length > 0 && <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
         {summaries.map(p => <Pressable key={p.project} accessibilityRole="button" accessibilityLabel={`Open project ${projectLabel(p.project)}`}
@@ -384,6 +400,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       </View>}
       {progress.attention.length > 0 && section("Needs your attention", progress.attention.length, c.statusWarning, progress.attention.map(t => progressRow(t)))}
       {progress.working.length > 0 && section("Agents working", progress.working.length, c.accent, progress.working.map(t => progressRow(t)))}
+      {progress.waiting.length > 0 && section("Waiting for CI or reviewers", progress.waiting.length, c.foregroundMuted, progress.waiting.map(t => progressRow(t)))}
       {empty && <View style={[s.empty, { borderColor: c.border }]}>
         <Icon name="Coffee" size={22} color={c.foregroundMuted} />
         <Text style={{ color: c.foreground, fontWeight: "600" }}>{search ? "No in-progress tickets match your search" : "Nothing in progress"}</Text>
@@ -569,6 +586,14 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
           accept: { pendingId: accepting.isPending ? accepting.variables?.approvalId ?? null : null, run: gateId => void acceptTicket(selected, gateId) },
           archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: () => void archiveTicketNow(selected) },
           delete: { pending: deleting.isPending && deleting.variables?.ticketId === selected.id, run: () => void deleteArchivedTicket(selected) },
+          pullRequest: {
+            pending: prAction,
+            resume: (pr, rounds, message) => void runPullRequestAction(selected, "resume", async () => {
+              await resume({ serverUrl, ticketId: selected.id, watchId: pr.id, rounds, message: message.trim() || undefined });
+              return pr.status === "closed" ? `Resumed ticket #${selected.id}. The agent will open a new pull request.` : `Resumed the pull request of ticket #${selected.id}. The next poll opens a round.`;
+            }),
+            moveOn: () => void runPullRequestAction(selected, "move_on", async () => { await moveOn({ serverUrl, ticketId: selected.id }); return `Ticket #${selected.id} moved on without a merge.`; }),
+          },
           review: { pending: decisionKey, decide: (review, findings, decision, message) => void decideFindings(selected, review, findings, decision, message) },
         }} />}
     </TicketDialog>

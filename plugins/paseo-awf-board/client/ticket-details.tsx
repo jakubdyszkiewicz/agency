@@ -6,9 +6,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView as NativeScrollView } from "react-native";
 import { Attachments, type Attachment } from "./attachments";
 import { listAttachments, listReviews, listVerifications, stageReviews } from "../shared/board";
+import { MoveOnPanel, PullRequestPanel, type PullRequestActions } from "./pull-request";
 import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
 import { Chip, IconAction, type Colors } from "./ui";
-import { agentStateLabel, attentionReason, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
+import { agentStateLabel, attentionReason, canMoveOn, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
 type Agent = NonNullable<Ticket["agent"]>;
 export type TicketActions = {
@@ -18,6 +19,7 @@ export type TicketActions = {
   archive: { pending: boolean; run(): void };
   delete: { pending: boolean; run(): void };
   review: ReviewActions;
+  pullRequest: PullRequestActions;
 };
 
 
@@ -89,6 +91,13 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
         icon="Check" disabled={!!actions.accept.pendingId} onPress={() => actions.accept.run(pending.id)} />} />;
     if (ticket.review?.status === "escalated") return <Banner c={c} tone="warning" icon="Gavel" title="A review needs your decision"
       text={`${sentence(ticket.status_reason ?? "The agents could not agree on every finding")} Dismiss or uphold each escalated finding in the review below.`} />;
+    const pr = ticket.pull_request;
+    if (pr && pr.stage === ticket.stage && pr.status === "escalated") return <Banner c={c} tone="warning" icon="Gavel" title="The pull request needs your decision"
+      text={`${sentence(pr.escalation ?? ticket.status_reason ?? "The agent could not finish the pull request")} Fix the cause, then resume the watch below.`} />;
+    if (pr && pr.stage === ticket.stage && pr.status === "closed") return <Banner c={c} tone="warning" icon="GitPullRequestClosed" title={`Pull request #${pr.number} was closed without merging`}
+      text="Reopen it on GitHub, resume to have the agent open a new one, or move the ticket on if the change landed another way." />;
+    if (pr && pr.stage === ticket.stage && pr.status === "watching" && pr.ready) return <Banner c={c} tone="warning" icon="GitMerge" title={`Pull request #${pr.number} is ready to merge`}
+      text="Checks pass and nothing is open. Merge it on GitHub; the ticket moves on once it is merged." />;
     if (failedWake) return <Banner c={c} tone="danger" icon="BellOff" title="Stage accepted, but the agent was not notified"
       text={failedWake.wakeup?.error ?? "AWF keeps retrying the wake-up."}
       action={<PrimaryButton c={c} label={actions.accept.pendingId === failedWake.id ? "Retrying…" : "Retry wake-up"} a11y={`Retry wake-up for ticket ${ticket.id}`}
@@ -100,6 +109,10 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
     if (status === "awaiting_input") return <Banner c={c} tone="warning" icon="MessageSquare"
       title={ticket.agent_state?.pending_permissions?.length ? "The agent needs your permission" : agent ? "The agent is waiting for you" : "No agent is working on this stage"}
       text={`${sentence(ticket.status_reason ?? "The ticket is not moving")}${agent ? " Open the agent thread to answer or tell it how to continue." : ""}`} />;
+    if (status === "awaiting_external") return <Banner c={c} tone="muted" icon="Clock" title="Waiting for CI or reviewers"
+      text={sentence(ticket.status_reason ?? "Waiting for something outside AWF")} />;
+    if (status === "failed" && ticket.pull_request?.poll_error) return <Banner c={c} tone="danger" icon="TriangleAlert" title="AWF cannot watch the pull request"
+      text={`${sentence(ticket.pull_request.poll_error)} Polling continues and recovers by itself once GitHub answers.`} />;
     if (status === "failed") return <Banner c={c} tone="danger" icon="TriangleAlert" title="The agent stopped"
       text={`${sentence(ticket.status_reason ?? "The agent session is no longer running")} Open the agent thread to investigate.`} />;
     return null;
@@ -202,7 +215,7 @@ function AgentList({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions:
 const sentence = (text: string) => text.replace(/\.?$/, ".");
 
 function statusTone(c: Colors, status: TicketStatus) {
-  return ({ working: c.accent, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
+  return ({ working: c.accent, awaiting_external: c.foregroundMuted, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
 }
 
 /** Reviews exist only when the ticket has one or its workflow asks for one. */
@@ -238,10 +251,12 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
   const { current: review, earlier } = stageReviews(reviewHistory.data ?? [], stage);
   const otherStages = (reviewHistory.data ?? []).filter(r => r.stage !== stage);
   const isCurrent = stage === ticket.stage;
+  const pullRequest = ticket.pull_request?.stage === stage ? ticket.pull_request : undefined;
   const attempts = (history.data ?? []).filter(a => a.from === stage).reverse();
   const checkCount = attempts.reduce((sum, a) => sum + (a.checks?.length ?? 0), 0);
   const definition = ticket.workflow ? projects.find(p => p.metadata.project === ticket.project)?.spec.workflows[ticket.workflow] : undefined;
   const gates = isCurrent && ticket.human_gates?.length ? ticket.human_gates : attempts.find(a => a.gates?.length)?.gates ?? [];
+  const moveOn = isCurrent && !pullRequest && canMoveOn(ticket, definition);
   const instructions = isCurrent && ticket.prompt ? ticket.prompt : definition?.stages.find(st => st.name === stage)?.prompt;
   // Files without a stage are shown with the current stage.
   const showsFile = (attachment: Attachment) => attachment.stage === stage || (isCurrent && !attachment.stage);
@@ -249,6 +264,11 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
   return <View style={{ gap: 26 }}>
     {history.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{history.error instanceof Error ? history.error.message : "Could not load checks."}</Text>}
     {reviewHistory.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{reviewHistory.error instanceof Error ? reviewHistory.error.message : "Could not load reviews."}</Text>}
+    {pullRequest && <View style={{ gap: 10 }}>
+      <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>PULL REQUEST</Text>
+      <PullRequestPanel c={c} serverUrl={serverUrl} summary={pullRequest} actions={actions.pullRequest} canResume={isCurrent && canResumePullRequest(ticket)} canMoveOn={isCurrent && canMoveOn(ticket, definition)} />
+    </View>}
+    {moveOn && <MoveOnPanel c={c} actions={actions.pullRequest} />}
     {review && <View style={{ gap: 10 }}>
       <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>REVIEW</Text>
       <ReviewCard c={c} review={review} actions={actions.review} />

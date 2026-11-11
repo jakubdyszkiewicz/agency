@@ -129,7 +129,7 @@ func writeVerificationChecks(text *strings.Builder, result tickets.VerificationR
 func printVerificationFailure(out io.Writer, format outputFormat, result tickets.VerificationResult) error {
 	if format == "json" {
 		next := ""
-		if result.Status == "waiting_for_review" {
+		if result.Status == "waiting_for_review" || result.Status == "waiting_for_pull_request" {
 			next = "yield"
 		}
 		return json.NewEncoder(out).Encode(struct {
@@ -143,6 +143,17 @@ func printVerificationFailure(out io.Writer, format outputFormat, result tickets
 		fmt.Fprintf(&body, "# Ticket %d: waiting for review\n\nThe ticket remains in %s while the reviewer works.\n", result.TicketID, result.From)
 		if r := result.Review; r != nil {
 			fmt.Fprintf(&body, "\nReview %s: **%s**, round %d of %d, turn: %s. Reviewing commit %s.\n", r.Reviewer, r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.HeadCommit)
+		}
+		if result.Error != "" {
+			fmt.Fprintf(&body, "\n%s\n", result.Error)
+		}
+		body.WriteString("\nnext_action: yield. End your turn now.\n")
+		return printMarkdown(out, map[string]any{"kind": "verification", "action": "transition", "id": result.TicketID, "attempt_id": result.ID, "stage": result.From, "requested_stage": result.To, "status": result.Status, "next_action": "yield"}, body.String())
+	}
+	if result.Status == "waiting_for_pull_request" {
+		fmt.Fprintf(&body, "# Ticket %d: waiting for the pull request\n\nThe ticket remains in %s until a human merges the pull request.\n", result.TicketID, result.From)
+		if p := result.PullRequest; p != nil {
+			fmt.Fprintf(&body, "\nPR #%d (%s): **%s**, round %d of %d.\n", p.Number, p.URL, p.Status, p.Round, p.MaxRounds)
 		}
 		if result.Error != "" {
 			fmt.Fprintf(&body, "\n%s\n", result.Error)

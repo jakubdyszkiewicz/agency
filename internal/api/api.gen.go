@@ -250,27 +250,144 @@ func (e ProviderKind) Valid() bool {
 	}
 }
 
+// Defines values for PullRequestItemKind.
+const (
+	PullRequestItemKindCheck   PullRequestItemKind = "check"
+	PullRequestItemKindComment PullRequestItemKind = "comment"
+	PullRequestItemKindThread  PullRequestItemKind = "thread"
+)
+
+// Valid indicates whether the value is a known member of the PullRequestItemKind enum.
+func (e PullRequestItemKind) Valid() bool {
+	switch e {
+	case PullRequestItemKindCheck:
+		return true
+	case PullRequestItemKindComment:
+		return true
+	case PullRequestItemKindThread:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PullRequestItemStatus.
+const (
+	Answered PullRequestItemStatus = "answered"
+	Open     PullRequestItemStatus = "open"
+	Rerun    PullRequestItemStatus = "rerun"
+	Resolved PullRequestItemStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the PullRequestItemStatus enum.
+func (e PullRequestItemStatus) Valid() bool {
+	switch e {
+	case Answered:
+		return true
+	case Open:
+		return true
+	case Rerun:
+		return true
+	case Resolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PullRequestRoundConditions.
+const (
+	PullRequestRoundConditionsBehind    PullRequestRoundConditions = "behind"
+	PullRequestRoundConditionsConflict  PullRequestRoundConditions = "conflict"
+	PullRequestRoundConditionsHeadMoved PullRequestRoundConditions = "head_moved"
+)
+
+// Valid indicates whether the value is a known member of the PullRequestRoundConditions enum.
+func (e PullRequestRoundConditions) Valid() bool {
+	switch e {
+	case PullRequestRoundConditionsBehind:
+		return true
+	case PullRequestRoundConditionsConflict:
+		return true
+	case PullRequestRoundConditionsHeadMoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PullRequestSummaryConditions.
+const (
+	PullRequestSummaryConditionsBehind    PullRequestSummaryConditions = "behind"
+	PullRequestSummaryConditionsConflict  PullRequestSummaryConditions = "conflict"
+	PullRequestSummaryConditionsHeadMoved PullRequestSummaryConditions = "head_moved"
+)
+
+// Valid indicates whether the value is a known member of the PullRequestSummaryConditions enum.
+func (e PullRequestSummaryConditions) Valid() bool {
+	switch e {
+	case PullRequestSummaryConditionsBehind:
+		return true
+	case PullRequestSummaryConditionsConflict:
+		return true
+	case PullRequestSummaryConditionsHeadMoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PullRequestSummaryStatus.
+const (
+	PullRequestSummaryStatusAbandoned PullRequestSummaryStatus = "abandoned"
+	PullRequestSummaryStatusClosed    PullRequestSummaryStatus = "closed"
+	PullRequestSummaryStatusEscalated PullRequestSummaryStatus = "escalated"
+	PullRequestSummaryStatusFailed    PullRequestSummaryStatus = "failed"
+	PullRequestSummaryStatusMerged    PullRequestSummaryStatus = "merged"
+	PullRequestSummaryStatusWatching  PullRequestSummaryStatus = "watching"
+)
+
+// Valid indicates whether the value is a known member of the PullRequestSummaryStatus enum.
+func (e PullRequestSummaryStatus) Valid() bool {
+	switch e {
+	case PullRequestSummaryStatusAbandoned:
+		return true
+	case PullRequestSummaryStatusClosed:
+		return true
+	case PullRequestSummaryStatusEscalated:
+		return true
+	case PullRequestSummaryStatusFailed:
+		return true
+	case PullRequestSummaryStatusMerged:
+		return true
+	case PullRequestSummaryStatusWatching:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReplyToFindingAction.
 const (
-	Comment  ReplyToFindingAction = "comment"
-	Disputed ReplyToFindingAction = "disputed"
-	Fixed    ReplyToFindingAction = "fixed"
-	Reopened ReplyToFindingAction = "reopened"
-	Resolved ReplyToFindingAction = "resolved"
+	ReplyToFindingActionComment  ReplyToFindingAction = "comment"
+	ReplyToFindingActionDisputed ReplyToFindingAction = "disputed"
+	ReplyToFindingActionFixed    ReplyToFindingAction = "fixed"
+	ReplyToFindingActionReopened ReplyToFindingAction = "reopened"
+	ReplyToFindingActionResolved ReplyToFindingAction = "resolved"
 )
 
 // Valid indicates whether the value is a known member of the ReplyToFindingAction enum.
 func (e ReplyToFindingAction) Valid() bool {
 	switch e {
-	case Comment:
+	case ReplyToFindingActionComment:
 		return true
-	case Disputed:
+	case ReplyToFindingActionDisputed:
 		return true
-	case Fixed:
+	case ReplyToFindingActionFixed:
 		return true
-	case Reopened:
+	case ReplyToFindingActionReopened:
 		return true
-	case Resolved:
+	case ReplyToFindingActionResolved:
 		return true
 	default:
 		return false
@@ -429,19 +546,22 @@ func (e TicketNextAction) Valid() bool {
 
 // Defines values for TicketStatus.
 const (
-	TicketStatusArchived      TicketStatus = "archived"
-	TicketStatusAwaitingGate  TicketStatus = "awaiting_gate"
-	TicketStatusAwaitingInput TicketStatus = "awaiting_input"
-	TicketStatusBacklog       TicketStatus = "backlog"
-	TicketStatusDone          TicketStatus = "done"
-	TicketStatusFailed        TicketStatus = "failed"
-	TicketStatusWorking       TicketStatus = "working"
+	TicketStatusArchived         TicketStatus = "archived"
+	TicketStatusAwaitingExternal TicketStatus = "awaiting_external"
+	TicketStatusAwaitingGate     TicketStatus = "awaiting_gate"
+	TicketStatusAwaitingInput    TicketStatus = "awaiting_input"
+	TicketStatusBacklog          TicketStatus = "backlog"
+	TicketStatusDone             TicketStatus = "done"
+	TicketStatusFailed           TicketStatus = "failed"
+	TicketStatusWorking          TicketStatus = "working"
 )
 
 // Valid indicates whether the value is a known member of the TicketStatus enum.
 func (e TicketStatus) Valid() bool {
 	switch e {
 	case TicketStatusArchived:
+		return true
+	case TicketStatusAwaitingExternal:
 		return true
 	case TicketStatusAwaitingGate:
 		return true
@@ -530,13 +650,14 @@ type AgentDefinition struct {
 // AgentHandoff defines model for AgentHandoff.
 type AgentHandoff struct {
 	// AgentId Destination Paseo session, once provisioned.
-	AgentId   *string `json:"agent_id,omitempty"`
-	Attempts  int     `json:"attempts"`
-	Error     *string `json:"error,omitempty"`
-	FromAgent string  `json:"from_agent"`
-	Id        string  `json:"id"`
+	AgentId       *string `json:"agent_id,omitempty"`
+	Attempts      int     `json:"attempts"`
+	Error         *string `json:"error,omitempty"`
+	FromAgent     string  `json:"from_agent"`
+	Id            string  `json:"id"`
+	PullRequestId *string `json:"pull_request_id,omitempty"`
 
-	// Purpose stage, review_request, review_response or review_result.
+	// Purpose stage, review_request, review_response, review_result, pull_request or pull_request_merged.
 	Purpose  *string `json:"purpose,omitempty"`
 	ReviewId *string `json:"review_id,omitempty"`
 	Stage    string  `json:"stage"`
@@ -713,6 +834,11 @@ type Error struct {
 	Error string `json:"error"`
 }
 
+// EscalatePullRequest defines model for EscalatePullRequest.
+type EscalatePullRequest struct {
+	Message string `json:"message"`
+}
+
 // Finding defines model for Finding.
 type Finding struct {
 	Body     string           `json:"body"`
@@ -812,8 +938,8 @@ type Metadata struct {
 type Paseo struct {
 	Host *string `json:"host,omitempty"`
 
-	// ProjectKey Paseo cross-host project key used to select a local project.
-	ProjectKey string `json:"projectKey"`
+	// ProjectKey Paseo cross-host project key used to select a local project. Optional; defaults to remote:REPOSITORY.
+	ProjectKey *string `json:"projectKey,omitempty"`
 }
 
 // Project defines model for Project.
@@ -841,6 +967,145 @@ type ProviderSettings struct {
 	Thinking *string `json:"thinking,omitempty"`
 }
 
+// PullRequest defines model for PullRequest.
+type PullRequest struct {
+	CheckRuns []PullRequestCheck `json:"check_runs"`
+	Items     []PullRequestItem  `json:"items"`
+	Rounds    []PullRequestRound `json:"rounds"`
+	Summary   PullRequestSummary `json:"summary"`
+}
+
+// PullRequestCheck defines model for PullRequestCheck.
+type PullRequestCheck struct {
+	// Conclusion success, failure, timed_out, cancelled, startup_failure, action_required, neutral, skipped or stale.
+	Conclusion *string `json:"conclusion,omitempty"`
+	Name       string  `json:"name"`
+	RunId      *string `json:"run_id,omitempty"`
+
+	// Status completed, in_progress or queued.
+	Status string  `json:"status"`
+	Url    *string `json:"url,omitempty"`
+}
+
+// PullRequestChecks defines model for PullRequestChecks.
+type PullRequestChecks struct {
+	Failed int `json:"failed"`
+
+	// Passed Succeeded, skipped or neutral checks.
+	Passed int `json:"passed"`
+
+	// Pending Checks that have not concluded.
+	Pending int `json:"pending"`
+	Total   int `json:"total"`
+}
+
+// PullRequestConfig Marks a stage whose agent opens a pull request and looks after it until a human merges it.
+type PullRequestConfig struct {
+	// MaxRounds How many times AWF may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
+	MaxRounds *int `json:"maxRounds,omitempty"`
+}
+
+// PullRequestItem Something on the PR that the agent must answer or fix.
+type PullRequestItem struct {
+	Author  *string             `json:"author,omitempty"`
+	Excerpt *string             `json:"excerpt,omitempty"`
+	Kind    PullRequestItemKind `json:"kind"`
+
+	// Label T1 for a review thread, C1 for a conversation comment or review body, K1 for a failed check.
+	Label string  `json:"label"`
+	Line  *int    `json:"line,omitempty"`
+	Path  *string `json:"path,omitempty"`
+
+	// ReplyTo REST comment ID to reply to in a review thread.
+	ReplyTo *string `json:"reply_to,omitempty"`
+
+	// RunId Workflow run of a failed check.
+	RunId  *string               `json:"run_id,omitempty"`
+	Status PullRequestItemStatus `json:"status"`
+	Url    string                `json:"url"`
+}
+
+// PullRequestItemKind defines model for PullRequestItem.Kind.
+type PullRequestItemKind string
+
+// PullRequestItemStatus defines model for PullRequestItem.Status.
+type PullRequestItemStatus string
+
+// PullRequestList defines model for PullRequestList.
+type PullRequestList = []PullRequestSummary
+
+// PullRequestRound defines model for PullRequestRound.
+type PullRequestRound struct {
+	Conditions    []PullRequestRoundConditions `json:"conditions"`
+	GrantedBy     *string                      `json:"granted_by,omitempty"`
+	Items         []string                     `json:"items"`
+	Message       *string                      `json:"message,omitempty"`
+	Number        int                          `json:"number"`
+	OpenedAt      time.Time                    `json:"opened_at"`
+	RemoteHead    *string                      `json:"remote_head,omitempty"`
+	StartHead     string                       `json:"start_head"`
+	SubmittedAt   *time.Time                   `json:"submitted_at,omitempty"`
+	SubmittedHead *string                      `json:"submitted_head,omitempty"`
+}
+
+// PullRequestRoundConditions defines model for PullRequestRound.Conditions.
+type PullRequestRoundConditions string
+
+// PullRequestSummary defines model for PullRequestSummary.
+type PullRequestSummary struct {
+	// AgentLogin GitHub login of the PR author: the bot account of the agent.
+	AgentLogin string                         `json:"agent_login"`
+	BaseBranch string                         `json:"base_branch"`
+	Checks     PullRequestChecks              `json:"checks"`
+	Conditions []PullRequestSummaryConditions `json:"conditions"`
+	CreatedAt  time.Time                      `json:"created_at"`
+	Draft      *bool                          `json:"draft,omitempty"`
+	Escalation *string                        `json:"escalation,omitempty"`
+	FinishedAt *time.Time                     `json:"finished_at,omitempty"`
+	HeadBranch string                         `json:"head_branch"`
+
+	// Id Watch ID.
+	Id string `json:"id"`
+
+	// Items The items of the current round, or of the latest round when none is open.
+	Items []PullRequestItem `json:"items"`
+
+	// MaxRounds Configured rounds plus rounds granted by an admin.
+	MaxRounds   int        `json:"max_rounds"`
+	MergeCommit *string    `json:"merge_commit,omitempty"`
+	MergedAt    *time.Time `json:"merged_at,omitempty"`
+	MergedBy    *string    `json:"merged_by,omitempty"`
+	Number      int        `json:"number"`
+	ObservedAt  *time.Time `json:"observed_at,omitempty"`
+
+	// OpenItems Items that need work now, across the watch.
+	OpenItems *int    `json:"open_items,omitempty"`
+	PollError *string `json:"poll_error,omitempty"`
+
+	// Ready The PR is ready to merge.
+	Ready          bool    `json:"ready"`
+	Repository     string  `json:"repository"`
+	ReviewDecision *string `json:"review_decision,omitempty"`
+	Round          int     `json:"round"`
+
+	// RoundOpen True while the stage agent handles a round.
+	RoundOpen  bool    `json:"round_open"`
+	Stage      string  `json:"stage"`
+	StageAgent *string `json:"stage_agent,omitempty"`
+
+	// Status failed is reported while polling GitHub keeps failing; the watch recovers on the next successful observation.
+	Status   PullRequestSummaryStatus `json:"status"`
+	TicketId int64                    `json:"ticket_id"`
+	Url      string                   `json:"url"`
+	Warning  *string                  `json:"warning,omitempty"`
+}
+
+// PullRequestSummaryConditions defines model for PullRequestSummary.Conditions.
+type PullRequestSummaryConditions string
+
+// PullRequestSummaryStatus failed is reported while polling GitHub keeps failing; the watch recovers on the next successful observation.
+type PullRequestSummaryStatus string
+
 // ReplyToFinding defines model for ReplyToFinding.
 type ReplyToFinding struct {
 	// Action The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
@@ -850,6 +1115,15 @@ type ReplyToFinding struct {
 
 // ReplyToFindingAction The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
 type ReplyToFindingAction string
+
+// ResumePullRequest defines model for ResumePullRequest.
+type ResumePullRequest struct {
+	// Message Included in the stage agent's wake-up.
+	Message *string `json:"message,omitempty"`
+
+	// Rounds Extra rounds to grant. Defaults to one when the rounds are used up.
+	Rounds *int `json:"rounds,omitempty"`
+}
 
 // Review defines model for Review.
 type Review struct {
@@ -983,17 +1257,23 @@ type Reviewer struct {
 
 // Spec defines model for Spec.
 type Spec struct {
-	AgentRuntime *AgentRuntime       `json:"agentRuntime,omitempty"`
-	Agents       *[]AgentDefinition  `json:"agents,omitempty"`
-	Workflows    map[string]Workflow `json:"workflows"`
+	AgentRuntime *AgentRuntime      `json:"agentRuntime,omitempty"`
+	Agents       *[]AgentDefinition `json:"agents,omitempty"`
+
+	// Repository The project's repository as HOST/OWNER/NAME.
+	Repository string              `json:"repository"`
+	Workflows  map[string]Workflow `json:"workflows"`
 }
 
 // Stage defines model for Stage.
 type Stage struct {
-	Agent        *string       `json:"agent,omitempty"`
-	Name         string        `json:"name"`
-	Prompt       *string       `json:"prompt,omitempty"`
-	Verification *Verification `json:"verification,omitempty"`
+	Agent  *string `json:"agent,omitempty"`
+	Name   string  `json:"name"`
+	Prompt *string `json:"prompt,omitempty"`
+
+	// PullRequest Marks a stage whose agent opens a pull request and looks after it until a human merges it.
+	PullRequest  *PullRequestConfig `json:"pullRequest,omitempty"`
+	Verification *Verification      `json:"verification,omitempty"`
 }
 
 // SubmitReview defines model for SubmitReview.
@@ -1026,9 +1306,10 @@ type Ticket struct {
 	Project       *string   `json:"project,omitempty"`
 
 	// Prompt Guidance for the ticket’s current workflow stage.
-	Prompt *string        `json:"prompt,omitempty"`
-	Review *ReviewSummary `json:"review,omitempty"`
-	Stage  *string        `json:"stage,omitempty"`
+	Prompt      *string             `json:"prompt,omitempty"`
+	PullRequest *PullRequestSummary `json:"pull_request,omitempty"`
+	Review      *ReviewSummary      `json:"review,omitempty"`
+	Stage       *string             `json:"stage,omitempty"`
 
 	// Status Where the ticket is in its lifecycle, independent of its workflow stage.
 	// AWF derives it on every read from the ticket, its gates and handoffs, and
@@ -1036,10 +1317,14 @@ type Ticket struct {
 	//
 	// - backlog: not started and no agent is linked.
 	// - working: an agent is running, starting or receiving a handoff.
-	// - awaiting_gate: a human gate waits for acceptance, or an escalated review
-	//   waits for an admin decision.
+	// - awaiting_gate: a human gate waits for acceptance, an escalated review
+	//   waits for an admin decision, or a pull request is ready to merge or
+	//   escalated.
 	// - awaiting_input: the current agent stopped without moving the ticket, is
-	//   waiting for a permission, or the stage has no agent.
+	//   waiting for a permission, the stage has no agent, or the pull request of
+	//   a pull request stage was closed without merging.
+	// - awaiting_external: the ticket waits for something outside AWF that is not
+	//   an admin decision, such as CI or reviewers on GitHub.
 	// - failed: a handoff or wake-up failed, or the agent session errored or
 	//   disappeared.
 	// - done: the ticket reached its terminal stage.
@@ -1064,10 +1349,14 @@ type TicketNextAction string
 //
 //   - backlog: not started and no agent is linked.
 //   - working: an agent is running, starting or receiving a handoff.
-//   - awaiting_gate: a human gate waits for acceptance, or an escalated review
-//     waits for an admin decision.
+//   - awaiting_gate: a human gate waits for acceptance, an escalated review
+//     waits for an admin decision, or a pull request is ready to merge or
+//     escalated.
 //   - awaiting_input: the current agent stopped without moving the ticket, is
-//     waiting for a permission, or the stage has no agent.
+//     waiting for a permission, the stage has no agent, or the pull request of
+//     a pull request stage was closed without merging.
+//   - awaiting_external: the ticket waits for something outside AWF that is not
+//     an admin decision, such as CI or reviewers on GitHub.
 //   - failed: a handoff or wake-up failed, or the agent session errored or
 //     disappeared.
 //   - done: the ticket reached its terminal stage.
@@ -1126,19 +1415,22 @@ type VerificationList = []VerificationResult
 
 // VerificationResult defines model for VerificationResult.
 type VerificationResult struct {
-	Agent      *Agent         `json:"agent,omitempty"`
-	Checks     *[]CheckResult `json:"checks"`
-	Commit     *string        `json:"commit,omitempty"`
-	Definition Verification   `json:"definition"`
-	Error      *string        `json:"error,omitempty"`
-	FinishedAt *time.Time     `json:"finished_at,omitempty"`
-	From       string         `json:"from"`
-	Gates      *[]HumanGate   `json:"gates,omitempty"`
-	Id         string         `json:"id"`
-	Review     *ReviewSummary `json:"review,omitempty"`
-	StartedAt  time.Time      `json:"started_at"`
+	// Actor Who moved the ticket when AWF or an admin did, for example awf/pull-request.
+	Actor       *string             `json:"actor,omitempty"`
+	Agent       *Agent              `json:"agent,omitempty"`
+	Checks      *[]CheckResult      `json:"checks"`
+	Commit      *string             `json:"commit,omitempty"`
+	Definition  Verification        `json:"definition"`
+	Error       *string             `json:"error,omitempty"`
+	FinishedAt  *time.Time          `json:"finished_at,omitempty"`
+	From        string              `json:"from"`
+	Gates       *[]HumanGate        `json:"gates,omitempty"`
+	Id          string              `json:"id"`
+	PullRequest *PullRequestSummary `json:"pull_request,omitempty"`
+	Review      *ReviewSummary      `json:"review,omitempty"`
+	StartedAt   time.Time           `json:"started_at"`
 
-	// Status running, passed, failed, waiting_for_human or waiting_for_review.
+	// Status running, passed, failed, waiting_for_human, waiting_for_review or waiting_for_pull_request.
 	Status   string `json:"status"`
 	TicketId int64  `json:"ticket_id"`
 	To       string `json:"to"`
@@ -1205,6 +1497,12 @@ type LaunchDispatchJSONRequestBody = LaunchDispatchRequest
 
 // UpdateDispatchJSONRequestBody defines body for UpdateDispatch for application/json ContentType.
 type UpdateDispatchJSONRequestBody = UpdateDispatch
+
+// EscalatePullRequestJSONRequestBody defines body for EscalatePullRequest for application/json ContentType.
+type EscalatePullRequestJSONRequestBody = EscalatePullRequest
+
+// ResumePullRequestJSONRequestBody defines body for ResumePullRequest for application/json ContentType.
+type ResumePullRequestJSONRequestBody = ResumePullRequest
 
 // CreateFindingJSONRequestBody defines body for CreateFinding for application/json ContentType.
 type CreateFindingJSONRequestBody = CreateFinding
@@ -1356,6 +1654,22 @@ type ClientInterface interface {
 	UpdateDispatchWithBody(ctx context.Context, id string, dispatch string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateDispatch(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListPullRequests request
+	ListPullRequests(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPullRequest request
+	GetPullRequest(ctx context.Context, id string, pr string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EscalatePullRequestWithBody request with any body
+	EscalatePullRequestWithBody(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	EscalatePullRequest(ctx context.Context, id string, pr string, body EscalatePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResumePullRequestWithBody request with any body
+	ResumePullRequestWithBody(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ResumePullRequest(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListReviews request
 	ListReviews(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1654,6 +1968,78 @@ func (c *Client) UpdateDispatchWithBody(ctx context.Context, id string, dispatch
 
 func (c *Client) UpdateDispatch(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateDispatchRequest(c.Server, id, dispatch, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListPullRequests(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListPullRequestsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetPullRequest(ctx context.Context, id string, pr string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPullRequestRequest(c.Server, id, pr)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EscalatePullRequestWithBody(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEscalatePullRequestRequestWithBody(c.Server, id, pr, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EscalatePullRequest(ctx context.Context, id string, pr string, body EscalatePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEscalatePullRequestRequest(c.Server, id, pr, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ResumePullRequestWithBody(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResumePullRequestRequestWithBody(c.Server, id, pr, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ResumePullRequest(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResumePullRequestRequest(c.Server, id, pr, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2536,6 +2922,189 @@ func NewUpdateDispatchRequestWithBody(server string, id string, dispatch string,
 	return req, nil
 }
 
+// NewListPullRequestsRequest generates requests for ListPullRequests
+func NewListPullRequestsRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/pull-requests", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPullRequestRequest generates requests for GetPullRequest
+func NewGetPullRequestRequest(server string, id string, pr string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pr", pr, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/pull-requests/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewEscalatePullRequestRequest calls the generic EscalatePullRequest builder with application/json body
+func NewEscalatePullRequestRequest(server string, id string, pr string, body EscalatePullRequestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewEscalatePullRequestRequestWithBody(server, id, pr, "application/json", bodyReader)
+}
+
+// NewEscalatePullRequestRequestWithBody generates requests for EscalatePullRequest with any type of body
+func NewEscalatePullRequestRequestWithBody(server string, id string, pr string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pr", pr, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/pull-requests/%s/escalate", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewResumePullRequestRequest calls the generic ResumePullRequest builder with application/json body
+func NewResumePullRequestRequest(server string, id string, pr string, body ResumePullRequestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewResumePullRequestRequestWithBody(server, id, pr, "application/json", bodyReader)
+}
+
+// NewResumePullRequestRequestWithBody generates requests for ResumePullRequest with any type of body
+func NewResumePullRequestRequestWithBody(server string, id string, pr string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pr", pr, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/pull-requests/%s/resume", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListReviewsRequest generates requests for ListReviews
 func NewListReviewsRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -3134,6 +3703,22 @@ type ClientWithResponsesInterface interface {
 
 	UpdateDispatchWithResponse(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDispatchResponse, error)
 
+	// ListPullRequestsWithResponse request
+	ListPullRequestsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListPullRequestsResponse, error)
+
+	// GetPullRequestWithResponse request
+	GetPullRequestWithResponse(ctx context.Context, id string, pr string, reqEditors ...RequestEditorFn) (*GetPullRequestResponse, error)
+
+	// EscalatePullRequestWithBodyWithResponse request with any body
+	EscalatePullRequestWithBodyWithResponse(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EscalatePullRequestResponse, error)
+
+	EscalatePullRequestWithResponse(ctx context.Context, id string, pr string, body EscalatePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*EscalatePullRequestResponse, error)
+
+	// ResumePullRequestWithBodyWithResponse request with any body
+	ResumePullRequestWithBodyWithResponse(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error)
+
+	ResumePullRequestWithResponse(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error)
+
 	// ListReviewsWithResponse request
 	ListReviewsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListReviewsResponse, error)
 
@@ -3623,6 +4208,122 @@ func (r UpdateDispatchResponse) StatusCode() int {
 	return 0
 }
 
+type ListPullRequestsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PullRequestList
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ListPullRequestsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListPullRequestsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetPullRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PullRequest
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPullRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPullRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type EscalatePullRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PullRequestSummary
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r EscalatePullRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EscalatePullRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ResumePullRequestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PullRequestSummary
+	JSON400      *Error
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSON404      *Error
+	JSON409      *Error
+	JSON500      *Error
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ResumePullRequestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResumePullRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListReviewsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4102,6 +4803,58 @@ func (c *ClientWithResponses) UpdateDispatchWithResponse(ctx context.Context, id
 		return nil, err
 	}
 	return ParseUpdateDispatchResponse(rsp)
+}
+
+// ListPullRequestsWithResponse request returning *ListPullRequestsResponse
+func (c *ClientWithResponses) ListPullRequestsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListPullRequestsResponse, error) {
+	rsp, err := c.ListPullRequests(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListPullRequestsResponse(rsp)
+}
+
+// GetPullRequestWithResponse request returning *GetPullRequestResponse
+func (c *ClientWithResponses) GetPullRequestWithResponse(ctx context.Context, id string, pr string, reqEditors ...RequestEditorFn) (*GetPullRequestResponse, error) {
+	rsp, err := c.GetPullRequest(ctx, id, pr, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPullRequestResponse(rsp)
+}
+
+// EscalatePullRequestWithBodyWithResponse request with arbitrary body returning *EscalatePullRequestResponse
+func (c *ClientWithResponses) EscalatePullRequestWithBodyWithResponse(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EscalatePullRequestResponse, error) {
+	rsp, err := c.EscalatePullRequestWithBody(ctx, id, pr, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEscalatePullRequestResponse(rsp)
+}
+
+func (c *ClientWithResponses) EscalatePullRequestWithResponse(ctx context.Context, id string, pr string, body EscalatePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*EscalatePullRequestResponse, error) {
+	rsp, err := c.EscalatePullRequest(ctx, id, pr, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEscalatePullRequestResponse(rsp)
+}
+
+// ResumePullRequestWithBodyWithResponse request with arbitrary body returning *ResumePullRequestResponse
+func (c *ClientWithResponses) ResumePullRequestWithBodyWithResponse(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error) {
+	rsp, err := c.ResumePullRequestWithBody(ctx, id, pr, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResumePullRequestResponse(rsp)
+}
+
+func (c *ClientWithResponses) ResumePullRequestWithResponse(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error) {
+	rsp, err := c.ResumePullRequest(ctx, id, pr, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResumePullRequestResponse(rsp)
 }
 
 // ListReviewsWithResponse request returning *ListReviewsResponse
@@ -5316,6 +6069,306 @@ func ParseUpdateDispatchResponse(rsp *http.Response) (*UpdateDispatchResponse, e
 	return response, nil
 }
 
+// ParseListPullRequestsResponse parses an HTTP response from a ListPullRequestsWithResponse call
+func ParseListPullRequestsResponse(rsp *http.Response) (*ListPullRequestsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListPullRequestsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequestList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPullRequestResponse parses an HTTP response from a GetPullRequestWithResponse call
+func ParseGetPullRequestResponse(rsp *http.Response) (*GetPullRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPullRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEscalatePullRequestResponse parses an HTTP response from a EscalatePullRequestWithResponse call
+func ParseEscalatePullRequestResponse(rsp *http.Response) (*EscalatePullRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EscalatePullRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequestSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResumePullRequestResponse parses an HTTP response from a ResumePullRequestWithResponse call
+func ParseResumePullRequestResponse(rsp *http.Response) (*ResumePullRequestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResumePullRequestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PullRequestSummary
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListReviewsResponse parses an HTTP response from a ListReviewsWithResponse call
 func ParseListReviewsResponse(rsp *http.Response) (*ListReviewsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6110,6 +7163,18 @@ type ServerInterface interface {
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(w http.ResponseWriter, r *http.Request, id string, dispatch string)
 
+	// (GET /api/v1/tickets/{id}/pull-requests)
+	ListPullRequests(w http.ResponseWriter, r *http.Request, id string)
+
+	// (GET /api/v1/tickets/{id}/pull-requests/{pr})
+	GetPullRequest(w http.ResponseWriter, r *http.Request, id string, pr string)
+
+	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/escalate)
+	EscalatePullRequest(w http.ResponseWriter, r *http.Request, id string, pr string)
+
+	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/resume)
+	ResumePullRequest(w http.ResponseWriter, r *http.Request, id string, pr string)
+
 	// (GET /api/v1/tickets/{id}/reviews)
 	ListReviews(w http.ResponseWriter, r *http.Request, id string)
 
@@ -6679,6 +7744,157 @@ func (siw *ServerInterfaceWrapper) UpdateDispatch(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListPullRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListPullRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPullRequests(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPullRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetPullRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", r.PathValue("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pr", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPullRequest(w, r, id, pr)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EscalatePullRequest operation middleware
+func (siw *ServerInterfaceWrapper) EscalatePullRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", r.PathValue("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pr", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EscalatePullRequest(w, r, id, pr)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResumePullRequest operation middleware
+func (siw *ServerInterfaceWrapper) ResumePullRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pr" -------------
+	var pr string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pr", r.PathValue("pr"), &pr, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pr", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumePullRequest(w, r, id, pr)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListReviews operation middleware
 func (siw *ServerInterfaceWrapper) ListReviews(w http.ResponseWriter, r *http.Request) {
 
@@ -7224,6 +8440,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatch", wrapper.LaunchDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches", wrapper.BeginDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests", wrapper.ListPullRequests)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}", wrapper.GetPullRequest)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}/escalate", wrapper.EscalatePullRequest)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}/resume", wrapper.ResumePullRequest)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews", wrapper.ListReviews)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}", wrapper.GetReview)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings", wrapper.CreateFinding)
@@ -8472,6 +9692,343 @@ func (response UpdateDispatchdefaultJSONResponse) VisitUpdateDispatchResponse(w 
 	return json.NewEncoder(w).Encode(response.Body)
 }
 
+type ListPullRequestsRequestObject struct {
+	Id string `json:"id"`
+}
+
+type ListPullRequestsResponseObject interface {
+	VisitListPullRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListPullRequests200JSONResponse PullRequestList
+
+func (response ListPullRequests200JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests400JSONResponse Error
+
+func (response ListPullRequests400JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListPullRequests401JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListPullRequests403JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests404JSONResponse Error
+
+func (response ListPullRequests404JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests409JSONResponse Error
+
+func (response ListPullRequests409JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequests500JSONResponse Error
+
+func (response ListPullRequests500JSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListPullRequestsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListPullRequestsdefaultJSONResponse) VisitListPullRequestsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type GetPullRequestRequestObject struct {
+	Id string `json:"id"`
+	Pr string `json:"pr"`
+}
+
+type GetPullRequestResponseObject interface {
+	VisitGetPullRequestResponse(w http.ResponseWriter) error
+}
+
+type GetPullRequest200JSONResponse PullRequest
+
+func (response GetPullRequest200JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest400JSONResponse Error
+
+func (response GetPullRequest400JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetPullRequest401JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetPullRequest403JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest404JSONResponse Error
+
+func (response GetPullRequest404JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest409JSONResponse Error
+
+func (response GetPullRequest409JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequest500JSONResponse Error
+
+func (response GetPullRequest500JSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetPullRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPullRequestdefaultJSONResponse) VisitGetPullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type EscalatePullRequestRequestObject struct {
+	Id   string `json:"id"`
+	Pr   string `json:"pr"`
+	Body *EscalatePullRequestJSONRequestBody
+}
+
+type EscalatePullRequestResponseObject interface {
+	VisitEscalatePullRequestResponse(w http.ResponseWriter) error
+}
+
+type EscalatePullRequest200JSONResponse PullRequestSummary
+
+func (response EscalatePullRequest200JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest400JSONResponse Error
+
+func (response EscalatePullRequest400JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response EscalatePullRequest401JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response EscalatePullRequest403JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest404JSONResponse Error
+
+func (response EscalatePullRequest404JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest409JSONResponse Error
+
+func (response EscalatePullRequest409JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequest500JSONResponse Error
+
+func (response EscalatePullRequest500JSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalatePullRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EscalatePullRequestdefaultJSONResponse) VisitEscalatePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type ResumePullRequestRequestObject struct {
+	Id   string `json:"id"`
+	Pr   string `json:"pr"`
+	Body *ResumePullRequestJSONRequestBody
+}
+
+type ResumePullRequestResponseObject interface {
+	VisitResumePullRequestResponse(w http.ResponseWriter) error
+}
+
+type ResumePullRequest200JSONResponse PullRequestSummary
+
+func (response ResumePullRequest200JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest400JSONResponse Error
+
+func (response ResumePullRequest400JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ResumePullRequest401JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ResumePullRequest403JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest404JSONResponse Error
+
+func (response ResumePullRequest404JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest409JSONResponse Error
+
+func (response ResumePullRequest409JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequest500JSONResponse Error
+
+func (response ResumePullRequest500JSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ResumePullRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ResumePullRequestdefaultJSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
 type ListReviewsRequestObject struct {
 	Id string `json:"id"`
 }
@@ -9369,6 +10926,18 @@ type StrictServerInterface interface {
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(ctx context.Context, request UpdateDispatchRequestObject) (UpdateDispatchResponseObject, error)
 
+	// (GET /api/v1/tickets/{id}/pull-requests)
+	ListPullRequests(ctx context.Context, request ListPullRequestsRequestObject) (ListPullRequestsResponseObject, error)
+
+	// (GET /api/v1/tickets/{id}/pull-requests/{pr})
+	GetPullRequest(ctx context.Context, request GetPullRequestRequestObject) (GetPullRequestResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/escalate)
+	EscalatePullRequest(ctx context.Context, request EscalatePullRequestRequestObject) (EscalatePullRequestResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/resume)
+	ResumePullRequest(ctx context.Context, request ResumePullRequestRequestObject) (ResumePullRequestResponseObject, error)
+
 	// (GET /api/v1/tickets/{id}/reviews)
 	ListReviews(ctx context.Context, request ListReviewsRequestObject) (ListReviewsResponseObject, error)
 
@@ -9890,6 +11459,127 @@ func (sh *strictHandler) UpdateDispatch(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ListPullRequests operation middleware
+func (sh *strictHandler) ListPullRequests(w http.ResponseWriter, r *http.Request, id string) {
+	var request ListPullRequestsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPullRequests(ctx, request.(ListPullRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPullRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPullRequestsResponseObject); ok {
+		if err := validResponse.VisitListPullRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPullRequest operation middleware
+func (sh *strictHandler) GetPullRequest(w http.ResponseWriter, r *http.Request, id string, pr string) {
+	var request GetPullRequestRequestObject
+
+	request.Id = id
+	request.Pr = pr
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPullRequest(ctx, request.(GetPullRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPullRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPullRequestResponseObject); ok {
+		if err := validResponse.VisitGetPullRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EscalatePullRequest operation middleware
+func (sh *strictHandler) EscalatePullRequest(w http.ResponseWriter, r *http.Request, id string, pr string) {
+	var request EscalatePullRequestRequestObject
+
+	request.Id = id
+	request.Pr = pr
+
+	var body EscalatePullRequestJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EscalatePullRequest(ctx, request.(EscalatePullRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EscalatePullRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EscalatePullRequestResponseObject); ok {
+		if err := validResponse.VisitEscalatePullRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResumePullRequest operation middleware
+func (sh *strictHandler) ResumePullRequest(w http.ResponseWriter, r *http.Request, id string, pr string) {
+	var request ResumePullRequestRequestObject
+
+	request.Id = id
+	request.Pr = pr
+
+	var body ResumePullRequestJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResumePullRequest(ctx, request.(ResumePullRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResumePullRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResumePullRequestResponseObject); ok {
+		if err := validResponse.VisitResumePullRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListReviews operation middleware
 func (sh *strictHandler) ListReviews(w http.ResponseWriter, r *http.Request, id string) {
 	var request ListReviewsRequestObject
@@ -10206,117 +11896,143 @@ func (sh *strictHandler) ListVerifications(w http.ResponseWriter, r *http.Reques
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
-	"6cPdh7v/DwAA//9G0yb9L9EAAA==",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

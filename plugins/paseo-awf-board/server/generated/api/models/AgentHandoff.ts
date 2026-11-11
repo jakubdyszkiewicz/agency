@@ -18,9 +18,10 @@ export type AgentHandoff = {
      */
     agent_id?: string;
     /**
-     * stage, review_request, review_response or review_result.
+     * stage, review_request, review_response, review_result, pull_request or pull_request_merged.
      */
     purpose?: string;
     review_id?: string;
+    pull_request_id?: string;
 };
 

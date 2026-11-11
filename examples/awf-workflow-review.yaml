@@ -5,10 +5,9 @@ kind: Project
 metadata:
   project: example-project
 spec:
+  repository: github.com/example/project
   agentRuntime:
     type: paseo
-    paseo:
-      projectKey: remote:github.com/example/project
   agents:
     - name: developer
       provider:

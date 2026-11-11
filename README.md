@@ -35,8 +35,8 @@ in the task's PATH, set `PASEO_BIN_DIR` to their bin directory for both tasks.
 If a board is already installed from another directory, the board task stops
 without replacing it. Removing that plugin in Paseo also deletes its saved
 settings; record any settings you need before replacing it.
-The service reads optional settings such as `AWF_SERVER_PASEO_PASSWORD` and
-`AWF_SERVER_ADVERTISED_URL` from `~/.config/awf/server.env`; restart it after
+The service reads optional settings such as `AWF_SERVER_PASEO_PASSWORD`,
+`AWF_SERVER_ADVERTISED_URL` and, for pull request stages, `AWF_SERVER_GITHUB_TOKEN` from `~/.config/awf/server.env`; restart it after
 editing. XDG config and data directory overrides are supported.
 
 Use `systemctl --user status awf` and `journalctl --user -u awf` to inspect it.
@@ -111,17 +111,20 @@ New workflow tickets always start in **backlog**. Dispatch launches an independe
 agent in a new worktree; the agent claims the ticket and transitions it to the
 workflow's first listed stage before doing that stage's work.
 
-Configure the Paseo project in the applied workflow. Find its `projectKey` in
-the local Paseo project registry (`$PASEO_HOME/projects/projects.json`, usually
-`~/.paseo/projects/projects.json`), then replace the example key in
+Name the project's repository in the applied workflow. `spec.repository` is
+required and has the form `HOST/OWNER/NAME`. AWF infers the Paseo project key
+from it as `remote:` followed by the repository, which is how Paseo keys a
+project whose Git remote is that repository. Set `agentRuntime.paseo.projectKey`
+only when Paseo keys the project differently (find the key in
+`$PASEO_HOME/projects/projects.json`, usually `~/.paseo/projects/projects.json`).
+Replace the example repository in
 [examples/awf-workflow.yaml](examples/awf-workflow.yaml):
 
 ```yaml
 spec:
+  repository: github.com/example/project
   agentRuntime:
     type: paseo
-    paseo:
-      projectKey: remote:github.com/example/project
   agents:
     - name: developer
       provider:
@@ -555,6 +558,76 @@ disputed. Admins cannot add findings; decisions use the existing
 `guards:approve` scope. Agent sessions started before `ticket:review` existed
 must be dispatched again.
 
+## Pull request stage
+
+A stage with a `pullRequest` block makes its agent open a pull request and look
+after it until a human merges it. The agent does all the work on GitHub with
+`gh` and `git`, as a bot account whose credentials live in the agent's own
+environment. AWF polls GitHub itself with read-only access and wakes the agent
+in rounds when something needs it: a failed check, a review thread or comment
+without an answer, a merge conflict, a branch behind its base, or a push by
+someone else. While it waits for CI or reviewers the agent is not running. AWF
+never merges and never posts to GitHub; when a human merges the PR it moves the
+ticket to the next stage. [docs/pull-request-design.md](docs/pull-request-design.md)
+describes the design in full; [examples/awf-workflow-pull-request.yaml](examples/awf-workflow-pull-request.yaml)
+is a complete workflow.
+
+```yaml
+spec:
+  repository: github.com/example/project
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+        - name: pull-request
+          agent: developer
+          prompt: Open the PR with gh, following the repository's PR template.
+          pullRequest:
+            maxRounds: 20   # 1 to 100; how often AWF may wake the agent before an admin must act
+```
+
+A pull request stage needs an `agent`, a Paseo agent runtime and a `github.com`
+repository, and has no `verification` block. A workflow has at most one. The
+PR's base branch is the branch the ticket was dispatched from (`--base`); when
+that is a tag or a commit, any base is accepted.
+
+The AWF server needs the `gh` CLI (the Docker image includes it) and a
+read-only token in `AWF_SERVER_GITHUB_TOKEN`; for the persistent local
+installation put it in `~/.config/awf/server.env`. Without it, applying the
+project still works, but starting a watch fails with an explanation. Use a
+fine-grained personal access token limited to the repositories, with read access
+to Metadata, Pull requests, Issues, Checks, Commit statuses, Actions and
+Contents. `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, between `15s` and
+`15m`) sets how often one server loop polls every watched PR, in batches of up
+to 20. The bot account of the agent needs write access to push, open PRs,
+comment and re-run workflows, but must not be able to merge: require an approval
+and restrict who can update the base branch.
+
+The agent runs `awf ticket transition` once it has pushed and opened the PR;
+AWF finds the PR for the ticket's branch, checks its base and head, and starts
+watching it. In each round the agent runs `awf ticket show` to see its items
+(`T1` threads, `C1` comments and review bodies, `K1` failed checks) and
+conditions, handles them with `gh` and `git`, and runs `awf ticket transition`
+again; AWF checks that the worktree is clean, the head is pushed, history was
+not rewritten and every item has an answer or a new commit. The agent always
+merges the base into its branch and never rebases or force-pushes. Review
+threads count whoever the author; conversation comments and review bodies by
+GitHub Apps (`Bot` authors) are ignored.
+
+```sh
+awf ticket pr escalate 42 -m "CI fails on main"   # agent: stop and ask an admin
+awf ticket pr resume 42 [--rounds N] [-m MESSAGE]  # admin: continue, or start over after a closed PR
+awf ticket transition 42                            # admin: move on without a merge, only when no PR is open
+```
+
+When the round limit is reached or the agent escalates, the ticket is
+`awaiting_gate` until an admin resumes it. A closed PR leaves the ticket
+`awaiting_input`: reopen the PR on GitHub, run `pr resume` with a message to
+make the agent open a new PR, archive the ticket, or move it on. Archiving ends
+the watch without touching the PR. Poll failures retry with exponential
+backoff; after five in a row the ticket is `failed` until polling recovers.
+
 ## Human approval gates
 
 Add a human gate to the current stage's `verification.gates` list:
@@ -673,8 +746,9 @@ Every ticket response includes a `status`, separate from its workflow stage:
 | --- | --- |
 | `backlog` | Not started and no agent is linked. |
 | `working` | An agent is running, starting, receiving a handoff, or being woken after acceptance. |
-| `awaiting_gate` | A human gate waits for acceptance. |
-| `awaiting_input` | The current agent stopped without moving the ticket, is waiting for a permission, or the stage has no agent. |
+| `awaiting_gate` | A human gate waits for acceptance, an escalated review waits for an admin decision, or a pull request is ready to merge or escalated. |
+| `awaiting_input` | The current agent stopped without moving the ticket, is waiting for a permission, the stage has no agent, or the pull request was closed without merging. |
+| `awaiting_external` | The ticket waits for something outside AWF that is not an admin decision, such as CI or reviewers on GitHub. |
 | `failed` | A handoff or wake-up failed, or the agent session errored or no longer exists. |
 | `done` | The ticket reached its terminal stage. |
 | `archived` | The ticket is archived. |

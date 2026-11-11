@@ -28,6 +28,7 @@ if (existing.status === 404) {
   const config = {
     apiVersion: "awf/v1", kind: "Project", metadata: { project: "awf-demo" },
     spec: {
+      repository: "github.com/example/awf-demo",
       agentRuntime: { type: "paseo", paseo: { projectKey: key } },
       agents: [{ name: "developer", provider: { kind: "codex", codex: {} }, prompt: "Follow the project instructions and describe the changes you make." }],
       workflows: { feature: { stages: [

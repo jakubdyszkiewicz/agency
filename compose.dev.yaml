@@ -60,6 +60,8 @@ services:
       - AWF_SERVER_DB_PATH=/state/awf.db
       - AWF_SERVER_PASEO_HOST=paseo:6767
       - AWF_SERVER_ADVERTISED_URL=http://awf:8080
+      - AWF_SERVER_GITHUB_TOKEN
+      - AWF_SERVER_GITHUB_POLL_INTERVAL
     ports:
       - "127.0.0.1:${AWF_DEV_SERVER_PORT:-18080}:8080"
     volumes:

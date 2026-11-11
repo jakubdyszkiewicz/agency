@@ -59,6 +59,10 @@ echo "42 passing (1.3s)"
 // Each ticket lists the stages it should pass through after dispatch. A gated
 // stage prefixed with "?" is requested but left waiting for human acceptance. A stage
 // prefixed with "!" is requested with a failing check, so the ticket stays put.
+// A stage that opens a pull request and looks after it until a human merges it.
+// Mock agents cannot open real PRs, so the seeded tickets stop before that stage.
+// A real PR stage also needs AWF_SERVER_GITHUB_TOKEN on the AWF server.
+const withPullRequest = (flow, stage, maxRounds) => ({ stages: flow.stages.map(s => s.name === stage ? { ...s, pullRequest: { maxRounds } } : s) });
 const projects = [
   {
     name: "storefront",
@@ -100,6 +104,17 @@ const projects = [
       ["incident", "Elevated 502s from card processor", "Error rate rose to 4% at 09:12 UTC.", ["investigate", "mitigate"]],
       ["incident", "Delayed settlement reports", "Nightly report finished three hours late.", ["investigate", "mitigate", "postmortem"]],
       ["incident", "Duplicate webhook deliveries", "", ["investigate", "mitigate", "postmortem", "done"]],
+    ],
+  },
+  {
+    name: "shipping-api",
+    agents: [agent("developer", "Build and ship the shipping API.")],
+    workflows: {
+      feature: withPullRequest(workflow([["implement", "developer", "Implement the change."], ["pull-request", "developer", "Open the PR with gh, then look after it until it is merged."], ["done"]]), "pull-request", 5),
+    },
+    tickets: [
+      ["feature", "Carrier rate shopping", "Compare rates across carriers at checkout.", ["implement"]],
+      ["feature", "Label printing", "Print shipping labels as PDF.", []],
     ],
   },
   {
@@ -156,7 +171,7 @@ for (const project of projects) {
   const key = await registerProject(project);
   const applied = await api("PUT", "/api/v1/projects", {
     apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
-    spec: { agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
+    spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
   });
   if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
   for (const [workflowName, title, description, path] of project.tickets) {
@@ -277,7 +292,7 @@ async function seedReviews() {
   const key = await registerProject(project);
   const applied = await api("PUT", "/api/v1/projects", {
     apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
-    spec: { agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
+    spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
   });
   if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
   const P = project.name;

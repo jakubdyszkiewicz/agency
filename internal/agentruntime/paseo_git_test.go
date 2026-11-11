@@ -75,3 +75,49 @@ func TestParseSnapshotRejectsGarbage(t *testing.T) {
 		t.Fatal("expected an invalid HEAD to fail")
 	}
 }
+
+func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "one")
+	first := gitIn(t, dir, "rev-parse", "HEAD")
+	gitIn(t, dir, "checkout", "-q", "-b", "awf/p-1-abc")
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "two")
+	head := gitIn(t, dir, "rev-parse", "HEAD")
+	gitIn(t, dir, "checkout", "-q", "main")
+	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644)
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "elsewhere")
+	other := gitIn(t, dir, "rev-parse", "HEAD")
+	gitIn(t, dir, "checkout", "-q", "awf/p-1-abc")
+	req := GitSnapshotRequest{Branch: true, Ancestors: []string{first, other, head, "0000000000000000000000000000000000000000"}}
+	snapshot := func() GitSnapshot {
+		cmd := exec.Command("sh", "-c", snapshotScript(req))
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("script: %v: %s", err, out)
+		}
+		s, err := parseSnapshot(string(out), req)
+		if err != nil {
+			t.Fatalf("parse: %v: %s", err, out)
+		}
+		return s
+	}
+	s := snapshot()
+	if s.Branch != "awf/p-1-abc" || s.Head != head || !s.AncestorOf[first] || s.AncestorOf[other] || !s.AncestorOf[head] || s.AncestorOf[req.Ancestors[3]] {
+		t.Fatalf("snapshot: %+v", s)
+	}
+	gitIn(t, dir, "checkout", "-q", "--detach")
+	if s := snapshot(); s.Branch != "" {
+		t.Fatalf("a detached HEAD has no branch: %+v", s)
+	}
+	os.WriteFile(filepath.Join(dir, "dirty.txt"), []byte("x\n"), 0o644)
+	if s := snapshot(); s.Clean {
+		t.Fatal("untracked files make the worktree dirty")
+	}
+}

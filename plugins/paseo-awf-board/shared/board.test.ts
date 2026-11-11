@@ -7,7 +7,7 @@ test("groups independent workflows and unassigned tickets without mixing same-na
   assert.deepEqual(stageOrder(workflow), ["backlog", "design", "implement", "done"]);
   const ticket = (id: number, project?: string, name?: string): Ticket => ({ id, project, workflow: name, stage: project ? "done" : undefined, title: `Ticket ${id}`, description: "Searchable description", created_at: "2026-10-31T09:00:00Z", updated_at: "2026-10-31T09:00:00Z" });
   const snapshot: Snapshot = {
-    projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "acme/a", workflows: { feature: workflow, bugfix: workflow } } }, { apiVersion: "awf/v1", kind: "Project", metadata: { project: "b" }, spec: { repository: "acme/a", workflows: { feature: workflow } } }],
+    projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "github.com/acme/a", workflows: { feature: workflow, bugfix: workflow } } }, { apiVersion: "awf/v1", kind: "Project", metadata: { project: "b" }, spec: { repository: "github.com/acme/a", workflows: { feature: workflow } } }],
     tickets: [ticket(1, "a", "feature"), ticket(2, "b", "feature"), ticket(3), ticket(4, "a", "bugfix")],
   };
   assert.deepEqual(boardGroups(snapshot, "", "", "").map(g => g.tickets.map(t => t.id)), [[1], [4], [2], [3]]);
@@ -28,13 +28,13 @@ test("agent links use the exact Paseo host and survive board validation", () => 
 });
 
 test("dispatch is available only for unclaimed backlog tickets with a configured Paseo project", () => {
-  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "acme/a", agentRuntime: { type: "paseo", paseo: { projectKey: "project-a" } }, agents:[{name:"developer", provider:{kind:"codex",codex:{}}}], workflows: {feature:{stages:[{name:"design",agent:"developer"}]}} } }], tickets: [] });
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "github.com/acme/a", agentRuntime: { type: "paseo", paseo: { projectKey: "project-a" } }, agents:[{name:"developer", provider:{kind:"codex",codex:{}}}], workflows: {feature:{stages:[{name:"design",agent:"developer"}]}} } }], tickets: [] });
   const ticket: Ticket = { id: 1, title: "Backlog", description: "", project: "a", workflow: "feature", stage: "backlog", created_at: "now", updated_at: "now" };
   assert.equal(canDispatch(ticket, snapshot.projects), true);
   assert.equal(canDispatch({ ...ticket, stage: "design" }, snapshot.projects), false);
   assert.equal(canDispatch({ ...ticket, project: "other-server" }, snapshot.projects), false);
   assert.equal(canDispatch({ ...ticket, agent: { runtime: "paseo", host_id: "host", agent_id: "agent", claimed_at: "now" } }, snapshot.projects), false);
-  assert.equal(canDispatch(ticket, [{ ...snapshot.projects[0]!, spec: { repository: "acme/a", workflows: {} } }]), false);
+  assert.equal(canDispatch(ticket, [{ ...snapshot.projects[0]!, spec: { repository: "github.com/acme/a", workflows: {} } }]), false);
 });
 
 test("board snapshots preserve pending human gates and wake-up errors", () => {
@@ -64,7 +64,7 @@ test("in-progress view groups tickets by their server status with attention firs
   const base = { description: "", created_at: "2026-10-31T09:00:00Z" };
   const gate = { id: "g", ticket_id: 3, stage: "build", to: "done", name: "acceptance", attempt_id: "a", status: "pending" as const, created_at: base.created_at };
   const snapshot: Snapshot = {
-    projects: ["a", "b"].map(project => ({ apiVersion: "awf/v1" as const, kind: "Project" as const, metadata: { project }, spec: { repository: "acme/a", workflows: { feature: workflow } } })),
+    projects: ["a", "b"].map(project => ({ apiVersion: "awf/v1" as const, kind: "Project" as const, metadata: { project }, spec: { repository: "github.com/acme/a", workflows: { feature: workflow } } })),
     tickets: [
       { ...base, id: 1, title: "Queued", project: "a", workflow: "feature", stage: "backlog", status: "backlog", updated_at: "2026-10-31T10:00:00Z" },
       { ...base, id: 2, title: "Older work", project: "a", workflow: "feature", stage: "build", status: "working", updated_at: "2026-10-31T10:00:00Z" },
@@ -160,11 +160,11 @@ test("escalated findings and stage reviews are selected for the details view", (
 });
 
 test("workflow definitions keep a stage's review configuration", () => {
-  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "acme/a", workflows: { feature: { stages: [{ name: "design", agent: "developer", verification: { execution: "worker-workspace", review: { maxRounds: 3, reviewers: [{ name: "design-review", agent: "reviewer" }] } } }] } } } }], tickets: [] });
+  const snapshot = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "a" }, spec: { repository: "github.com/acme/a", workflows: { feature: { stages: [{ name: "design", agent: "developer", verification: { execution: "worker-workspace", review: { maxRounds: 3, reviewers: [{ name: "design-review", agent: "reviewer" }] } } }] } } } }], tickets: [] });
   assert.equal(snapshot.projects[0]!.spec.workflows.feature!.stages[0]!.verification?.review?.reviewers[0]?.agent, "reviewer");
 });
 
-const prBase = { id: "w1", ticket_id: 5, stage: "pr", repository: "acme/a", number: 12, url: "https://github.com/acme/a/pull/12", status: "watching" as const, agent_login: "bot", head_branch: "f", base_branch: "main", round: 1, max_rounds: 20, round_open: false, ready: false, checks: { total: 7, passed: 5, failed: 0, pending: 2 } };
+const prBase = { id: "w1", ticket_id: 5, stage: "pr", repository: "github.com/acme/a", number: 12, url: "https://github.com/acme/a/pull/12", status: "watching" as const, agent_login: "bot", head_branch: "f", base_branch: "main", round: 1, max_rounds: 20, round_open: false, ready: false, checks: { total: 7, passed: 5, failed: 0, pending: 2 } };
 const prTicket = (pull_request?: Record<string, unknown>, rest: Partial<Ticket> = {}): Ticket => ticketSchema.parse({
   id: 5, title: "PR", description: "", created_at: "2026-11-01T09:00:00Z", updated_at: "2026-11-01T09:00:00Z", project: "a", workflow: "feature", stage: "pr",
   ...(pull_request ? { pull_request: { ...prBase, ...pull_request } } : {}), ...rest,

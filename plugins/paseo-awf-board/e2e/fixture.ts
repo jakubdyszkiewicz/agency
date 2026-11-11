@@ -119,7 +119,7 @@ export const test = base.extend<{}, { harness: Harness }>({
         const workflow = {
           apiVersion: "awf/v1", kind: "Project", metadata: { project: "board-e2e" },
           spec: {
-            repository: "acme/board-e2e",
+            repository: "github.com/acme/board-e2e",
             agentRuntime: { type: "paseo", paseo: { projectKey: runtime.projectKey } },
             agents: [{ name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } } }],
             workflows: {

@@ -1,6 +1,6 @@
 # Project lead design
 
-Status: proposed. This document describes a long-lived agent per project, the
+Status: implemented. This document describes a long-lived agent per project, the
 project lead, that grooms features with an admin, creates and dispatches
 tickets in its project, steers the project's workers, and answers their
 questions. It implements the project-lead role reserved in
@@ -776,3 +776,75 @@ admin" without it. Without `spec.lead`, the lead-specific lines are left out.)
       question; server restart with pending deliveries; a project without
       `spec.lead` where a worker asks, the admin answers, and a worker message
       stays on the ticket; a project with `spec.lead` but no running lead.
+
+## Implementation notes
+
+Differences between this design and the first implementation, and what was
+verified against Paseo 0.14.0:
+
+- **Queued delivery.** `paseo send` has only `--behavior interrupt|steer`; there
+  is no queued mode. AWF uses `--behavior steer` for every send and implements
+  queuing itself: a delivery with `behavior = 'queue'` (answers, messages
+  without `--interrupt`, and everything for the lead) is skipped while the
+  agent monitor observes the recipient `running`, `initializing` or waiting for
+  a permission, and goes out when it is `idle`, `closed`, or not observed.
+  Waiting is not an attempt. Without an observation (for example just after a
+  restart) AWF delivers at once. `--interrupt` messages are `behavior = 'steer'`
+  and never wait.
+- **Main directory.** `paseo workspace create --isolation local --path DIR
+  --project ID` creates a workspace on a directory without a worktree. AWF first
+  looks for an existing local workspace (`isolation` local, same `cwd`, from
+  `workspace ls --background`) and prefers a visible one; it creates one
+  (`--no-background`) only when none exists.
+- **Failure handling of deliveries.** Answers and messages to a worker, and
+  deliveries to the lead, are never given up. A worker delivery stays `pending`
+  with backoff instead of becoming `failed`; the ticket status reports a failure
+  after five failed attempts and recovers when a retry succeeds. Failing
+  deliveries do not block a claim or an admin's transition (only the worker's own
+  transitions wait for a pending answer or message).
+- **Handoff outbox.** `agent_handoffs_active` (one live handoff per ticket) is
+  recreated to exclude the `question` and `message` purposes; answers and
+  messages queue behind each other and behind a stage handoff. `Ticket.handoff`
+  stays the latest stage-like handoff; the delivery in flight is reported in the
+  status. The handoff's `label` and `behavior` are part of the API.
+- **Extra columns.** `ticket_messages.agent_name` records the named worker a
+  message is from or for.
+- **Lead ends.** Stopping a lead and removing `spec.lead` (or naming another
+  agent) escalate its open questions to the admin and keep its undelivered
+  worker messages on the tickets as `unrouted` with a reason; the next lead
+  receives them when it starts. Replacing a lead keeps open questions open and
+  redelivers them (each at most once more per replacement). Until the next lead
+  is active the ticket status says that no project lead is running.
+  `apply` stops the old lead's Paseo agent after the transaction, best effort;
+  `stop` and `--replace` do the same. A lead session whose launch outcome was
+  never confirmed is reconciled by its `awf-lead` label when it is replaced.
+- **401 for ended leads.** The lead's session is checked when the token is
+  authenticated, so a stale lead token gets `401` for every request, as designed;
+  a stale worker token keeps getting `403`.
+- **Not found versus forbidden.** Request validation runs before authorization,
+  so a malformed body is rejected with `400` before a lead's project is checked.
+  Operations a lead may never perform return `403`; tickets and projects outside
+  its project return `404`.
+- **Staleness.** A question is cancelled eagerly when its ticket changes stage,
+  its agent is replaced (claim or handoff) or the ticket is archived, and again
+  lazily when someone tries to answer it, which returns `409` with the reason.
+- **Instructions delivery.** Lead instructions and notifications are sent with
+  a lead-specific `NotifyLeadWithCLI`, which names the server and rewrites
+  `awf ticket` and `awf project` commands but, unlike `NotifyWithCLI`, does not
+  put `PASEO_AGENT_ID` in them.
+- **CLI.** `awf ticket question show` and `message list` show questions and
+  messages in one timeline; `-o json` returns both arrays. A lead's token also
+  supplies the default project of `awf ticket create`, `ticket list`,
+  `question list` and `project show`. `awf ticket list` filters the board on the
+  client. A lead never gets Paseo's environment; the CLI decodes the token
+  without verifying it only to choose that default.
+- **Board.** The lead summaries ride on `getBoard` (`leads`). A project's lead bar
+  shows for projects with `spec.lead`. `awaiting_lead` tickets have their own
+  calm section. The admin answers from the Needs your attention list and the
+  ticket's conversation section.
+- **Guidance.** The question and message guidance is appended to the stage
+  prompt of every non-terminal stage of a project ticket, including the backlog
+  prompt a dispatched worker first reads. It names the admin without `spec.lead`
+  and never mentions a lead there.
+- **Not done.** The dev seed and demo projects have no lead. The board's
+  Playwright specs were not extended.

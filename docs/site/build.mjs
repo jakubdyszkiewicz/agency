@@ -17,6 +17,7 @@ const pages = [
   ['development', 'Development', 'Contribute'],
   ['dev-stack', 'Compose environment', 'Contribute', 'dev/README.md'],
   ['browser-tests', 'Board browser tests', 'Contribute', 'plugins/paseo-awf-board/e2e/README.md'],
+  ['agent-e2e-tests', 'Real-agent E2E tests', 'Contribute', 'e2e/README.md'],
 ];
 const escape = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slug = s => s.toLowerCase().replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}_\s-]/gu, '').trim().replace(/\s+/g, '-');

@@ -1,0 +1,29 @@
+apiVersion: awf/v1
+kind: Project
+metadata:
+  project: e2e
+spec:
+  repository: github.com/example/e2e
+  agentRuntime: {type: paseo, paseo: {projectKey: "PROJECT_KEY"}}
+  agents:
+    # MODEL is AWF_E2E_MODEL; full-access auto-approves OpenCode tool prompts.
+    - name: developer
+      provider: {kind: opencode, opencode: {model: MODEL, mode: full-access}}
+      prompt: You work in a small Git repository. Commit your work before you move the ticket on.
+    - name: reviewer
+      provider: {kind: opencode, opencode: {model: MODEL, mode: full-access}}
+      prompt: You review changes. Do not change files yourself. Report only real problems, and approve once the change does what the ticket asks.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement what the ticket description asks, commit it, then move the ticket on.
+          verification:
+            execution: worker-workspace
+            review:
+              maxRounds: 3
+              reviewers:
+                - name: code-review
+                  agent: reviewer
+                  prompt: Check that the change does everything the ticket description asks, including the usage message and exit status.

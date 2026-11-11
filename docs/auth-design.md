@@ -66,7 +66,7 @@ Initial API mapping, to be reflected in the OpenAPI contract before implementati
 | `getBoard` | Admin (or, once implemented, project lead) with read grants; filter projects and tickets to those authorized. Ticket agents use the ticket endpoint. |
 | `applyProject` | Admin + `projects:manage`. |
 | `getProject` | Admin (or, once implemented, lead) + `projects:read` for that project. |
-| `createTicket`, `deleteTicket`, `archiveTicket` | Admin (or, once implemented, lead) + `tickets:manage` for the target project. Resolve the ticket's project server-side for existing tickets. |
+| `createTicket`, `deleteTicket`, `archiveTicket` | Admin or project lead + `tickets:manage` for the target project. Resolve the ticket's project server-side for existing tickets. |
 | `getTicket` | Admin (or, once implemented, lead) + `tickets:read` for the project, or assigned agent + `ticket:read`. |
 | `acceptTicket` | Admin + `guards:approve`, subject to gate policy. The admin credential is sufficient authority for the existing human gate. |
 | `launchDispatch`, `beginDispatch`, `updateDispatch`, `claimTicket` | Admin (or, once implemented, lead) + `workers:manage`, subject to ticket and dispatch state. Runtime bootstrap and internal server calls must use a separately designed trusted mechanism; do not give ticket agents a general worker-management grant. |

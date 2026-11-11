@@ -168,6 +168,13 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	t, err := readTicket(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := checkProjectScope(ctx, t); err != nil {
+		return err
+	}
 	var active int
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return err

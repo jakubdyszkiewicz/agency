@@ -134,6 +134,9 @@ paths:
           type: string
     delete:
       operationId: deleteTicket
+      description: Permanently deletes a ticket with its history and attachments.
+        It does not stop the ticket's agents; archive a dispatched ticket first.
+        A project lead may delete tickets of its own project only.
       responses:
         '401':
           $ref: '#/components/responses/Unauthorized'

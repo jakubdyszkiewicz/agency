@@ -27,7 +27,10 @@ The main scenario creates a ticket through the board, dispatches a real Paseo
 worktree/agent, opens its thread, exercises human
 approval, checks delivery of the wake-up, and archives the linked workspace.
 A review scenario drives a real review to escalation through the CLI as the stage
-agent and the reviewer, then decides the findings in the browser. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
+agent and the reviewer, then decides the findings in the browser. A project lead
+scenario starts the lead from the board, acts as the lead and its worker through
+the CLI to dispatch a ticket, ask and escalate a question, then answers it and
+messages the worker in the browser, and stops the lead. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
 attachment review, connection recovery, settings, search, isolation guards, and
 navigation between named agents after a handoff. Go integration tests cover the
 runtime lifecycle independently of the browser.

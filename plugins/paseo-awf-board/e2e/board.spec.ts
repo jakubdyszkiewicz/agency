@@ -499,3 +499,85 @@ test("shows a review, its findings and threads, and lets an admin decide escalat
   await expect(other.getByRole("button", { name: /^Finding F1: Too vague \(Dismissed\)/ })).toBeVisible();
   expect((await harness.api(`/api/v1/tickets/${second.id}`)).body.review.status).toBe("approved");
 });
+
+test("starts and stops a project lead, shows its conversation with a worker, and lets an admin answer and message", async ({ page, harness }) => {
+  const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "lead-e2e";
+  config.spec.agents = [
+    { name: "lead", provider: mock, prompt: "Lead standing instructions." },
+    { name: "developer", provider: mock, prompt: "Developer standing instructions." },
+  ];
+  config.spec.lead = { agent: "lead" };
+  config.spec.workflows = { feature: { stages: [
+    { name: "design", agent: "developer", prompt: "Design it." },
+    { name: "implement", agent: "developer", prompt: "Implement it." },
+  ] } };
+  const configFile = path.posix.join(harness.root, "lead-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const asAgent = async (token: string, ...args: string[]) => (await harness.exec("env", `AWF_TOKEN=${token}`, "awf", ...args)).stdout;
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  // Configuring a lead does not start it; the admin does.
+  await openProject(page, "lead-e2e");
+  const bar = page.getByLabel("Project lead", { exact: true });
+  await expect(bar.getByText("No lead running", { exact: true })).toBeVisible();
+  // A project without spec.lead shows no lead UI.
+  await openProject(page, "board-e2e");
+  await expect(bar).toHaveCount(0);
+  await openProject(page, "lead-e2e");
+  await expect(bar.getByText("No lead running", { exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "Start lead", exact: true }).click();
+  await expect(bar.getByRole("button", { name: "Stop lead", exact: true })).toBeVisible({ timeout: 120_000 });
+  await expect(bar.getByRole("button", { name: "Open lead thread", exact: true })).toBeVisible();
+  const started = await poll(() => harness.api("/api/v1/projects/lead-e2e/lead"), r => r.body.session?.status === "active", 60_000);
+  const lead = harness.leadToken("lead-e2e", "lead", started.body.session.id);
+
+  // The lead grooms and dispatches a ticket; the worker asks it a question and it escalates.
+  const ticket = JSON.parse(await asAgent(lead, "ticket", "create", "--workflow", "feature", "--title", "Export saved reports", "--description", "Export as a file.", "-o", "json"));
+  const receipt = JSON.parse(await asAgent(lead, "ticket", "dispatch", String(ticket.id), "-o", "json"));
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  const worker = harness.agentToken(ticket.id, "lead-e2e", "developer", receipt.dispatch_id);
+  await asAgent(worker, "ticket", "question", "ask", String(ticket.id), "-m", "CSV or JSON lines?");
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.status === "awaiting_lead");
+
+  await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
+  await expect(details.getByText("the project lead", { exact: true })).toBeVisible();
+  const conversation = details.getByLabel("Conversation", { exact: true });
+  await expect(conversation.getByText("the developer agent asks", { exact: true })).toBeVisible();
+  await expect(conversation.getByText("CSV or JSON lines?", { exact: true }).first()).toBeVisible();
+
+  await asAgent(lead, "ticket", "question", "escalate", String(ticket.id), "Q1", "-m", "Format choice affects customers; your call.");
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.question?.status === "escalated");
+  await expect(conversation.getByText("Escalated by the lead: Format choice affects customers; your call.").first()).toBeVisible();
+
+  // The admin answers in the board; AWF records it and wakes the worker.
+  await conversation.getByLabel("Answer to Q1", { exact: true }).fill("JSON lines.");
+  await conversation.getByRole("button", { name: "Send answer to Q1", exact: true }).click();
+  const answered = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.question?.status === "answered");
+  expect(answered.body.question.answered_by).toBe("admin/board-e2e");
+  await expect(conversation.getByText("Answered by admin board-e2e", { exact: true })).toBeVisible();
+
+  // The admin messages the worker, and the worker replies to the lead.
+  await conversation.getByLabel("Message to the worker", { exact: true }).fill("Include a header row.");
+  await conversation.getByRole("button", { name: "Send message to the worker", exact: true }).click();
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}/messages`), r => r.body?.[0]?.status === "delivered", 60_000);
+  await expect(conversation.getByText("from admin board-e2e to the developer agent", { exact: true })).toBeVisible();
+  await asAgent(worker, "ticket", "message", "send", String(ticket.id), "-m", "Header row added.");
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}/messages`), r => r.body?.[1]?.direction === "to_lead");
+  await expect(conversation.getByText("from the developer agent to the lead", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(conversation.getByText("Header row added.", { exact: true })).toBeVisible();
+
+  // Stopping the lead ends its session; the project keeps working without one.
+  await page.keyboard.press("Escape");
+  await bar.getByRole("button", { name: "Stop lead", exact: true }).click();
+  await expect(bar.getByRole("button", { name: "Start lead", exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(bar.getByText("No lead running", { exact: true })).toBeVisible();
+  const stopped = await harness.api("/api/v1/projects/lead-e2e/lead");
+  expect(stopped.status).toBe(200);
+  expect(stopped.body.session).toBeUndefined();
+  expect(stopped.body.recent[0].status).toBe("ended");
+});

@@ -346,3 +346,12 @@ func (p Paseo) NotifyWithCLI(ctx context.Context, hostID, agentID, id, serverURL
 	message = "Your AWF session ID is " + agentID + ". Use the AWF CLI installed on this host with the commands below.\n\n" + strings.ReplaceAll(message, "awf ticket", command+" ticket")
 	return p.Notify(ctx, hostID, agentID, message)
 }
+
+// NotifyLeadWithCLI sends a message to a project lead's session. The lead's
+// commands run with the server endpoint named explicitly; its credential comes
+// from the environment it was launched with.
+func (p Paseo) NotifyLeadWithCLI(ctx context.Context, hostID, agentID, serverURL, message string) error {
+	command := "AWF_SERVER=" + shellQuote(serverURL) + " awf"
+	message = strings.ReplaceAll(strings.ReplaceAll(message, "awf ticket", command+" ticket"), "awf project", command+" project")
+	return p.Notify(ctx, hostID, agentID, message)
+}

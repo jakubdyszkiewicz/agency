@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -207,4 +207,71 @@ test("admins can resume escalated or closed watches and move on from closed or m
   assert.equal(canMoveOn(prTicket(undefined, { status: "failed" }), workflow), true);
   assert.equal(canMoveOn(prTicket(undefined, { status: "working" }), workflow), false);
   assert.equal(canMoveOn(prTicket(undefined, { status: "failed" }), { stages: [{ name: "pr" }] }), false);
+});
+
+const question = (over: Partial<NonNullable<Ticket["question"]>> = {}) => ({
+  ticket_id: 7, number: 1, label: "Q1", stage: "design", agent_name: "developer", body: "Which wins?", status: "open" as const, needs_admin: false, created_at: "2026-11-01T10:00:00Z", ...over,
+});
+const workerTicket = (over: Partial<Ticket> = {}): Ticket => ({ id: 7, title: "Export", description: "", project: "p", workflow: "feature", stage: "design", created_at: "2026-11-01T09:00:00Z", updated_at: "2026-11-01T10:00:00Z",
+  agent: { runtime: "paseo", host_id: "host", agent_id: "agent", claimed_at: "2026-11-01T09:00:00Z", name: "developer" }, ...over });
+
+test("awaiting_lead is calm and listed apart; questions for the admin need attention", () => {
+  const waiting = workerTicket({ status: "awaiting_lead", question: question(), status_reason: "Q1: the developer agent asks the lead: Which wins?" });
+  assert.equal(ticketStatus(waiting), "awaiting_lead");
+  assert.equal(attentionReason(waiting), null);
+  assert.equal(statusLabels.awaiting_lead, "Waiting for the project lead");
+  const asked = workerTicket({ status: "awaiting_input", question: question({ status: "escalated", needs_admin: true }) });
+  assert.equal(attentionReason(asked), "Question needs your answer");
+  assert.equal(attentionReason(workerTicket({ status: "failed", question: question({ delivery_error: "agent not found" }) })), "Cannot reach the project lead");
+  assert.equal(attentionReason(workerTicket({ status: "failed", status_reason: "Could not deliver message M1 from the lead to the developer agent" })), "Delivery failing");
+  const view = inProgress({ projects: [], tickets: [waiting, asked] }, "");
+  assert.deepEqual([view.attention.map(t => t.id), view.lead.map(t => t.id), view.working.length], [[7], [7], 0]);
+});
+
+test("the conversation of a stage merges questions and messages and labels senders from AWF's records", () => {
+  const messages = [
+    { ticket_id: 7, number: 1, label: "M1", stage: "design", sender: "project/p/lead/lead", direction: "to_worker" as const, agent_name: "developer", body: "Also handle empty input.", interrupt: false, status: "delivered" as const, created_at: "2026-11-01T10:05:00Z" },
+    { ticket_id: 7, number: 2, label: "M2", stage: "design", sender: "project/p/ticket/7/agent/developer", direction: "to_lead" as const, agent_name: "developer", body: "Needs a migration.", interrupt: false, status: "unrouted" as const, created_at: "2026-11-01T10:10:00Z" },
+    { ticket_id: 7, number: 3, label: "M3", stage: "implement", sender: "admin/alice", direction: "to_worker" as const, body: "Other stage.", interrupt: true, status: "pending" as const, created_at: "2026-11-01T11:00:00Z" },
+  ];
+  const timeline = conversationOf("design", [question()], messages);
+  assert.deepEqual(timeline.map(e => e.kind === "question" ? e.question.label : e.message.label), ["Q1", "M1", "M2"]);
+  assert.equal(senderLabel(messages[0]!), "the project lead");
+  assert.equal(senderLabel(messages[1]!), "the developer agent");
+  assert.equal(senderLabel(messages[2]!), "admin alice");
+  assert.equal(createdByLabel(workerTicket({ created_by: "project/p/lead/lead" })), "the project lead");
+  assert.equal(createdByLabel(workerTicket({ created_by: "admin/alice" })), "admin/alice");
+  assert.equal(createdByLabel(workerTicket()), null);
+});
+
+test("admins answer open or escalated questions and message live workers", () => {
+  assert.equal(answerableQuestion(workerTicket({ question: question() }))?.label, "Q1");
+  assert.equal(answerableQuestion(workerTicket({ question: question({ status: "escalated" }) }))?.label, "Q1");
+  assert.equal(answerableQuestion(workerTicket({ question: question({ status: "answered" }) })), undefined);
+  assert.equal(answerableQuestion(workerTicket({ question: question(), archived_at: "2026-11-02T00:00:00Z" })), undefined);
+  assert.equal(canMessageWorker(workerTicket()), true);
+  assert.equal(canMessageWorker(workerTicket({ agent: undefined })), false);
+  assert.equal(canMessageWorker(workerTicket({ stage: "backlog" })), false);
+  assert.equal(canMessageWorker(workerTicket({ archived_at: "2026-11-02T00:00:00Z" })), false);
+});
+
+test("lead status follows the latest observation", () => {
+  const now = Date.parse("2026-11-01T12:00:00Z");
+  const session = { id: "s", project: "p", agent_name: "lead", status: "active" as const, host_id: "h", workspace_id: "w", agent_id: "a", started_by: "admin/alice", created_at: "2026-11-01T09:00:00Z" };
+  const observed = (state: "running" | "idle" | "closed" | "error" | "missing", pending?: string[]) => ({ project: "p", configured: true, session, agent_state: { agent_id: "a", state, pending_permissions: pending, since: "2026-11-01T11:56:00Z", observed_at: "2026-11-01T12:00:00Z" } });
+  assert.equal(leadStatus(undefined).label, "No lead running");
+  assert.equal(leadStatus({ project: "p", configured: true, session: { ...session, status: "launching" } }).label, "Lead starting");
+  assert.equal(leadStatus({ project: "p", configured: true, session }).label, "Lead active");
+  assert.equal(leadStatus(observed("running"), now).label, "Lead working");
+  assert.equal(leadStatus(observed("idle"), now).label, "Lead idle 4m");
+  assert.equal(leadStatus(observed("closed"), now).label, "Lead idle");
+  assert.equal(leadStatus(observed("running", ["Bash"]), now).label, "Lead waiting for permission to use Bash");
+  assert.deepEqual([leadStatus(observed("error"), now).label, leadStatus(observed("missing"), now).tone, leadStatus(observed("missing"), now).canOpen], ["Lead stopped", "danger", false]);
+});
+
+test("a board snapshot carries spec.lead and the lead summaries", () => {
+  const parsed = snapshotSchema.parse({ projects: [{ apiVersion: "awf/v1", kind: "Project", metadata: { project: "p" }, spec: { repository: "github.com/a/b", lead: { agent: "lead", prompt: "x" }, workflows: {} } }], tickets: [], leads: [{ project: "p", configured: true }] });
+  assert.equal(parsed.projects[0]!.spec.lead?.agent, "lead");
+  assert.equal(parsed.leads?.[0]?.configured, true);
+  assert.equal(snapshotSchema.parse({ projects: [], tickets: [], leads: null }).leads, null);
 });

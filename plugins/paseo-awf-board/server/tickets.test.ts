@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
+import { answerBoardQuestion, readConversation, sendBoardMessage, startBoardLead, stopBoardLead, acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -191,4 +191,38 @@ test("pull request detail, resume and move on use the AWF endpoints", async t =>
     ["POST", "/api/v1/tickets/9/pull-requests/w1/resume", "{}"],
     ["POST", "/api/v1/tickets/9/transitions", "{}"],
   ]);
+});
+
+test("answers, messages and the lead use the admin endpoints with the right bodies", async t => {
+  const requests: { path: string; method: string; auth?: string; body: unknown }[] = [];
+  const question = { ticket_id: 9, number: 2, label: "Q2", stage: "design", agent_name: "developer", body: "Which wins?", status: "answered", answer: "The design.", answered_by: "admin/alice", created_at: "2026-11-01T10:00:00Z" };
+  const message = { ticket_id: 9, number: 1, label: "M1", stage: "design", sender: "admin/alice", direction: "to_worker", body: "Hello", interrupt: true, status: "pending", created_at: "2026-11-01T10:00:00Z" };
+  const session = { id: "s", project: "p", agent_name: "lead", status: "ended", host_id: "h", workspace_id: "w", agent_id: "a", started_by: "admin/alice", created_at: "2026-11-01T10:00:00Z" };
+  const lead = { project: "p", session_id: "s", agent_runtime: "paseo", status: "active", agent_id: "a", workspace: { workspace_id: "w", directory: "/repo", host_id: "h" } };
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    requests.push({ path: req.url!, method: req.method!, auth: req.headers.authorization, body: body ? JSON.parse(body) : undefined });
+    res.setHeader("Content-Type", "application/json");
+    const url = req.url!;
+    res.statusCode = url.endsWith("/messages") && req.method === "POST" ? 201 : 200;
+    res.end(JSON.stringify(url.endsWith("/answer") ? question : url.endsWith("/questions") ? [question] : url.endsWith("/messages") ? (req.method === "POST" ? message : [message]) : req.method === "DELETE" ? session : lead));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  assert.equal((await answerBoardQuestion({ serverUrl, ticketId: 9, number: 2, body: "The design." }, "admin-token")).status, "answered");
+  assert.equal((await sendBoardMessage({ serverUrl, ticketId: 9, body: "Hello", interrupt: true })).label, "M1");
+  const conversation = await readConversation({ serverUrl, ticketId: 9 });
+  assert.deepEqual([conversation.questions.length, conversation.messages.length], [1, 1]);
+  assert.equal((await startBoardLead({ serverUrl, project: "p", replace: true })).session_id, "s");
+  assert.equal((await stopBoardLead({ serverUrl, project: "p" })).status, "ended");
+  assert.deepEqual(requests.map(r => [r.method, r.path]), [
+    ["POST", "/awf/api/v1/tickets/9/questions/Q2/answer"], ["POST", "/awf/api/v1/tickets/9/messages"],
+    ["GET", "/awf/api/v1/tickets/9/questions"], ["GET", "/awf/api/v1/tickets/9/messages"],
+    ["POST", "/awf/api/v1/projects/p/lead"], ["DELETE", "/awf/api/v1/projects/p/lead"],
+  ]);
+  assert.deepEqual(requests[0]!.body, { body: "The design." });
+  assert.equal(requests[0]!.auth, "Bearer admin-token");
+  assert.deepEqual(requests[1]!.body, { body: "Hello", interrupt: true });
+  assert.deepEqual(requests[4]!.body, { server_url: serverUrl.slice(0, -1), replace: true });
 });

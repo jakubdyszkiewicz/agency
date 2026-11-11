@@ -3,6 +3,7 @@ package tickets
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,8 +15,10 @@ import (
 type Status string
 
 const (
-	StatusBacklog       Status = "backlog"
-	StatusWorking       Status = "working"
+	StatusBacklog Status = "backlog"
+	StatusWorking Status = "working"
+	// StatusAwaitingLead is a worker waiting for the project lead to answer.
+	StatusAwaitingLead  Status = "awaiting_lead"
 	StatusAwaitingGate  Status = "awaiting_gate"
 	StatusAwaitingInput Status = "awaiting_input"
 	// StatusAwaitingExternal waits for something outside AWF that is not an admin
@@ -96,6 +99,11 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 			return StatusAwaitingInput, fmt.Sprintf("PR #%d was closed without merging", p.Number)
 		}
 	}
+	if q := t.Question; q != nil && q.active() {
+		if status, reason := questionStatus(*q); status != "" {
+			return status, reason
+		}
+	}
 	handoff := t.Handoff
 	if handoff != nil && handoff.Stage != t.Stage {
 		handoff = nil
@@ -113,6 +121,12 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 			return StatusWorking, fmt.Sprintf("PR #%d round %d/%d: waking the %s agent", p.Number, p.Round, p.MaxRounds, handoff.ToAgent)
 		}
 		return StatusWorking, fmt.Sprintf("Handing off to the %s agent", handoff.ToAgent)
+	}
+	if d := t.Delivery; d != nil && t.Agent != nil {
+		if d.Attempts >= deliveryFailureAttempts && d.Error != "" {
+			return StatusFailed, withDetail("Could not deliver "+d.Label+" to the "+d.ToAgent+" agent; AWF keeps retrying", d.Error)
+		}
+		return StatusWorking, "Delivering " + d.Label
 	}
 	if t.Agent == nil {
 		return StatusAwaitingInput, "No agent is assigned to this stage"
@@ -183,9 +197,50 @@ func (s *Store) ObservedAgents(ctx context.Context) ([]agentstate.Target, error)
 		}
 		targets = append(targets, target)
 	}
-	return targets, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	leads, err := s.observedLeads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, lead := range leads {
+		if !slices.Contains(targets, lead) {
+			targets = append(targets, lead)
+		}
+	}
+	return targets, nil
 }
 
 func (p PullRequestSummary) pollFailure() string {
 	return withDetail(fmt.Sprintf("PR #%d", p.Number), p.PollError)
+}
+
+// questionStatus is the status of a ticket whose worker waits for an answer.
+func questionStatus(q Question) (Status, string) {
+	asks := fmt.Sprintf("%s: the %s agent asks", q.Label, q.AgentName)
+	if q.AgentName == "" {
+		asks = q.Label + ": the agent asks"
+	}
+	body := excerpt(q.Body)
+	switch {
+	case q.Status == QuestionOpen && q.LeadActive && q.DeliveryError != "":
+		return StatusFailed, withDetail("Could not deliver "+q.Label+" to the project lead", q.DeliveryError)
+	case q.Status == QuestionOpen && q.LeadActive:
+		return StatusAwaitingLead, asks + " the lead: " + body
+	case q.EscalatedBy != "":
+		return StatusAwaitingInput, fmt.Sprintf("%s escalated by the lead: %s", q.Label, excerpt(q.Escalation))
+	case !q.LeadConfigured:
+		return StatusAwaitingInput, asks + ": " + body
+	}
+	return StatusAwaitingInput, asks + ": " + body + " (no project lead is running)"
+}
+
+// excerpt is the first line of text, shortened for a status reason.
+func excerpt(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	if r := []rune(line); len(r) > 120 {
+		line = string(r[:119]) + "…"
+	}
+	return line
 }

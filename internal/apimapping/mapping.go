@@ -46,7 +46,7 @@ func mapPtr[A, B any](v *A, f func(A) B) *B {
 	return &b
 }
 func ToConfig(c workflow.Config) api.Config {
-	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Workflows: mapWorkflows(c.Spec.Workflows)}}
+	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Lead: mapPtr(c.Spec.Lead, func(l workflow.Lead) api.LeadConfig { return api.LeadConfig{Agent: l.Agent, Prompt: Opt(l.Prompt)} }), Workflows: mapWorkflows(c.Spec.Workflows)}}
 }
 func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
 	if m == nil {
@@ -109,7 +109,7 @@ func FromConfig(c api.Config) workflow.Config {
 			workflows[k] = fromWorkflow(v)
 		}
 	}
-	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Workflows: workflows}}
+	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Lead: mapPtr(c.Spec.Lead, func(l api.LeadConfig) workflow.Lead { return workflow.Lead{Agent: l.Agent, Prompt: value(l.Prompt)} }), Workflows: workflows}}
 }
 func value[T any](v *T) T {
 	if v == nil {
@@ -158,7 +158,7 @@ func ToVerificationResult(v tickets.VerificationResult) api.VerificationResult {
 	return api.VerificationResult{Id: v.ID, TicketId: v.TicketID, From: v.From, To: v.To, Status: v.Status, Workspace: Opt(v.Workspace), Commit: Opt(v.Commit), WorkflowDigest: v.WorkflowDigest, Definition: toVerification(v.Definition), Gates: optSlice(MapSlice(v.Gates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Actor: Opt(v.Actor), Agent: mapPtr(v.Agent, toAgent), Checks: PtrSlice(MapSlice(v.Checks, toCheck)), Error: Opt(v.Error), StartedAt: v.StartedAt, FinishedAt: v.FinishedAt}
 }
 func ToTicket(v tickets.Ticket) api.Ticket {
-	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Status: api.TicketStatus(v.Status), StatusReason: Opt(v.StatusReason), AgentState: mapPtr(v.AgentState, toAgentState)}
+	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Status: api.TicketStatus(v.Status), StatusReason: Opt(v.StatusReason), AgentState: mapPtr(v.AgentState, toAgentState), CreatedBy: Opt(v.CreatedBy), Question: mapPtr(v.Question, ToQuestion)}
 }
 func toAgentState(o agentstate.Observation) api.AgentState {
 	return api.AgentState{AgentId: o.AgentID, State: api.AgentStateState(o.State), PendingPermissions: optSlice(o.PendingPermissions), Detail: Opt(o.Detail), Since: o.Since, ObservedAt: o.ObservedAt}
@@ -168,7 +168,7 @@ func ToAttachment(v tickets.Attachment) api.Attachment {
 }
 
 func toHandoff(h tickets.AgentHandoff) api.AgentHandoff {
-	return api.AgentHandoff{Id: h.ID, FromAgent: h.FromAgent, ToAgent: h.ToAgent, Stage: h.Stage, Status: h.Status, Attempts: h.Attempts, Error: Opt(h.Error), AgentId: Opt(h.AgentID), Purpose: Opt(h.Purpose), ReviewId: Opt(h.ReviewID), PullRequestId: Opt(h.PullRequestID)}
+	return api.AgentHandoff{Id: h.ID, FromAgent: h.FromAgent, ToAgent: h.ToAgent, Stage: h.Stage, Status: h.Status, Attempts: h.Attempts, Error: Opt(h.Error), AgentId: Opt(h.AgentID), Purpose: Opt(h.Purpose), ReviewId: Opt(h.ReviewID), PullRequestId: Opt(h.PullRequestID), Label: Opt(h.Label), Behavior: (*api.AgentHandoffBehavior)(Opt(h.Behavior))}
 }
 
 func ToReviewSummary(r tickets.ReviewSummary) api.ReviewSummary {
@@ -224,4 +224,24 @@ func ToPullRequest(p tickets.PullRequest) api.PullRequest {
 				GrantedBy: Opt(r.GrantedBy), Message: Opt(r.Message), OpenedAt: r.OpenedAt, SubmittedAt: r.SubmittedAt, SubmittedHead: Opt(r.SubmittedHead)}
 		}),
 		Items: MapSlice(p.Items, ToPullRequestItem)}
+}
+
+func ToLeadSession(l tickets.LeadSession) api.LeadSession {
+	return api.LeadSession{Id: l.ID, Project: l.Project, AgentName: l.AgentName, Status: api.LeadSessionStatus(l.Status), HostId: l.HostID, WorkspaceId: l.WorkspaceID, AgentId: l.AgentID,
+		Error: Opt(l.Error), StartedBy: l.StartedBy, CreatedAt: l.CreatedAt, EndedAt: l.EndedAt, EndedBy: Opt(l.EndedBy)}
+}
+
+func ToLeadState(l tickets.LeadState) api.LeadState {
+	return api.LeadState{Project: l.Project, Configured: l.Configured, Session: mapPtr(l.Session, ToLeadSession), AgentState: mapPtr(l.AgentState, toAgentState), Recent: optSlice(MapSlice(l.Recent, ToLeadSession))}
+}
+
+func ToQuestion(q tickets.Question) api.TicketQuestion {
+	return api.TicketQuestion{TicketId: q.TicketID, Project: Opt(q.Project), TicketTitle: Opt(q.TicketTitle), Number: q.Number, Label: q.Label, Stage: q.Stage, AgentName: q.AgentName, Body: q.Body,
+		Status: api.TicketQuestionStatus(q.Status), Escalation: Opt(q.Escalation), EscalatedBy: Opt(q.EscalatedBy), Answer: Opt(q.Answer), AnsweredBy: Opt(q.AnsweredBy),
+		CancelReason: Opt(q.CancelReason), NeedsAdmin: Opt(q.NeedsAdmin), DeliveryError: Opt(q.DeliveryError), CreatedAt: q.CreatedAt, FinishedAt: q.FinishedAt}
+}
+
+func ToMessage(m tickets.Message) api.TicketMessage {
+	return api.TicketMessage{TicketId: m.TicketID, Number: m.Number, Label: m.Label, Stage: m.Stage, Sender: m.Sender, Direction: api.TicketMessageDirection(m.Direction), AgentName: Opt(m.AgentName),
+		Body: m.Body, Interrupt: m.Interrupt, Status: api.TicketMessageStatus(m.Status), CancelReason: Opt(m.CancelReason), CreatedAt: m.CreatedAt, DeliveredAt: m.DeliveredAt}
 }

@@ -1031,6 +1031,38 @@ func TestMergeToDoneNotifiesTheAgent(t *testing.T) {
 	}
 }
 
+// An answer or message waiting for the worker must not swallow the merge
+// notice: a merged pull request is not revisited.
+func TestMergeNotifiesTheAgentWhileAMessageIsPending(t *testing.T) {
+	f := newPRFixture(t, 5)
+	c := f.config
+	w := c.Spec.Workflows["feature"]
+	w.Stages = w.Stages[:2]
+	c.Spec.Workflows["feature"] = w
+	if _, err := f.store.Apply(f.ctx, c.Normalized()); err != nil {
+		t.Fatal(err)
+	}
+	f.open()
+	f.start()
+	if _, err := f.store.SendMessage(f.ctx, f.ticket().ID, tickets.Caller{Role: tickets.RoleAdmin, Subject: "admin/alice"}, "Mind the changelog.", false); err != nil {
+		t.Fatal(err)
+	}
+	f.edit(func(o *github.Observation) { o.State, o.Merged, o.MergedBy = "MERGED", true, "alice" })
+	f.poll()
+	if f.ticket().Stage != "done" {
+		t.Fatalf("stage: %s", f.ticket().Stage)
+	}
+	f.deliver()
+	f.deliver()
+	var merged bool
+	for _, m := range f.rt.messages {
+		merged = merged || strings.Contains(m, "The ticket is done")
+	}
+	if !merged {
+		t.Fatalf("the merge notice was not delivered: %v", f.rt.messages)
+	}
+}
+
 func TestPullRequestAlreadyMergedWhenTheWatchStarts(t *testing.T) {
 	f := newPRFixture(t, 5)
 	f.open(func(o *github.Observation) { o.State, o.Merged, o.MergedBy = "MERGED", true, "alice" })

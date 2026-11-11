@@ -24,8 +24,13 @@ const usage = `Usage:
   awf serve
   awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
-  awf project show [--server URL] PROJECT
-  awf ticket create --title TITLE [--description TEXT] [--project PROJECT --workflow WORKFLOW] [--server URL]
+  awf project show [--server URL] [PROJECT]
+  awf project lead start [--replace] [--server URL] PROJECT
+  awf project lead stop [--server URL] PROJECT
+  awf project lead show [--server URL] PROJECT
+  awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
+  awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+  awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
   awf ticket show [--server URL] ID
   awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
   awf ticket instructions [--server URL] ID
@@ -43,6 +48,13 @@ const usage = `Usage:
   awf ticket review finding delete [--server URL] ID FINDING
   awf ticket pr escalate -m MESSAGE [--server URL] ID
   awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+  awf ticket question ask -m MESSAGE [--server URL] ID
+  awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+  awf ticket question show [--server URL] ID [Q1]
+  awf ticket question answer -m MESSAGE [--server URL] ID Q1
+  awf ticket question escalate -m MESSAGE [--server URL] ID Q1
+  awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+  awf ticket message list [--server URL] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -54,6 +66,7 @@ AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
+The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -138,16 +151,25 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	warnPullRequestSetup(ctx, store, stderr)
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
-	notificationsDone, handoffsDone, agentsDone, pullRequestsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
+	store.SetAgentObserver(agents.Get)
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx, serverURL) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
+	go func() { defer close(leadsDone); store.RunLeadNotifications(notificationsCtx, serverURL) }()
 	go func() {
 		defer close(agentsDone)
 		agents.Run(notificationsCtx, agentStateInterval, store.ObservedAgents)
 	}()
 	go func() { defer close(pullRequestsDone); store.RunPullRequests(notificationsCtx, pollInterval) }()
-	defer func() { stopNotifications(); <-agentsDone; <-handoffsDone; <-notificationsDone; <-pullRequestsDone }()
+	defer func() {
+		stopNotifications()
+		<-agentsDone
+		<-handoffsDone
+		<-leadsDone
+		<-notificationsDone
+		<-pullRequestsDone
+	}()
 	srv := &http.Server{
 		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
@@ -219,8 +241,11 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 }
 
 func project(ctx context.Context, args []string, out, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "lead" {
+		return projectLeadCommand(ctx, args[1:], out, stderr)
+	}
 	if len(args) == 0 || args[0] != "show" {
-		return errors.New("expected project show; run awf --help")
+		return errors.New("expected project show or project lead; run awf --help")
 	}
 	fs := flags("project show", stderr)
 	baseURL := serverFlag(fs)
@@ -228,11 +253,15 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	name := tokenProject()
+	if fs.NArg() == 1 {
+		name = fs.Arg(0)
+	}
+	if fs.NArg() > 1 || name == "" {
 		return errors.New("usage: awf project show [--server URL] PROJECT")
 	}
 	var config workflow.Config
-	if err := apiCall(ctx, *baseURL, "project", fs.Arg(0), "", nil, http.StatusOK, &config); err != nil {
+	if err := apiCall(ctx, *baseURL, "project", name, "", nil, http.StatusOK, &config); err != nil {
 		return err
 	}
 	return printProject(out, *format, config)
@@ -240,9 +269,19 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, delete, show, instructions, dispatch, claim, transition, accept, archive, review, pr or attachment; run awf --help")
+		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, review, pr or attachment; run awf --help")
 	}
 	action := args[0]
+	switch action {
+	case "list":
+		return listTickets(ctx, args[1:], out, stderr)
+	case "edit":
+		return editTicket(ctx, args[1:], out, stderr)
+	case "question":
+		return questionCommand(ctx, args[1:], out, stderr)
+	case "message":
+		return messageCommand(ctx, args[1:], out, stderr)
+	}
 	if action == "attachment" {
 		return attachmentCommand(ctx, args[1:], out, stderr)
 	}
@@ -289,6 +328,10 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
+	}
+	if action == "create" && in.Project == "" && in.Workflow != "" {
+		// A project lead's tickets belong to its own project.
+		in.Project = tokenProject()
 	}
 	operation, status := "create", http.StatusCreated
 	var input any

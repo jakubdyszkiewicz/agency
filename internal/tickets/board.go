@@ -10,6 +10,29 @@ import (
 type Board struct {
 	Projects []workflow.Config `json:"projects"`
 	Tickets  []Ticket          `json:"tickets"`
+	// Leads summarizes the lead of each project that configures one.
+	Leads []LeadState `json:"leads,omitempty"`
+}
+
+// ForProject keeps the part of the board that belongs to one project.
+func (b Board) ForProject(project string) Board {
+	out := Board{Projects: []workflow.Config{}, Tickets: []Ticket{}}
+	for _, p := range b.Projects {
+		if p.Metadata.Project == project {
+			out.Projects = append(out.Projects, p)
+		}
+	}
+	for _, t := range b.Tickets {
+		if t.Project == project {
+			out.Tickets = append(out.Tickets, t)
+		}
+	}
+	for _, l := range b.Leads {
+		if l.Project == project {
+			out.Leads = append(out.Leads, l)
+		}
+	}
+	return out
 }
 
 func (s *Store) Board(ctx context.Context) (Board, error) {
@@ -47,6 +70,16 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 	if err != nil {
 		return board, err
 	}
+	for _, config := range board.Projects {
+		state, err := leadState(ctx, tx, config.Metadata.Project)
+		if err != nil {
+			return board, err
+		}
+		if state.Configured || state.Session != nil {
+			state.applyObservation(s.observe)
+			board.Leads = append(board.Leads, state)
+		}
+	}
 	filter := " WHERE t.archived_at IS NULL"
 	if includeArchived {
 		filter = ""
@@ -62,7 +95,7 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 			return board, err
 		}
 		if ticket.Project != "" {
-			addGuidance(&ticket, byProject[ticket.Project].Spec.Workflows[ticket.Workflow], byProject[ticket.Project].Spec.Agents...)
+			addGuidance(&ticket, byProject[ticket.Project])
 		}
 		board.Tickets = append(board.Tickets, ticket)
 	}
@@ -87,6 +120,9 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 			return board, err
 		}
 		if err := attachPullRequest(ctx, tx, t, byProject[t.Project]); err != nil {
+			return board, err
+		}
+		if err := attachQuestion(ctx, tx, t, byProject[t.Project]); err != nil {
 			return board, err
 		}
 	}

@@ -89,7 +89,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 		if err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+		addGuidance(&t, config)
 	}
 	if t.Agent != nil {
 		if t.Agent.Runtime == in.Runtime && t.Agent.HostID == in.HostID && t.Agent.AgentID == in.AgentID && (in.WorkspaceID == "" || t.Agent.WorkspaceID == in.WorkspaceID) {
@@ -109,6 +109,9 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 	}
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at = ? WHERE ticket_id = ? AND released_at IS NULL`, now.Format(time.RFC3339Nano), id); err != nil {
+		return Ticket{}, err
+	}
+	if err := cancelCollaboration(ctx, tx, id, "ticket agent replaced"); err != nil {
 		return Ticket{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_agents (ticket_id, runtime, host_id, workspace_id, agent_id, claimed_at, name, auth_session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Runtime, in.HostID, in.WorkspaceID, in.AgentID, now.Format(time.RFC3339Nano), name, in.AuthSessionID); err != nil {
@@ -132,13 +135,13 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 		if err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+		addGuidance(&t, c)
 	}
 	return t, tx.Commit()
 }
 
 const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at, t.archived_at,
- a.name, a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at`
+ a.name, a.runtime, a.host_id, a.workspace_id, a.agent_id, a.claimed_at, t.created_by`
 const ticketTables = `tickets t LEFT JOIN ticket_agents a ON a.ticket_id = t.id AND a.released_at IS NULL`
 
 // AuthAgent resolves an authenticated session to the current runtime agent.

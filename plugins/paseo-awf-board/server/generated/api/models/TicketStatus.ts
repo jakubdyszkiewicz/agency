@@ -9,6 +9,7 @@
  *
  * - backlog: not started and no agent is linked.
  * - working: an agent is running, starting or receiving a handoff.
+ * - awaiting_lead: the agent asked a question and the project lead has it.
  * - awaiting_gate: a human gate waits for acceptance, an escalated review
  * waits for an admin decision, or a pull request is ready to merge or
  * escalated.
@@ -25,6 +26,7 @@
 export enum TicketStatus {
     BACKLOG = 'backlog',
     WORKING = 'working',
+    AWAITING_LEAD = 'awaiting_lead',
     AWAITING_GATE = 'awaiting_gate',
     AWAITING_INPUT = 'awaiting_input',
     AWAITING_EXTERNAL = 'awaiting_external',

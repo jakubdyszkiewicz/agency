@@ -6,10 +6,11 @@ import { useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView as NativeScrollView } from "react-native";
 import { Attachments, type Attachment } from "./attachments";
 import { listAttachments, listReviews, listVerifications, stageReviews } from "../shared/board";
+import { Conversation, type ConversationActions } from "./conversation";
 import { MoveOnPanel, PullRequestPanel, type PullRequestActions } from "./pull-request";
 import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
 import { Chip, IconAction, type Colors } from "./ui";
-import { agentStateLabel, attentionReason, canMoveOn, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
+import { agentStateLabel, answerableQuestion, attentionReason, canMoveOn, createdByLabel, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
 type Agent = NonNullable<Ticket["agent"]>;
 export type TicketActions = {
@@ -20,6 +21,7 @@ export type TicketActions = {
   delete: { pending: boolean; run(): void };
   review: ReviewActions;
   pullRequest: PullRequestActions;
+  conversation: ConversationActions;
 };
 
 
@@ -106,6 +108,13 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
       text={`${ticket.handoff.error ?? "The next agent could not be started."} After ${ticket.handoff.attempts} attempts. Retry with: awf ticket transition ${ticket.id}`} />;
     // The side panel offers the agent thread, so these banners only explain.
     const status = ticketStatus(ticket), agent = ticket.agent;
+    const question = answerableQuestion(ticket);
+    if (question && ticket.question?.needs_admin && status === "awaiting_input") return <Banner c={c} tone="warning" icon="MessageCircleQuestion" title={`${question.label} needs your answer`}
+      text={`${sentence(ticket.status_reason ?? "The worker asked a question")} Answer it in the conversation below; AWF wakes the worker with your answer.`} />;
+    if (status === "awaiting_lead") return <Banner c={c} tone="muted" icon="Compass" title="Waiting for the project lead"
+      text={`${sentence(ticket.status_reason ?? "The worker asked the project lead a question")} You can also answer it in the conversation below.`} />;
+    if (status === "failed" && ticket.status_reason?.startsWith("Could not deliver")) return <Banner c={c} tone="danger" icon="TriangleAlert" title="A delivery keeps failing"
+      text={`${sentence(ticket.status_reason)} AWF keeps retrying.`} />;
     if (status === "awaiting_input") return <Banner c={c} tone="warning" icon="MessageSquare"
       title={ticket.agent_state?.pending_permissions?.length ? "The agent needs your permission" : agent ? "The agent is waiting for you" : "No agent is working on this stage"}
       text={`${sentence(ticket.status_reason ?? "The ticket is not moving")}${agent ? " Open the agent thread to answer or tell it how to continue." : ""}`} />;
@@ -126,6 +135,7 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
       {ticket.handoff && ticket.handoff.status !== "sent" && ticket.handoff.status !== "failed" && <Property c={c} label="Handoff" value={`${ticket.handoff.from_agent} → ${ticket.handoff.to_agent}: ${ticket.handoff.status}`} />}
       {accepted.map(g => <Property key={g.id} c={c} label="Accepted" value={`${g.stage} → ${g.to}${g.wakeup ? ` · agent ${g.wakeup.status.replaceAll("_", " ")}` : ""}`} tone={c.statusSuccess} />)}
       <Property c={c} label="Status" value={statusLabels[ticketStatus(ticket)]} tone={statusTone(c, ticketStatus(ticket))} title={ticket.status_reason} />
+      {createdByLabel(ticket) && <Property c={c} label="Created by" value={createdByLabel(ticket) ?? ""} />}
       <Property c={c} label="Created" value={relativeTime(ticket.created_at)} title={new Date(ticket.created_at).toLocaleString()} />
       <Property c={c} label="Updated" value={relativeTime(ticket.updated_at)} title={new Date(ticket.updated_at).toLocaleString()} />
     </View>
@@ -215,7 +225,7 @@ function AgentList({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions:
 const sentence = (text: string) => text.replace(/\.?$/, ".");
 
 function statusTone(c: Colors, status: TicketStatus) {
-  return ({ working: c.accent, awaiting_external: c.foregroundMuted, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
+  return ({ working: c.accent, awaiting_external: c.foregroundMuted, awaiting_lead: c.foregroundMuted, awaiting_gate: c.statusWarning, awaiting_input: c.statusWarning, failed: c.statusDanger, done: c.statusSuccess } as Partial<Record<TicketStatus, string>>)[status];
 }
 
 /** Reviews exist only when the ticket has one or its workflow asks for one. */
@@ -273,6 +283,7 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
       <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>REVIEW</Text>
       <ReviewCard c={c} review={review} actions={actions.review} />
     </View>}
+    <Conversation c={c} serverUrl={serverUrl} ticket={ticket} stage={stage} isCurrent={isCurrent} actions={actions.conversation} />
     <ReviewHistory c={c} reviews={earlier} actions={actions.review} title="Earlier reviews of this stage" />
     {!review && <ReviewHistory c={c} reviews={otherStages} actions={actions.review} title="Review history" />}
     {checkCount > 0 && <Collapsible c={c} title="Checks" count={checkCount} defaultOpen>

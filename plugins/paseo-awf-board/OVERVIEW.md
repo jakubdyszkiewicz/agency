@@ -139,3 +139,9 @@ review is escalated the ticket needs your decision: each escalated finding offer
 apply to all escalated findings at once. Decisions use the board's admin
 credential (`guards:approve`), like accepting a stage. Dismissing everything
 approves the review; upholding a finding gives the stage agent one more round.
+
+### Project lead, questions and messages
+
+A project whose configuration has `spec.lead` shows a **Project lead** bar in its header: the lead's status (starting, working, idle, waiting for permission, or stopped), **Open lead thread** to groom features with it in Paseo, and **Start lead**, **Replace lead** and **Stop lead**. The lead runs in the project's main directory, is started only from here or the CLI, and is never started by applying a configuration. Projects without `spec.lead` show no lead UI at all. The actions use the board's admin credential and are never retried automatically; refresh before trying again.
+
+A worker that asks the project lead a question has the status `awaiting_lead`. It needs no person, so it is listed under **Waiting for the project lead**, in the same calm style as waiting for CI. A question that waits for you appears under **Needs your attention** with an **Answer** form: questions the lead escalated, and questions asked while no lead is running (or in a project without a lead). Open questions can be answered too, which overrides the lead. The ticket details show the selected stage's **Conversation**: every question with its answer and who answered, and every message with the sender AWF recorded and its delivery status (pending, delivered, canceled, or kept on the ticket when no lead was running). Admins can message the ticket's current worker from there, optionally interrupting its running turn. "Created by" in the side panel says when the project lead created a ticket.

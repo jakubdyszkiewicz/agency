@@ -100,3 +100,31 @@ func (s *Store) DeleteAttachmentBound(ctx context.Context, ticketID, id int64, o
 	}
 	return nil
 }
+
+// AddAttachmentLead lets a project lead attach files to its own backlog tickets.
+func (s *Store) AddAttachmentLead(ctx context.Context, a Attachment, data []byte, project string) (Attachment, error) {
+	a.Size = len(data)
+	a.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO ticket_attachments(ticket_id,filename,mime,size,created_at,stage,commit_hash,data,owner) SELECT t.id,?,?,?,?,COALESCE(t.stage,''),?,?,? FROM tickets t WHERE t.id=? AND t.project=? AND t.archived_at IS NULL AND t.stage='backlog' AND NOT EXISTS (SELECT 1 FROM ticket_agents a WHERE a.ticket_id=t.id AND a.released_at IS NULL) RETURNING id, stage`, a.Filename, a.MIME, a.Size, a.CreatedAt, a.Commit, data, a.Owner, a.TicketID, project).Scan(&a.ID, &a.Stage)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, ErrNotFound
+	}
+	return a, err
+}
+
+// DeleteAttachmentLead deletes an attachment the lead itself uploaded to one of
+// its own backlog tickets.
+func (s *Store) DeleteAttachmentLead(ctx context.Context, ticketID, id int64, owner, project string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM ticket_attachments WHERE ticket_id=? AND id=? AND owner=? AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=? AND t.project=? AND t.archived_at IS NULL AND t.stage='backlog')`, ticketID, id, owner, ticketID, project)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
+}

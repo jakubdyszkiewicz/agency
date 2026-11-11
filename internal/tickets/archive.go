@@ -35,6 +35,9 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 	if err != nil {
 		return ArchiveResult{}, err
 	}
+	if err := checkProjectScope(ctx, t); err != nil {
+		return ArchiveResult{}, err
+	}
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return ArchiveResult{}, err
 	}
@@ -63,6 +66,9 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'canceled', last_error = 'Ticket archived' WHERE ticket_id = ? AND status IN ('pending', 'failed')`, id); err != nil {
 			return ArchiveResult{}, err
 		}
+		if err := cancelCollaboration(ctx, tx, id, "ticket archived"); err != nil {
+			return ArchiveResult{}, err
+		}
 		if _, err := cancelReviews(ctx, tx, "Ticket archived", false, `ticket_id = ?`, id); err != nil {
 			return ArchiveResult{}, err
 		}
@@ -82,7 +88,7 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		return ArchiveResult{}, err
 	}
 	if t.Project != "" {
-		addGuidance(&t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+		addGuidance(&t, c)
 	}
 	result := ArchiveResult{Ticket: t, Changed: changed, WorkspaceArchive: WorkspaceArchiveResult{Status: "not_linked"}}
 	if t.Agent == nil || t.Agent.WorkspaceID == "" {

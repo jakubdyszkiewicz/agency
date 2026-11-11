@@ -34,6 +34,9 @@ func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string
 	if err != nil {
 		return Dispatch{}, err
 	}
+	if err := checkProjectScope(ctx, t); err != nil {
+		return Dispatch{}, err
+	}
 	if t.ArchivedAt != nil {
 		return Dispatch{}, fmt.Errorf("%w: archived tickets cannot be dispatched", ErrDispatchConflict)
 	}
@@ -62,9 +65,9 @@ func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string
 		return Dispatch{}, fmt.Errorf("%w: an earlier dispatch is in progress or its launch outcome is unconfirmed", ErrDispatchConflict)
 	}
 	dispatch := Dispatch{ID: rand.Text(), Ticket: t, Project: config}
-	addGuidance(&dispatch.Ticket, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+	addGuidance(&dispatch.Ticket, config)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref) VALUES (?, ?, 'preparing', ?, ?, ?)`, dispatch.ID, id, now, now, base); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref, dispatched_by) VALUES (?, ?, 'preparing', ?, ?, ?, ?)`, dispatch.ID, id, now, now, base, actorSubject(ctx)); err != nil {
 		return Dispatch{}, err
 	}
 	return dispatch, tx.Commit()

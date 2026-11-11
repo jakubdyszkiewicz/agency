@@ -19,8 +19,10 @@ import (
 var ErrNotFound = errors.New("ticket not found")
 
 type Ticket struct {
-	Agents      []Agent       `json:"agents,omitempty"`
-	Handoff     *AgentHandoff `json:"handoff,omitempty"`
+	Agents  []Agent       `json:"agents,omitempty"`
+	Handoff *AgentHandoff `json:"handoff,omitempty"`
+	// Delivery is the next answer or message on its way to the current agent.
+	Delivery    *AgentHandoff `json:"-"`
 	NextAction  string        `json:"next_action,omitempty"`
 	ID          int64         `json:"id"`
 	Title       string        `json:"title"`
@@ -42,6 +44,10 @@ type Ticket struct {
 	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
 	Review        *ReviewSummary      `json:"review,omitempty"`
 	PullRequest   *PullRequestSummary `json:"pull_request,omitempty"`
+	// CreatedBy is the subject that created the ticket; empty before project leads.
+	CreatedBy string `json:"created_by,omitempty"`
+	// Question is the open or most recent question of the current stage visit.
+	Question *Question `json:"question,omitempty"`
 
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
@@ -67,6 +73,7 @@ func (in CreateInput) Validate() error {
 }
 
 type Store struct {
+	observe      AgentObserver
 	db           *sql.DB
 	git          GitInspector
 	host         github.PullRequestHost
@@ -119,8 +126,10 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	}
 	defer tx.Rollback()
 	stage := ""
-	var definition workflow.Workflow
-	var agents []workflow.AgentDefinition
+	var cfg workflow.Config
+	if scope, ok := ProjectScope(ctx); ok && in.Project != scope {
+		return Ticket{}, fmt.Errorf("%w: a project lead can only create tickets in its own project", ErrForbidden)
+	}
 	if in.Project != "" {
 		config, err := projectConfig(ctx, tx, in.Project)
 		if err != nil {
@@ -131,17 +140,16 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 			return Ticket{}, invalid("workflow %q does not exist in project %q", in.Workflow, in.Project)
 		}
 		stage = w.InitialStage
-		definition = w
-		agents = config.Spec.Agents
+		cfg = config
 	}
 	now := time.Now().UTC()
-	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, CreatedAt: now, UpdatedAt: now}
+	t := Ticket{Title: strings.TrimSpace(in.Title), Description: in.Description, Project: in.Project, Workflow: in.Workflow, Stage: stage, CreatedAt: now, UpdatedAt: now, CreatedBy: actorSubject(ctx)}
 	if in.Project != "" {
-		addGuidance(&t, definition, agents...)
+		addGuidance(&t, cfg)
 	}
 	result, err := tx.ExecContext(ctx,
-		`INSERT INTO tickets (title, description, project, workflow, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		t.Title, t.Description, t.Project, t.Workflow, t.Stage, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		`INSERT INTO tickets (title, description, project, workflow, stage, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Title, t.Description, t.Project, t.Workflow, t.Stage, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), t.CreatedBy)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -193,6 +201,9 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	for _, statement := range []string{
+		`DELETE FROM lead_notifications WHERE question_id IN (SELECT id FROM ticket_questions WHERE ticket_id = ?) OR message_id IN (SELECT id FROM ticket_messages WHERE ticket_id = ?)`,
+		`DELETE FROM ticket_questions WHERE ticket_id = ?`,
+		`DELETE FROM ticket_messages WHERE ticket_id = ?`,
 		`DELETE FROM pull_request_items WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
 		`DELETE FROM pull_request_rounds WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
 		`DELETE FROM pull_requests WHERE ticket_id = ?`,
@@ -202,7 +213,11 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		`DELETE FROM review_rounds WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
 		`DELETE FROM reviews WHERE ticket_id = ?`,
 	} {
-		if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+		args := []any{id}
+		if strings.Count(statement, "?") == 2 {
+			args = append(args, id)
+		}
+		if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 			return err
 		}
 	}
@@ -231,7 +246,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 10 {
+	if version > 11 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -427,7 +442,55 @@ func migrate(db *sql.DB) error {
 		PRAGMA user_version = 10;`); err != nil {
 			return err
 		}
+		version = 10
+	}
+
+	if version == 10 {
+		if _, err := tx.Exec(migrateLead); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()
 }
+
+// SetAgentObserver lets deliveries queue behind a recipient's running turn.
+func (s *Store) SetAgentObserver(observe AgentObserver) { s.observe = observe }
+
+const migrateLead = `
+CREATE TABLE lead_sessions (
+  id TEXT PRIMARY KEY, project TEXT NOT NULL, agent_name TEXT NOT NULL, status TEXT NOT NULL,
+  runtime TEXT NOT NULL DEFAULT 'paseo', host_id TEXT NOT NULL DEFAULT '', workspace_id TEXT NOT NULL DEFAULT '',
+  agent_id TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', started_by TEXT NOT NULL,
+  created_at TEXT NOT NULL, ended_at TEXT, ended_by TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX lead_sessions_current ON lead_sessions(project) WHERE status IN ('preparing', 'launching', 'active');
+CREATE TABLE ticket_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, number INTEGER NOT NULL,
+  stage TEXT NOT NULL, stage_version TEXT NOT NULL, agent_name TEXT NOT NULL, ticket_agent_id INTEGER NOT NULL,
+  body TEXT NOT NULL, status TEXT NOT NULL, escalation TEXT NOT NULL DEFAULT '', escalated_by TEXT NOT NULL DEFAULT '',
+  answer TEXT NOT NULL DEFAULT '', answered_by TEXT NOT NULL DEFAULT '', cancel_reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, finished_at TEXT, UNIQUE (ticket_id, number)
+);
+CREATE UNIQUE INDEX ticket_questions_open ON ticket_questions(ticket_id) WHERE status IN ('open', 'escalated');
+CREATE TABLE ticket_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, number INTEGER NOT NULL, stage TEXT NOT NULL,
+  sender TEXT NOT NULL, direction TEXT NOT NULL, agent_name TEXT NOT NULL DEFAULT '', ticket_agent_id INTEGER,
+  body TEXT NOT NULL, interrupt INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, cancel_reason TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, delivered_at TEXT, UNIQUE (ticket_id, number)
+);
+CREATE TABLE lead_notifications (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, question_id INTEGER, message_id INTEGER,
+  lead_session_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT NOT NULL, lease_until TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX lead_notifications_status ON lead_notifications(status, next_attempt_at);
+ALTER TABLE tickets ADD COLUMN created_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE ticket_dispatches ADD COLUMN dispatched_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE agent_handoffs ADD COLUMN question_id INTEGER;
+ALTER TABLE agent_handoffs ADD COLUMN message_id INTEGER;
+ALTER TABLE agent_handoffs ADD COLUMN behavior TEXT NOT NULL DEFAULT 'steer';
+DROP INDEX agent_handoffs_active;
+CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message');
+CREATE INDEX agent_handoffs_collaboration ON agent_handoffs(ticket_id) WHERE purpose IN ('question','message');
+PRAGMA user_version = 11;`

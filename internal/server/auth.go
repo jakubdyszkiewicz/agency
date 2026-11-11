@@ -3,10 +3,15 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"awf/internal/auth"
+	"awf/internal/tickets"
 )
+
+type notFoundKey struct{}
 
 type principalKey struct{}
 type principal struct {
@@ -15,7 +20,7 @@ type principal struct {
 	actor  string
 }
 
-func authenticate(key []byte, next http.Handler) http.Handler {
+func authenticate(key []byte, store *tickets.Store, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := strings.Fields(r.Header.Get("Authorization"))
 		if len(h) != 2 || !strings.EqualFold(h[0], "Bearer") {
@@ -34,6 +39,13 @@ func authenticate(key []byte, next http.Handler) http.Handler {
 			writeError(w, 401, "invalid token subject")
 			return
 		}
+		// A lead credential lives as long as its session: ending the session
+		// (stop, replace or a configuration change) makes it unusable at once.
+		if c.Role == "project_lead" && (store == nil || store.AuthLead(r.Context(), parts[1], parts[3], c.SessionID) != nil) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, 401, "the lead session has ended")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal{claims: c, parts: parts})))
 	})
 }
@@ -47,14 +59,26 @@ func validSubject(role string, p []string) bool {
 		}
 		_, err := auth.TicketID(p[3])
 		return err == nil
+	case "project_lead":
+		return len(p) == 4 && p[0] == "project" && p[2] == "lead"
 	default:
 		return false
 	}
 }
+
+// scopeRoles lists the roles that may hold each scope. A scope may belong to
+// several roles; a project lead holds four of the admin scopes, bounded to its
+// project by its subject.
+var scopeRoles = map[string][]string{
+	"projects:read": {"admin", "project_lead"}, "projects:manage": {"admin"}, "tickets:read": {"admin", "project_lead"},
+	"tickets:manage": {"admin", "project_lead"}, "workers:manage": {"admin", "project_lead"}, "guards:approve": {"admin"},
+	"ticket:read": {"project_agent"}, "ticket:transition": {"project_agent"}, "ticket:review": {"project_agent"},
+	"attachments:read": {"project_agent"}, "attachments:write": {"project_agent"},
+}
+
 func validScopes(role, scopes string) bool {
-	allowed := map[string]string{"projects:read": "admin", "projects:manage": "admin", "tickets:read": "admin", "tickets:manage": "admin", "workers:manage": "admin", "guards:approve": "admin", "ticket:read": "project_agent", "ticket:transition": "project_agent", "ticket:review": "project_agent", "attachments:read": "project_agent", "attachments:write": "project_agent"}
 	for _, scope := range strings.Fields(scopes) {
-		if allowed[scope] != role {
+		if !slices.Contains(scopeRoles[scope], role) {
 			return false
 		}
 	}
@@ -74,14 +98,17 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 	if !ok {
 		return ctx, false
 	}
+	if p.claims.Role == "project_lead" {
+		return s.authorizeLead(ctx, r, operation, p)
+	}
 	if p.claims.Role == "admin" {
-		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "ListVerifications": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage", "ListReviews": "tickets:read", "GetReview": "tickets:read", "DecideFinding": "guards:approve", "ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ResumePullRequest": "guards:approve"}[operation]
+		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "ListVerifications": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage", "ListReviews": "tickets:read", "GetReview": "tickets:read", "DecideFinding": "guards:approve", "ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ResumePullRequest": "guards:approve", "EditTicket": "tickets:manage", "GetLead": "projects:read", "StartLead": "workers:manage", "StopLead": "workers:manage", "ListQuestions": "tickets:read", "ListTicketQuestions": "tickets:read", "ListTicketMessages": "tickets:read", "AnswerQuestion": "workers:manage", "SendMessage": "workers:manage"}[operation]
 		if operation == "GetBoard" && !hasScope(p.claims.Scope, "projects:read") {
 			return ctx, false
 		}
 		return ctx, scope != "" && hasScope(p.claims.Scope, scope)
 	}
-	scope := map[string]string{"GetTicket": "ticket:read", "ListVerifications": "ticket:read", "TransitionTicket": "ticket:transition", "ListAttachments": "attachments:read", "GetAttachment": "attachments:read", "UploadAttachment": "attachments:write", "DeleteAttachment": "attachments:write", "ListReviews": "ticket:read", "GetReview": "ticket:read", "CreateFinding": "ticket:review", "UpdateFinding": "ticket:review", "DeleteFinding": "ticket:review", "ReplyToFinding": "ticket:review", "SubmitReview": "ticket:review", "ListPullRequests": "ticket:read", "GetPullRequest": "ticket:read", "EscalatePullRequest": "ticket:transition"}[operation]
+	scope := map[string]string{"GetTicket": "ticket:read", "ListVerifications": "ticket:read", "TransitionTicket": "ticket:transition", "ListAttachments": "attachments:read", "GetAttachment": "attachments:read", "UploadAttachment": "attachments:write", "DeleteAttachment": "attachments:write", "ListReviews": "ticket:read", "GetReview": "ticket:read", "CreateFinding": "ticket:review", "UpdateFinding": "ticket:review", "DeleteFinding": "ticket:review", "ReplyToFinding": "ticket:review", "SubmitReview": "ticket:review", "ListPullRequests": "ticket:read", "GetPullRequest": "ticket:read", "EscalatePullRequest": "ticket:transition", "ListTicketQuestions": "ticket:read", "ListTicketMessages": "ticket:read", "AskQuestion": "ticket:transition", "SendMessage": "ticket:transition"}[operation]
 	if scope == "" || !hasScope(p.claims.Scope, scope) || p.claims.SessionID == "" {
 		return ctx, false
 	}
@@ -100,4 +127,74 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 	}
 	p.actor = actor
 	return context.WithValue(ctx, principalKey{}, p), true
+}
+
+// leadScopes maps what a project lead may do to the scope it needs. Operations
+// not listed, such as applying configuration, approving gates, transitioning
+// or deleting tickets, are denied.
+var leadScopes = map[string]string{
+	"GetBoard": "tickets:read", "GetProject": "projects:read", "GetLead": "projects:read",
+	"GetTicket": "tickets:read", "ListVerifications": "tickets:read", "ListReviews": "tickets:read", "GetReview": "tickets:read",
+	"ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read",
+	"ListTicketQuestions": "tickets:read", "ListTicketMessages": "tickets:read", "ListQuestions": "tickets:read",
+	"CreateTicket": "tickets:manage", "EditTicket": "tickets:manage", "ArchiveTicket": "tickets:manage",
+	"UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage",
+	"LaunchDispatch": "workers:manage", "AnswerQuestion": "workers:manage", "EscalateQuestion": "workers:manage", "SendMessage": "workers:manage",
+}
+
+// authorizeLead lets a project lead reach only its own project. The project of
+// a ticket is resolved here from the route, and the store checks it again in
+// the write transaction. Anything outside the project reads as not found.
+func (s *handler) authorizeLead(ctx context.Context, r *http.Request, operation string, p principal) (context.Context, bool) {
+	scope := leadScopes[operation]
+	if scope == "" || !hasScope(p.claims.Scope, scope) || (operation == "GetBoard" && !hasScope(p.claims.Scope, "projects:read")) {
+		return ctx, false
+	}
+	project := p.parts[1]
+	path := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(path) >= 4 && path[0] == "api" && path[1] == "v1" {
+		switch path[2] {
+		case "projects":
+			if path[3] != project {
+				return context.WithValue(ctx, notFoundKey{}, true), false
+			}
+		case "tickets":
+			id, err := strconv.ParseInt(path[3], 10, 64)
+			if err != nil || id <= 0 {
+				return context.WithValue(ctx, notFoundKey{}, true), false
+			}
+			owner, err := s.store.TicketProject(ctx, id)
+			if err != nil || owner != project {
+				return context.WithValue(ctx, notFoundKey{}, true), false
+			}
+		}
+	}
+	ctx = tickets.WithProjectScope(ctx, project)
+	return tickets.WithActor(ctx, p.claims.Subject), true
+}
+
+// caller describes the authenticated principal for questions and messages.
+func caller(ctx context.Context) tickets.Caller {
+	p, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return tickets.Caller{}
+	}
+	switch p.claims.Role {
+	case "admin":
+		return tickets.Caller{Role: tickets.RoleAdmin, Subject: p.claims.Subject}
+	case "project_lead":
+		return tickets.Caller{Role: tickets.RoleLead, Subject: p.claims.Subject, Project: p.parts[1]}
+	case "project_agent":
+		return tickets.Caller{Role: tickets.RoleWorker, Subject: p.claims.Subject, Project: p.parts[1], Agent: p.parts[5], AgentID: p.actor, Session: p.claims.SessionID}
+	}
+	return tickets.Caller{}
+}
+
+// leadProject is the project a lead is restricted to.
+func leadProject(ctx context.Context) (string, bool) {
+	p, ok := ctx.Value(principalKey{}).(principal)
+	if !ok || p.claims.Role != "project_lead" {
+		return "", false
+	}
+	return p.parts[1], true
 }

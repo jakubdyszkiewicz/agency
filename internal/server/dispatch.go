@@ -91,6 +91,13 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, err
 	}
 	options := *r.Body
+	if _, ok := leadProject(ctx); ok {
+		// A lead dispatches with the configured agent only: it cannot start a
+		// worker with a costlier model or a more permissive mode.
+		if value(options.Provider) != "" || value(options.Model) != "" || value(options.Thinking) != "" || value(options.Mode) != "" || value(options.Runtime) != "" {
+			return nil, fmt.Errorf("%w: a project lead may set --base only; provider, model, thinking, mode and runtime come from the configuration", tickets.ErrInvalid)
+		}
+	}
 	if s.agentServerURL != "" {
 		options.ServerUrl = s.agentServerURL
 	}

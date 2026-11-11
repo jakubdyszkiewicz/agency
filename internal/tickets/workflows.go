@@ -23,6 +23,9 @@ func invalid(format string, args ...any) error {
 type ApplyResult struct {
 	Project string `json:"project"`
 	Changed bool   `json:"changed"`
+	// EndedLead is the lead session the apply ended because spec.lead was
+	// removed or names another agent. The caller stops its runtime agent.
+	EndedLead *LeadSession `json:"-"`
 }
 
 func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult, error) {
@@ -88,6 +91,21 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 	if err != nil {
 		return result, err
 	}
+	// Removing the lead or naming another agent ends the running lead session.
+	if lead, err := currentLead(ctx, tx, result.Project); err != nil {
+		return result, err
+	} else if lead != nil && (config.Spec.Lead == nil || config.Spec.Lead.Agent != lead.AgentName) {
+		now := time.Now().UTC()
+		by := actorSubject(ctx)
+		if by == "" {
+			by = "apply"
+		}
+		if err := endLead(ctx, tx, *lead, by, true, now); err != nil {
+			return result, err
+		}
+		lead.Status, lead.EndedAt, lead.EndedBy = LeadEnded, &now, by
+		result.EndedLead = lead
+	}
 	// A review belongs to one workflow digest, like a gate.
 	canceled, err := cancelReviews(ctx, tx, "Workflow changed", true, `stage_version = (SELECT updated_at FROM tickets WHERE id = reviews.ticket_id) AND ticket_id IN (SELECT id FROM tickets WHERE project = ?)`, result.Project)
 	if err != nil {
@@ -142,7 +160,7 @@ func scanTicket(row interface{ Scan(...any) error }) (Ticket, error) {
 	var created, updated string
 	var agentName, runtime, hostID, workspaceID, agentID, claimedAt sql.NullString
 	var archived sql.NullString
-	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &archived, &agentName, &runtime, &hostID, &workspaceID, &agentID, &claimedAt)
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Project, &t.Workflow, &t.Stage, &created, &updated, &archived, &agentName, &runtime, &hostID, &workspaceID, &agentID, &claimedAt, &t.CreatedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -189,7 +207,7 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 		if err != nil {
 			return Ticket{}, err
 		}
-		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+		addGuidance(&t, config)
 		t.HumanGates, err = currentGates(ctx, tx, t, config)
 		if err != nil {
 			return Ticket{}, err
@@ -207,6 +225,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 			return Ticket{}, err
 		}
 		if err := attachPullRequest(ctx, tx, &t, config); err != nil {
+			return Ticket{}, err
+		}
+		if err := attachQuestion(ctx, tx, &t, config); err != nil {
 			return Ticket{}, err
 		}
 	}
@@ -257,6 +278,11 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	if err := cancelStaleReviews(ctx, tx, t, config); err != nil {
 		return Ticket{}, err
+	}
+	if actor != "" {
+		if err := checkCollaborationIdle(ctx, tx, t); err != nil {
+			return Ticket{}, err
+		}
 	}
 	if target == "" {
 		if err := loadExecution(ctx, tx, &t); err != nil {
@@ -309,7 +335,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 		} else if !errors.Is(err, ErrAgentConflict) {
 			return Ticket{}, err
 		}
-		addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+		addGuidance(&t, config)
 		if err := loadExecution(ctx, tx, &t); err != nil {
 			return Ticket{}, err
 		}
@@ -352,19 +378,35 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	if err != nil {
 		return Ticket{}, err
 	}
+	if err := cancelQuestions(ctx, tx, id, "ticket moved to "+target); err != nil {
+		return Ticket{}, err
+	}
 	t.Stage, t.UpdatedAt = target, now
 	if err := queueHandoff(ctx, tx, &t, config); err != nil {
 		return Ticket{}, err
 	}
-	addGuidance(&t, config.Spec.Workflows[t.Workflow], config.Spec.Agents...)
+	addGuidance(&t, config)
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}
 	return t, tx.Commit()
 }
 
-// addGuidance offers the next stage in the workflow order.
-func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinition) {
+// addGuidance sets the stage guidance of a ticket in a project: the stage and
+// agent prompts, the next stage and how to ask questions and send messages.
+func addGuidance(t *Ticket, c workflow.Config) {
+	addStageGuidance(t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	if t.Project == "" || t.ArchivedAt != nil || t.Terminal || t.NextAction == "yield" {
+		return
+	}
+	if t.Prompt != "" {
+		t.Prompt += "\n\n"
+	}
+	t.Prompt += collaborationGuidance(t.ID, leadConfigured(c))
+}
+
+// addStageGuidance offers the next stage in the workflow order.
+func addStageGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinition) {
 	stage := w.StageDefinition(t.Stage)
 	t.NextAction = ""
 	t.Prompt, t.Terminal = stage.Prompt, stage.Terminal
@@ -409,4 +451,14 @@ func addGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDefinit
 // decodeStoredProject reads a stored project definition.
 func decodeStoredProject(raw string) (workflow.Config, error) {
 	return workflow.DecodeStored([]byte(raw))
+}
+
+// TicketProject resolves a ticket's project for authorization.
+func (s *Store) TicketProject(ctx context.Context, id int64) (string, error) {
+	var project string
+	err := s.db.QueryRowContext(ctx, `SELECT project FROM tickets WHERE id = ?`, id).Scan(&project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return project, err
 }

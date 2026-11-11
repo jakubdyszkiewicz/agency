@@ -32,8 +32,15 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 			ctx, ok := h.authorize(ctx, r, operation)
 			if !ok {
+				if missing, _ := ctx.Value(notFoundKey{}).(bool); missing {
+					writeError(w, http.StatusNotFound, "not found")
+					return nil, nil
+				}
 				writeError(w, http.StatusForbidden, "forbidden")
 				return nil, nil
+			}
+			if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "admin" {
+				ctx = tickets.WithActor(ctx, p.claims.Subject)
 			}
 			if operation == "TransitionTicket" || operation == "LaunchDispatch" || operation == "SubmitReview" {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
@@ -57,7 +64,7 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 	router := api.HandlerWithOptions(strict, api.StdHTTPServerOptions{Middlewares: []api.MiddlewareFunc{requestValidation()}, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	}})
-	return authenticate(key, router)
+	return authenticate(key, store, router)
 }
 
 // ticket maps a ticket to the API with its derived status.
@@ -82,13 +89,19 @@ func (s *handler) GetBoard(ctx context.Context, r api.GetBoardRequestObject) (ap
 	if e != nil {
 		return nil, e
 	}
-	return api.GetBoard200JSONResponse(api.Board{Projects: apimapping.PtrSlice(apimapping.MapSlice(v.Projects, apimapping.ToConfig)), Tickets: apimapping.PtrSlice(apimapping.MapSlice(v.Tickets, s.ticket))}), nil
+	if project, ok := leadProject(ctx); ok {
+		v = v.ForProject(project)
+	}
+	return api.GetBoard200JSONResponse(api.Board{Projects: apimapping.PtrSlice(apimapping.MapSlice(v.Projects, apimapping.ToConfig)), Tickets: apimapping.PtrSlice(apimapping.MapSlice(v.Tickets, s.ticket)), Leads: apimapping.PtrSlice(apimapping.MapSlice(v.Leads, apimapping.ToLeadState))}), nil
 }
 func (s *handler) ApplyProject(ctx context.Context, r api.ApplyProjectRequestObject) (api.ApplyProjectResponseObject, error) {
 	config := apimapping.FromConfig(*r.Body)
 	v, e := s.store.Apply(ctx, config)
 	if e != nil {
 		return nil, e
+	}
+	if v.EndedLead != nil {
+		stopLeadAgent(*v.EndedLead)
 	}
 	return api.ApplyProject200JSONResponse(api.ApplyResult{Project: v.Project, Changed: v.Changed}), nil
 }
@@ -101,6 +114,11 @@ func (s *handler) GetProject(ctx context.Context, r api.GetProjectRequestObject)
 }
 func (s *handler) CreateTicket(ctx context.Context, r api.CreateTicketRequestObject) (api.CreateTicketResponseObject, error) {
 	in := tickets.CreateInput{Title: r.Body.Title, Description: r.Body.Description, Project: r.Body.Project, Workflow: r.Body.Workflow}
+	if project, ok := leadProject(ctx); ok && in.Project == "" {
+		// A lead's tickets belong to its own project unless it names another,
+		// which the store refuses.
+		in.Project = project
+	}
 	if e := in.Validate(); e != nil {
 		return nil, e
 	}

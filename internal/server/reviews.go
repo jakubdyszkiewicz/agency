@@ -18,6 +18,9 @@ func reviewActor(ctx context.Context) tickets.ReviewActor {
 	if p.claims.Role == "admin" {
 		return tickets.ReviewActor{Subject: p.claims.Subject, Admin: true}
 	}
+	if p.claims.Role != "project_agent" {
+		return tickets.ReviewActor{Subject: p.claims.Subject}
+	}
 	return tickets.ReviewActor{Subject: p.claims.Subject, Agent: p.parts[5]}
 }
 

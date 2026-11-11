@@ -4,6 +4,7 @@
 /* eslint-disable */
 import type { AgentDefinition } from './AgentDefinition.ts';
 import type { AgentRuntime } from './AgentRuntime.ts';
+import type { LeadConfig } from './LeadConfig.ts';
 import type { Workflow } from './Workflow.ts';
 export type Spec = {
     /**
@@ -12,6 +13,7 @@ export type Spec = {
     repository: string;
     agentRuntime?: AgentRuntime;
     agents?: Array<AgentDefinition>;
+    lead?: LeadConfig;
     workflows: Record<string, Workflow>;
 };
 

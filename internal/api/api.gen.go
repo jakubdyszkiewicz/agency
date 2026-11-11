@@ -28,6 +28,24 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
+// Defines values for AgentHandoffBehavior.
+const (
+	Queue AgentHandoffBehavior = "queue"
+	Steer AgentHandoffBehavior = "steer"
+)
+
+// Valid indicates whether the value is a known member of the AgentHandoffBehavior enum.
+func (e AgentHandoffBehavior) Valid() bool {
+	switch e {
+	case Queue:
+		return true
+	case Steer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentStateState.
 const (
 	AgentStateStateClosed       AgentStateState = "closed"
@@ -226,6 +244,33 @@ func (e FindingCommentRole) Valid() bool {
 	}
 }
 
+// Defines values for LeadSessionStatus.
+const (
+	LeadSessionStatusActive    LeadSessionStatus = "active"
+	LeadSessionStatusEnded     LeadSessionStatus = "ended"
+	LeadSessionStatusFailed    LeadSessionStatus = "failed"
+	LeadSessionStatusLaunching LeadSessionStatus = "launching"
+	LeadSessionStatusPreparing LeadSessionStatus = "preparing"
+)
+
+// Valid indicates whether the value is a known member of the LeadSessionStatus enum.
+func (e LeadSessionStatus) Valid() bool {
+	switch e {
+	case LeadSessionStatusActive:
+		return true
+	case LeadSessionStatusEnded:
+		return true
+	case LeadSessionStatusFailed:
+		return true
+	case LeadSessionStatusLaunching:
+		return true
+	case LeadSessionStatusPreparing:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProviderKind.
 const (
 	Claude   ProviderKind = "claude"
@@ -273,22 +318,22 @@ func (e PullRequestItemKind) Valid() bool {
 
 // Defines values for PullRequestItemStatus.
 const (
-	Answered PullRequestItemStatus = "answered"
-	Open     PullRequestItemStatus = "open"
-	Rerun    PullRequestItemStatus = "rerun"
-	Resolved PullRequestItemStatus = "resolved"
+	PullRequestItemStatusAnswered PullRequestItemStatus = "answered"
+	PullRequestItemStatusOpen     PullRequestItemStatus = "open"
+	PullRequestItemStatusRerun    PullRequestItemStatus = "rerun"
+	PullRequestItemStatusResolved PullRequestItemStatus = "resolved"
 )
 
 // Valid indicates whether the value is a known member of the PullRequestItemStatus enum.
 func (e PullRequestItemStatus) Valid() bool {
 	switch e {
-	case Answered:
+	case PullRequestItemStatusAnswered:
 		return true
-	case Open:
+	case PullRequestItemStatusOpen:
 		return true
-	case Rerun:
+	case PullRequestItemStatusRerun:
 		return true
-	case Resolved:
+	case PullRequestItemStatusResolved:
 		return true
 	default:
 		return false
@@ -544,12 +589,79 @@ func (e TicketNextAction) Valid() bool {
 	}
 }
 
+// Defines values for TicketMessageDirection.
+const (
+	ToLead   TicketMessageDirection = "to_lead"
+	ToWorker TicketMessageDirection = "to_worker"
+)
+
+// Valid indicates whether the value is a known member of the TicketMessageDirection enum.
+func (e TicketMessageDirection) Valid() bool {
+	switch e {
+	case ToLead:
+		return true
+	case ToWorker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TicketMessageStatus.
+const (
+	Canceled  TicketMessageStatus = "canceled"
+	Delivered TicketMessageStatus = "delivered"
+	Pending   TicketMessageStatus = "pending"
+	Unrouted  TicketMessageStatus = "unrouted"
+)
+
+// Valid indicates whether the value is a known member of the TicketMessageStatus enum.
+func (e TicketMessageStatus) Valid() bool {
+	switch e {
+	case Canceled:
+		return true
+	case Delivered:
+		return true
+	case Pending:
+		return true
+	case Unrouted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TicketQuestionStatus.
+const (
+	TicketQuestionStatusAnswered  TicketQuestionStatus = "answered"
+	TicketQuestionStatusCanceled  TicketQuestionStatus = "canceled"
+	TicketQuestionStatusEscalated TicketQuestionStatus = "escalated"
+	TicketQuestionStatusOpen      TicketQuestionStatus = "open"
+)
+
+// Valid indicates whether the value is a known member of the TicketQuestionStatus enum.
+func (e TicketQuestionStatus) Valid() bool {
+	switch e {
+	case TicketQuestionStatusAnswered:
+		return true
+	case TicketQuestionStatusCanceled:
+		return true
+	case TicketQuestionStatusEscalated:
+		return true
+	case TicketQuestionStatusOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TicketStatus.
 const (
 	TicketStatusArchived         TicketStatus = "archived"
 	TicketStatusAwaitingExternal TicketStatus = "awaiting_external"
 	TicketStatusAwaitingGate     TicketStatus = "awaiting_gate"
 	TicketStatusAwaitingInput    TicketStatus = "awaiting_input"
+	TicketStatusAwaitingLead     TicketStatus = "awaiting_lead"
 	TicketStatusBacklog          TicketStatus = "backlog"
 	TicketStatusDone             TicketStatus = "done"
 	TicketStatusFailed           TicketStatus = "failed"
@@ -567,6 +679,8 @@ func (e TicketStatus) Valid() bool {
 		return true
 	case TicketStatusAwaitingInput:
 		return true
+	case TicketStatusAwaitingLead:
+		return true
 	case TicketStatusBacklog:
 		return true
 	case TicketStatusDone:
@@ -582,16 +696,16 @@ func (e TicketStatus) Valid() bool {
 
 // Defines values for UpdateDispatchStatus.
 const (
-	UpdateDispatchStatusFailed    UpdateDispatchStatus = "failed"
-	UpdateDispatchStatusLaunching UpdateDispatchStatus = "launching"
+	Failed    UpdateDispatchStatus = "failed"
+	Launching UpdateDispatchStatus = "launching"
 )
 
 // Valid indicates whether the value is a known member of the UpdateDispatchStatus enum.
 func (e UpdateDispatchStatus) Valid() bool {
 	switch e {
-	case UpdateDispatchStatusFailed:
+	case Failed:
 		return true
-	case UpdateDispatchStatusLaunching:
+	case Launching:
 		return true
 	default:
 		return false
@@ -650,14 +764,18 @@ type AgentDefinition struct {
 // AgentHandoff defines model for AgentHandoff.
 type AgentHandoff struct {
 	// AgentId Destination Paseo session, once provisioned.
-	AgentId       *string `json:"agent_id,omitempty"`
-	Attempts      int     `json:"attempts"`
-	Error         *string `json:"error,omitempty"`
-	FromAgent     string  `json:"from_agent"`
-	Id            string  `json:"id"`
+	AgentId   *string               `json:"agent_id,omitempty"`
+	Attempts  int                   `json:"attempts"`
+	Behavior  *AgentHandoffBehavior `json:"behavior,omitempty"`
+	Error     *string               `json:"error,omitempty"`
+	FromAgent string                `json:"from_agent"`
+	Id        string                `json:"id"`
+
+	// Label For question and message purposes, what is delivered, for example "the answer to Q2".
+	Label         *string `json:"label,omitempty"`
 	PullRequestId *string `json:"pull_request_id,omitempty"`
 
-	// Purpose stage, review_request, review_response, review_result, pull_request or pull_request_merged.
+	// Purpose stage, review_request, review_response, review_result, pull_request, pull_request_merged, question or message.
 	Purpose  *string `json:"purpose,omitempty"`
 	ReviewId *string `json:"review_id,omitempty"`
 	Stage    string  `json:"stage"`
@@ -666,6 +784,9 @@ type AgentHandoff struct {
 	Status  string `json:"status"`
 	ToAgent string `json:"to_agent"`
 }
+
+// AgentHandoffBehavior defines model for AgentHandoff.Behavior.
+type AgentHandoffBehavior string
 
 // AgentRuntime defines model for AgentRuntime.
 type AgentRuntime struct {
@@ -729,8 +850,10 @@ type AttachmentList = []Attachment
 
 // Board defines model for Board.
 type Board struct {
-	Projects *[]Config `json:"projects"`
-	Tickets  *[]Ticket `json:"tickets"`
+	// Leads Lead state of projects that configure spec.lead.
+	Leads    *[]LeadState `json:"leads,omitempty"`
+	Projects *[]Config    `json:"projects"`
+	Tickets  *[]Ticket    `json:"tickets"`
 }
 
 // Check defines model for Check.
@@ -827,6 +950,12 @@ type Dispatch struct {
 	Id      string `json:"id"`
 	Project Config `json:"project"`
 	Ticket  Ticket `json:"ticket"`
+}
+
+// EditTicket defines model for EditTicket.
+type EditTicket struct {
+	Description *string `json:"description,omitempty"`
+	Title       *string `json:"title,omitempty"`
 }
 
 // Error defines model for Error.
@@ -927,6 +1056,62 @@ type LaunchDispatchRequest struct {
 	Runtime   *string `json:"runtime,omitempty"`
 	ServerUrl string  `json:"server_url"`
 	Thinking  *string `json:"thinking,omitempty"`
+}
+
+// LeadConfig The project's long-lived lead agent. Omit for projects without a lead.
+type LeadConfig struct {
+	// Agent A named agent from spec.agents that no stage or reviewer uses.
+	Agent string `json:"agent"`
+
+	// Prompt Project-specific lead instructions.
+	Prompt *string `json:"prompt,omitempty"`
+}
+
+// LeadReceipt defines model for LeadReceipt.
+type LeadReceipt struct {
+	AgentId      string `json:"agent_id"`
+	AgentRuntime string `json:"agent_runtime"`
+	Project      string `json:"project"`
+	SessionId    string `json:"session_id"`
+	Status       string `json:"status"`
+	Workspace    struct {
+		Directory   string `json:"directory"`
+		HostId      string `json:"host_id"`
+		WorkspaceId string `json:"workspace_id"`
+	} `json:"workspace"`
+}
+
+// LeadSession defines model for LeadSession.
+type LeadSession struct {
+	AgentId     string            `json:"agent_id"`
+	AgentName   string            `json:"agent_name"`
+	CreatedAt   time.Time         `json:"created_at"`
+	EndedAt     *time.Time        `json:"ended_at,omitempty"`
+	EndedBy     *string           `json:"ended_by,omitempty"`
+	Error       *string           `json:"error,omitempty"`
+	HostId      string            `json:"host_id"`
+	Id          string            `json:"id"`
+	Project     string            `json:"project"`
+	StartedBy   string            `json:"started_by"`
+	Status      LeadSessionStatus `json:"status"`
+	WorkspaceId string            `json:"workspace_id"`
+}
+
+// LeadSessionStatus defines model for LeadSession.Status.
+type LeadSessionStatus string
+
+// LeadState defines model for LeadState.
+type LeadState struct {
+	// AgentState The latest runtime observation of the ticket's current agent. AWF polls the agent runtime in the background, so the observation can be a few seconds old.
+	AgentState *AgentState `json:"agent_state,omitempty"`
+
+	// Configured Whether the project configuration has spec.lead.
+	Configured bool   `json:"configured"`
+	Project    string `json:"project"`
+
+	// Recent Recently ended sessions, newest first.
+	Recent  *[]LeadSession `json:"recent,omitempty"`
+	Session *LeadSession   `json:"session,omitempty"`
 }
 
 // Metadata defines model for Metadata.
@@ -1106,6 +1291,11 @@ type PullRequestSummaryConditions string
 // PullRequestSummaryStatus failed is reported while polling GitHub keeps failing; the watch recovers on the next successful observation.
 type PullRequestSummaryStatus string
 
+// QuestionText defines model for QuestionText.
+type QuestionText struct {
+	Body string `json:"body"`
+}
+
 // ReplyToFinding defines model for ReplyToFinding.
 type ReplyToFinding struct {
 	// Action The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
@@ -1255,10 +1445,21 @@ type Reviewer struct {
 	Prompt *string `json:"prompt,omitempty"`
 }
 
+// SendMessage defines model for SendMessage.
+type SendMessage struct {
+	Body string `json:"body"`
+
+	// Interrupt Steer into the worker's running turn. Lead and admin only.
+	Interrupt *bool `json:"interrupt,omitempty"`
+}
+
 // Spec defines model for Spec.
 type Spec struct {
 	AgentRuntime *AgentRuntime      `json:"agentRuntime,omitempty"`
 	Agents       *[]AgentDefinition `json:"agents,omitempty"`
+
+	// Lead The project's long-lived lead agent. Omit for projects without a lead.
+	Lead *LeadConfig `json:"lead,omitempty"`
 
 	// Repository The project's repository as HOST/OWNER/NAME.
 	Repository string              `json:"repository"`
@@ -1276,6 +1477,13 @@ type Stage struct {
 	Verification *Verification      `json:"verification,omitempty"`
 }
 
+// StartLead defines model for StartLead.
+type StartLead struct {
+	// Replace End the current lead session and start a new one.
+	Replace   *bool  `json:"replace,omitempty"`
+	ServerUrl string `json:"server_url"`
+}
+
 // SubmitReview defines model for SubmitReview.
 type SubmitReview struct {
 	Summary *string `json:"summary,omitempty"`
@@ -1289,9 +1497,12 @@ type Ticket struct {
 	AgentState *AgentState `json:"agent_state,omitempty"`
 
 	// Agents Latest session for each named agent on this ticket.
-	Agents      *[]Agent      `json:"agents,omitempty"`
-	ArchivedAt  *time.Time    `json:"archived_at,omitempty"`
-	CreatedAt   time.Time     `json:"created_at"`
+	Agents     *[]Agent   `json:"agents,omitempty"`
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+
+	// CreatedBy Subject that created the ticket. Empty for tickets created before project leads.
+	CreatedBy   *string       `json:"created_by,omitempty"`
 	Description string        `json:"description"`
 	Handoff     *AgentHandoff `json:"handoff,omitempty"`
 	HumanGates  *[]HumanGate  `json:"human_gates,omitempty"`
@@ -1308,6 +1519,7 @@ type Ticket struct {
 	// Prompt Guidance for the ticket’s current workflow stage.
 	Prompt      *string             `json:"prompt,omitempty"`
 	PullRequest *PullRequestSummary `json:"pull_request,omitempty"`
+	Question    *TicketQuestion     `json:"question,omitempty"`
 	Review      *ReviewSummary      `json:"review,omitempty"`
 	Stage       *string             `json:"stage,omitempty"`
 
@@ -1317,6 +1529,7 @@ type Ticket struct {
 	//
 	// - backlog: not started and no agent is linked.
 	// - working: an agent is running, starting or receiving a handoff.
+	// - awaiting_lead: the agent asked a question and the project lead has it.
 	// - awaiting_gate: a human gate waits for acceptance, an escalated review
 	//   waits for an admin decision, or a pull request is ready to merge or
 	//   escalated.
@@ -1343,12 +1556,73 @@ type Ticket struct {
 // TicketNextAction When yield, end this turn; AWF activates the destination agent. No idle acknowledgement is required.
 type TicketNextAction string
 
+// TicketMessage defines model for TicketMessage.
+type TicketMessage struct {
+	// AgentName The named worker agent the message is from or for.
+	AgentName    *string                `json:"agent_name,omitempty"`
+	Body         string                 `json:"body"`
+	CancelReason *string                `json:"cancel_reason,omitempty"`
+	CreatedAt    time.Time              `json:"created_at"`
+	DeliveredAt  *time.Time             `json:"delivered_at,omitempty"`
+	Direction    TicketMessageDirection `json:"direction"`
+	Interrupt    bool                   `json:"interrupt"`
+
+	// Label Per-ticket identifier such as M1.
+	Label  string `json:"label"`
+	Number int    `json:"number"`
+
+	// Sender Authenticated subject of the sender.
+	Sender   string              `json:"sender"`
+	Stage    string              `json:"stage"`
+	Status   TicketMessageStatus `json:"status"`
+	TicketId int64               `json:"ticket_id"`
+}
+
+// TicketMessageDirection defines model for TicketMessage.Direction.
+type TicketMessageDirection string
+
+// TicketMessageStatus defines model for TicketMessage.Status.
+type TicketMessageStatus string
+
+// TicketQuestion defines model for TicketQuestion.
+type TicketQuestion struct {
+	// AgentName The named agent that asked.
+	AgentName    string    `json:"agent_name"`
+	Answer       *string   `json:"answer,omitempty"`
+	AnsweredBy   *string   `json:"answered_by,omitempty"`
+	Body         string    `json:"body"`
+	CancelReason *string   `json:"cancel_reason,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+
+	// DeliveryError Why delivery to the project lead keeps failing.
+	DeliveryError *string    `json:"delivery_error,omitempty"`
+	EscalatedBy   *string    `json:"escalated_by,omitempty"`
+	Escalation    *string    `json:"escalation,omitempty"`
+	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+
+	// Label Per-ticket identifier such as Q1.
+	Label string `json:"label"`
+
+	// NeedsAdmin The question waits for an admin, either escalated or open without a running lead.
+	NeedsAdmin  *bool                `json:"needs_admin,omitempty"`
+	Number      int                  `json:"number"`
+	Project     *string              `json:"project,omitempty"`
+	Stage       string               `json:"stage"`
+	Status      TicketQuestionStatus `json:"status"`
+	TicketId    int64                `json:"ticket_id"`
+	TicketTitle *string              `json:"ticket_title,omitempty"`
+}
+
+// TicketQuestionStatus defines model for TicketQuestion.Status.
+type TicketQuestionStatus string
+
 // TicketStatus Where the ticket is in its lifecycle, independent of its workflow stage.
 // AWF derives it on every read from the ticket, its gates and handoffs, and
 // the most recent observation of the current agent. It is not stored.
 //
 //   - backlog: not started and no agent is linked.
 //   - working: an agent is running, starting or receiving a handoff.
+//   - awaiting_lead: the agent asked a question and the project lead has it.
 //   - awaiting_gate: a human gate waits for acceptance, an escalated review
 //     waits for an admin decision, or a pull request is ready to merge or
 //     escalated.
@@ -1471,6 +1745,12 @@ type GetBoardParams struct {
 	IncludeArchived *bool `form:"include_archived,omitempty" json:"include_archived,omitempty"`
 }
 
+// ListQuestionsParams defines parameters for ListQuestions.
+type ListQuestionsParams struct {
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+	Status  *string `form:"status,omitempty" json:"status,omitempty"`
+}
+
 // UploadAttachmentParams defines parameters for UploadAttachment.
 type UploadAttachmentParams struct {
 	// Filename Filename to associate with the uploaded bytes.
@@ -1483,8 +1763,14 @@ type UploadAttachmentParams struct {
 // ApplyProjectJSONRequestBody defines body for ApplyProject for application/json ContentType.
 type ApplyProjectJSONRequestBody = Project
 
+// StartLeadJSONRequestBody defines body for StartLead for application/json ContentType.
+type StartLeadJSONRequestBody = StartLead
+
 // CreateTicketJSONRequestBody defines body for CreateTicket for application/json ContentType.
 type CreateTicketJSONRequestBody = CreateTicket
+
+// EditTicketJSONRequestBody defines body for EditTicket for application/json ContentType.
+type EditTicketJSONRequestBody = EditTicket
 
 // AcceptTicketJSONRequestBody defines body for AcceptTicket for application/json ContentType.
 type AcceptTicketJSONRequestBody = AcceptTicket
@@ -1498,11 +1784,23 @@ type LaunchDispatchJSONRequestBody = LaunchDispatchRequest
 // UpdateDispatchJSONRequestBody defines body for UpdateDispatch for application/json ContentType.
 type UpdateDispatchJSONRequestBody = UpdateDispatch
 
+// SendMessageJSONRequestBody defines body for SendMessage for application/json ContentType.
+type SendMessageJSONRequestBody = SendMessage
+
 // EscalatePullRequestJSONRequestBody defines body for EscalatePullRequest for application/json ContentType.
 type EscalatePullRequestJSONRequestBody = EscalatePullRequest
 
 // ResumePullRequestJSONRequestBody defines body for ResumePullRequest for application/json ContentType.
 type ResumePullRequestJSONRequestBody = ResumePullRequest
+
+// AskQuestionJSONRequestBody defines body for AskQuestion for application/json ContentType.
+type AskQuestionJSONRequestBody = QuestionText
+
+// AnswerQuestionJSONRequestBody defines body for AnswerQuestion for application/json ContentType.
+type AnswerQuestionJSONRequestBody = QuestionText
+
+// EscalateQuestionJSONRequestBody defines body for EscalateQuestion for application/json ContentType.
+type EscalateQuestionJSONRequestBody = QuestionText
 
 // CreateFindingJSONRequestBody defines body for CreateFinding for application/json ContentType.
 type CreateFindingJSONRequestBody = CreateFinding
@@ -1606,6 +1904,20 @@ type ClientInterface interface {
 	// GetProject request
 	GetProject(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// StopLead request
+	StopLead(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLead request
+	GetLead(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartLeadWithBody request with any body
+	StartLeadWithBody(ctx context.Context, project string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	StartLead(ctx context.Context, project string, body StartLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListQuestions request
+	ListQuestions(ctx context.Context, params *ListQuestionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateTicketWithBody request with any body
 	CreateTicketWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1616,6 +1928,11 @@ type ClientInterface interface {
 
 	// GetTicket request
 	GetTicket(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EditTicketWithBody request with any body
+	EditTicketWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	EditTicket(ctx context.Context, id string, body EditTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AcceptTicketWithBody request with any body
 	AcceptTicketWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1655,6 +1972,14 @@ type ClientInterface interface {
 
 	UpdateDispatch(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListTicketMessages request
+	ListTicketMessages(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendMessageWithBody request with any body
+	SendMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SendMessage(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListPullRequests request
 	ListPullRequests(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1670,6 +1995,24 @@ type ClientInterface interface {
 	ResumePullRequestWithBody(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ResumePullRequest(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListTicketQuestions request
+	ListTicketQuestions(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AskQuestionWithBody request with any body
+	AskQuestionWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AskQuestion(ctx context.Context, id string, body AskQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AnswerQuestionWithBody request with any body
+	AnswerQuestionWithBody(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AnswerQuestion(ctx context.Context, id string, number string, body AnswerQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EscalateQuestionWithBody request with any body
+	EscalateQuestionWithBody(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	EscalateQuestion(ctx context.Context, id string, number string, body EscalateQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListReviews request
 	ListReviews(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1762,6 +2105,66 @@ func (c *Client) GetProject(ctx context.Context, project string, reqEditors ...R
 	return c.Client.Do(req)
 }
 
+func (c *Client) StopLead(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopLeadRequest(c.Server, project)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLead(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLeadRequest(c.Server, project)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartLeadWithBody(ctx context.Context, project string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartLeadRequestWithBody(c.Server, project, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartLead(ctx context.Context, project string, body StartLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartLeadRequest(c.Server, project, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListQuestions(ctx context.Context, params *ListQuestionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListQuestionsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) CreateTicketWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateTicketRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -1800,6 +2203,30 @@ func (c *Client) DeleteTicket(ctx context.Context, id string, reqEditors ...Requ
 
 func (c *Client) GetTicket(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTicketRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EditTicketWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEditTicketRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EditTicket(ctx context.Context, id string, body EditTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEditTicketRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1978,6 +2405,42 @@ func (c *Client) UpdateDispatch(ctx context.Context, id string, dispatch string,
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListTicketMessages(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTicketMessagesRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SendMessageWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SendMessage(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendMessageRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListPullRequests(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListPullRequestsRequest(c.Server, id)
 	if err != nil {
@@ -2040,6 +2503,90 @@ func (c *Client) ResumePullRequestWithBody(ctx context.Context, id string, pr st
 
 func (c *Client) ResumePullRequest(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResumePullRequestRequest(c.Server, id, pr, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListTicketQuestions(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTicketQuestionsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AskQuestionWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAskQuestionRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AskQuestion(ctx context.Context, id string, body AskQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAskQuestionRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AnswerQuestionWithBody(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnswerQuestionRequestWithBody(c.Server, id, number, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AnswerQuestion(ctx context.Context, id string, number string, body AnswerQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnswerQuestionRequest(c.Server, id, number, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EscalateQuestionWithBody(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEscalateQuestionRequestWithBody(c.Server, id, number, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) EscalateQuestion(ctx context.Context, id string, number string, body EscalateQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEscalateQuestionRequest(c.Server, id, number, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2365,6 +2912,186 @@ func NewGetProjectRequest(server string, project string) (*http.Request, error) 
 	return req, nil
 }
 
+// NewStopLeadRequest generates requests for StopLead
+func NewStopLeadRequest(server string, project string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project", project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/lead", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetLeadRequest generates requests for GetLead
+func NewGetLeadRequest(server string, project string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project", project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/lead", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStartLeadRequest calls the generic StartLead builder with application/json body
+func NewStartLeadRequest(server string, project string, body StartLeadJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartLeadRequestWithBody(server, project, "application/json", bodyReader)
+}
+
+// NewStartLeadRequestWithBody generates requests for StartLead with any type of body
+func NewStartLeadRequestWithBody(server string, project string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project", project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/lead", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListQuestionsRequest generates requests for ListQuestions
+func NewListQuestionsRequest(server string, params *ListQuestionsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/questions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Project != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateTicketRequest calls the generic CreateTicket builder with application/json body
 func NewCreateTicketRequest(server string, body CreateTicketJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2469,6 +3196,53 @@ func NewGetTicketRequest(server string, id string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewEditTicketRequest calls the generic EditTicket builder with application/json body
+func NewEditTicketRequest(server string, id string, body EditTicketJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewEditTicketRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewEditTicketRequestWithBody generates requests for EditTicket with any type of body
+func NewEditTicketRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -2922,6 +3696,87 @@ func NewUpdateDispatchRequestWithBody(server string, id string, dispatch string,
 	return req, nil
 }
 
+// NewListTicketMessagesRequest generates requests for ListTicketMessages
+func NewListTicketMessagesRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/messages", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSendMessageRequest calls the generic SendMessage builder with application/json body
+func NewSendMessageRequest(server string, id string, body SendMessageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSendMessageRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewSendMessageRequestWithBody generates requests for SendMessage with any type of body
+func NewSendMessageRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/messages", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListPullRequestsRequest generates requests for ListPullRequests
 func NewListPullRequestsRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -3086,6 +3941,195 @@ func NewResumePullRequestRequestWithBody(server string, id string, pr string, co
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/tickets/%s/pull-requests/%s/resume", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListTicketQuestionsRequest generates requests for ListTicketQuestions
+func NewListTicketQuestionsRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/questions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAskQuestionRequest calls the generic AskQuestion builder with application/json body
+func NewAskQuestionRequest(server string, id string, body AskQuestionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAskQuestionRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewAskQuestionRequestWithBody generates requests for AskQuestion with any type of body
+func NewAskQuestionRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/questions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAnswerQuestionRequest calls the generic AnswerQuestion builder with application/json body
+func NewAnswerQuestionRequest(server string, id string, number string, body AnswerQuestionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAnswerQuestionRequestWithBody(server, id, number, "application/json", bodyReader)
+}
+
+// NewAnswerQuestionRequestWithBody generates requests for AnswerQuestion with any type of body
+func NewAnswerQuestionRequestWithBody(server string, id string, number string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "number", number, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/questions/%s/answer", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewEscalateQuestionRequest calls the generic EscalateQuestion builder with application/json body
+func NewEscalateQuestionRequest(server string, id string, number string, body EscalateQuestionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewEscalateQuestionRequestWithBody(server, id, number, "application/json", bodyReader)
+}
+
+// NewEscalateQuestionRequestWithBody generates requests for EscalateQuestion with any type of body
+func NewEscalateQuestionRequestWithBody(server string, id string, number string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "number", number, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/tickets/%s/questions/%s/escalate", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -3654,6 +4698,20 @@ type ClientWithResponsesInterface interface {
 	// GetProjectWithResponse request
 	GetProjectWithResponse(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*GetProjectResponse, error)
 
+	// StopLeadWithResponse request
+	StopLeadWithResponse(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*StopLeadResponse, error)
+
+	// GetLeadWithResponse request
+	GetLeadWithResponse(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*GetLeadResponse, error)
+
+	// StartLeadWithBodyWithResponse request with any body
+	StartLeadWithBodyWithResponse(ctx context.Context, project string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartLeadResponse, error)
+
+	StartLeadWithResponse(ctx context.Context, project string, body StartLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*StartLeadResponse, error)
+
+	// ListQuestionsWithResponse request
+	ListQuestionsWithResponse(ctx context.Context, params *ListQuestionsParams, reqEditors ...RequestEditorFn) (*ListQuestionsResponse, error)
+
 	// CreateTicketWithBodyWithResponse request with any body
 	CreateTicketWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTicketResponse, error)
 
@@ -3664,6 +4722,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetTicketWithResponse request
 	GetTicketWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTicketResponse, error)
+
+	// EditTicketWithBodyWithResponse request with any body
+	EditTicketWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EditTicketResponse, error)
+
+	EditTicketWithResponse(ctx context.Context, id string, body EditTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*EditTicketResponse, error)
 
 	// AcceptTicketWithBodyWithResponse request with any body
 	AcceptTicketWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AcceptTicketResponse, error)
@@ -3703,6 +4766,14 @@ type ClientWithResponsesInterface interface {
 
 	UpdateDispatchWithResponse(ctx context.Context, id string, dispatch string, body UpdateDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDispatchResponse, error)
 
+	// ListTicketMessagesWithResponse request
+	ListTicketMessagesWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListTicketMessagesResponse, error)
+
+	// SendMessageWithBodyWithResponse request with any body
+	SendMessageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResponse, error)
+
+	SendMessageWithResponse(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageResponse, error)
+
 	// ListPullRequestsWithResponse request
 	ListPullRequestsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListPullRequestsResponse, error)
 
@@ -3718,6 +4789,24 @@ type ClientWithResponsesInterface interface {
 	ResumePullRequestWithBodyWithResponse(ctx context.Context, id string, pr string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error)
 
 	ResumePullRequestWithResponse(ctx context.Context, id string, pr string, body ResumePullRequestJSONRequestBody, reqEditors ...RequestEditorFn) (*ResumePullRequestResponse, error)
+
+	// ListTicketQuestionsWithResponse request
+	ListTicketQuestionsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListTicketQuestionsResponse, error)
+
+	// AskQuestionWithBodyWithResponse request with any body
+	AskQuestionWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AskQuestionResponse, error)
+
+	AskQuestionWithResponse(ctx context.Context, id string, body AskQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*AskQuestionResponse, error)
+
+	// AnswerQuestionWithBodyWithResponse request with any body
+	AnswerQuestionWithBodyWithResponse(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnswerQuestionResponse, error)
+
+	AnswerQuestionWithResponse(ctx context.Context, id string, number string, body AnswerQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*AnswerQuestionResponse, error)
+
+	// EscalateQuestionWithBodyWithResponse request with any body
+	EscalateQuestionWithBodyWithResponse(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EscalateQuestionResponse, error)
+
+	EscalateQuestionWithResponse(ctx context.Context, id string, number string, body EscalateQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*EscalateQuestionResponse, error)
 
 	// ListReviewsWithResponse request
 	ListReviewsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListReviewsResponse, error)
@@ -3845,6 +4934,106 @@ func (r GetProjectResponse) StatusCode() int {
 	return 0
 }
 
+type StopLeadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LeadSession
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StopLeadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StopLeadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLeadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LeadState
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLeadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLeadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type StartLeadResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LeadReceipt
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r StartLeadResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartLeadResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListQuestionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]TicketQuestion
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ListQuestionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListQuestionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type CreateTicketResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -3922,6 +5111,31 @@ func (r GetTicketResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetTicketResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type EditTicketResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Ticket
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r EditTicketResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EditTicketResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -4208,6 +5422,56 @@ func (r UpdateDispatchResponse) StatusCode() int {
 	return 0
 }
 
+type ListTicketMessagesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]TicketMessage
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTicketMessagesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTicketMessagesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SendMessageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *TicketMessage
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r SendMessageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SendMessageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListPullRequestsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4318,6 +5582,106 @@ func (r ResumePullRequestResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ResumePullRequestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListTicketQuestionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]TicketQuestion
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTicketQuestionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTicketQuestionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type AskQuestionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *TicketQuestion
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r AskQuestionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AskQuestionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type AnswerQuestionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *TicketQuestion
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r AnswerQuestionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AnswerQuestionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type EscalateQuestionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *TicketQuestion
+	JSON401      *Unauthorized
+	JSON403      *Forbidden
+	JSONDefault  *Error
+}
+
+// Status returns HTTPResponse.Status
+func (r EscalateQuestionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EscalateQuestionResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -4648,6 +6012,50 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 	return ParseGetProjectResponse(rsp)
 }
 
+// StopLeadWithResponse request returning *StopLeadResponse
+func (c *ClientWithResponses) StopLeadWithResponse(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*StopLeadResponse, error) {
+	rsp, err := c.StopLead(ctx, project, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStopLeadResponse(rsp)
+}
+
+// GetLeadWithResponse request returning *GetLeadResponse
+func (c *ClientWithResponses) GetLeadWithResponse(ctx context.Context, project string, reqEditors ...RequestEditorFn) (*GetLeadResponse, error) {
+	rsp, err := c.GetLead(ctx, project, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLeadResponse(rsp)
+}
+
+// StartLeadWithBodyWithResponse request with arbitrary body returning *StartLeadResponse
+func (c *ClientWithResponses) StartLeadWithBodyWithResponse(ctx context.Context, project string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartLeadResponse, error) {
+	rsp, err := c.StartLeadWithBody(ctx, project, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartLeadResponse(rsp)
+}
+
+func (c *ClientWithResponses) StartLeadWithResponse(ctx context.Context, project string, body StartLeadJSONRequestBody, reqEditors ...RequestEditorFn) (*StartLeadResponse, error) {
+	rsp, err := c.StartLead(ctx, project, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartLeadResponse(rsp)
+}
+
+// ListQuestionsWithResponse request returning *ListQuestionsResponse
+func (c *ClientWithResponses) ListQuestionsWithResponse(ctx context.Context, params *ListQuestionsParams, reqEditors ...RequestEditorFn) (*ListQuestionsResponse, error) {
+	rsp, err := c.ListQuestions(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListQuestionsResponse(rsp)
+}
+
 // CreateTicketWithBodyWithResponse request with arbitrary body returning *CreateTicketResponse
 func (c *ClientWithResponses) CreateTicketWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTicketResponse, error) {
 	rsp, err := c.CreateTicketWithBody(ctx, contentType, body, reqEditors...)
@@ -4681,6 +6089,23 @@ func (c *ClientWithResponses) GetTicketWithResponse(ctx context.Context, id stri
 		return nil, err
 	}
 	return ParseGetTicketResponse(rsp)
+}
+
+// EditTicketWithBodyWithResponse request with arbitrary body returning *EditTicketResponse
+func (c *ClientWithResponses) EditTicketWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EditTicketResponse, error) {
+	rsp, err := c.EditTicketWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEditTicketResponse(rsp)
+}
+
+func (c *ClientWithResponses) EditTicketWithResponse(ctx context.Context, id string, body EditTicketJSONRequestBody, reqEditors ...RequestEditorFn) (*EditTicketResponse, error) {
+	rsp, err := c.EditTicket(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEditTicketResponse(rsp)
 }
 
 // AcceptTicketWithBodyWithResponse request with arbitrary body returning *AcceptTicketResponse
@@ -4805,6 +6230,32 @@ func (c *ClientWithResponses) UpdateDispatchWithResponse(ctx context.Context, id
 	return ParseUpdateDispatchResponse(rsp)
 }
 
+// ListTicketMessagesWithResponse request returning *ListTicketMessagesResponse
+func (c *ClientWithResponses) ListTicketMessagesWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListTicketMessagesResponse, error) {
+	rsp, err := c.ListTicketMessages(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTicketMessagesResponse(rsp)
+}
+
+// SendMessageWithBodyWithResponse request with arbitrary body returning *SendMessageResponse
+func (c *ClientWithResponses) SendMessageWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendMessageResponse, error) {
+	rsp, err := c.SendMessageWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageResponse(rsp)
+}
+
+func (c *ClientWithResponses) SendMessageWithResponse(ctx context.Context, id string, body SendMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendMessageResponse, error) {
+	rsp, err := c.SendMessage(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendMessageResponse(rsp)
+}
+
 // ListPullRequestsWithResponse request returning *ListPullRequestsResponse
 func (c *ClientWithResponses) ListPullRequestsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListPullRequestsResponse, error) {
 	rsp, err := c.ListPullRequests(ctx, id, reqEditors...)
@@ -4855,6 +6306,66 @@ func (c *ClientWithResponses) ResumePullRequestWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseResumePullRequestResponse(rsp)
+}
+
+// ListTicketQuestionsWithResponse request returning *ListTicketQuestionsResponse
+func (c *ClientWithResponses) ListTicketQuestionsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListTicketQuestionsResponse, error) {
+	rsp, err := c.ListTicketQuestions(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTicketQuestionsResponse(rsp)
+}
+
+// AskQuestionWithBodyWithResponse request with arbitrary body returning *AskQuestionResponse
+func (c *ClientWithResponses) AskQuestionWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AskQuestionResponse, error) {
+	rsp, err := c.AskQuestionWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAskQuestionResponse(rsp)
+}
+
+func (c *ClientWithResponses) AskQuestionWithResponse(ctx context.Context, id string, body AskQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*AskQuestionResponse, error) {
+	rsp, err := c.AskQuestion(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAskQuestionResponse(rsp)
+}
+
+// AnswerQuestionWithBodyWithResponse request with arbitrary body returning *AnswerQuestionResponse
+func (c *ClientWithResponses) AnswerQuestionWithBodyWithResponse(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnswerQuestionResponse, error) {
+	rsp, err := c.AnswerQuestionWithBody(ctx, id, number, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnswerQuestionResponse(rsp)
+}
+
+func (c *ClientWithResponses) AnswerQuestionWithResponse(ctx context.Context, id string, number string, body AnswerQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*AnswerQuestionResponse, error) {
+	rsp, err := c.AnswerQuestion(ctx, id, number, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnswerQuestionResponse(rsp)
+}
+
+// EscalateQuestionWithBodyWithResponse request with arbitrary body returning *EscalateQuestionResponse
+func (c *ClientWithResponses) EscalateQuestionWithBodyWithResponse(ctx context.Context, id string, number string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EscalateQuestionResponse, error) {
+	rsp, err := c.EscalateQuestionWithBody(ctx, id, number, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEscalateQuestionResponse(rsp)
+}
+
+func (c *ClientWithResponses) EscalateQuestionWithResponse(ctx context.Context, id string, number string, body EscalateQuestionJSONRequestBody, reqEditors ...RequestEditorFn) (*EscalateQuestionResponse, error) {
+	rsp, err := c.EscalateQuestion(ctx, id, number, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEscalateQuestionResponse(rsp)
 }
 
 // ListReviewsWithResponse request returning *ListReviewsResponse
@@ -5192,6 +6703,194 @@ func ParseGetProjectResponse(rsp *http.Response) (*GetProjectResponse, error) {
 	return response, nil
 }
 
+// ParseStopLeadResponse parses an HTTP response from a StopLeadWithResponse call
+func ParseStopLeadResponse(rsp *http.Response) (*StopLeadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StopLeadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LeadSession
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLeadResponse parses an HTTP response from a GetLeadWithResponse call
+func ParseGetLeadResponse(rsp *http.Response) (*GetLeadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLeadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LeadState
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartLeadResponse parses an HTTP response from a StartLeadWithResponse call
+func ParseStartLeadResponse(rsp *http.Response) (*StartLeadResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartLeadResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LeadReceipt
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListQuestionsResponse parses an HTTP response from a ListQuestionsWithResponse call
+func ParseListQuestionsResponse(rsp *http.Response) (*ListQuestionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListQuestionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []TicketQuestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateTicketResponse parses an HTTP response from a CreateTicketWithResponse call
 func ParseCreateTicketResponse(rsp *http.Response) (*CreateTicketResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5376,6 +7075,53 @@ func ParseGetTicketResponse(rsp *http.Response) (*GetTicketResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEditTicketResponse parses an HTTP response from a EditTicketWithResponse call
+func ParseEditTicketResponse(rsp *http.Response) (*EditTicketResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EditTicketResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Ticket
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -6069,6 +7815,100 @@ func ParseUpdateDispatchResponse(rsp *http.Response) (*UpdateDispatchResponse, e
 	return response, nil
 }
 
+// ParseListTicketMessagesResponse parses an HTTP response from a ListTicketMessagesWithResponse call
+func ParseListTicketMessagesResponse(rsp *http.Response) (*ListTicketMessagesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTicketMessagesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []TicketMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSendMessageResponse parses an HTTP response from a SendMessageWithResponse call
+func ParseSendMessageResponse(rsp *http.Response) (*SendMessageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SendMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TicketMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListPullRequestsResponse parses an HTTP response from a ListPullRequestsWithResponse call
 func ParseListPullRequestsResponse(rsp *http.Response) (*ListPullRequestsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6356,6 +8196,194 @@ func ParseResumePullRequestResponse(rsp *http.Response) (*ResumePullRequestRespo
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListTicketQuestionsResponse parses an HTTP response from a ListTicketQuestionsWithResponse call
+func ParseListTicketQuestionsResponse(rsp *http.Response) (*ListTicketQuestionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTicketQuestionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []TicketQuestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAskQuestionResponse parses an HTTP response from a AskQuestionWithResponse call
+func ParseAskQuestionResponse(rsp *http.Response) (*AskQuestionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AskQuestionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TicketQuestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAnswerQuestionResponse parses an HTTP response from a AnswerQuestionWithResponse call
+func ParseAnswerQuestionResponse(rsp *http.Response) (*AnswerQuestionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AnswerQuestionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TicketQuestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEscalateQuestionResponse parses an HTTP response from a EscalateQuestionWithResponse call
+func ParseEscalateQuestionResponse(rsp *http.Response) (*EscalateQuestionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EscalateQuestionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TicketQuestion
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -7124,6 +9152,18 @@ type ServerInterface interface {
 	// (GET /api/v1/projects/{project})
 	GetProject(w http.ResponseWriter, r *http.Request, project string)
 
+	// (DELETE /api/v1/projects/{project}/lead)
+	StopLead(w http.ResponseWriter, r *http.Request, project string)
+
+	// (GET /api/v1/projects/{project}/lead)
+	GetLead(w http.ResponseWriter, r *http.Request, project string)
+
+	// (POST /api/v1/projects/{project}/lead)
+	StartLead(w http.ResponseWriter, r *http.Request, project string)
+
+	// (GET /api/v1/questions)
+	ListQuestions(w http.ResponseWriter, r *http.Request, params ListQuestionsParams)
+
 	// (POST /api/v1/tickets)
 	CreateTicket(w http.ResponseWriter, r *http.Request)
 
@@ -7132,6 +9172,9 @@ type ServerInterface interface {
 
 	// (GET /api/v1/tickets/{id})
 	GetTicket(w http.ResponseWriter, r *http.Request, id string)
+
+	// (PATCH /api/v1/tickets/{id})
+	EditTicket(w http.ResponseWriter, r *http.Request, id string)
 
 	// (POST /api/v1/tickets/{id}/accept)
 	AcceptTicket(w http.ResponseWriter, r *http.Request, id string)
@@ -7163,6 +9206,12 @@ type ServerInterface interface {
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(w http.ResponseWriter, r *http.Request, id string, dispatch string)
 
+	// (GET /api/v1/tickets/{id}/messages)
+	ListTicketMessages(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/tickets/{id}/messages)
+	SendMessage(w http.ResponseWriter, r *http.Request, id string)
+
 	// (GET /api/v1/tickets/{id}/pull-requests)
 	ListPullRequests(w http.ResponseWriter, r *http.Request, id string)
 
@@ -7174,6 +9223,18 @@ type ServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/resume)
 	ResumePullRequest(w http.ResponseWriter, r *http.Request, id string, pr string)
+
+	// (GET /api/v1/tickets/{id}/questions)
+	ListTicketQuestions(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/tickets/{id}/questions)
+	AskQuestion(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/v1/tickets/{id}/questions/{number}/answer)
+	AnswerQuestion(w http.ResponseWriter, r *http.Request, id string, number string)
+
+	// (POST /api/v1/tickets/{id}/questions/{number}/escalate)
+	EscalateQuestion(w http.ResponseWriter, r *http.Request, id string, number string)
 
 	// (GET /api/v1/tickets/{id}/reviews)
 	ListReviews(w http.ResponseWriter, r *http.Request, id string)
@@ -7299,6 +9360,140 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// StopLead operation middleware
+func (siw *ServerInterfaceWrapper) StopLead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "project" -------------
+	var project string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", r.PathValue("project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopLead(w, r, project)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLead operation middleware
+func (siw *ServerInterfaceWrapper) GetLead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "project" -------------
+	var project string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", r.PathValue("project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLead(w, r, project)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartLead operation middleware
+func (siw *ServerInterfaceWrapper) StartLead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "project" -------------
+	var project string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", r.PathValue("project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartLead(w, r, project)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListQuestions operation middleware
+func (siw *ServerInterfaceWrapper) ListQuestions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListQuestionsParams
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListQuestions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateTicket operation middleware
 func (siw *ServerInterfaceWrapper) CreateTicket(w http.ResponseWriter, r *http.Request) {
 
@@ -7372,6 +9567,37 @@ func (siw *ServerInterfaceWrapper) GetTicket(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTicket(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditTicket operation middleware
+func (siw *ServerInterfaceWrapper) EditTicket(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditTicket(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7744,6 +9970,68 @@ func (siw *ServerInterfaceWrapper) UpdateDispatch(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListTicketMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListTicketMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTicketMessages(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendMessage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPullRequests operation middleware
 func (siw *ServerInterfaceWrapper) ListPullRequests(w http.ResponseWriter, r *http.Request) {
 
@@ -7886,6 +10174,148 @@ func (siw *ServerInterfaceWrapper) ResumePullRequest(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResumePullRequest(w, r, id, pr)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTicketQuestions operation middleware
+func (siw *ServerInterfaceWrapper) ListTicketQuestions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTicketQuestions(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AskQuestion operation middleware
+func (siw *ServerInterfaceWrapper) AskQuestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AskQuestion(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AnswerQuestion operation middleware
+func (siw *ServerInterfaceWrapper) AnswerQuestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", r.PathValue("number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AnswerQuestion(w, r, id, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EscalateQuestion operation middleware
+func (siw *ServerInterfaceWrapper) EscalateQuestion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", r.PathValue("number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EscalateQuestion(w, r, id, number)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8427,9 +10857,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/board", wrapper.GetBoard)
 	m.HandleFunc("PUT "+options.BaseURL+"/api/v1/projects", wrapper.ApplyProject)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{project}", wrapper.GetProject)
+	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/projects/{project}/lead", wrapper.StopLead)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{project}/lead", wrapper.GetLead)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/projects/{project}/lead", wrapper.StartLead)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/questions", wrapper.ListQuestions)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets", wrapper.CreateTicket)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tickets/{id}", wrapper.DeleteTicket)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}", wrapper.GetTicket)
+	m.HandleFunc("PATCH "+options.BaseURL+"/api/v1/tickets/{id}", wrapper.EditTicket)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/accept", wrapper.AcceptTicket)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/archive", wrapper.ArchiveTicket)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/attachments", wrapper.ListAttachments)
@@ -8440,10 +10875,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatch", wrapper.LaunchDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches", wrapper.BeginDispatch)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/dispatches/{dispatch}", wrapper.UpdateDispatch)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/messages", wrapper.ListTicketMessages)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/messages", wrapper.SendMessage)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests", wrapper.ListPullRequests)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}", wrapper.GetPullRequest)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}/escalate", wrapper.EscalatePullRequest)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/pull-requests/{pr}/resume", wrapper.ResumePullRequest)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/questions", wrapper.ListTicketQuestions)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/questions", wrapper.AskQuestion)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/questions/{number}/answer", wrapper.AnswerQuestion)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/questions/{number}/escalate", wrapper.EscalateQuestion)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews", wrapper.ListReviews)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}", wrapper.GetReview)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tickets/{id}/reviews/{review}/findings", wrapper.CreateFinding)
@@ -8675,6 +11116,195 @@ func (response GetProjectdefaultJSONResponse) VisitGetProjectResponse(w http.Res
 	return json.NewEncoder(w).Encode(response.Body)
 }
 
+type StopLeadRequestObject struct {
+	Project string `json:"project"`
+}
+
+type StopLeadResponseObject interface {
+	VisitStopLeadResponse(w http.ResponseWriter) error
+}
+
+type StopLead200JSONResponse LeadSession
+
+func (response StopLead200JSONResponse) VisitStopLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StopLead401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response StopLead401JSONResponse) VisitStopLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StopLead403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StopLead403JSONResponse) VisitStopLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StopLeaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StopLeaddefaultJSONResponse) VisitStopLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type GetLeadRequestObject struct {
+	Project string `json:"project"`
+}
+
+type GetLeadResponseObject interface {
+	VisitGetLeadResponse(w http.ResponseWriter) error
+}
+
+type GetLead200JSONResponse LeadState
+
+func (response GetLead200JSONResponse) VisitGetLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetLead401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetLead401JSONResponse) VisitGetLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetLead403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetLead403JSONResponse) VisitGetLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type GetLeaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetLeaddefaultJSONResponse) VisitGetLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type StartLeadRequestObject struct {
+	Project string `json:"project"`
+	Body    *StartLeadJSONRequestBody
+}
+
+type StartLeadResponseObject interface {
+	VisitStartLeadResponse(w http.ResponseWriter) error
+}
+
+type StartLead200JSONResponse LeadReceipt
+
+func (response StartLead200JSONResponse) VisitStartLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StartLead401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response StartLead401JSONResponse) VisitStartLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StartLead403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StartLead403JSONResponse) VisitStartLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type StartLeaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartLeaddefaultJSONResponse) VisitStartLeadResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type ListQuestionsRequestObject struct {
+	Params ListQuestionsParams
+}
+
+type ListQuestionsResponseObject interface {
+	VisitListQuestionsResponse(w http.ResponseWriter) error
+}
+
+type ListQuestions200JSONResponse []TicketQuestion
+
+func (response ListQuestions200JSONResponse) VisitListQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListQuestions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListQuestions401JSONResponse) VisitListQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListQuestions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListQuestions403JSONResponse) VisitListQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListQuestionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListQuestionsdefaultJSONResponse) VisitListQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
 type CreateTicketRequestObject struct {
 	Body *CreateTicketJSONRequestBody
 }
@@ -8890,6 +11520,54 @@ type GetTicketdefaultJSONResponse struct {
 }
 
 func (response GetTicketdefaultJSONResponse) VisitGetTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type EditTicketRequestObject struct {
+	Id   string `json:"id"`
+	Body *EditTicketJSONRequestBody
+}
+
+type EditTicketResponseObject interface {
+	VisitEditTicketResponse(w http.ResponseWriter) error
+}
+
+type EditTicket200JSONResponse Ticket
+
+func (response EditTicket200JSONResponse) VisitEditTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EditTicket401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response EditTicket401JSONResponse) VisitEditTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EditTicket403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response EditTicket403JSONResponse) VisitEditTicketResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EditTicketdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EditTicketdefaultJSONResponse) VisitEditTicketResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)
 
@@ -9692,6 +12370,101 @@ func (response UpdateDispatchdefaultJSONResponse) VisitUpdateDispatchResponse(w 
 	return json.NewEncoder(w).Encode(response.Body)
 }
 
+type ListTicketMessagesRequestObject struct {
+	Id string `json:"id"`
+}
+
+type ListTicketMessagesResponseObject interface {
+	VisitListTicketMessagesResponse(w http.ResponseWriter) error
+}
+
+type ListTicketMessages200JSONResponse []TicketMessage
+
+func (response ListTicketMessages200JSONResponse) VisitListTicketMessagesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketMessages401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTicketMessages401JSONResponse) VisitListTicketMessagesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketMessages403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListTicketMessages403JSONResponse) VisitListTicketMessagesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketMessagesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListTicketMessagesdefaultJSONResponse) VisitListTicketMessagesResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type SendMessageRequestObject struct {
+	Id   string `json:"id"`
+	Body *SendMessageJSONRequestBody
+}
+
+type SendMessageResponseObject interface {
+	VisitSendMessageResponse(w http.ResponseWriter) error
+}
+
+type SendMessage201JSONResponse TicketMessage
+
+func (response SendMessage201JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SendMessage401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SendMessage401JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SendMessage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SendMessage403JSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type SendMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SendMessagedefaultJSONResponse) VisitSendMessageResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
 type ListPullRequestsRequestObject struct {
 	Id string `json:"id"`
 }
@@ -10023,6 +12796,199 @@ type ResumePullRequestdefaultJSONResponse struct {
 }
 
 func (response ResumePullRequestdefaultJSONResponse) VisitResumePullRequestResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type ListTicketQuestionsRequestObject struct {
+	Id string `json:"id"`
+}
+
+type ListTicketQuestionsResponseObject interface {
+	VisitListTicketQuestionsResponse(w http.ResponseWriter) error
+}
+
+type ListTicketQuestions200JSONResponse []TicketQuestion
+
+func (response ListTicketQuestions200JSONResponse) VisitListTicketQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketQuestions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTicketQuestions401JSONResponse) VisitListTicketQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketQuestions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListTicketQuestions403JSONResponse) VisitListTicketQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type ListTicketQuestionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListTicketQuestionsdefaultJSONResponse) VisitListTicketQuestionsResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type AskQuestionRequestObject struct {
+	Id   string `json:"id"`
+	Body *AskQuestionJSONRequestBody
+}
+
+type AskQuestionResponseObject interface {
+	VisitAskQuestionResponse(w http.ResponseWriter) error
+}
+
+type AskQuestion201JSONResponse TicketQuestion
+
+func (response AskQuestion201JSONResponse) VisitAskQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AskQuestion401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AskQuestion401JSONResponse) VisitAskQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AskQuestion403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AskQuestion403JSONResponse) VisitAskQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AskQuestiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AskQuestiondefaultJSONResponse) VisitAskQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type AnswerQuestionRequestObject struct {
+	Id     string `json:"id"`
+	Number string `json:"number"`
+	Body   *AnswerQuestionJSONRequestBody
+}
+
+type AnswerQuestionResponseObject interface {
+	VisitAnswerQuestionResponse(w http.ResponseWriter) error
+}
+
+type AnswerQuestion200JSONResponse TicketQuestion
+
+func (response AnswerQuestion200JSONResponse) VisitAnswerQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AnswerQuestion401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AnswerQuestion401JSONResponse) VisitAnswerQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AnswerQuestion403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AnswerQuestion403JSONResponse) VisitAnswerQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type AnswerQuestiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AnswerQuestiondefaultJSONResponse) VisitAnswerQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+
+	return json.NewEncoder(w).Encode(response.Body)
+}
+
+type EscalateQuestionRequestObject struct {
+	Id     string `json:"id"`
+	Number string `json:"number"`
+	Body   *EscalateQuestionJSONRequestBody
+}
+
+type EscalateQuestionResponseObject interface {
+	VisitEscalateQuestionResponse(w http.ResponseWriter) error
+}
+
+type EscalateQuestion200JSONResponse TicketQuestion
+
+func (response EscalateQuestion200JSONResponse) VisitEscalateQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalateQuestion401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response EscalateQuestion401JSONResponse) VisitEscalateQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalateQuestion403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response EscalateQuestion403JSONResponse) VisitEscalateQuestionResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type EscalateQuestiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EscalateQuestiondefaultJSONResponse) VisitEscalateQuestionResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)
 
@@ -10887,6 +13853,18 @@ type StrictServerInterface interface {
 	// (GET /api/v1/projects/{project})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
 
+	// (DELETE /api/v1/projects/{project}/lead)
+	StopLead(ctx context.Context, request StopLeadRequestObject) (StopLeadResponseObject, error)
+
+	// (GET /api/v1/projects/{project}/lead)
+	GetLead(ctx context.Context, request GetLeadRequestObject) (GetLeadResponseObject, error)
+
+	// (POST /api/v1/projects/{project}/lead)
+	StartLead(ctx context.Context, request StartLeadRequestObject) (StartLeadResponseObject, error)
+
+	// (GET /api/v1/questions)
+	ListQuestions(ctx context.Context, request ListQuestionsRequestObject) (ListQuestionsResponseObject, error)
+
 	// (POST /api/v1/tickets)
 	CreateTicket(ctx context.Context, request CreateTicketRequestObject) (CreateTicketResponseObject, error)
 
@@ -10895,6 +13873,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/v1/tickets/{id})
 	GetTicket(ctx context.Context, request GetTicketRequestObject) (GetTicketResponseObject, error)
+
+	// (PATCH /api/v1/tickets/{id})
+	EditTicket(ctx context.Context, request EditTicketRequestObject) (EditTicketResponseObject, error)
 
 	// (POST /api/v1/tickets/{id}/accept)
 	AcceptTicket(ctx context.Context, request AcceptTicketRequestObject) (AcceptTicketResponseObject, error)
@@ -10926,6 +13907,12 @@ type StrictServerInterface interface {
 	// (POST /api/v1/tickets/{id}/dispatches/{dispatch})
 	UpdateDispatch(ctx context.Context, request UpdateDispatchRequestObject) (UpdateDispatchResponseObject, error)
 
+	// (GET /api/v1/tickets/{id}/messages)
+	ListTicketMessages(ctx context.Context, request ListTicketMessagesRequestObject) (ListTicketMessagesResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/messages)
+	SendMessage(ctx context.Context, request SendMessageRequestObject) (SendMessageResponseObject, error)
+
 	// (GET /api/v1/tickets/{id}/pull-requests)
 	ListPullRequests(ctx context.Context, request ListPullRequestsRequestObject) (ListPullRequestsResponseObject, error)
 
@@ -10937,6 +13924,18 @@ type StrictServerInterface interface {
 
 	// (POST /api/v1/tickets/{id}/pull-requests/{pr}/resume)
 	ResumePullRequest(ctx context.Context, request ResumePullRequestRequestObject) (ResumePullRequestResponseObject, error)
+
+	// (GET /api/v1/tickets/{id}/questions)
+	ListTicketQuestions(ctx context.Context, request ListTicketQuestionsRequestObject) (ListTicketQuestionsResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/questions)
+	AskQuestion(ctx context.Context, request AskQuestionRequestObject) (AskQuestionResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/questions/{number}/answer)
+	AnswerQuestion(ctx context.Context, request AnswerQuestionRequestObject) (AnswerQuestionResponseObject, error)
+
+	// (POST /api/v1/tickets/{id}/questions/{number}/escalate)
+	EscalateQuestion(ctx context.Context, request EscalateQuestionRequestObject) (EscalateQuestionResponseObject, error)
 
 	// (GET /api/v1/tickets/{id}/reviews)
 	ListReviews(ctx context.Context, request ListReviewsRequestObject) (ListReviewsResponseObject, error)
@@ -11081,6 +14080,117 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, proj
 	}
 }
 
+// StopLead operation middleware
+func (sh *strictHandler) StopLead(w http.ResponseWriter, r *http.Request, project string) {
+	var request StopLeadRequestObject
+
+	request.Project = project
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StopLead(ctx, request.(StopLeadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopLead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopLeadResponseObject); ok {
+		if err := validResponse.VisitStopLeadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLead operation middleware
+func (sh *strictHandler) GetLead(w http.ResponseWriter, r *http.Request, project string) {
+	var request GetLeadRequestObject
+
+	request.Project = project
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetLead(ctx, request.(GetLeadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLeadResponseObject); ok {
+		if err := validResponse.VisitGetLeadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartLead operation middleware
+func (sh *strictHandler) StartLead(w http.ResponseWriter, r *http.Request, project string) {
+	var request StartLeadRequestObject
+
+	request.Project = project
+
+	var body StartLeadJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartLead(ctx, request.(StartLeadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartLead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartLeadResponseObject); ok {
+		if err := validResponse.VisitStartLeadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListQuestions operation middleware
+func (sh *strictHandler) ListQuestions(w http.ResponseWriter, r *http.Request, params ListQuestionsParams) {
+	var request ListQuestionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListQuestions(ctx, request.(ListQuestionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListQuestions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListQuestionsResponseObject); ok {
+		if err := validResponse.VisitListQuestionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateTicket operation middleware
 func (sh *strictHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	var request CreateTicketRequestObject
@@ -11157,6 +14267,39 @@ func (sh *strictHandler) GetTicket(w http.ResponseWriter, r *http.Request, id st
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTicketResponseObject); ok {
 		if err := validResponse.VisitGetTicketResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EditTicket operation middleware
+func (sh *strictHandler) EditTicket(w http.ResponseWriter, r *http.Request, id string) {
+	var request EditTicketRequestObject
+
+	request.Id = id
+
+	var body EditTicketJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EditTicket(ctx, request.(EditTicketRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EditTicket")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EditTicketResponseObject); ok {
+		if err := validResponse.VisitEditTicketResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -11459,6 +14602,65 @@ func (sh *strictHandler) UpdateDispatch(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ListTicketMessages operation middleware
+func (sh *strictHandler) ListTicketMessages(w http.ResponseWriter, r *http.Request, id string) {
+	var request ListTicketMessagesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTicketMessages(ctx, request.(ListTicketMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTicketMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTicketMessagesResponseObject); ok {
+		if err := validResponse.VisitListTicketMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendMessage operation middleware
+func (sh *strictHandler) SendMessage(w http.ResponseWriter, r *http.Request, id string) {
+	var request SendMessageRequestObject
+
+	request.Id = id
+
+	var body SendMessageJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendMessage(ctx, request.(SendMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendMessageResponseObject); ok {
+		if err := validResponse.VisitSendMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListPullRequests operation middleware
 func (sh *strictHandler) ListPullRequests(w http.ResponseWriter, r *http.Request, id string) {
 	var request ListPullRequestsRequestObject
@@ -11573,6 +14775,133 @@ func (sh *strictHandler) ResumePullRequest(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ResumePullRequestResponseObject); ok {
 		if err := validResponse.VisitResumePullRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTicketQuestions operation middleware
+func (sh *strictHandler) ListTicketQuestions(w http.ResponseWriter, r *http.Request, id string) {
+	var request ListTicketQuestionsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTicketQuestions(ctx, request.(ListTicketQuestionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTicketQuestions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTicketQuestionsResponseObject); ok {
+		if err := validResponse.VisitListTicketQuestionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AskQuestion operation middleware
+func (sh *strictHandler) AskQuestion(w http.ResponseWriter, r *http.Request, id string) {
+	var request AskQuestionRequestObject
+
+	request.Id = id
+
+	var body AskQuestionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AskQuestion(ctx, request.(AskQuestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AskQuestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AskQuestionResponseObject); ok {
+		if err := validResponse.VisitAskQuestionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AnswerQuestion operation middleware
+func (sh *strictHandler) AnswerQuestion(w http.ResponseWriter, r *http.Request, id string, number string) {
+	var request AnswerQuestionRequestObject
+
+	request.Id = id
+	request.Number = number
+
+	var body AnswerQuestionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AnswerQuestion(ctx, request.(AnswerQuestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AnswerQuestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AnswerQuestionResponseObject); ok {
+		if err := validResponse.VisitAnswerQuestionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EscalateQuestion operation middleware
+func (sh *strictHandler) EscalateQuestion(w http.ResponseWriter, r *http.Request, id string, number string) {
+	var request EscalateQuestionRequestObject
+
+	request.Id = id
+	request.Number = number
+
+	var body EscalateQuestionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EscalateQuestion(ctx, request.(EscalateQuestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EscalateQuestion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EscalateQuestionResponseObject); ok {
+		if err := validResponse.VisitEscalateQuestionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -11896,143 +15225,169 @@ func (sh *strictHandler) ListVerifications(w http.ResponseWriter, r *http.Reques
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
+	"AA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

@@ -60,6 +60,8 @@ func (s *handler) UploadAttachment(ctx context.Context, r api.UploadAttachmentRe
 	var v tickets.Attachment
 	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
 		v, e = s.store.AddAttachmentBound(ctx, a, data, p.parts[1], p.parts[5], p.claims.SessionID)
+	} else if project, ok := leadProject(ctx); ok {
+		v, e = s.store.AddAttachmentLead(ctx, a, data, project)
 	} else {
 		v, e = s.store.AddAttachment(ctx, a, data)
 	}
@@ -119,6 +121,8 @@ func (s *handler) DeleteAttachment(ctx context.Context, r api.DeleteAttachmentRe
 	}
 	if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "project_agent" {
 		e = s.store.DeleteAttachmentBound(ctx, id, aid, p.claims.Subject, p.parts[1], p.parts[5], p.claims.SessionID)
+	} else if project, ok := leadProject(ctx); ok {
+		e = s.store.DeleteAttachmentLead(ctx, id, aid, p.claims.Subject, project)
 	} else {
 		e = s.store.DeleteAttachment(ctx, id, aid)
 	}

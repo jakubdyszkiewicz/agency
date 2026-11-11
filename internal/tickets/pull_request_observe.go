@@ -518,6 +518,9 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_transitions (ticket_id, from_stage, to_stage, created_at) VALUES (?, ?, ?, ?)`, t.ID, t.Stage, target, stamp); err != nil {
 		return err
 	}
+	if err := cancelQuestions(ctx, tx, t.ID, "ticket moved to "+target); err != nil {
+		return err
+	}
 	result := VerificationResult{ID: rand.Text(), TicketID: t.ID, From: t.Stage, To: target, Status: "passed", WorkflowDigest: configDigest(c), Agent: t.Agent, Actor: actor, PullRequest: summary,
 		Checks: []verification.CheckResult{}, StartedAt: now, FinishedAt: &now}
 	data, err := json.Marshal(result)

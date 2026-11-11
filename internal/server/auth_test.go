@@ -38,7 +38,7 @@ func TestAuthenticatedScopes(t *testing.T) {
 		{"admin allowed", "GET", "/api/v1/board", "", token("admin", "admin/alice", "tickets:read projects:read"), 200},
 		{"admin missing scope", "GET", "/api/v1/board", "", token("admin", "admin/alice", "tickets:read"), 403},
 		{"read cannot write", "POST", "/api/v1/tickets", `{"title":"x"}`, token("admin", "admin/alice", "tickets:read"), 403},
-		{"lead disabled", "GET", "/api/v1/board", "", token("project_lead", "project/p/lead/a", "tickets:read projects:read"), 401},
+		{"lead without a session", "GET", "/api/v1/board", "", token("project_lead", "project/p/lead/a", "tickets:read projects:read"), 401},
 		{"role subject mismatch", "GET", "/api/v1/board", "", token("admin", "project/p/ticket/1/agent/a", "tickets:read projects:read"), 401},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -193,8 +193,8 @@ mirrors dispatch:
    `awf-server=<url>` and a waiting prompt, as dispatch does. The lead gets
    `AWF_SERVER` and `AWF_TOKEN`, and no Paseo connection settings.
 4. Record the Paseo host, workspace and agent IDs, set the session `active`,
-   and deliver the lead instructions (see Lead instructions) with
-   `NotifyWithCLI`.
+   and deliver the lead instructions (see Lead instructions) as a plain Paseo
+   message.
 5. Queue delivery of the project's unanswered questions and undelivered
    worker messages to the new lead.
 
@@ -639,7 +639,7 @@ AWF composes the lead's first message from the agent prompt, `lead.prompt`
 and built-in guidance:
 
 - Who you are: the lead of project P, the only one. Your token works only for
-  P. Commands available to you (above), with the server URL.
+  P. Commands available to you (above).
 - Grooming: discuss scope, acceptance criteria and splitting with the admin in
   this thread. Check `awf ticket list` for duplicates and related work. Create
   tickets only for agreed work; write descriptions a worker can follow without
@@ -839,10 +839,10 @@ verified against Paseo 0.14.0:
 - **Staleness.** A question is cancelled eagerly when its ticket changes stage,
   its agent is replaced (claim or handoff) or the ticket is archived, and again
   lazily when someone tries to answer it, which returns `409` with the reason.
-- **Instructions delivery.** Lead instructions and notifications are sent with
-  a lead-specific `NotifyLeadWithCLI`, which names the server and rewrites
-  `awf ticket` and `awf project` commands but, unlike `NotifyWithCLI`, does not
-  put `PASEO_AGENT_ID` in them.
+- **Instructions delivery.** Lead instructions and notifications are sent as
+  plain Paseo messages with unmodified `awf` commands. The lead's `AWF_SERVER`
+  and `AWF_TOKEN` come from its launch environment, which Paseo 0.15.0 or later
+  restores when it resumes the agent.
 - **CLI.** `awf ticket question show` and `message list` show questions and
   messages in one timeline; `-o json` returns both arrays. A lead's token also
   supplies the default project of `awf ticket create`, `ticket list`,

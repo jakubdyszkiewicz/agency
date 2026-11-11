@@ -72,11 +72,21 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	}
 	beforeDispatch := run("ticket", "show", "1", "-o", "json")
 	dispatched := run("ticket", "instructions", "1")
-	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show --server '" + srv.URL + "' 1", "awf ticket transition --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show 1", "awf ticket transition 1"} {
 		if !strings.Contains(dispatched, want) {
 			t.Fatalf("dispatch missing %q:\n%s", want, dispatched)
 		}
 	}
+	// AWF_SERVER already names the server, so commands do not repeat it; an
+	// explicit --server elsewhere is kept.
+	if strings.Contains(dispatched, "--server") {
+		t.Fatalf("dispatch repeats AWF_SERVER:\n%s", dispatched)
+	}
+	t.Setenv("AWF_SERVER", "http://127.0.0.1:1")
+	if explicit := run("ticket", "instructions", "--server", srv.URL, "1"); !strings.Contains(explicit, "awf ticket show --server '"+srv.URL+"' 1") {
+		t.Fatalf("explicit server missing:\n%s", explicit)
+	}
+	t.Setenv("AWF_SERVER", srv.URL)
 	var handoff struct {
 		Ticket       tickets.Ticket `json:"ticket"`
 		Instructions string         `json:"instructions"`
@@ -90,14 +100,14 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if after := run("ticket", "show", "1", "-o", "json"); after != beforeDispatch {
 		t.Fatalf("dispatch changed ticket:\nbefore: %s\nafter: %s", beforeDispatch, after)
 	}
-	for _, want := range []string{"Ticket 1 successfully created in stage backlog.", "## Stage instructions\n\n", "## Next steps\n\n", "```sh\n", "transition to design", "awf ticket dispatch --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"Ticket 1 successfully created in stage backlog.", "## Stage instructions\n\n", "## Next steps\n\n", "```sh\n", "transition to design", "awf ticket dispatch 1"} {
 		if !strings.Contains(created, want) {
 			t.Fatalf("create missing %q:\n%s", want, created)
 		}
 	}
 	run("ticket", "transition", "1")
 	transitioned := run("ticket", "transition", "1")
-	for _, want := range []string{"Ticket 1 successfully transitioned from design to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition --server '" + srv.URL + "' 1"} {
+	for _, want := range []string{"Ticket 1 successfully transitioned from design to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition 1"} {
 		if !strings.Contains(transitioned, want) {
 			t.Fatalf("transition missing %q:\n%s", want, transitioned)
 		}

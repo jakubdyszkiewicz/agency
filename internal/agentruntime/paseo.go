@@ -60,6 +60,10 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 	return "archived", nil
 }
 
+// Notify sends a message to an agent's session. Messages use plain awf
+// commands: the session has AWF_SERVER and AWF_TOKEN from its launch
+// environment, which Paseo 0.15+ re-applies when it resumes the agent, and
+// Paseo itself sets PASEO_AGENT_ID.
 func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error {
 	var status struct {
 		ID string `json:"serverId"`
@@ -337,21 +341,4 @@ func (p Paseo) CreateHandoffAgent(ctx context.Context, in Request, hostID, works
 
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
-
-// NotifyWithCLI supplies executable, endpoint, and caller identity explicitly;
-// resumed providers need not preserve the environment from their initial run.
-func (p Paseo) NotifyWithCLI(ctx context.Context, hostID, agentID, id, serverURL, message string) error {
-	command := "AWF_SERVER=" + shellQuote(serverURL) + " PASEO_AGENT_ID=" + shellQuote(agentID) + " awf"
-	message = "Your AWF session ID is " + agentID + ". Use the AWF CLI installed on this host with the commands below.\n\n" + strings.ReplaceAll(message, "awf ticket", command+" ticket")
-	return p.Notify(ctx, hostID, agentID, message)
-}
-
-// NotifyLeadWithCLI sends a message to a project lead's session. The lead's
-// commands run with the server endpoint named explicitly; its credential comes
-// from the environment it was launched with.
-func (p Paseo) NotifyLeadWithCLI(ctx context.Context, hostID, agentID, serverURL, message string) error {
-	command := "AWF_SERVER=" + shellQuote(serverURL) + " awf"
-	message = strings.ReplaceAll(strings.ReplaceAll(message, "awf ticket", command+" ticket"), "awf project", command+" project")
-	return p.Notify(ctx, hostID, agentID, message)
 }

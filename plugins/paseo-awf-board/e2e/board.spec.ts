@@ -293,6 +293,9 @@ test("connection validation, search and saved dispatch settings", async ({
   await page
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
+  // Saving closes the dialog; wait for it so connectionField does not fill the
+  // closing dialog's form, whose Connect button detaches mid-click.
+  await expect(page.getByLabel("Dispatch base branch")).toBeHidden();
   await (await connectionField(page)).fill("not-a-url");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(

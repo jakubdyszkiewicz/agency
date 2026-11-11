@@ -247,8 +247,14 @@ func writeVerificationChecks(text *strings.Builder, result tickets.VerificationR
 	}
 }
 
+// serverArgument names the server in suggested commands only when a plain awf
+// invocation would not reach it: agents have AWF_SERVER in their environment.
 func serverArgument(baseURL string) string {
-	if baseURL == "http://127.0.0.1:8080" {
+	implicit := os.Getenv("AWF_SERVER")
+	if implicit == "" {
+		implicit = "http://127.0.0.1:8080"
+	}
+	if baseURL == "" || baseURL == implicit {
 		return ""
 	}
 	return " --server '" + strings.ReplaceAll(baseURL, "'", "'\"'\"'") + "'"

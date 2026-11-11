@@ -162,7 +162,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, dispatchFailure("issue agent credential: %v", err)
 	}
 	var instructions bytes.Buffer
-	if err = ticketoutput.PrintTicket(&instructions, "markdown", "instructions", options.ServerUrl, dispatch.Ticket); err != nil {
+	if err = ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", dispatch.Ticket); err != nil {
 		return nil, err
 	}
 	in.Prompt = instructions.String()
@@ -198,7 +198,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	// own budget instead of what is left of the claim's.
 	notifyCtx, notifyCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer notifyCancel()
-	if err := (agentruntime.Paseo{}).NotifyWithCLI(notifyCtx, workspace.HostID, agent.ID, dispatch.ID, in.ServerURL, instructionsForAgent); err != nil {
+	if err := (agentruntime.Paseo{}).Notify(notifyCtx, workspace.HostID, agent.ID, instructionsForAgent); err != nil {
 		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
 	}
 	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}

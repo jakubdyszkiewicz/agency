@@ -810,7 +810,7 @@ func TestWorkerGuidanceFollowsTheProject(t *testing.T) {
 
 func TestLeadInstructions(t *testing.T) {
 	c := leadConfig(t, true)
-	text := tickets.LeadInstructions(c, "http://awf:8080")
+	text := tickets.LeadInstructions(c)
 	// Agent prompt, then the project's lead prompt, then AWF's guidance.
 	order := []string{"You are the lead of this project.", "Prefer finishing features over starting new ones.", "## AWF project lead"}
 	last := -1
@@ -821,10 +821,13 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "http://awf:8080", "example-project"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}
+	}
+	if strings.Contains(text, "AWF_SERVER") {
+		t.Fatalf("instructions repeat the session environment:\n%s", text)
 	}
 }
 

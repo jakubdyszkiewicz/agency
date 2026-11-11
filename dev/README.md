@@ -24,7 +24,20 @@ mise run dev:run -- ticket dispatch 1
 mise run dev:run -- ticket show 1
 ```
 
-Use the actual returned ticket ID. To fill the board with sample data, run
+Use the actual returned ticket ID. The demo project also configures a project
+lead that uses Codex. Leads never start on their own; start it, and groom
+features with it in its Paseo thread:
+
+```sh
+mise run dev:run -- project lead start awf-demo
+mise run dev:run -- project lead show awf-demo
+```
+
+A demo project created before leads existed gets the lead added the next time
+`mise run dev:up` or `mise run dev:demo` runs, unless it already has an agent
+named `lead`.
+
+To fill the board with sample data, run
 `mise run dev:seed`. It registers `storefront`, `payments-api` and `docs-site`
 projects with two workflows each and moves tickets through their stages using
 Paseo's mock provider, so no credentials are needed. Storefront transitions run
@@ -36,7 +49,12 @@ leaves four reviewed tickets: one approved after two rounds with resolved
 findings and threads, one approved and already moved to implementation, one in
 round 2 of 3 with fixed and disputed findings awaiting the reviewer, and one
 escalated with two findings that wait for you to **Dismiss** or **Uphold** them
-in the board. These tickets are visible only after rebuilding the Paseo image
+in the board. A `mobile-app` project has a running project lead (a mock agent);
+the seed acts as the lead and its workers. The lead has groomed one backlog
+ticket and dispatched three: one with a question waiting for the lead, one where
+the lead answered and then exchanged messages with the worker, and one whose
+question the lead escalated to you. An `internal-tools` project has no lead, so
+its worker's question waits for you directly. These tickets are visible only after rebuilding the Paseo image
 (`mise run dev:up`) because the seed script is baked into it. Existing seed projects are skipped. The demo workflow uses Codex. The container
 mounts the host's `${CODEX_HOME:-$HOME/.codex}` and
 `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` directories by default, so

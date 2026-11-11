@@ -20,6 +20,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/testcontainers/testcontainers-go"
 	tc_exec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/network"
@@ -1616,6 +1617,373 @@ spec:
 		Expect(receipt.Changed).To(BeFalse())
 		Expect(json.Unmarshal([]byte(command("ticket", "transition", "-o", "json", id)), &ticket)).To(Succeed())
 		Expect(ticket.Stage).To(HaveValue(Equal("done")))
+	})
+
+	// The project lead specs act as the lead and the workers: they mint the
+	// credentials AWF gives their sessions and run the real CLI against the real
+	// server and Paseo's mock provider. Every message still travels through AWF.
+	leadWorkflow := func(withLead bool) {
+		lead := ""
+		if withLead {
+			lead = "  lead:\n    agent: lead\n    prompt: PROJECT-LEAD-PROMPT prefer finishing features.\n"
+		}
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/project
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: lead
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Lead standing instructions.
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+%s  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Design the change.
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+`, projectKey, lead)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+	}
+	leadEnvFor := func(project, session string) string {
+		now := time.Now()
+		token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", project, "lead", "lead"), Role: "project_lead", Scope: "projects:read tickets:read tickets:manage workers:manage", SessionID: session, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-lead-" + session})
+		Expect(err).NotTo(HaveOccurred())
+		return "AWF_TOKEN=" + token
+	}
+	startLead := func(replace bool) (api.LeadReceipt, string) {
+		args := []string{"project", "lead", "start", "runtime", "-o", "json"}
+		if replace {
+			args = append(args, "--replace")
+		}
+		var receipt api.LeadReceipt
+		Expect(json.Unmarshal([]byte(command(args...)), &receipt)).To(Succeed())
+		// Ending the session stops its agent; the spec's project cleanup does the rest.
+		DeferCleanup(func() { _, _ = run("project", "lead", "stop", "runtime") })
+		return receipt, leadEnvFor(runtimeName, receipt.SessionId)
+	}
+	agentLog := func(agentID string) string {
+		return runtimeCommand("paseo", "logs", agentID, "--tail", "300", "--json")
+	}
+	eventuallyLogs := func(agentID string, parts ...string) {
+		Eventually(func() string { return agentLog(agentID) }, 60*time.Second, 500*time.Millisecond).Should(And(func() []types.GomegaMatcher {
+			var matchers []types.GomegaMatcher
+			for _, p := range parts {
+				matchers = append(matchers, ContainSubstring(p))
+			}
+			return matchers
+		}()...))
+	}
+	asLead := func(env string, args ...string) (int, string) { return asAgent(env, args...) }
+	// A ticket the lead dispatches: the test then acts as its worker.
+	leadTicket := func(lead string) (id string, worker string, workerAgent string) {
+		var created api.Ticket
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "From the lead", "-o", "json")), &created)).To(Succeed())
+		id = strconv.FormatInt(created.Id, 10)
+		ticketIDs = append(ticketIDs, id)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
+		return id, agentEnv(id, "developer", receipt.DispatchId), receipt.AgentId
+	}
+	askQuestion := func(worker, id, text string) {
+		var asked map[string]any
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "question", "ask", id, "-m", text, "-o", "json")), &asked)).To(Succeed())
+		Expect(asked["next_action"]).To(Equal("yield"))
+	}
+	It("does not start a lead on apply, then starts it in the project's main directory with only AWF's settings", func() {
+		leadWorkflow(true)
+		code, output := run("project", "lead", "show", "runtime")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
+		receipt, lead := startLead(false)
+		Expect(receipt.Workspace.Directory).To(Equal(testDir + "/project"))
+		Expect(receipt.AgentRuntime).To(Equal("paseo"))
+		var state api.LeadState
+		Expect(json.Unmarshal([]byte(command("project", "lead", "show", "runtime", "-o", "json")), &state)).To(Succeed())
+		Expect(state.Session).NotTo(BeNil())
+		Expect(state.Session.Status).To(Equal(api.LeadSessionStatus("active")))
+		Expect(state.Session.AgentId).To(Equal(receipt.AgentId))
+		var inspected struct{ Cwd, Provider string }
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", receipt.AgentId, "--json")), &inspected)).To(Succeed())
+		Expect(inspected.Cwd).To(Equal(testDir + "/project"))
+		Expect(inspected.Provider).To(Equal("mock"))
+		// No worktree and no new branch: the lead sees what the admin sees.
+		worktrees := runtimeCommand("git", "-C", testDir+"/project", "worktree", "list", "--porcelain")
+		Expect(strings.Count(worktrees, "worktree ")).To(Equal(1), worktrees)
+		Expect(strings.TrimSpace(runtimeCommand("git", "-C", testDir+"/project", "branch", "--format=%(refname:short)"))).To(Equal("main"))
+		for _, label := range []string{"awf-lead=" + receipt.SessionId, "awf-project=" + runtimeName, "awf-server=http://awf:8080"} {
+			var sessions []struct {
+				ID string `json:"id"`
+			}
+			Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "ls", "--global", "--label", label, "--json")), &sessions)).To(Succeed())
+			var ids []string
+			for _, session := range sessions {
+				ids = append(ids, session.ID)
+			}
+			// The project and lead labels are unique to this spec; the server label is shared.
+			if strings.HasPrefix(label, "awf-server=") {
+				Expect(ids).To(ContainElement(receipt.AgentId), label)
+				continue
+			}
+			Expect(ids).To(Equal([]string{receipt.AgentId}), label)
+		}
+		eventuallyLogs(receipt.AgentId, "AWF project lead", "PROJECT-LEAD-PROMPT", "Lead standing instructions.", "Never use Paseo", "http://awf:8080")
+		// One lead per project: a second start needs --replace and kills the old credential.
+		code, output = run("project", "lead", "start", "runtime")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		code, output = asLead(lead, "project", "show", runtimeName)
+		Expect(code).To(Equal(0), output)
+		second, secondEnv := startLead(true)
+		Expect(second.SessionId).NotTo(Equal(receipt.SessionId))
+		Expect(second.Workspace.Directory).To(Equal(testDir + "/project"))
+		code, output = asLead(lead, "project", "show", runtimeName)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("401"))
+		code, output = asLead(secondEnv, "project", "show")
+		Expect(code).To(Equal(0), output)
+		// Stopping never archives the shared main-directory workspace.
+		command("project", "lead", "stop", "runtime")
+		code, output = asLead(secondEnv, "project", "show")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("401"))
+		var workspaces []struct {
+			WorkspaceID string `json:"workspaceId"`
+			Cwd         string `json:"cwd"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--background", "--json")), &workspaces)).To(Succeed())
+		var found bool
+		for _, w := range workspaces {
+			found = found || w.WorkspaceID == second.Workspace.WorkspaceId
+		}
+		Expect(found).To(BeTrue(), "the main directory workspace must survive stopping the lead")
+		code, _ = run("project", "lead", "show", "runtime")
+		Expect(code).NotTo(Equal(0))
+	})
+	It("lets the lead create, edit and dispatch tickets of its own project and denies it everything else", func() {
+		leadWorkflow(true)
+		_, lead := startLead(false)
+		var created api.Ticket
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "Groomed ticket", "--description", "First draft", "-o", "json")), &created)).To(Succeed())
+		id := strconv.FormatInt(created.Id, 10)
+		ticketIDs = append(ticketIDs, id)
+		Expect(created.Project).To(HaveValue(Equal(runtimeName)))
+		Expect(created.CreatedBy).To(HaveValue(Equal(auth.Subject("project", runtimeName, "lead", "lead"))))
+		var edited api.Ticket
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "edit", id, "--title", "Groomed and edited", "--description", "Second draft", "-o", "json")), &edited)).To(Succeed())
+		Expect(edited.Title).To(Equal("Groomed and edited"))
+		Expect(edited.Description).To(Equal("Second draft"))
+		Expect(agentCommand(lead, "ticket", "list", "--status", "backlog")).To(ContainSubstring("Groomed and edited"))
+		var board api.Board
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "list", "-o", "json")), &board)).To(Succeed())
+		Expect(*board.Projects).To(HaveLen(1))
+
+		// A second project and its ticket: the lead cannot see or touch them.
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		otherName := runtimeName + "-other"
+		Expect(copyData([]byte(strings.ReplaceAll(strings.ReplaceAll(string(fixture), "project: runtime", "project: "+otherName), "PROJECT_KEY", projectKey)), "/tmp/other.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/other.yaml")
+		var foreign api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", otherName, "--workflow", "feature", "--title", "Not yours", "-o", "json")), &foreign)).To(Succeed())
+		foreignID := strconv.FormatInt(foreign.Id, 10)
+		ticketIDs = append(ticketIDs, foreignID)
+		for _, args := range [][]string{
+			{"ticket", "show", foreignID}, {"ticket", "edit", foreignID, "--title", "x"}, {"ticket", "archive", foreignID}, {"ticket", "dispatch", foreignID},
+			{"ticket", "message", "send", foreignID, "-m", "x"}, {"ticket", "question", "list", "--project", otherName}, {"project", "show", otherName},
+		} {
+			code, output := asLead(lead, args...)
+			Expect(code).NotTo(Equal(0), strings.Join(args, " "))
+			Expect(output).To(Or(ContainSubstring("404"), ContainSubstring("403")), strings.Join(args, " "))
+		}
+		code, output := asLead(lead, "ticket", "create", "--project", otherName, "--workflow", "feature", "--title", "Elsewhere")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		// Admin powers stay with admins.
+		for _, args := range [][]string{{"ticket", "transition", id}, {"ticket", "delete", id}, {"apply", "-f", testDir + "/runtime.yaml"}, {"project", "lead", "stop", "runtime"}} {
+			code, output := asLead(lead, args...)
+			Expect(code).NotTo(Equal(0), strings.Join(args, " "))
+			Expect(output).To(ContainSubstring("403"), strings.Join(args, " "))
+		}
+		// Dispatch takes a base only.
+		code, output = asLead(lead, "ticket", "dispatch", id, "--paseo-mode", "bypassPermissions")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("400"))
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "dispatch", id, "--base", "main", "-o", "json")), &receipt)).To(Succeed())
+		Expect(receipt.Workspace.Directory).To(HavePrefix("/test/worktrees/"))
+		dispatched := getTicket(id)
+		Expect(dispatched.Agent).NotTo(BeNil())
+		code, output = asLead(lead, "ticket", "edit", id, "--title", "Too late")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+	})
+	It("lets a worker ask the lead, which answers and wakes it, and lets them exchange messages through AWF", func() {
+		leadWorkflow(true)
+		leadReceipt, lead := startLead(false)
+		id, worker, workerAgent := leadTicket(lead)
+		Expect(getTicket(id).Prompt).To(HaveValue(ContainSubstring("Ask the project lead")))
+		askQuestion(worker, id, "The design says X, but module Y assumes Z. Which wins?")
+		asked := getTicket(id)
+		Expect(asked.Status).To(Equal(api.TicketStatusAwaitingLead))
+		Expect(asked.NextAction).To(HaveValue(Equal(api.TicketNextAction("yield"))))
+		Expect(asked.Question).NotTo(BeNil())
+		code, output := asAgent(worker, "ticket", "transition", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id, "> The design says X, but module Y assumes Z. Which wins?")
+		var open []api.TicketQuestion
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "question", "list", "--status", "open", "-o", "json")), &open)).To(Succeed())
+		Expect(open).To(HaveLen(1))
+		// The worker cannot answer its own question.
+		code, output = asAgent(worker, "ticket", "question", "answer", id, "Q1", "-m", "mine")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		agentCommand(lead, "ticket", "question", "answer", id, "Q1", "-m", "Z wins; update the design accordingly.")
+		eventuallyLogs(workerAgent, "answer to your question Q1", "answered by the project lead", "> Z wins; update the design accordingly.")
+		Eventually(func() api.TicketStatus { return getTicket(id).Status }, 60*time.Second, 500*time.Millisecond).ShouldNot(Equal(api.TicketStatusAwaitingLead))
+		agentCommand(worker, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+
+		// Messages: lead to worker, then the worker's reply to the lead.
+		agentCommand(lead, "ticket", "message", "send", id, "-m", "Also handle an empty input list.")
+		eventuallyLogs(workerAgent, "message M1 from the project lead", "> Also handle an empty input list.")
+		agentCommand(worker, "ticket", "message", "send", id, "-m", "This also needs a schema migration; I am including it.")
+		eventuallyLogs(leadReceipt.AgentId, "message M2 from the developer agent", "> This also needs a schema migration; I am including it.")
+		code, output = asAgent(worker, "ticket", "message", "send", id, "--interrupt", "-m", "stop")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		Eventually(func() []api.TicketMessageStatus {
+			var messages []api.TicketMessage
+			Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "message", "list", id, "-o", "json")), &struct {
+				Messages *[]api.TicketMessage `json:"messages"`
+			}{&messages})).To(Succeed())
+			var statuses []api.TicketMessageStatus
+			for _, m := range messages {
+				statuses = append(statuses, m.Status)
+			}
+			return statuses
+		}, 60*time.Second, 500*time.Millisecond).Should(Equal([]api.TicketMessageStatus{api.Delivered, api.Delivered}))
+		Expect(agentCommand(lead, "ticket", "message", "list", id)).To(And(ContainSubstring("Q1"), ContainSubstring("M1"), ContainSubstring("M2")))
+		// Another worker's token reaches nothing here: workers have no channel between them.
+		code, output = asAgent(agentEnv(id, "developer", "some-other-session"), "ticket", "message", "send", id, "-m", "hi")
+		Expect(code).NotTo(Equal(0))
+	})
+	It("escalates a question to an admin who answers it, and tells the lead", func() {
+		leadWorkflow(true)
+		leadReceipt, lead := startLead(false)
+		id, worker, workerAgent := leadTicket(lead)
+		askQuestion(worker, id, "Should this change the public API?")
+		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id)
+		agentCommand(lead, "ticket", "question", "escalate", id, "Q1", "-m", "This changes the public API; needs your call.")
+		escalated := getTicket(id)
+		Expect(escalated.Status).To(Equal(api.TicketStatusAwaitingInput))
+		Expect(escalated.StatusReason).To(HaveValue(ContainSubstring("Q1 escalated by the lead: This changes the public API; needs your call.")))
+		code, output := asLead(lead, "ticket", "question", "answer", id, "Q1", "-m", "I decide")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		command("ticket", "question", "answer", id, "Q1", "-m", "Yes, version the API.")
+		eventuallyLogs(workerAgent, "answered by an admin", "> Yes, version the API.")
+		eventuallyLogs(leadReceipt.AgentId, "an admin answered question Q1", "Yes, version the API.")
+	})
+	It("redelivers an open question to the next lead after a replacement", func() {
+		leadWorkflow(true)
+		first, firstEnv := startLead(false)
+		id, worker, workerAgent := leadTicket(firstEnv)
+		askQuestion(worker, id, "Which wins?")
+		eventuallyLogs(first.AgentId, "AWF question Q1 on ticket "+id)
+		second, secondEnv := startLead(true)
+		eventuallyLogs(second.AgentId, "AWF question Q1 on ticket "+id)
+		code, output := asLead(firstEnv, "ticket", "question", "answer", id, "Q1", "-m", "from the old lead")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("401"))
+		agentCommand(secondEnv, "ticket", "question", "answer", id, "Q1", "-m", "From the new lead.")
+		eventuallyLogs(workerAgent, "> From the new lead.")
+		// Stopping the lead leaves a later question to the admin.
+		agentCommand(worker, "ticket", "transition", id)
+		command("project", "lead", "stop", "runtime")
+		askQuestion(worker, id, "Anyone there?")
+		asked := getTicket(id)
+		Expect(asked.Status).To(Equal(api.TicketStatusAwaitingInput))
+		Expect(asked.StatusReason).To(HaveValue(ContainSubstring("(no project lead is running)")))
+	})
+	It("keeps questions and answers across a server restart", Label("restart"), func() {
+		leadWorkflow(true)
+		leadReceipt, lead := startLead(false)
+		id, worker, workerAgent := leadTicket(lead)
+		askQuestion(worker, id, "Survive a restart?")
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		// The lead session and its credential live in the database.
+		code, output := asLead(lead, "ticket", "question", "list", "-o", "json")
+		Expect(code).To(Equal(0), output)
+		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id)
+		Expect(getTicket(id).Question).NotTo(BeNil())
+		agentCommand(lead, "ticket", "question", "answer", id, "Q1", "-m", "Yes, deliveries are durable.")
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		eventuallyLogs(workerAgent, "> Yes, deliveries are durable.")
+		Eventually(func() api.TicketStatus { return getTicket(id).Status }, 60*time.Second, 500*time.Millisecond).ShouldNot(Equal(api.TicketStatusAwaitingLead))
+	})
+	It("sends questions to the admin and keeps worker messages on the ticket in a project without spec.lead", func() {
+		leadWorkflow(false)
+		code, output := run("project", "lead", "start", "runtime")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("400"))
+		var created api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "No lead here", "-o", "json")), &created)).To(Succeed())
+		id := strconv.FormatInt(created.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		current := getTicket(id)
+		Expect(*current.Prompt).To(ContainSubstring("Ask the admin"))
+		Expect(strings.ToLower(*current.Prompt)).NotTo(ContainSubstring("lead"))
+		askQuestion(worker, id, "Which wins, the design or module Y?")
+		asked := getTicket(id)
+		Expect(asked.Status).To(Equal(api.TicketStatusAwaitingInput))
+		Expect(asked.StatusReason).To(HaveValue(Equal("Q1: the developer agent asks: Which wins, the design or module Y?")))
+		var questions []api.TicketQuestion
+		Expect(json.Unmarshal([]byte(command("ticket", "question", "list", "--status", "escalated", "-o", "json")), &questions)).To(Succeed())
+		Expect(questions).NotTo(BeEmpty())
+		command("ticket", "question", "answer", id, "Q1", "-m", "The design.")
+		eventuallyLogs(receipt.AgentId, "answered by an admin", "> The design.")
+		var message api.TicketMessage
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "message", "send", id, "-m", "The scope is larger than the ticket says.", "-o", "json")), &message)).To(Succeed())
+		Expect(message.Status).To(Equal(api.Unrouted))
+		Expect(command("ticket", "message", "list", id)).To(ContainSubstring("The scope is larger"))
+	})
+	It("escalates questions to the admin when spec.lead is configured but no lead is running", func() {
+		leadWorkflow(true)
+		var created api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Lead not started", "-o", "json")), &created)).To(Succeed())
+		id := strconv.FormatInt(created.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		Expect(*getTicket(id).Prompt).To(ContainSubstring("Ask the project lead"))
+		askQuestion(worker, id, "Anyone there?")
+		asked := getTicket(id)
+		Expect(asked.Status).To(Equal(api.TicketStatusAwaitingInput))
+		Expect(asked.StatusReason).To(HaveValue(Equal("Q1: the developer agent asks: Anyone there? (no project lead is running)")))
+		var message api.TicketMessage
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "message", "send", id, "-m", "FYI", "-o", "json")), &message)).To(Succeed())
+		Expect(message.Status).To(Equal(api.Unrouted))
+		command("ticket", "question", "answer", id, "Q1", "-m", "Go on.")
+		eventuallyLogs(receipt.AgentId, "> Go on.")
 	})
 
 })

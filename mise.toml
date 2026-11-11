@@ -169,3 +169,24 @@ run = ["mise run board:build", "./dev/compose.sh exec -T paseo paseo plugin relo
 [tasks.'dev:cli:build']
 description = "Build the host AWF executable for development agents"
 run = "mise run build"
+
+[tasks.'docs:install']
+description = "Install documentation site dependencies"
+run = "cd docs && npm ci"
+sources = ["docs/package.json", "docs/package-lock.json"]
+outputs = ["docs/node_modules"]
+
+[tasks.'docs:build']
+description = "Build the static documentation site in .dev/docs"
+depends = ["docs:install", "docs:generate"]
+run = "node docs/site/build.mjs"
+
+[tasks.'docs:check']
+description = "Build documentation and check internal links"
+depends = ["docs:build"]
+run = "node docs/site/check.mjs"
+
+[tasks.'docs:serve']
+description = "Serve built documentation (default 0.0.0.0:4321; PORT and HOST override)"
+depends = ["docs:build"]
+run = "node docs/site/serve.mjs"

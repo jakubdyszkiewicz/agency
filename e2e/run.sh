@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Real-agent E2E tests. They call a paid model and are not deterministic, so
+# they run only on demand: mise run e2e [-- ginkgo args]. Each spec starts its
+# own AWF server and Paseo daemon; this script builds the image they share.
+
+model="${AWF_E2E_MODEL:-opencode-go/glm-5.3-flash}"
+
+# Use OPENCODE_API_KEY if set, else the host's OpenCode Go login. Only the key
+# leaves the host; other credentials in auth.json stay there.
+api_key="${OPENCODE_API_KEY:-}"
+if [ -z "$api_key" ]; then
+  auth="${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json"
+  if [ -r "$auth" ]; then
+    api_key="$(jq -r '."opencode-go".key // empty' "$auth")"
+  fi
+fi
+if [ -z "$api_key" ]; then
+  echo 'No OpenCode Go credentials: run "opencode auth login" and choose OpenCode Go, or set OPENCODE_API_KEY.' >&2
+  exit 1
+fi
+
+run_dir="$(mktemp -d "${TMPDIR:-/tmp}/awf-e2e-XXXXXXXXXX")"
+run_name="$(basename "$run_dir" | tr '[:upper:]' '[:lower:]')"
+base_image="awf-e2e-base:${run_name}"
+image="awf-e2e:${run_name}"
+artifacts="${AWF_E2E_ARTIFACTS:-$PWD/.e2e/$(date +%Y%m%d-%H%M%S)}"
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  set +e
+  docker image rm "$image" "$base_image" >/dev/null 2>&1
+  rmdir "$run_dir"
+  echo "E2E artifacts: $artifacts"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+docker build -q -f integration/Dockerfile.integration -t "$base_image" . >/dev/null
+docker build -q -f e2e/Dockerfile --build-arg BASE_IMAGE="$base_image" -t "$image" e2e >/dev/null
+
+mkdir -p "$artifacts"
+signing_key="$(openssl rand -hex 32)"
+token="$(AWF_SIGNING_KEY="$signing_key" mise run run -- token issue --name e2e)"
+export AWF_E2E_IMAGE="$image" AWF_E2E_MODEL="$model" AWF_E2E_ARTIFACTS="$artifacts" \
+  AWF_E2E_SIGNING_KEY="$signing_key" AWF_E2E_TOKEN="$token" AWF_E2E_OPENCODE_API_KEY="$api_key"
+echo "Running real-agent E2E tests with $model"
+# shellcheck disable=SC2086
+ginkgo -p --procs="${AWF_E2E_PROCS:-3}" --timeout="${AWF_E2E_SUITE_TIMEOUT:-1h}" --tags=e2e ${GINKGO_FLAGS:-} "$@" ./e2e

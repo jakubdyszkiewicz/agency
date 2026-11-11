@@ -5,6 +5,8 @@ import { mkdir, readFile, writeFile, rm, access, rename } from "node:fs/promises
 const execute = promisify(execFile);
 const root = "/test", project = `${root}/project`, home = process.env.PASEO_HOME;
 const children = [], readyFile = `${root}/ready.json`;
+// Real providers the E2E suite enables; the integration suite uses only the mock.
+const providers = (process.env.AWF_TEST_PROVIDERS ?? "").split(",").map(name => name.trim()).filter(Boolean);
 let stopping = false;
 
 async function exists(filename) {
@@ -55,7 +57,7 @@ try {
   if (!await exists(`${home}/config.json`)) {
     await writeFile(`${home}/config.json`, JSON.stringify({
       version: 1, pluginsEnabled: true, worktrees: { root: `${root}/worktrees` },
-      agents: { providers: Object.fromEntries(["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse"].map(name => [name, { enabled: false }])) },
+      agents: { providers: Object.fromEntries(["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse"].map(name => [name, { enabled: providers.includes(name) }])) },
     }));
   }
   const settings = `${home}/plugin-settings/awf-board`;
@@ -78,6 +80,11 @@ try {
   });
   if (status.relay.enabled || !status.providers.some(provider => provider.provider === "mock" && provider.available)) {
     throw new Error("Test runtime requires disabled relay and an available mock provider");
+  }
+  for (const name of providers) {
+    if (!status.providers.some(provider => provider.provider === name && provider.available)) {
+      throw new Error(`Test runtime requires an available ${name} provider: ${JSON.stringify(status.providers)}`);
+    }
   }
   if (!await exists(`${project}/.git`)) {
     await execute("git", ["init", "-b", "main", project]);

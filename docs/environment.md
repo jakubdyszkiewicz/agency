@@ -1,0 +1,80 @@
+# Environment variables
+
+AWF reads environment variables from the process that runs it. It does not automatically read `.env`. Empty client/server setting values fall back to their defaults. CLI `--server` overrides `AWF_SERVER`; server settings below are environment settings, not `serve` flags.
+
+## Server
+
+Set these on the `awf serve` process, including when it runs as a service or container.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AWF_SIGNING_KEY` | Required | Signing/verification secret of at least 32 bytes. Also used for offline admin token issuance. |
+| `AWF_SERVER_ADDR` | `127.0.0.1:8080` | Listen address in `host:port` form. Use `0.0.0.0:8080` for container/network access. |
+| `AWF_SERVER_DB_PATH` | `awf.db` | SQLite file path, relative to the process working directory unless absolute. |
+| `AWF_SERVER_ADVERTISED_URL` | Derived from bound listener | HTTP(S) URL reachable by agents, used for leads, dispatch instructions, handoffs, approvals, and collaboration deliveries. No query or fragment. Wildcard listener addresses fall back to loopback when deriving a URL. |
+| `AWF_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint used by the server/runtime adapter. |
+| `AWF_SERVER_PASEO_PASSWORD` | Unset | Password for the Paseo daemon, when required. |
+| `AWF_SERVER_GITHUB_TOKEN` | Unset | Read-only GitHub token used by the server to observe PRs. Required to start a PR watch. |
+| `AWF_SERVER_GITHUB_POLL_INTERVAL` | `60s` | Time between PR polling passes. Positive Go duration from `15s` through `15m`; invalid values prevent server startup. |
+
+`AWF_SERVER` is a client setting; changing it does not change where the server listens. `AWF_SERVER_ADVERTISED_URL` does not change the listen address. Server operations use the Paseo API and do not use `PASEO_HOME` to find registered projects.
+
+The server needs `gh` on PATH for PR stages; it invokes `gh` with its read-only token as `GH_TOKEN`, independently of the host's saved login. Configure the agent's GitHub bot credentials separately in its own runtime environment. See [Pull request stages](pull-requests.md) for permissions.
+
+## Client and token issuance
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AWF_SERVER` | `http://127.0.0.1:8080` | Base URL for CLI requests. Override per command with `--server URL`. |
+| `AWF_TOKEN` | Unset | Bearer token attached to API requests. Required for authenticated data operations. |
+| `AWF_SIGNING_KEY` | Required for issuance | Same signing key as the server, used by `awf token issue`; issuance works offline. Ordinary API clients do not need this key. |
+
+```sh
+export AWF_SERVER=https://awf.example.internal
+export AWF_TOKEN="$(cat "$HOME/.config/awf/admin-token")"
+awf ticket show 1 -o json
+```
+
+## Worker identity
+
+AWF dispatch supplies worker context. Manual administration can set the following defaults; flags override claim defaults where available.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PASEO_AGENT_ID` | Unset | Paseo-provided session identity; default for `claim --agent-id` and identifies the agent requesting a transition. |
+| `AWF_PASEO_HOST_ID` | Daemon discovery | Default for `claim --host-id`; otherwise AWF discovers the host via `paseo status --json`. |
+| `AWF_PASEO_WORKSPACE_ID` | Unset | Default optional `claim --workspace-id`. |
+| `AWF_DISPATCH_ID` | Unset | Associates a worker claim with its reserved dispatch. Usually injected by dispatch. |
+
+Dispatched workers also receive their own `AWF_SERVER` and a scoped `AWF_TOKEN`. Project leads receive those two variables with a project- and lead-session-scoped token; there are no new lead-specific environment variables. For lead credentials, ticket creation/listing and question listing default to the token's project. A lead uses AWF for worker collaboration and receives no Paseo connection settings. A ticket-agent credential does not grant admin authority to apply projects, claim workers, or accept gates. Changing an identity variable does not grant access beyond the signed token and active session assignment.
+
+## Local installation
+
+These are consumed by installation scripts, not general AWF server configuration.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PASEO_BIN_DIR` | Directory of `paseo` on PATH | Directory containing Paseo and its Node executable for local service and board installation. |
+| `XDG_CONFIG_HOME` | `$HOME/.config` | Base directory for `awf/server.env` and `awf/admin-token`. |
+| `XDG_DATA_HOME` | `$HOME/.local/share` | Base directory for the persistent installation's `awf/awf.db`. |
+| `PATH` | Inherited | Must resolve `paseo` for the server and `awf` on the Paseo host. |
+
+The persistent service reads `$XDG_CONFIG_HOME/awf/server.env` (using the default above when unset). Restart `awf` after editing it. Its database defaults to the XDG data path, unlike a direct `awf serve` invocation.
+
+## Container example
+
+Supply settings through your container environment; persist the database and key securely:
+
+```sh
+export AWF_SIGNING_KEY="$(openssl rand -hex 32)"
+export AWF_SERVER_ADDR=0.0.0.0:8080
+export AWF_SERVER_DB_PATH=/data/awf.db
+export AWF_SERVER_ADVERTISED_URL=http://awf:8080
+export AWF_SERVER_PASEO_HOST=paseo:6767
+```
+
+Use an advertised URL reachable from the actual worker environment; Compose service DNS is only available on its network. Keep the key stable across restarts. See [Operations](operations.md) for backups and credential handling.
+
+## Documentation preview
+
+`mise run docs:serve` serves the static documentation on `0.0.0.0:4321`. Set `PORT` and `HOST` to change the preview listener. These are documentation tooling settings and do not configure AWF.

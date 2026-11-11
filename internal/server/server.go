@@ -42,11 +42,8 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 			if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "admin" {
 				ctx = tickets.WithActor(ctx, p.claims.Subject)
 			}
-			if operation == "TransitionTicket" || operation == "LaunchDispatch" || operation == "SubmitReview" {
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(workflow.MaxVerificationDuration + 30*time.Second))
-			}
-			if operation == "ArchiveTicket" {
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(tickets.WorkspaceArchiveTimeout + 30*time.Second))
+			if budget := writeBudget(operation); budget > 0 {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget))
 			}
 			response, err := next(ctx, w, r, request)
 			if p, ok := ctx.Value(principalKey{}).(principal); ok && r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -269,6 +266,26 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, 500, "database operation failed")
 	}
 }
+
+// writeBudget is how long an operation that waits on the runtime may take to
+// respond, beyond the server's default write timeout; zero keeps the default.
+func writeBudget(operation string) time.Duration {
+	switch operation {
+	case "TransitionTicket", "LaunchDispatch", "SubmitReview":
+		return workflow.MaxVerificationDuration + 30*time.Second
+	case "ArchiveTicket":
+		return tickets.WorkspaceArchiveTimeout + 30*time.Second
+	case "StartLead":
+		// Stopping a replaced lead, preparing the workspace, launching the agent
+		// and delivering its instructions are separate Paseo calls.
+		return leadStartBudget
+	case "StopLead", "ApplyProject":
+		// Both may stop the ended lead's agent.
+		return leadStopTimeout + 30*time.Second
+	}
+	return 0
+}
+
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, api.Error{Error: message})
 }

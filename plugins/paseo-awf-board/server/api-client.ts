@@ -12,9 +12,10 @@ class AwfHttpRequest extends BaseHttpRequest {
   override request<T>(options: ApiRequestOptions): CancelablePromise<T> {
     return new CancelablePromise<T>(async (resolve, reject, onCancel) => {
       const controller = new AbortController();
-      // Dispatch launches an agent and archive stops a workspace's agents in Paseo;
-      // both can take far longer than an ordinary request.
-      const timeout = options.url === "/api/v1/tickets/{id}/dispatch" || (options.url === "/api/v1/projects/{project}/lead" && options.method === "POST") ? 300_000 : options.url === "/api/v1/tickets/{id}/archive" ? 90_000 : 8000;
+      // Dispatch and lead start launch an agent, and archive and lead stop stop
+      // agents in Paseo; all can take far longer than an ordinary request.
+      const lead = options.url === "/api/v1/projects/{project}/lead";
+      const timeout = options.url === "/api/v1/tickets/{id}/dispatch" || (lead && options.method === "POST") ? 600_000 : options.url === "/api/v1/tickets/{id}/archive" || (lead && options.method === "DELETE") ? 90_000 : 8000;
       const timer = setTimeout(() => controller.abort(), timeout);
       onCancel(() => controller.abort());
       const binary = options.method === "GET" && options.url === "/api/v1/tickets/{id}/attachments/{attachment}";

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"awf/internal/auth"
 	"awf/internal/tickets"
@@ -69,5 +70,21 @@ func TestDispatchServerURLForLeads(t *testing.T) {
 	}
 	if _, err := h.dispatchServerURL(lead, "https://evil.example"); !errors.Is(err, tickets.ErrAgentConflict) {
 		t.Fatalf("ended lead session: %v", err)
+	}
+}
+
+// Operations that wait on Paseo must be able to respond after the server's
+// default 15 s write timeout; lead start and stop are among them.
+func TestWriteBudgetCoversLeadOperations(t *testing.T) {
+	if b := writeBudget("StartLead"); b < 5*time.Minute {
+		t.Fatalf("StartLead budget %v", b)
+	}
+	for _, op := range []string{"StopLead", "ApplyProject"} {
+		if b := writeBudget(op); b <= leadStopTimeout {
+			t.Fatalf("%s budget %v does not cover stopping the lead's agent (%v)", op, b, leadStopTimeout)
+		}
+	}
+	if writeBudget("GetTicket") != 0 {
+		t.Fatal("ordinary reads keep the default write timeout")
 	}
 }

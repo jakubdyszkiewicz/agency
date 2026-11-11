@@ -47,7 +47,7 @@ func stopLeadAgent(l tickets.LeadSession) {
 	if l.Runtime != "paseo" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), leadStopTimeout)
 	defer cancel()
 	p := agentruntime.Paseo{}
 	agentID := l.AgentID
@@ -96,6 +96,12 @@ func leadRequest(config workflow.Config, session tickets.LeadSession, serverURL 
 	}
 	return in, nil
 }
+
+// leadStopTimeout bounds stopping an ended lead's Paseo agent.
+const leadStopTimeout = 60 * time.Second
+
+// leadStartBudget bounds how long starting a lead may take to respond.
+const leadStartBudget = 10 * time.Minute
 
 func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (api.StartLeadResponseObject, error) {
 	project := r.Project

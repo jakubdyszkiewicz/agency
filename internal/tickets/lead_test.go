@@ -977,3 +977,105 @@ func TestClaimedBacklogTicketTakesMessagesAndQuestions(t *testing.T) {
 		t.Fatalf("message to an unclaimed ticket: %v", err)
 	}
 }
+
+// A send that is in flight when the lead is replaced reaches the old agent.
+// The question and the message must still reach the new lead, and the late
+// success must not mark them delivered.
+func TestReplacementDuringASendRedeliversToTheNewLead(t *testing.T) {
+	f := newLeadFixture(t, true, true)
+	if _, err := f.store.AskQuestion(f.ctx, f.ticket.ID, f.worker(), "Which wins?"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.worker(), "FYI: schema change needed.", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := f.lead
+	var replaced bool
+	var sent []string
+	inFlight := func(_ context.Context, lead tickets.LeadSession, _, message string) error {
+		if !replaced {
+			replaced = true
+			f.startLead("lead-agent-2", true)
+		}
+		sent = append(sent, lead.ID)
+		return nil
+	}
+	if err := f.store.DeliverLeadNotifications(f.ctx, inFlight); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || sent[0] != old.ID {
+		t.Fatalf("first send: %v", sent)
+	}
+	sink := &leadSink{}
+	for i := 0; i < 3; i++ {
+		if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sink.messages) != 2 {
+		t.Fatalf("the new lead must get both the question and the message: %+v", sink)
+	}
+	for _, s := range sink.sessions {
+		if s != f.lead.ID {
+			t.Fatalf("delivered to %s, want the new lead %s", s, f.lead.ID)
+		}
+	}
+	messages, err := f.store.Messages(f.ctx, f.ticket.ID)
+	if err != nil || len(messages) != 1 || messages[0].Number != m.Number || messages[0].Status != tickets.MessageDelivered {
+		t.Fatalf("message after redelivery: %+v %v", messages, err)
+	}
+}
+
+// A worker's message sent while the lead is starting waits for it; if the
+// start fails, the message goes to the admin and the next lead receives it.
+func TestWorkerMessageWaitsForAStartingLead(t *testing.T) {
+	f := newLeadFixture(t, true, false)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.worker(), "Starting with the parser.", false)
+	if err != nil || m.Status != tickets.MessagePending {
+		t.Fatalf("message while the lead starts: %+v %v", m, err)
+	}
+	sink := &leadSink{}
+	if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil || len(sink.messages) != 0 {
+		t.Fatalf("delivered before the lead was active: %v %+v", err, sink)
+	}
+	if err := f.store.MarkLeadLaunching(f.ctx, r.Session.ID, "host", "main-ws"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.ActivateLead(f.ctx, r.Session.ID, "host", "main-ws", "lead-agent-1"); err != nil {
+		t.Fatal(err)
+	}
+	f.retryNow()
+	if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil || len(sink.messages) != 1 || sink.sessions[0] != r.Session.ID {
+		t.Fatalf("delivery once the lead is active: %v %+v", err, sink)
+	}
+
+	// A failed start hands held messages to the admin; the next lead gets them.
+	if _, err := f.store.StopLead(f.ctx, "example-project", "admin/alice"); err != nil {
+		t.Fatal(err)
+	}
+	failing, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.worker(), "Parser done.", false)
+	if err != nil || held.Status != tickets.MessagePending {
+		t.Fatalf("held message: %+v %v", held, err)
+	}
+	if err := f.store.FailLead(f.ctx, failing.Session.ID, "prepare failed"); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := f.store.Messages(f.ctx, f.ticket.ID)
+	if err != nil || messages[len(messages)-1].Status != tickets.MessageUnrouted {
+		t.Fatalf("after a failed start: %+v %v", messages, err)
+	}
+	next := f.startLead("lead-agent-3", false)
+	f.retryNow()
+	if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil || len(sink.messages) != 2 || sink.sessions[1] != next.ID || !strings.Contains(sink.messages[1], "Parser done.") {
+		t.Fatalf("next lead: %v %+v", err, sink)
+	}
+}

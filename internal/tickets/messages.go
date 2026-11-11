@@ -142,7 +142,8 @@ func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body 
 			return Message{}, fmt.Errorf("%w: archived tickets cannot send messages", ErrConflict)
 		}
 		m.Direction, m.AgentName, m.Status = ToLead, c.Agent, MessageUnrouted
-		if lead, err = activeLead(ctx, tx, t.Project); err != nil {
+		// A lead that is still starting takes the message once it is active.
+		if lead, err = currentLead(ctx, tx, t.Project); err != nil {
 			return Message{}, err
 		}
 		if lead != nil && leadConfigured(config) {

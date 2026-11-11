@@ -157,13 +157,33 @@ func (s *Store) MarkLeadLaunching(ctx context.Context, id, hostID, workspaceID s
 	return exactlyOne(res, err, "lead session is no longer preparing")
 }
 
-// FailLead releases a reservation whose preparation failed.
+// FailLead releases a reservation whose preparation failed. Worker messages
+// held for the lead that did not start go to the admin; the next lead to start
+// receives them.
 func (s *Store) FailLead(ctx context.Context, id, message string) error {
 	if len(message) > 2000 {
 		message = message[:2000]
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE lead_sessions SET status = 'failed', error = ?, ended_at = ? WHERE id = ? AND status IN ('preparing','launching')`, message, time.Now().UTC().Format(time.RFC3339Nano), id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var project string
+	err = tx.QueryRowContext(ctx, `SELECT project FROM lead_sessions WHERE id = ? AND status IN ('preparing','launching')`, id).Scan(&project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE lead_sessions SET status = 'failed', error = ?, ended_at = ? WHERE id = ?`, message, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
+		return err
+	}
+	if err := unrouteLeadMessages(ctx, tx, project); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func exactlyOne(res sql.Result, err error, message string) error {
@@ -197,6 +217,16 @@ func (s *Store) ActivateLead(ctx context.Context, id, hostID, workspaceID, agent
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	// A send still in flight to a previous session reaches an agent that is no
+	// longer the lead. Cancel it so the new lead gets its own delivery; a late
+	// result cannot overwrite the cancellation, because finishing a send
+	// requires the row to still be sending.
+	if _, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = 'The project lead was replaced', lease_until = ''
+ WHERE status = 'sending' AND lead_session_id <> ? AND kind IN ('question','message') AND (
+ question_id IN (SELECT q.id FROM ticket_questions q JOIN tickets t ON t.id = q.ticket_id WHERE q.status = 'open' AND t.project = ?)
+ OR message_id IN (SELECT m.id FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE m.status = 'pending' AND m.direction = 'to_lead' AND t.project = ?))`, id, project, project); err != nil {
+		return err
+	}
 	// Every open question goes to the new lead, including ones its predecessor
 	// already received; skip those that still have a delivery in flight.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at)
@@ -212,6 +242,14 @@ func (s *Store) ActivateLead(ctx context.Context, id, hostID, workspaceID, agent
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE ticket_messages SET status = 'pending', cancel_reason = '' WHERE status = 'unrouted' AND cancel_reason = ? AND direction = 'to_lead' AND ticket_id IN (SELECT id FROM tickets WHERE project = ? AND archived_at IS NULL)`, leadStoppedReason, project); err != nil {
+		return err
+	}
+	// Worker messages still waiting for a lead without a delivery: held while
+	// this lead started, or whose send to a previous session was canceled.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, message_id, status, next_attempt_at)
+ SELECT lower(hex(randomblob(16))), 'message', m.id, 'pending', ? FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id
+ WHERE m.status = 'pending' AND m.direction = 'to_lead' AND t.project = ? AND t.archived_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM lead_notifications n WHERE n.message_id = m.id AND n.kind = 'message' AND n.status IN ('pending','sending','failed'))`, now, project); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -233,11 +271,22 @@ func endLead(ctx context.Context, tx dbq, l LeadSession, by string, escalate boo
 	if _, err := tx.ExecContext(ctx, `UPDATE ticket_questions SET status = 'escalated', escalation = ?, escalated_by = '' WHERE status = 'open' AND ticket_id IN (SELECT id FROM tickets WHERE project = ?)`, "The project lead was stopped", l.Project); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE ticket_messages SET status = 'unrouted', cancel_reason = ? WHERE status = 'pending' AND direction = 'to_lead' AND ticket_id IN (SELECT id FROM tickets WHERE project = ?)`, leadStoppedReason, l.Project); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = ? WHERE status IN ('pending','sending','failed') AND
+ question_id IN (SELECT q.id FROM ticket_questions q JOIN tickets t ON t.id = q.ticket_id WHERE t.project = ?)`, leadStoppedReason, l.Project); err != nil {
+		return err
+	}
+	return unrouteLeadMessages(ctx, tx, l.Project)
+}
+
+// unrouteLeadMessages hands the worker messages waiting for the project's lead
+// to the admin, when no lead will take them. The next lead to start receives
+// them again.
+func unrouteLeadMessages(ctx context.Context, tx dbq, project string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE ticket_messages SET status = 'unrouted', cancel_reason = ? WHERE status = 'pending' AND direction = 'to_lead' AND ticket_id IN (SELECT id FROM tickets WHERE project = ?)`, leadStoppedReason, project); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = ? WHERE status IN ('pending','sending','failed') AND
- (question_id IN (SELECT q.id FROM ticket_questions q JOIN tickets t ON t.id = q.ticket_id WHERE t.project = ?) OR message_id IN (SELECT m.id FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.project = ?))`, leadStoppedReason, l.Project, l.Project)
+ message_id IN (SELECT m.id FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.project = ?)`, leadStoppedReason, project)
 	return err
 }
 

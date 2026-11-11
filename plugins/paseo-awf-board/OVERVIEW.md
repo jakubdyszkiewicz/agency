@@ -117,7 +117,7 @@ readable, including their history, and cannot be transitioned or reassigned.
 An archived ticket's details offer Delete ticket, which asks for confirmation and
 then permanently removes the ticket with its history and files.
 
-Requires Paseo 0.13.x or 0.14.x, an AWF server with GET /api/v1/board support, and
+Requires Paseo 0.15.x or later, an AWF server with GET /api/v1/board support, and
 an AWF server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions
 remain CLI operations.
 

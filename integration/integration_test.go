@@ -1738,7 +1738,9 @@ spec:
 			}
 			Expect(ids).To(Equal([]string{receipt.AgentId}), label)
 		}
-		eventuallyLogs(receipt.AgentId, "AWF project lead", "PROJECT-LEAD-PROMPT", "Lead standing instructions.", "Never use Paseo", "http://awf:8080")
+		eventuallyLogs(receipt.AgentId, "AWF project lead", "PROJECT-LEAD-PROMPT", "Lead standing instructions.", "Never use Paseo")
+		// The lead's AWF_SERVER comes from its session environment, not the message.
+		Expect(agentLog(receipt.AgentId)).NotTo(ContainSubstring("AWF_SERVER"))
 		// One lead per project: a second start needs --replace and kills the old credential.
 		code, output = run("project", "lead", "start", "runtime")
 		Expect(code).NotTo(Equal(0))

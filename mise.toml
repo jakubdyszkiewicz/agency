@@ -82,7 +82,9 @@ run = "cd plugins/paseo-awf-board && npm test"
 [tasks.'board:test:e2e:deps']
 description = "Install Chromium and its system dependencies"
 depends = ["board:install"]
-run = "cd plugins/paseo-awf-board && npx playwright install --with-deps chromium"
+# Installing system packages needs the Ubuntu mirrors; when they are unreachable,
+# install the browser alone and rely on the libraries already on the host.
+run = "cd plugins/paseo-awf-board && (npx playwright install --with-deps chromium || { echo 'warning: Chromium system dependencies could not be installed; installing the browser only' >&2; npx playwright install chromium; })"
 
 [tasks.'board:test:e2e']
 description = "Run board browser tests"

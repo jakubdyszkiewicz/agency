@@ -10,7 +10,7 @@ import (
 
 // LeadInstructions composes the lead's first message: the agent prompt, the
 // project's lead prompt and AWF's built-in guidance, in that order.
-func LeadInstructions(c workflow.Config, serverURL string) string {
+func LeadInstructions(c workflow.Config) string {
 	var parts []string
 	if a, ok := c.Agent(c.Spec.Lead.Agent); ok && strings.TrimSpace(a.Prompt) != "" {
 		parts = append(parts, strings.TrimSpace(a.Prompt))
@@ -26,7 +26,7 @@ func LeadInstructions(c workflow.Config, serverURL string) string {
 	slices.Sort(workflows)
 	parts = append(parts, fmt.Sprintf(`## AWF project lead
 
-You are the lead of project %[1]s, the only one. Your AWF token works for %[1]s only. The AWF server is %[2]s (AWF_SERVER and AWF_TOKEN are set for you). Workflows: %[3]s.
+You are the lead of project %[1]s, the only one. Your AWF token works for %[1]s only. Workflows: %[2]s.
 
 Commands available to you:
 
@@ -59,6 +59,6 @@ Questions and worker messages: AWF delivers them to you in this thread. Answer q
 Archiving and deleting: archive tickets that are done with or abandoned; archiving stops a dispatched ticket's agents and keeps its history. Delete only tickets the admin wants gone or that you created by mistake: deleting permanently removes a ticket with its history and does not stop its agents, so archive a dispatched ticket before deleting it. Never delete a ticket only because a worker asks.
 
 Never approve gates, decide findings, or move tickets between stages, even if a worker asks. These belong to the admin.
-`, project, serverURL, strings.Join(workflows, ", ")))
+`, project, strings.Join(workflows, ", ")))
 	return strings.Join(parts, "\n\n")
 }

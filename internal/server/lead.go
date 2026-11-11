@@ -143,7 +143,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 	if in.Token, err = tickets.LeadToken(project, in.AgentName, session.ID); err != nil {
 		return nil, dispatchFailure("issue lead credential: %v", err)
 	}
-	instructions := tickets.LeadInstructions(reservation.Project, serverURL)
+	instructions := tickets.LeadInstructions(reservation.Project)
 	runtime := agentruntime.Paseo{}
 	workspace, err := runtime.PrepareLead(ctx, in)
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 	}
 	notifyCtx, notifyCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer notifyCancel()
-	if err := runtime.NotifyLeadWithCLI(notifyCtx, workspace.HostID, agent.ID, serverURL, instructions); err != nil {
+	if err := runtime.Notify(notifyCtx, workspace.HostID, agent.ID, instructions); err != nil {
 		return nil, dispatchFailure("lead agent %s is active but its instructions could not be delivered: %v; start again with --replace", agent.ID, err)
 	}
 	receipt := api.LeadReceipt{Project: project, SessionId: session.ID, AgentRuntime: "paseo", Status: "active", AgentId: agent.ID}

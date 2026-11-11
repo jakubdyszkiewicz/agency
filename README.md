@@ -129,14 +129,14 @@ Use the ID returned by creation instead of `8`. Runtime settings default to the
 start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
-and branch are derived or generated automatically. The server requires the
+and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later, with the
 `paseo` CLI on its PATH. Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
 handoffs; the target repository does not need to contain AWF source.
 AWF resolves projects through Paseo's API. For a password-protected daemon,
 set `AWF_SERVER_PASEO_PASSWORD` on the AWF server so it can authenticate.
 Set `AWF_SERVER_PASEO_HOST` to the daemon's address; it defaults to
 `127.0.0.1:6767`. AWF does not use `PASEO_HOME` for server operations.
-The main Docker image includes Node and the Paseo CLI (version 0.14.0 by
+The main Docker image includes Node and the Paseo CLI (version 0.15.4 by
 default); override the `PASEO_VERSION` build argument to select another version.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
@@ -910,7 +910,7 @@ dispatch, concurrent project isolation, remote command checks, named-agent
 handoffs and resumption, approval wake-ups, restart persistence and workspace
 archive. Browser tests use the same stack with a UI-enabled Compose override.
 
-The test image and CI target Paseo `0.14.0`. Set `GINKGO_FLAGS` for extra runner options,
+The test image and CI target Paseo `0.15.4`. Set `GINKGO_FLAGS` for extra runner options,
 for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests
 are excluded from ordinary `go test ./...` runs. Real-provider E2E tests are not
 part of either suite.

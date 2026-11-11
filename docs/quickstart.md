@@ -73,7 +73,7 @@ This workflow has no agents or checks, so an operator can advance it manually. A
 
 ## Dispatch an agent
 
-Run a Paseo daemon with a registered Git project and a configured provider. The AWF server needs `paseo` on its PATH; the Paseo host needs `awf` on its PATH. Set `spec.repository` to your repository in `HOST/OWNER/NAME` form, for example `github.com/example/project`. AWF infers the Paseo key as `remote:` followed by that value. If Paseo uses a different key, set `spec.agentRuntime.paseo.projectKey` explicitly.
+Run a Paseo daemon (0.15.0 or later) with a registered Git project and a configured provider. The AWF server needs `paseo` on its PATH; the Paseo host needs `awf` on its PATH. Set `spec.repository` to your repository in `HOST/OWNER/NAME` form, for example `github.com/example/project`. AWF infers the Paseo key as `remote:` followed by that value. If Paseo uses a different key, set `spec.agentRuntime.paseo.projectKey` explicitly.
 
 Copy the [agent workflow example](examples.md), replace its `spec.repository` with your repository, and apply it:
 

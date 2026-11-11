@@ -88,6 +88,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 			fmt.Fprintf(&text, "\nUnresolved findings were escalated. An admin decides them with `awf ticket review decide %d`; wait for AWF to wake you.\n", t.ID)
 		}
 	}
+	if p := t.PullRequest; p != nil {
+		writePullRequest(&text, t, *p)
+	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
@@ -107,6 +110,8 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.ArchivedAt != nil {
 		text.WriteString("\n## Next steps\n\nThis ticket is archived. No further work is required.\n")
+	} else if t.NextAction == "yield" && t.PullRequest != nil && t.PullRequest.Stage == t.Stage && t.PullRequest.RoundOpen == false && isActivePullRequest(*t.PullRequest) {
+		fmt.Fprintf(&text, "\n## Next steps\n\nNo round is open. AWF watches PR #%d and wakes you when something needs you. End your turn now; do not poll GitHub or change repository files.\n", t.PullRequest.Number)
 	} else if t.NextAction == "yield" {
 		text.WriteString("\n## Agent handoff\n\nYour turn is complete. End your turn now; do not perform the destination stage or change repository files. AWF will create or resume the assigned agent and send its instructions. No idle acknowledgement is needed.\n")
 		if t.Handoff != nil {
@@ -164,6 +169,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.ArchivedAt != nil {
 		metadata["archived_at"] = t.ArchivedAt
+	}
+	if p := t.PullRequest; p != nil {
+		metadata["pull_request"] = map[string]any{"number": p.Number, "url": p.URL, "status": p.Status, "round": p.Round, "max_rounds": p.MaxRounds, "round_open": p.RoundOpen, "ready": p.Ready}
 	}
 	if t.Project != "" {
 		metadata["project"], metadata["workflow"], metadata["stage"] = t.Project, t.Workflow, t.Stage
@@ -256,4 +264,63 @@ func printMarkdown(out io.Writer, metadata map[string]any, body string) error {
 	}
 	_, err := fmt.Fprintf(out, "---\n%s---\n\n%s", frontmatter.String(), body)
 	return err
+}
+
+func isActivePullRequest(p tickets.PullRequestSummary) bool {
+	switch p.Status {
+	case tickets.PRWatching, tickets.PREscalated, tickets.PRClosed, tickets.PRFailed:
+		return true
+	}
+	return false
+}
+
+func writePullRequest(text *strings.Builder, t tickets.Ticket, p tickets.PullRequestSummary) {
+	fmt.Fprintf(text, "\n## Pull request\n\nPR #%d (%s) in %s: **%s**, round %d of %d. Agent login %s, %s into %s.\n", p.Number, p.URL, p.Repository, p.Status, p.Round, p.MaxRounds, p.AgentLogin, p.HeadBranch, p.BaseBranch)
+	fmt.Fprintf(text, "\nChecks: %d passed, %d failed, %d pending of %d.", p.Checks.Passed, p.Checks.Failed, p.Checks.Pending, p.Checks.Total)
+	if p.ReviewDecision != "" {
+		fmt.Fprintf(text, " Review decision: %s.", p.ReviewDecision)
+	}
+	if p.Ready {
+		text.WriteString(" The PR is ready to merge.")
+	}
+	text.WriteByte('\n')
+	if p.Escalation != "" {
+		fmt.Fprintf(text, "\n%s\n", p.Escalation)
+	}
+	if p.PollError != "" {
+		fmt.Fprintf(text, "\nLast poll failed: %s\n", p.PollError)
+	}
+	if p.Warning != "" {
+		fmt.Fprintf(text, "\n**Warning:** %s.\n", p.Warning)
+	}
+	if p.MergeCommit != "" {
+		fmt.Fprintf(text, "\nMerged as %s by %s.\n", p.MergeCommit, p.MergedBy)
+	}
+	if len(p.Conditions) > 0 {
+		fmt.Fprintf(text, "\nConditions to fix: %s.\n", strings.Join(p.Conditions, ", "))
+	}
+	if len(p.Items) > 0 {
+		title := "Items of the latest round"
+		if p.RoundOpen {
+			title = fmt.Sprintf("Items of round %d", p.Round)
+		}
+		fmt.Fprintf(text, "\n### %s\n\n", title)
+		for _, it := range p.Items {
+			where := ""
+			if it.Path != "" {
+				where = " " + it.Path
+				if it.Line > 0 {
+					where += fmt.Sprintf(":%d", it.Line)
+				}
+			}
+			fmt.Fprintf(text, "- %s [%s] **%s**%s %s", it.Label, it.Kind, it.Status, where, it.URL)
+			if it.Excerpt != "" {
+				fmt.Fprintf(text, ": %s", it.Excerpt)
+			}
+			text.WriteByte('\n')
+		}
+	}
+	if p.RoundOpen && t.NextAction != "yield" {
+		fmt.Fprintf(text, "\nHandle the round: read the threads and comments in full with gh, fix and reply, commit and push, then run `awf ticket transition %d` and end your turn. Run `awf ticket pr escalate %d -m MESSAGE` if you cannot make progress.\n", t.ID, t.ID)
+	}
 }

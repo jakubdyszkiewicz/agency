@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 		"unknown field":         strings.Replace(valid, "name: design", "name: design\n          termnal: true", 1),
 		"duplicate key":         strings.Replace(valid, "project: example-project", "project: example-project\n  project: other", 1),
 		"multiple documents":    valid + "\n---\n" + valid,
-		"no workflows":          "apiVersion: awf/v1\nkind: Project\nmetadata: {project: test}\nspec: {workflows: {}}",
+		"no workflows":          "apiVersion: awf/v1\nkind: Project\nmetadata: {project: test}\nspec: {repository: github.com/example/project, workflows: {}}",
 		"empty":                 "",
 		"null":                  "null",
 	} {
@@ -47,7 +47,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestFirstStageFollowsImplicitBacklog(t *testing.T) {
-	definition := "apiVersion: awf/v1\nkind: Project\nmetadata: {project: old}\nspec:\n  workflows:\n    feature:\n      stages:\n        - {name: design, prompt: Write a design}\n"
+	definition := "apiVersion: awf/v1\nkind: Project\nmetadata: {project: old}\nspec:\n  repository: github.com/example/project\n  workflows:\n    feature:\n      stages:\n        - {name: design, prompt: Write a design}\n"
 	c, err := workflow.Parse(strings.NewReader(definition))
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +66,7 @@ func TestCommandVerificationSchema(t *testing.T) {
 kind: Project
 metadata: {project: checks}
 spec:
+  repository: github.com/example/project
   workflows:
     feature:
       stages:
@@ -122,7 +123,7 @@ func TestNamedAgentsStagesAndGatesValidation(t *testing.T) {
 		"duplicate gate":           strings.Replace(valid, "- name: human-acceptance", "- name: human-acceptance\n            - name: human-acceptance", 1),
 		"gate kind removed":        strings.Replace(valid, "- name: human-acceptance", "- name: human-acceptance\n              kind: human-approval", 1),
 		"human check removed":      strings.Replace(valid, "          gates:", "          execution: worker-workspace\n          checks:\n            - name: invalid\n              kind: human-approval\n          gates:", 1),
-		"runtime provider removed": strings.Replace(valid, "projectKey:", "provider: codex\n      projectKey:", 1),
+		"runtime provider removed": strings.Replace(valid, "    type: paseo\n", "    type: paseo\n    paseo:\n      provider: codex\n", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
@@ -173,5 +174,134 @@ func TestReviewConfiguration(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+const pullRequestProject = `apiVersion: awf/v1
+kind: Project
+metadata: {project: pr}
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider: {kind: codex, codex: {}}
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+        - name: pull-request
+          agent: developer
+          pullRequest:
+            maxRounds: 7
+`
+
+func TestRepositoryIsRequiredAndInfersThePaseoProjectKey(t *testing.T) {
+	config, err := workflow.Parse(strings.NewReader(pullRequestProject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Spec.Repository != "github.com/example/project" || config.PaseoProjectKey() != "remote:github.com/example/project" {
+		t.Fatalf("config: %+v", config.Spec)
+	}
+	if p := config.Spec.AgentRuntime.Paseo; p == nil || p.ProjectKey != "remote:github.com/example/project" {
+		t.Fatalf("the inferred key is part of the normalized project: %+v", p)
+	}
+	explicit := strings.Replace(pullRequestProject, "    type: paseo\n", "    type: paseo\n    paseo:\n      projectKey: project-key\n", 1)
+	config, err = workflow.Parse(strings.NewReader(explicit))
+	if err != nil || config.PaseoProjectKey() != "project-key" {
+		t.Fatalf("an explicit key wins: %v %q", err, config.PaseoProjectKey())
+	}
+	for name, input := range map[string]string{
+		"missing":       strings.Replace(pullRequestProject, "  repository: github.com/example/project\n", "", 1),
+		"no host":       strings.Replace(pullRequestProject, "github.com/example/project", "example/project", 1),
+		"four parts":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/example/project/extra", 1),
+		"empty name":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/example/", 1),
+		"whitespace":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/exa mple/project", 1),
+		"no repository": "apiVersion: awf/v1\nkind: Project\nmetadata: {project: x}\nspec:\n  workflows:\n    f:\n      stages: [{name: a}]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected an error")
+			} else if name == "missing" && !strings.Contains(err.Error(), "spec.repository is required") {
+				t.Fatalf("the error must explain the new requirement: %v", err)
+			}
+		})
+	}
+	// A repository without a GitHub remote is fine without a pull request stage,
+	// with an explicit project key.
+	other := strings.Replace(strings.Replace(pullRequestProject, "github.com/example/project", "git.example.com/team/project", 1), "          pullRequest:\n            maxRounds: 7\n", "", 1)
+	if _, err := workflow.Parse(strings.NewReader(other)); err != nil {
+		t.Fatalf("other hosts are fine without a pull request stage: %v", err)
+	}
+}
+
+func TestPullRequestStageConfiguration(t *testing.T) {
+	config, err := workflow.Parse(strings.NewReader(pullRequestProject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := config.Spec.Workflows["feature"].Stages[1]
+	if stage.PullRequest == nil || stage.PullRequest.Rounds() != 7 {
+		t.Fatalf("stage: %+v", stage)
+	}
+	if got := (workflow.PullRequest{}).Rounds(); got != 20 {
+		t.Fatalf("default rounds: %d", got)
+	}
+	if edge := config.Spec.Workflows["feature"].Transitions[2]; edge.Required() {
+		t.Fatal("a pull request stage has no verification")
+	}
+	withoutRounds := strings.Replace(pullRequestProject, "            maxRounds: 7\n", "            maxRounds: 0\n", 1)
+	if c, err := workflow.Parse(strings.NewReader(withoutRounds)); err != nil || c.Spec.Workflows["feature"].Stages[1].PullRequest.Rounds() != 20 {
+		t.Fatalf("zero means the default: %v", err)
+	}
+	for name, input := range map[string]string{
+		"too many rounds":         strings.Replace(pullRequestProject, "maxRounds: 7", "maxRounds: 101", 1),
+		"negative rounds":         strings.Replace(pullRequestProject, "maxRounds: 7", "maxRounds: -1", 1),
+		"unknown field":           strings.Replace(pullRequestProject, "maxRounds: 7", "maxRounds: 7\n            base: main", 1),
+		"no agent":                strings.Replace(pullRequestProject, "        - name: pull-request\n          agent: developer\n", "        - name: pull-request\n", 1),
+		"no agent runtime":        strings.Replace(pullRequestProject, "  agentRuntime:\n    type: paseo\n", "", 1),
+		"not github":              strings.Replace(pullRequestProject, "github.com/example/project", "gitlab.com/example/project", 1),
+		"with verification":       strings.Replace(pullRequestProject, "          pullRequest:\n", "          verification:\n            gates: [{name: human}]\n          pullRequest:\n", 1),
+		"with execution":          strings.Replace(pullRequestProject, "          pullRequest:\n", "          verification:\n            execution: worker-workspace\n          pullRequest:\n", 1),
+		"two pull request stages": pullRequestProject + "        - name: again\n          agent: developer\n          pullRequest: {}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected a validation error")
+			}
+		})
+	}
+}
+
+func TestDecodeStoredFillsTheRepositoryFromTheProjectKey(t *testing.T) {
+	stored := `{"apiVersion":"awf/v1","kind":"Project","metadata":{"project":"old"},"spec":{"agentRuntime":{"type":"paseo","paseo":{"projectKey":"remote:github.com/example/project"}},"agents":[{"name":"developer","provider":{"kind":"codex","codex":{}}}],"workflows":{"feature":{"stages":[{"name":"build","agent":"developer"}]}}}}`
+	config, err := workflow.DecodeStored([]byte(stored))
+	if err != nil || config.Spec.Repository != "github.com/example/project" || config.PaseoProjectKey() != "remote:github.com/example/project" {
+		t.Fatalf("stored: %+v %v", config.Spec, err)
+	}
+	for name, key := range map[string]string{"other key": "custom-key", "not a repository": "remote:nonsense"} {
+		other := strings.Replace(stored, "remote:github.com/example/project", key, 1)
+		config, err := workflow.DecodeStored([]byte(other))
+		if err != nil || config.Spec.Repository != "" || config.PaseoProjectKey() != key {
+			t.Fatalf("%s: a stored project without a repository stays as it is: %+v %v", name, config.Spec, err)
+		}
+	}
+}
+
+func TestPullRequestExampleIsValid(t *testing.T) {
+	data, err := os.ReadFile("../../examples/awf-workflow-pull-request.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := workflow.Parse(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := config.Spec.Workflows["feature"].Stages[1]
+	if stage.PullRequest == nil || stage.PullRequest.Rounds() != 20 || config.PaseoProjectKey() != "remote:github.com/example/project" {
+		t.Fatalf("example: %+v", stage)
 	}
 }

@@ -18,9 +18,12 @@ const (
 	StatusWorking       Status = "working"
 	StatusAwaitingGate  Status = "awaiting_gate"
 	StatusAwaitingInput Status = "awaiting_input"
-	StatusFailed        Status = "failed"
-	StatusDone          Status = "done"
-	StatusArchived      Status = "archived"
+	// StatusAwaitingExternal waits for something outside AWF that is not an admin
+	// decision, such as CI or reviewers on GitHub.
+	StatusAwaitingExternal Status = "awaiting_external"
+	StatusFailed           Status = "failed"
+	StatusDone             Status = "done"
+	StatusArchived         Status = "archived"
 )
 
 // IdleGrace is how long an agent stays idle before its ticket awaits input.
@@ -45,6 +48,14 @@ func (t *Ticket) ApplyStatus(observe AgentObserver, now time.Time) {
 
 func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
 	status, reason := deriveBaseStatus(t, observation, now)
+	// The stage agent works on a round of the pull request.
+	if p := t.PullRequest; p != nil && t.ArchivedAt == nil && p.active() && p.Stage == t.Stage && p.RoundOpen && status == StatusWorking && reason == "" {
+		agent := p.StageAgent
+		if agent == "" && t.Agent != nil {
+			agent = t.Agent.Name
+		}
+		reason = p.roundReason(agent)
+	}
 	// While the agents iterate on a review, say whose turn it is.
 	if r := t.Review; r != nil && status == StatusWorking && r.active() && r.Status != ReviewEscalated && t.ArchivedAt == nil {
 		if reason == "" || strings.HasPrefix(reason, "Handing off to") {
@@ -75,6 +86,16 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	if r := t.Review; r != nil && r.Status == ReviewEscalated {
 		return StatusAwaitingGate, reviewReason(*r)
 	}
+	if p := t.PullRequest; p != nil && p.active() && p.Stage == t.Stage {
+		switch {
+		case p.Status == PRFailed:
+			return StatusFailed, p.pollFailure()
+		case p.stored == PREscalated:
+			return StatusAwaitingGate, p.Escalation
+		case p.stored == PRClosed:
+			return StatusAwaitingInput, fmt.Sprintf("PR #%d was closed without merging", p.Number)
+		}
+	}
 	handoff := t.Handoff
 	if handoff != nil && handoff.Stage != t.Stage {
 		handoff = nil
@@ -88,10 +109,22 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		}
 	}
 	if handoff != nil && (handoff.Status == "pending" || handoff.Status == "delivering") {
+		if p := t.PullRequest; p != nil && handoff.Purpose == "pull_request" {
+			return StatusWorking, fmt.Sprintf("PR #%d round %d/%d: waking the %s agent", p.Number, p.Round, p.MaxRounds, handoff.ToAgent)
+		}
 		return StatusWorking, fmt.Sprintf("Handing off to the %s agent", handoff.ToAgent)
 	}
 	if t.Agent == nil {
 		return StatusAwaitingInput, "No agent is assigned to this stage"
+	}
+	// An idle stage agent is expected while AWF waits on GitHub.
+	if p := t.PullRequest; p != nil && p.active() && p.Stage == t.Stage && !p.RoundOpen {
+		// A thread the reviewer has not answered yet is not ready to merge in
+		// practice: say who AWF waits for.
+		if p.Ready && !p.answeredThread {
+			return StatusAwaitingGate, fmt.Sprintf("PR #%d is ready to merge", p.Number)
+		}
+		return StatusAwaitingExternal, p.waiting
 	}
 	for _, g := range t.HumanGates {
 		if g.Status == "accepted" && g.Wakeup != nil && (g.Wakeup.Status == "pending" || g.Wakeup.Status == "sending") {
@@ -151,4 +184,8 @@ func (s *Store) ObservedAgents(ctx context.Context) ([]agentstate.Target, error)
 		targets = append(targets, target)
 	}
 	return targets, rows.Err()
+}
+
+func (p PullRequestSummary) pollFailure() string {
+	return withDetail(fmt.Sprintf("PR #%d", p.Number), p.PollError)
 }

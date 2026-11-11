@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// A stand-in for the gh CLI on the AWF server in the integration tests. It
+// answers the read-only GraphQL queries AWF sends from state files that the
+// tests edit: /tmp/fake-gh/OWNER__NAME.json holds {"pullRequests": {"7": NODE}}
+// where each NODE has the shape of GitHub's PullRequest GraphQL object.
+// Every call is logged to /tmp/fake-gh/calls.log so that tests can check that
+// AWF only reads, with its own token and a controlled environment.
+const fs = require("fs");
+const dir = "/tmp/fake-gh";
+const args = process.argv.slice(2);
+fs.mkdirSync(dir, { recursive: true });
+fs.appendFileSync(`${dir}/calls.log`, JSON.stringify({
+  args: args.slice(0, 2),
+  mutation: args.some(a => /\bmutation\b/.test(a)),
+  awfEnv: Object.keys(process.env).filter(k => k.startsWith("AWF_")),
+  token: process.env.GH_TOKEN || "",
+}) + "\n");
+const fail = (message, code = 1) => { process.stderr.write(`gh: ${message}\n`); process.exit(code); };
+if (process.env.GH_TOKEN !== "integration-token") fail("HTTP 401: Bad credentials");
+if (args[0] === "api" && args[1] === "rate_limit") {
+  process.stdout.write(JSON.stringify({ resources: { graphql: { reset: Math.floor(Date.now() / 1000) + 60 } } }));
+  process.exit(0);
+}
+if (args[0] !== "api" || args[1] !== "graphql") fail(`unsupported command: ${args.join(" ")}`);
+const query = (args.find(a => a.startsWith("query=")) || "").slice("query=".length);
+const load = (owner, name) => {
+  try { return JSON.parse(fs.readFileSync(`${dir}/${owner}__${name}.json`, "utf8")); } catch { return null; }
+};
+const data = {};
+const errors = [];
+for (const m of query.matchAll(/(pr\d+): repository\(owner: ("[^"]*"), name: ("[^"]*")\) \{ pullRequest\(number: (\d+)\)/g)) {
+  const [, alias, owner, name, number] = m;
+  const state = load(JSON.parse(owner), JSON.parse(name));
+  const node = state && state.pullRequests && state.pullRequests[number];
+  if (!node) {
+    data[alias] = null;
+    errors.push({ type: "NOT_FOUND", path: [alias, "pullRequest"], message: `Could not resolve to a PullRequest with the number of ${number}.` });
+  } else {
+    data[alias] = { pullRequest: node };
+  }
+}
+const find = query.match(/repository\(owner: ("[^"]*"), name: ("[^"]*")\) \{ pullRequests\(states: \[OPEN, MERGED\], headRefName: ("[^"]*")/);
+if (find) {
+  const state = load(JSON.parse(find[1]), JSON.parse(find[2]));
+  const branch = JSON.parse(find[3]);
+  const nodes = Object.values((state && state.pullRequests) || {}).filter(n => n.headRefName === branch && (n.state === "OPEN" || n.state === "MERGED"));
+  data.repository = state ? { pullRequests: { nodes } } : null;
+}
+process.stdout.write(JSON.stringify(errors.length ? { data, errors } : { data }));
+process.exit(errors.length ? 1 : 0);

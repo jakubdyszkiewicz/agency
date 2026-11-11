@@ -5,6 +5,7 @@
 import type { Agent } from './Agent.ts';
 import type { CheckResult } from './CheckResult.ts';
 import type { HumanGate } from './HumanGate.ts';
+import type { PullRequestSummary } from './PullRequestSummary.ts';
 import type { ReviewSummary } from './ReviewSummary.ts';
 import type { Verification } from './Verification.ts';
 export type VerificationResult = {
@@ -18,12 +19,17 @@ export type VerificationResult = {
     id: string;
     started_at: string;
     /**
-     * running, passed, failed, waiting_for_human or waiting_for_review.
+     * running, passed, failed, waiting_for_human, waiting_for_review or waiting_for_pull_request.
      */
     status: string;
     ticket_id: number;
     to: string;
     review?: ReviewSummary;
+    pull_request?: PullRequestSummary;
+    /**
+     * Who moved the ticket when AWF or an admin did, for example awf/pull-request.
+     */
+    actor?: string;
     /**
      * Digest of the workflow definition used for this verification.
      */

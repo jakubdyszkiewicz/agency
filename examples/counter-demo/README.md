@@ -35,8 +35,9 @@ register it in the development daemon if it is not already registered:
 mise run dev:paseo -- project create /src
 ```
 
-The checked-in `projectKey` is for the upstream AWF repository. Forks or
-checkouts without that origin may have a different key; use the key from
+The checked-in `spec.repository` is the upstream AWF repository, from which AWF
+infers the Paseo project key. Forks or checkouts without that origin may have a
+different key; add `agentRuntime.paseo.projectKey` with the key from
 `$PASEO_HOME/projects/projects.json` inside `mise run dev:shell`. Agents work in
 a new Git worktree of the AWF repository, so commit the example and any other
 desired changes on the dispatch base branch before starting an agent. The

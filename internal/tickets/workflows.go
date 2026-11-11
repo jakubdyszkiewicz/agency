@@ -206,6 +206,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 		if err := attachReview(ctx, tx, &t, config); err != nil {
 			return Ticket{}, err
 		}
+		if err := attachPullRequest(ctx, tx, &t, config); err != nil {
+			return Ticket{}, err
+		}
 	}
 	t.Verification, err = latestVerification(ctx, tx, id)
 	if err != nil {
@@ -317,6 +320,10 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	if err := pendingHandoff(ctx, tx, id); err != nil {
 		return Ticket{}, err
+	}
+	if _, ok := pullRequestConfig(config, t, t.Stage); ok && t.Stage != "backlog" {
+		// A pull request stage ends with the merge, not with the agent's request.
+		return s.pullRequestTransition(ctx, tx, t, config, target, actor != "")
 	}
 	w := config.Spec.Workflows[t.Workflow]
 	var selected *workflow.Verification

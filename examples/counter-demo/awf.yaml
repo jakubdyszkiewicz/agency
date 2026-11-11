@@ -3,10 +3,9 @@ kind: Project
 metadata:
   project: counter-demo
 spec:
+  repository: github.com/jakubdyszkiewicz/awf
   agentRuntime:
     type: paseo
-    paseo:
-      projectKey: remote:github.com/jakubdyszkiewicz/awf
   agents:
     - name: developer
       provider:

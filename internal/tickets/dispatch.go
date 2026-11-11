@@ -48,7 +48,7 @@ func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string
 		return Dispatch{}, err
 	}
 	if config.Spec.AgentRuntime == nil || config.Spec.AgentRuntime.Paseo == nil {
-		return Dispatch{}, invalid("configure spec.agentRuntime.paseo.projectKey before dispatching")
+		return Dispatch{}, invalid("configure spec.agentRuntime (type paseo) before dispatching")
 	}
 	w := config.Spec.Workflows[t.Workflow]
 	if _, ok := config.Agent(w.StageDefinition(w.StartStage).Agent); !ok {

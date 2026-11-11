@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, listReviews, listVerifications, ticketSchema } from "../shared/board.ts";
+import { acceptStage, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
@@ -62,5 +62,27 @@ export async function decideReviewFinding({ serverUrl, ticketId, reviewId, findi
   const response = await client(serverUrl, token).decideFinding({ id: String(ticketId), review: reviewId, finding, requestBody: { decision: decision === "dismiss" ? DecideFinding.decision.DISMISS : DecideFinding.decision.UPHOLD, ...(message?.trim() ? { message: message.trim() } : {}) } });
   const parsed = decideFinding.output.safeParse(response);
   if (!parsed.success) throw new Error("AWF returned an incompatible review receipt. Refresh the board; the decision may already be saved.");
+  return parsed.data;
+}
+
+export async function getTicketPullRequest({ serverUrl, ticketId, watchId }: RpcInput<typeof getPullRequestDetail>, token = "") {
+  const response = await client(serverUrl, token).getPullRequest({ id: String(ticketId), pr: watchId });
+  const parsed = pullRequestSchema.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible pull request. Update the AWF server to one with GET /api/v1/tickets/{id}/pull-requests/{pr}.");
+  return parsed.data;
+}
+
+/** Resumes an escalated watch, or ends a closed one, with the board's admin credential. */
+export async function resumeTicketPullRequest({ serverUrl, ticketId, watchId, rounds, message }: RpcInput<typeof resumePullRequest>, token = "") {
+  const response = await client(serverUrl, token).resumePullRequest({ id: String(ticketId), pr: watchId, requestBody: { ...(rounds ? { rounds } : {}), ...(message?.trim() ? { message: message.trim() } : {}) } });
+  const parsed = pullRequestSummarySchema.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned an incompatible pull request receipt. Refresh the board; the resume may already be saved.");
+  return parsed.data;
+}
+
+/** The admin transition that moves a ticket past a pull request stage whose PR is closed. */
+export async function moveOnBoardTicket({ serverUrl, ticketId }: RpcInput<typeof moveOnTicket>, token = "") {
+  const parsed = ticketSchema.safeParse(await client(serverUrl, token).transitionTicket({ id: String(ticketId), requestBody: {} }));
+  if (!parsed.success) throw new Error("AWF returned an incompatible ticket. Refresh the board; the ticket may already have moved on.");
   return parsed.data;
 }

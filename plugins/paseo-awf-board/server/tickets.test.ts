@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, listTicketReviews, listTicketVerifications } from "./tickets.ts";
+import { acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -165,4 +165,30 @@ test("an admin decision names the exact review and finding and keeps the server'
   ]);
   status = 409;
   await assert.rejects(decideReviewFinding({ serverUrl, ticketId: 9, reviewId: "review-1", finding: 2, decision: "dismiss" }), /HTTP 409: F2 is dismissed, not escalated/);
+});
+
+test("pull request detail, resume and move on use the AWF endpoints", async t => {
+  const summary = { id: "w1", ticket_id: 9, stage: "pr", repository: "acme/a", number: 12, url: "https://github.com/acme/a/pull/12", status: "watching", agent_login: "bot", head_branch: "f", base_branch: "main", round: 2, max_rounds: 22, round_open: false, ready: false, checks: { total: 1, passed: 1, failed: 0, pending: 0 }, conditions: [], items: [] };
+  const requests: { path: string; method: string; body: string }[] = [];
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const chunk of req) body += chunk;
+    requests.push({ path: req.url!, method: req.method!, body });
+    res.setHeader("Content-Type", "application/json");
+    if (req.url!.endsWith("/transitions")) res.end(JSON.stringify({ id: 9, title: "T", description: "", created_at: "2026-11-01T09:00:00Z", updated_at: "2026-11-01T09:00:00Z", stage: "done" }));
+    else if (req.url!.endsWith("/resume")) res.end(JSON.stringify(summary));
+    else res.end(JSON.stringify({ summary, check_runs: [{ name: "build", status: "completed", conclusion: "success" }], rounds: [], items: [] }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.equal((await getTicketPullRequest({ serverUrl, ticketId: 9, watchId: "w1" })).check_runs?.[0]?.name, "build");
+  await resumeTicketPullRequest({ serverUrl, ticketId: 9, watchId: "w1", rounds: 2, message: " fix main " });
+  await resumeTicketPullRequest({ serverUrl, ticketId: 9, watchId: "w1" });
+  assert.equal((await moveOnBoardTicket({ serverUrl, ticketId: 9 })).stage, "done");
+  assert.deepEqual(requests.map(r => [r.method, r.path, r.body]), [
+    ["GET", "/api/v1/tickets/9/pull-requests/w1", ""],
+    ["POST", "/api/v1/tickets/9/pull-requests/w1/resume", JSON.stringify({ rounds: 2, message: "fix main" })],
+    ["POST", "/api/v1/tickets/9/pull-requests/w1/resume", "{}"],
+    ["POST", "/api/v1/tickets/9/transitions", "{}"],
+  ]);
 });

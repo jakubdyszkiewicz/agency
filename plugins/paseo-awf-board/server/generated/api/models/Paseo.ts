@@ -4,9 +4,9 @@
 /* eslint-disable */
 export type Paseo = {
     /**
-     * Paseo cross-host project key used to select a local project.
+     * Paseo cross-host project key used to select a local project. Optional; defaults to remote:REPOSITORY.
      */
-    projectKey: string;
+    projectKey?: string;
     host?: string;
 };
 

@@ -7,7 +7,7 @@ Status: proposed. This document describes the intended authorization model and a
 AWF is the authority for API access. It authenticates callers using signed JWT access tokens and authorizes each operation against the caller's role, scopes, and current resource state. There are three roles:
 
 - **Admin:** can perform any action across projects, including using the board and approving existing human gates.
-- **Project lead:** an agent that manages workers and tickets in explicitly authorized projects. Project-lead issuance and membership are deferred until leads are implemented; no lead access is enabled in the first implementation.
+- **Project lead:** an agent that manages workers and tickets in explicitly authorized projects. Project-lead issuance and membership are deferred until leads are implemented; no lead access is enabled in the first implementation. See [project-lead-design.md](project-lead-design.md) for the lead design.
 - **Project agent:** an agent authorized to work as a particular named agent on one ticket. Two named agents on the same ticket have distinct identities and cannot submit work as each other.
 
 A role is not a claim that the caller is human or automated. We do not need a `principal_type` claim. For existing human gates, possession of a valid admin credential with `guards:approve` is the accepted authority to approve; AWF does not separately verify that a human performed the action.

@@ -492,7 +492,7 @@ func TestQuestionDeliveryFailureShowsInTheStatusAndKeepsRetrying(t *testing.T) {
 	if _, err := f.store.AskQuestion(f.ctx, f.ticket.ID, f.worker(), "Which wins?"); err != nil {
 		t.Fatal(err)
 	}
-	sink := &leadSink{err: errors.New("paseo send: agent not found")}
+	sink := &leadSink{err: errors.New("paseo send: agent lead-agent-1 not found")}
 	for i := 0; i < 5; i++ {
 		if got := f.get(); got.Status != tickets.StatusAwaitingLead {
 			t.Fatalf("attempt %d: %s %s", i, got.Status, got.StatusReason)
@@ -503,8 +503,28 @@ func TestQuestionDeliveryFailureShowsInTheStatusAndKeepsRetrying(t *testing.T) {
 		}
 	}
 	got := f.get()
-	if got.Status != tickets.StatusFailed || got.StatusReason != "Could not deliver Q1 to the project lead: paseo send: agent not found" {
+	if got.Status != tickets.StatusFailed || got.StatusReason != "Could not deliver Q1 to the project lead: paseo send: agent lead-agent-1 not found" {
 		t.Fatalf("%s | %s", got.Status, got.StatusReason)
+	}
+	// The worker sees that delivery fails, but not the raw error, which can name
+	// the lead's runtime session.
+	view := tickets.WithWorkerView(f.ctx)
+	seen, err := f.store.Get(view, f.ticket.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen.ApplyStatus(nil, time.Now())
+	questions, err := f.store.TicketQuestions(view, f.ticket.ID)
+	if err != nil || len(questions) != 1 {
+		t.Fatalf("worker questions: %+v %v", questions, err)
+	}
+	for _, text := range []string{seen.StatusReason, seen.Question.DeliveryError, questions[0].DeliveryError} {
+		if strings.Contains(text, "lead-agent-1") || !strings.Contains(text, "keeps retrying") {
+			t.Fatalf("worker view leaks the delivery error: %q", text)
+		}
+	}
+	if seen.Status != tickets.StatusFailed {
+		t.Fatalf("worker status: %s", seen.Status)
 	}
 	// AWF keeps retrying: the next delivery succeeds and the status recovers.
 	sink.err = nil

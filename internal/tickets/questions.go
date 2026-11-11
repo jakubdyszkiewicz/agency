@@ -117,10 +117,16 @@ func decorateQuestion(ctx context.Context, db dbq, q *Question, c workflow.Confi
 		}
 		if err == nil && attempts >= deliveryFailureAttempts && failure != "" {
 			q.DeliveryError = failure
+			if workerView(ctx) {
+				q.DeliveryError = workerDeliveryFailure
+			}
 		}
 	}
 	return nil
 }
+
+// workerDeliveryFailure is what a worker sees instead of the raw error.
+const workerDeliveryFailure = "AWF cannot reach the project lead and keeps retrying"
 
 // deliveryFailureAttempts is how many failed attempts make a delivery a failure
 // that the ticket status reports. AWF keeps retrying.

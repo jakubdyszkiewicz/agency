@@ -17,6 +17,20 @@ func ProjectScope(ctx context.Context) (string, bool) {
 	return s, ok
 }
 
+type workerViewKey struct{}
+
+// WithWorkerView marks a request made by a ticket's worker. Workers are kept
+// from details about other agents, such as the raw error of a failed delivery
+// to the project lead, which may name the lead's runtime session.
+func WithWorkerView(ctx context.Context) context.Context {
+	return context.WithValue(ctx, workerViewKey{}, true)
+}
+
+func workerView(ctx context.Context) bool {
+	v, _ := ctx.Value(workerViewKey{}).(bool)
+	return v
+}
+
 // checkProjectScope runs inside the write transaction of an operation on t.
 func checkProjectScope(ctx context.Context, t Ticket) error {
 	if scope, ok := ProjectScope(ctx); ok && t.Project != scope {

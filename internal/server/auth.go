@@ -126,7 +126,7 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 		return ctx, false
 	}
 	p.actor = actor
-	return context.WithValue(ctx, principalKey{}, p), true
+	return tickets.WithWorkerView(context.WithValue(ctx, principalKey{}, p)), true
 }
 
 // leadScopes maps what a project lead may do to the scope it needs. Operations

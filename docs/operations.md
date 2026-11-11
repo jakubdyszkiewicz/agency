@@ -1,29 +1,43 @@
 # Operations
 
-## Persistent Linux installation
+## Persistent Docker installation
 
-With a running systemd user manager and a local Paseo CLI and daemon:
+Install the host CLI with `mise install` and `mise run local:install`. Install
+and reload the Paseo board with `mise run board:install` and `mise run
+local:board:install`; set `PASEO_BIN_DIR` when Paseo or Node is outside PATH.
 
-```sh
-mise install
-mise run board:install
-mise run local:install
-mise run local:board:install
-export AWF_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/awf/admin-token")"
-awf --help
+For a server on the same Linux host as Paseo, build the repository's Dockerfile
+and use host networking. For example, in a Compose file:
+
+```yaml
+services:
+  awf:
+    build: /path/to/awf
+    network_mode: host
+    env_file: /path/to/private/awf-server.env
+    environment:
+      AWF_SERVER_ADDR: 127.0.0.1:8080
+      AWF_SERVER_DB_PATH: /data/awf.db
+      AWF_SERVER_PASEO_HOST: 127.0.0.1:6767
+      AWF_SERVER_GITHUB_TOKEN_FILE: /run/github-token/token
+    volumes:
+      - /path/to/persistent/awf-data:/data
+      - /path/to/github-token-directory:/run/github-token:ro
+    restart: unless-stopped
 ```
 
-Add `~/.local/bin` to PATH. The installation stores the database in `~/.local/share/awf/awf.db`, and the signing key and token in `~/.config/awf`. It does not import the development database. XDG overrides are supported; see [environment variables](environment.md).
+Store `AWF_SIGNING_KEY` (at least 32 bytes) in the private env file and preserve
+it together with the database. Set `AWF_SERVER_PASEO_HOST` to the actual host
+endpoint and `AWF_SERVER_ADVERTISED_URL` to an address workers can reach. The
+example binds loopback; provide a suitable listener or proxy for remote workers.
+Mount a rotating token's **directory**, not the token file, so atomic replacement
+is visible inside the container. Start with `docker compose up -d --build awf`;
+inspect logs with `docker compose logs awf`. Paseo must also be running.
 
-Rerun the installation tasks after updating AWF. They restart the service and reload the board. Set `PASEO_BIN_DIR` if Paseo or Node is outside the task's PATH. Board installation stops if an existing plugin belongs to another directory. Removing a Paseo plugin also deletes its saved settings; record needed settings first.
-
-```sh
-systemctl --user status awf
-journalctl --user -u awf
-systemctl --user restart awf
-```
-
-Edit `~/.config/awf/server.env` to set optional daemon settings, then restart. To start the user service at boot and keep it after logout, enable lingering with `loginctl enable-linger "$USER"`; system authorization may be needed. Paseo has its own lifecycle and must also be running.
+Issue an admin token using `AWF_SIGNING_KEY` and `awf token issue --name
+operator` in a trusted environment. Add `~/.local/bin` to PATH. The board task
+stops if the existing plugin belongs to another directory; removing a Paseo
+plugin deletes its saved settings, so record them first.
 
 ## Board connection
 
@@ -39,13 +53,13 @@ export AWF_TOKEN="$(awf token issue --name operator)"
 awf token issue --name observer --scope 'projects:read tickets:read'
 ```
 
-Admin scopes are `projects:read`, `projects:manage`, `tickets:read`, `tickets:manage`, `workers:manage`, and `guards:approve`. Tokens expire one year after issuance. For the local installer, delete the admin-token file and rerun `local:install` to issue a replacement. There is no per-admin-token revocation command; changing the signing key invalidates credentials signed by the old key.
+Admin scopes are `projects:read`, `projects:manage`, `tickets:read`, `tickets:manage`, `workers:manage`, and `guards:approve`. Tokens expire one year after issuance. Issue a new token with the same signing key when one expires. There is no per-admin-token revocation command; changing the signing key invalidates credentials signed by the old key.
 
 Ticket-agent tokens are scoped to a ticket and active session. They cannot apply projects, claim workers, or approve gates. The server and Paseo should run on a trusted host: launch commands include scoped worker tokens, which may be visible to local processes allowed to inspect process arguments.
 
 ## GitHub access for PR stages
 
-Install `gh` on the AWF server (included in the AWF Docker image). Set `AWF_SERVER_GITHUB_TOKEN` to a repository-limited read-only token. For the persistent service, add it to `~/.config/awf/server.env` and restart AWF. `AWF_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s`, with a supported range of `15s`–`15m`.
+Install `gh` on the AWF server (included in the AWF Docker image). Set `AWF_SERVER_GITHUB_TOKEN` to a repository-limited read-only token, or set `AWF_SERVER_GITHUB_TOKEN_FILE` to a file containing one. The file takes precedence and is read for each `gh` command, supporting rotating tokens. `AWF_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s`, with a supported range of `15s`–`15m`.
 
 The agent's environment needs a separate bot credential for Git pushes, PR creation, comments, and workflow reruns. Configure branch protection to require approval and prevent that bot from merging or bypassing base-branch rules. The AWF observer only reads GitHub; it does not perform those writes. See [the setup and recovery guide](pull-requests.md).
 

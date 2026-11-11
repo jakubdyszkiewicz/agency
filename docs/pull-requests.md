@@ -45,7 +45,7 @@ The agent controls draft status, requested reviewers, and labels using `gh`; des
 
 ## Configure two sets of credentials
 
-The AWF server needs `gh` on PATH and `AWF_SERVER_GITHUB_TOKEN` with read-only access to the relevant repositories. For a fine-grained token, grant these repository permissions:
+The AWF server needs `gh` on PATH and `AWF_SERVER_GITHUB_TOKEN` or `AWF_SERVER_GITHUB_TOKEN_FILE` with read-only access to the relevant repositories. For a fine-grained token, grant these repository permissions:
 
 | Permission | Access |
 | --- | --- |

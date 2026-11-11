@@ -28,10 +28,11 @@ type Runner func(ctx context.Context, args []string, env []string) (stdout, stde
 // GH reads GitHub with the gh CLI. The token is passed to gh as GH_TOKEN; the
 // host's own gh login is never used.
 type GH struct {
-	Token   string
-	Command string
-	Timeout time.Duration
-	Run     Runner
+	Token     string
+	TokenFile string
+	Command   string
+	Timeout   time.Duration
+	Run       Runner
 }
 
 // NewGH returns a PullRequestHost that runs gh with the token.
@@ -42,12 +43,12 @@ func NewGH(token string) *GH {
 var _ PullRequestHost = (*GH)(nil)
 
 // Environment is the complete environment of every gh command.
-func (g *GH) Environment() []string {
+func (g *GH) environment(token string) []string {
 	home := os.Getenv("HOME")
 	if home == "" {
 		home = os.TempDir()
 	}
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GH_TOKEN=" + g.Token, "GH_HOST=github.com",
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GH_TOKEN=" + token, "GH_HOST=github.com",
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_NO_EXTENSION_UPDATE_NOTIFIER=1", "NO_COLOR=1", "CLICOLOR=0"}
 	if lang := os.Getenv("LANG"); lang != "" {
 		env = append(env, "LANG="+lang)
@@ -56,8 +57,16 @@ func (g *GH) Environment() []string {
 }
 
 func (g *GH) run(ctx context.Context, args ...string) ([]byte, []byte, error) {
-	if g.Token == "" {
-		return nil, nil, errors.New("AWF_SERVER_GITHUB_TOKEN is not set on the AWF server, so AWF cannot read GitHub")
+	token := g.Token
+	if g.TokenFile != "" {
+		data, err := os.ReadFile(g.TokenFile)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read AWF_SERVER_GITHUB_TOKEN_FILE: %w", err)
+		}
+		token = strings.TrimSpace(string(data))
+	}
+	if token == "" {
+		return nil, nil, errors.New("AWF_SERVER_GITHUB_TOKEN or AWF_SERVER_GITHUB_TOKEN_FILE must provide a token so AWF can read GitHub")
 	}
 	timeout := g.Timeout
 	if timeout <= 0 {
@@ -66,14 +75,14 @@ func (g *GH) run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if g.Run != nil {
-		return g.Run(ctx, args, g.Environment())
+		return g.Run(ctx, args, g.environment(token))
 	}
 	command := g.Command
 	if command == "" {
 		command = "gh"
 	}
 	cmd := exec.CommandContext(ctx, command, args...)
-	cmd.Env = g.Environment()
+	cmd.Env = g.environment(token)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

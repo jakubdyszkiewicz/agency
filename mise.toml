@@ -13,7 +13,7 @@ description = "Run the AWF CLI (pass arguments after --)"
 run = "go run ./cmd/awf"
 
 [tasks.'local:install']
-description = "Install the CLI and start the persistent user service"
+description = "Install the AWF CLI in ~/.local/bin"
 depends = ["build"]
 run = "./scripts/install-local.sh"
 

@@ -111,7 +111,9 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
-	return &Store{db: db, git: paseoGit{}, host: github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN")), pollWake: make(chan struct{}, 1), pollInterval: time.Minute}, nil
+	gh := github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN"))
+	gh.TokenFile = os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE")
+	return &Store{db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

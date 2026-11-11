@@ -15,38 +15,12 @@ For a containerized local play environment with the Paseo UI and board, see
 
 ## Persistent local installation
 
-On Linux with a running systemd user manager and a local Paseo CLI and daemon:
-
-```sh
-mise install
-mise run board:install
-mise run local:install
-mise run local:board:install
-export AWF_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/awf/admin-token")"
-awf --help
-```
-
-Add `~/.local/bin` to your PATH and the token export to your shell setup. The
-service uses `~/.local/share/awf/awf.db` for new data and does not import the
-development database. The signing key and admin token are in `~/.config/awf`;
-keep both private and back up the signing key along with the database. Tokens
-expire after one year. Delete the token file and rerun `local:install` to issue
-a new one. Enter the token in the Paseo board connection settings.
-
-Rerun the installation tasks after updating AWF. They restart the service and
-install and reload the board. If `paseo` or its Node executable is not available
-in the task's PATH, set `PASEO_BIN_DIR` to their bin directory for both tasks.
-If a board is already installed from another directory, the board task stops
-without replacing it. Removing that plugin in Paseo also deletes its saved
-settings; record any settings you need before replacing it.
-The service reads optional settings such as `AWF_SERVER_PASEO_PASSWORD`,
-`AWF_SERVER_ADVERTISED_URL` and, for pull request stages, `AWF_SERVER_GITHUB_TOKEN` from `~/.config/awf/server.env`; restart it after
-editing. XDG config and data directory overrides are supported.
-
-Use `systemctl --user status awf` and `journalctl --user -u awf` to inspect it.
-To start the user service at boot and keep it running after logout, enable
-lingering with `loginctl enable-linger "$USER"` (this may require administrator
-authorization). Paseo's daemon has its own lifecycle and must also be running.
+Install the host CLI and the Paseo board with `mise install`, `mise run
+board:install`, `mise run local:install`, and `mise run local:board:install`.
+Run the server with Docker Compose and persist its database and signing key;
+see [Operations](docs/operations.md) for a host-network setup and GitHub token
+rotation. Set `PASEO_BIN_DIR` for the board task if Paseo or Node is outside the
+task's PATH.
 
 ## Run
 
@@ -597,8 +571,8 @@ PR's base branch is the branch the ticket was dispatched from (`--base`); when
 that is a tag or a commit, any base is accepted.
 
 The AWF server needs the `gh` CLI (the Docker image includes it) and a
-read-only token in `AWF_SERVER_GITHUB_TOKEN`; for the persistent local
-installation put it in `~/.config/awf/server.env`. Without it, applying the
+read-only token in `AWF_SERVER_GITHUB_TOKEN` or a rotating token file via
+`AWF_SERVER_GITHUB_TOKEN_FILE`. Without it, applying the
 project still works, but starting a watch fails with an explanation. Use a
 fine-grained personal access token limited to the repositories, with read access
 to Metadata, Pull requests, Issues, Checks, Commit statuses, Actions and

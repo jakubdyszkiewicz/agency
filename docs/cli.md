@@ -52,7 +52,7 @@ AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
-AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
+AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
@@ -70,6 +70,7 @@ Options may appear before or after positional arguments.
 | `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
 | `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
 | `AWF_SERVER_GITHUB_TOKEN` | Read-only GitHub token for pull request observations. |
+| `AWF_SERVER_GITHUB_TOKEN_FILE` | File containing a GitHub token; read for every command and takes precedence over `AWF_SERVER_GITHUB_TOKEN`. |
 | `AWF_SERVER_GITHUB_POLL_INTERVAL` | PR polling interval; defaults to `60s`, allowed range `15s` to `15m`. |
 | `AWF_TOKEN` | Bearer token used for API requests. |
 | `AWF_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |

@@ -806,15 +806,22 @@ verified against Paseo 0.14.0:
   recreated to exclude the `question` and `message` purposes; answers and
   messages queue behind each other and behind a stage handoff. `Ticket.handoff`
   stays the latest stage-like handoff; the delivery in flight is reported in the
-  status. The handoff's `label` and `behavior` are part of the API.
+  status. The handoff's `label` and `behavior` are part of the API. The pull
+  request poller ignores pending answers and messages when it decides whether
+  to open a round or send the merge notice; transitions and applies still wait
+  while one is being sent.
 - **Extra columns.** `ticket_messages.agent_name` records the named worker a
   message is from or for.
 - **Lead ends.** Stopping a lead and removing `spec.lead` (or naming another
   agent) escalate its open questions to the admin and keep its undelivered
   worker messages on the tickets as `unrouted` with a reason; the next lead
   receives them when it starts. Replacing a lead keeps open questions open and
-  redelivers them (each at most once more per replacement). Until the next lead
-  is active the ticket status says that no project lead is running.
+  redelivers them (each at most once more per replacement); a send still in
+  flight to the old session is canceled when the new lead activates, so the
+  new lead always gets its own delivery. A worker's message sent while a lead
+  is starting waits for it; if the start fails, it goes to the admin as
+  `unrouted` and the next lead receives it. Until the next lead is active the
+  ticket status says that no project lead is running.
   `apply` stops the old lead's Paseo agent after the transaction, best effort;
   `stop` and `--replace` do the same. A lead session whose launch outcome was
   never confirmed is reconciled by its `awf-lead` label when it is replaced.
@@ -846,5 +853,31 @@ verified against Paseo 0.14.0:
   prompt of every non-terminal stage of a project ticket, including the backlog
   prompt a dispatched worker first reads. It names the admin without `spec.lead`
   and never mentions a lead there.
-- **Not done.** The dev seed and demo projects have no lead. The board's
-  Playwright specs were not extended.
+- **Server URL of a lead's workers.** A lead session records the server URL the
+  admin started it with (`lead_sessions.server_url`, migration 12). A lead's
+  dispatch gives the worker that URL and ignores the requested one, so a lead
+  cannot send a worker's credential to another server.
+  `AWF_SERVER_ADVERTISED_URL` still wins for every caller.
+- **Write deadlines.** Lead start, stop and `apply` (which may stop the lead's
+  agent) extend the server's 15 s write timeout, as dispatch and archive do; the
+  board waits as long.
+- **Claimed backlog window.** A dispatched worker is claimed while its ticket is
+  still in backlog. In that window the ticket takes questions and messages
+  like a working stage; only unclaimed backlog tickets are edited.
+- **Delivery errors seen by workers.** The raw error of a failing delivery to
+  the lead can name the lead's runtime session. Requests made with a worker
+  token see a generic reason in the question and the ticket status; admins and
+  the lead see the error.
+- **`getLead` without a lead.** `getLead` returns `200` with `configured` and no
+  session when no lead is running, and `404` only for an unknown project.
+
+Known limitations:
+
+- **Lead session liveness at authentication.** A lead's session is checked when
+  its token is authenticated, not again inside the write transaction. A request
+  already in flight when the lead is stopped or replaced can still complete its
+  write.
+- **Delivery queue fairness and size.** The delivery pickers read the first 50
+  due rows and skip recipients that are busy, so many deliveries waiting for one
+  busy agent can delay others. `lead_notifications` has no index on
+  `question_id` or `message_id` and is never pruned.

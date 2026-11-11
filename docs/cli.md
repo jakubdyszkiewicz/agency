@@ -69,6 +69,8 @@ Options may appear before or after positional arguments.
 | `AWF_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
 | `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
 | `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
+| `AWF_SERVER_GITHUB_TOKEN` | Read-only GitHub token for pull request observations. |
+| `AWF_SERVER_GITHUB_POLL_INTERVAL` | PR polling interval; defaults to `60s`, allowed range `15s` to `15m`. |
 | `AWF_TOKEN` | Bearer token used for API requests. |
 | `AWF_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |
 | `AWF_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -206,5 +209,48 @@ func TestParseRepository(t *testing.T) {
 		if _, err := ParseRepository(bad); err == nil {
 			t.Fatalf("%q must be rejected", bad)
 		}
+	}
+}
+
+func TestTokenFileIsReadForEachCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	var tokens []string
+	g := &GH{Token: "fallback", TokenFile: path, Run: func(_ context.Context, _ []string, env []string) ([]byte, []byte, error) {
+		for _, value := range env {
+			if strings.HasPrefix(value, "GH_TOKEN=") {
+				tokens = append(tokens, value)
+			}
+		}
+		return nil, nil, nil
+	}}
+	for _, value := range []string{"first\n", "second\n"} {
+		replacement := path + ".new"
+		if err := os.WriteFile(replacement, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(replacement, path); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := g.run(context.Background(), "api", "user"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(tokens, []string{"GH_TOKEN=first", "GH_TOKEN=second"}) {
+		t.Fatalf("tokens: %v", tokens)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := g.run(context.Background(), "api", "user"); err == nil || !strings.Contains(err.Error(), "AWF_SERVER_GITHUB_TOKEN_FILE") {
+		t.Fatalf("missing file: %v", err)
+	}
+	if len(tokens) != 2 {
+		t.Fatal("must not fall back to a stale token")
+	}
+	if err := os.WriteFile(path, []byte("  \n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := g.run(context.Background(), "api", "user"); err == nil {
+		t.Fatal("empty token file must fail")
 	}
 }

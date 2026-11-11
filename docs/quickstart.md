@@ -93,6 +93,6 @@ An optional [project lead](project-leads.md) can groom work with you, create and
 
 ## Open the board
 
-On Linux with a systemd user manager and local Paseo installation, use `mise run local:install` and `mise run local:board:install` for a persistent service and board. Enter the AWF URL and admin token in the board's connection settings. See [Operations](operations.md).
+Use `mise run local:install` to install the host CLI and `mise run local:board:install` for the board. Run the persistent server in Docker Compose. Enter the AWF URL and admin token in the board's connection settings. See [Operations](operations.md).
 
 For an isolated Compose environment containing AWF, Paseo, and the board, follow [the development stack guide](../dev/README.md).

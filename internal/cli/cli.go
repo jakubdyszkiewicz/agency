@@ -65,7 +65,7 @@ AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
-AWF_SERVER_GITHUB_TOKEN and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
+AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
@@ -426,8 +426,8 @@ func warnPullRequestSetup(ctx context.Context, store *tickets.Store, stderr io.W
 	if err != nil || !has {
 		return
 	}
-	if os.Getenv("AWF_SERVER_GITHUB_TOKEN") == "" {
-		fmt.Fprintln(stderr, "warning: a project has a pull request stage but AWF_SERVER_GITHUB_TOKEN is not set; AWF cannot watch pull requests")
+	if os.Getenv("AWF_SERVER_GITHUB_TOKEN") == "" && os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE") == "" {
+		fmt.Fprintln(stderr, "warning: a project has a pull request stage but neither AWF_SERVER_GITHUB_TOKEN nor AWF_SERVER_GITHUB_TOKEN_FILE is set; AWF cannot watch pull requests")
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		fmt.Fprintln(stderr, "warning: a project has a pull request stage but the gh CLI is not installed on the AWF server; AWF cannot watch pull requests")

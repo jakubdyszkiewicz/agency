@@ -305,3 +305,36 @@ func TestPullRequestExampleIsValid(t *testing.T) {
 		t.Fatalf("example: %+v", stage)
 	}
 }
+
+func TestLeadValidation(t *testing.T) {
+	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := string(data)
+	config, err := workflow.Parse(strings.NewReader(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Spec.Lead == nil || config.Spec.Lead.Agent != "lead" || !strings.Contains(config.Spec.Lead.Prompt, "finishing") {
+		t.Fatalf("lead not parsed: %+v", config.Spec.Lead)
+	}
+	for name, input := range map[string]string{
+		"unknown agent":       strings.Replace(valid, "    agent: lead", "    agent: ghost", 1),
+		"used by a stage":     strings.Replace(valid, "    agent: lead", "    agent: developer", 1),
+		"unknown lead field":  strings.Replace(valid, "    agent: lead", "    agent: lead\n    mode: auto", 1),
+		"stage uses the lead": strings.Replace(valid, "name: implement\n          agent: developer", "name: implement\n          agent: lead", 1),
+		"no agent runtime":    strings.Replace(valid, "  agentRuntime:\n    type: paseo\n", "", 1),
+		"reviewer is lead":    strings.Replace(valid, "          prompt: Implement the approved design and add tests.", "          prompt: Implement.\n          verification:\n            execution: worker-workspace\n            review:\n              reviewers:\n                - {name: r, agent: lead}", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+	without := strings.Replace(strings.Replace(valid, "  lead:\n    agent: lead\n    prompt: |\n      Prefer finishing features over starting new ones.\n", "", 1), "kind: claude", "kind: claude", 1)
+	if c, err := workflow.Parse(strings.NewReader(without)); err != nil || c.Spec.Lead != nil {
+		t.Fatalf("a project without spec.lead must stay valid: %v", err)
+	}
+}

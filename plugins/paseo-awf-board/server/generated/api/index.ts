@@ -47,6 +47,7 @@ export type { LeadState } from './models/LeadState.ts';
 export type { Metadata } from './models/Metadata.ts';
 export type { Paseo } from './models/Paseo.ts';
 export type { Project } from './models/Project.ts';
+export type { ProjectRetro } from './models/ProjectRetro.ts';
 export { Provider } from './models/Provider.ts';
 export type { ProviderSettings } from './models/ProviderSettings.ts';
 export type { PullRequest } from './models/PullRequest.ts';

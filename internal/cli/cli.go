@@ -26,6 +26,7 @@ const usage = `Usage:
   awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
   awf project show [--server URL] [PROJECT]
+  awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
   awf project lead start [--replace] [--server URL] PROJECT
   awf project lead stop [--server URL] PROJECT
   awf project lead show [--server URL] PROJECT
@@ -71,6 +72,8 @@ Review commands run the agent review of a stage: the reviewer adds findings and 
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
+AWF_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m).
+Project retro list shows the retros of every ticket of a project, archived ones included; --since limits it to an RFC 3339 time or a duration such as 36h or 7d. Admins and the project's lead may read it.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
@@ -159,6 +162,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	retroDelay, err := durationSetting("AWF_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay)
+	if err != nil {
+		return err
+	}
+	store.SetRetroNoticeDelay(retroDelay)
 	warnPullRequestSetup(ctx, store, stderr)
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
 	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -255,8 +263,11 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "lead" {
 		return projectLeadCommand(ctx, args[1:], out, stderr)
 	}
+	if len(args) > 0 && args[0] == "retro" {
+		return projectRetroCommand(ctx, args[1:], out, stderr)
+	}
 	if len(args) == 0 || args[0] != "show" {
-		return errors.New("expected project show or project lead; run awf --help")
+		return errors.New("expected project show, project lead or project retro; run awf --help")
 	}
 	fs := flags("project show", stderr)
 	baseURL := serverFlag(fs)
@@ -426,6 +437,9 @@ const defaultAgentStateInterval = 3 * time.Second
 // maxAgentTiming bounds AWF_SERVER_AGENT_STATE_INTERVAL and
 // AWF_SERVER_AGENT_IDLE_GRACE.
 const maxAgentTiming = 10 * time.Minute
+
+// maxRetroNoticeDelay bounds AWF_SERVER_RETRO_NOTIFY_DELAY.
+const maxRetroNoticeDelay = 10 * time.Minute
 
 // durationSetting reads a positive duration of at most max from the
 // environment variable name, or returns def when it is unset.

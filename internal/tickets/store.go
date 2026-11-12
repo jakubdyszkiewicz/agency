@@ -87,6 +87,9 @@ type Store struct {
 	pollWake     chan struct{}
 	pollInterval time.Duration
 
+	// retroDelay is how long a lead's retro notice waits before its first send.
+	retroDelay time.Duration
+
 	// handoffMu serializes handoff claims; handoffTickets holds the tickets
 	// whose handoff is being delivered, so that concurrent deliveries keep each
 	// ticket's handoffs, answers and messages in order.
@@ -126,7 +129,7 @@ func Open(path string) (*Store, error) {
 	}
 	gh := github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN"))
 	gh.TokenFile = os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE")
-	return &Store{db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute}, nil
+	return &Store{db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -269,7 +272,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 15 {
+	if version > 16 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -509,6 +512,17 @@ PRAGMA user_version = 14;`); err != nil {
 CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message','retro');
 CREATE UNIQUE INDEX agent_handoffs_retro ON agent_handoffs(ticket_id, agent_id) WHERE purpose = 'retro';
 PRAGMA user_version = 15;`); err != nil {
+			return err
+		}
+		version = 15
+	}
+	if version == 15 {
+		// Retro notices: one open batch per project, covering a range of retros.
+		if _, err := tx.Exec(`ALTER TABLE lead_notifications ADD COLUMN project TEXT NOT NULL DEFAULT '';
+ALTER TABLE lead_notifications ADD COLUMN retro_from INTEGER;
+ALTER TABLE lead_notifications ADD COLUMN retro_to INTEGER;
+CREATE UNIQUE INDEX lead_notifications_retro ON lead_notifications(project) WHERE kind = 'retro' AND status IN ('pending','failed');
+PRAGMA user_version = 16;`); err != nil {
 			return err
 		}
 	}

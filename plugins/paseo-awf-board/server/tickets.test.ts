@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { answerBoardQuestion, readConversation, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
+import { answerBoardQuestion, readConversation, readProjectRetros, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
@@ -266,4 +266,22 @@ test("reads retro requests from the ticket and asks for retros with the admin to
   assert.deepEqual(await readRetroRequests({ serverUrl, ticketId: 9 }), []);
   ticket = { id: 9, retro_requests: [{ id: 1 }] };
   await assert.rejects(readRetroRequests({ serverUrl, ticketId: 9 }), /incompatible retro requests/);
+});
+
+test("reads a project's retros with the admin token and rejects an incompatible response", async t => {
+  const requests: { path: string; auth?: string }[] = [];
+  let body: unknown = [{ ticket_id: 9, ticket_title: "t", ticket_workflow: "feature", ticket_archived: true, number: 1, label: "R1", stage: "done", author: "admin/alice", body: "x", created_at: "2026-11-12T18:40:00Z" }];
+  const server = createServer((req, res) => {
+    requests.push({ path: req.url!, auth: req.headers.authorization });
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(body));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const retros = await readProjectRetros({ serverUrl, project: "example project" }, "admin-token");
+  assert.deepEqual(retros.map(r => [r.ticket_id, r.ticket_archived]), [[9, true]]);
+  assert.deepEqual(requests, [{ path: "/awf/api/v1/projects/example%20project/retros", auth: "Bearer admin-token" }]);
+  body = [{ ticket_id: 9, label: "R1" }];
+  await assert.rejects(readProjectRetros({ serverUrl, project: "p" }), /incompatible project retros/);
 });

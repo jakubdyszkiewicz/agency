@@ -395,7 +395,7 @@ approval notifications:
   reuses durable delivery, retries, failure reporting, and the rule that
   transitions wait while a handoff is pending. A `behavior` column selects
   queued delivery or steering.
-- **To the lead** (questions, worker messages, notices of admin answers):
+- **To the lead** (questions, worker messages, notices of admin answers, and notices of new retros, kind `retro`, batched per project; see [project-retros-design.md](project-retros-design.md)):
   `lead_notifications`, delivered by `RunLeadNotifications` next to
   `RunHandoffs`, one Paseo message each. A delivery records the lead session it
   went to.
@@ -518,7 +518,7 @@ CREATE TABLE ticket_messages (
 
 CREATE TABLE lead_notifications (
   id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,                   -- question, message, admin_answer
+  kind TEXT NOT NULL,                   -- question, message, admin_answer, retro
   question_id INTEGER,
   message_id INTEGER,
   lead_session_id TEXT NOT NULL DEFAULT '',  -- session it was sent to
@@ -536,6 +536,11 @@ ALTER TABLE agent_handoffs ADD COLUMN message_id INTEGER;
 ALTER TABLE agent_handoffs ADD COLUMN behavior TEXT NOT NULL DEFAULT 'steer';  -- steer, queue
 ```
 
+Migration 16 adds retro notices to `lead_notifications`: `project`, `retro_from`
+and `retro_to` (the batch of `ticket_retros` IDs) and a unique partial index
+that allows one open `retro` notice per project. See
+[project-retros-design.md](project-retros-design.md).
+
 No migration of existing data is needed; empty `created_by` and
 `dispatched_by` mean "before leads".
 
@@ -550,6 +555,7 @@ Update `openapi/openapi.yaml` first and run `mise run generate`.
 | `stopLead` | `DELETE /api/v1/projects/{project}/lead` | Ends the current session. |
 | `editTicket` | `PATCH /api/v1/tickets/{id}` | `title`, `description`; unclaimed backlog tickets only. |
 | `listQuestions` | `GET /api/v1/questions?project=&status=` | Leads see their project only. |
+| `listProjectRetros` | `GET /api/v1/projects/{project}/retros?since=` | Retros of every ticket of the project, archived included. Leads: own project only. See [project-retros-design.md](project-retros-design.md). |
 | `listTicketQuestions` | `GET /api/v1/tickets/{id}/questions` | |
 | `askQuestion` | `POST /api/v1/tickets/{id}/questions` | Body: `body`. |
 | `answerQuestion` | `POST /api/v1/tickets/{id}/questions/{number}/answer` | Body: `body`. |
@@ -628,6 +634,9 @@ awf ticket message send 42 -m MESSAGE
 
 # Anyone who can read the ticket
 awf ticket message list 42
+
+# Admin, or the lead for its own project
+awf project retro list [--since TIME] [PROJECT]
 ```
 
 `awf ticket list` renders `getBoard` as a table in Markdown and the full board
@@ -638,6 +647,13 @@ in JSON.
 AWF composes the lead's first message from the agent prompt, `lead.prompt`
 and built-in guidance:
 
+- Retros: agents and admins record retros on tickets. AWF notifies you of new
+  ones; review them together with `awf ticket retro list ID` and
+  `awf project retro list [--since TIME]`, group problems that recur across
+  tickets, and bring concrete improvement proposals to the admin (`AGENTS.md`,
+  stage prompts, docs, tooling, the environment, AWF). Agreed proposals become
+  tickets through normal grooming; never change prompts or configuration
+  yourself. See [project-retros-design.md](project-retros-design.md).
 - Who you are: the lead of project P, the only one. Your token works only for
   P. Commands available to you (above).
 - Grooming: discuss scope, acceptance criteria and splitting with the admin in
@@ -720,7 +736,7 @@ admin" without it. Without `spec.lead`, the lead-specific lines are left out.)
 
 ## Possible extensions
 
-- **Ticket events for the lead:** notify the lead when a ticket in its project
+- **Ticket events for the lead:** the retro part is implemented ([project-retros-design.md](project-retros-design.md)). Notify the lead when a ticket in its project
   finishes, fails, waits for permission or input, or escalates a review or PR,
   so it can dispatch follow-up work or help a stuck worker. Configurable per
   event kind. This is the natural next increment.

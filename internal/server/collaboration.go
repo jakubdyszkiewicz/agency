@@ -154,3 +154,11 @@ func (s *handler) RequestRetros(ctx context.Context, r api.RequestRetrosRequestO
 	}
 	return api.RequestRetros200JSONResponse(apimapping.MapSlice(v, apimapping.ToRetroRequest)), nil
 }
+
+func (s *handler) ListProjectRetros(ctx context.Context, r api.ListProjectRetrosRequestObject) (api.ListProjectRetrosResponseObject, error) {
+	v, e := s.store.ProjectRetros(ctx, r.Project, r.Params.Since)
+	if e != nil {
+		return nil, e
+	}
+	return api.ListProjectRetros200JSONResponse(apimapping.MapSlice(v, apimapping.ToProjectRetro)), nil
+}

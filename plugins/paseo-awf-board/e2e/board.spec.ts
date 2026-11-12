@@ -675,3 +675,51 @@ test("shows the retro requests of a done ticket, warns about a failed one and as
   expect(after.retro_requests.filter((q: any) => q.agent_name === "developer")).toHaveLength(1);
   expect(after.retro_requests.find((q: any) => q.agent_name === "developer").retros).toEqual(["R1"]);
 });
+
+test("lists a project's retros newest first, including archived tickets, and opens a ticket from one", async ({ page, harness }) => {
+  const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "project-retro-e2e";
+  config.spec.agents = [{ name: "developer", provider: mock, prompt: "Developer standing instructions." }];
+  config.spec.workflows = { feature: { stages: [{ name: "design", agent: "developer", prompt: "Design it." }] } };
+  const configFile = path.posix.join(harness.root, "project-retro-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const create = async (title: string) => JSON.parse((await harness.command("ticket", "create", "--project", "project-retro-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
+  const active = await create("Active ticket with a worker retro");
+  const old = await create("Archived ticket with an admin retro");
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(active.id), "-o", "json")).stdout);
+  const worker = harness.agentToken(active.id, "project-retro-e2e", "developer", receipt.dispatch_id);
+  await harness.exec("env", `AWF_TOKEN=${worker}`, "awf", "ticket", "retro", "submit", String(active.id), "-m", "WORKER-RETRO the design prompt hides where docs live.");
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  await harness.command("ticket", "retro", "submit", String(old.id), "-m", "ADMIN-RETRO the operator view.");
+  await harness.command("ticket", "archive", String(old.id));
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "project-retro-e2e");
+  const section = page.getByRole("button", { name: "Retros", exact: true });
+  await expect(page.getByText("ADMIN-RETRO the operator view.")).toHaveCount(0);
+  await section.click();
+
+  const admin = page.getByLabel(`Retro R1 of ticket ${old.id}`, { exact: true });
+  const workerEntry = page.getByLabel(`Retro R1 of ticket ${active.id}`, { exact: true });
+  await expect(admin).toBeVisible();
+  await expect(admin.getByText(`#${old.id} ${old.title}`, { exact: true })).toBeVisible();
+  await expect(admin.getByText("archived", { exact: true })).toBeVisible();
+  await expect(admin.getByText("admin board-e2e", { exact: true })).toBeVisible();
+  await expect(admin.getByText("stage backlog", { exact: true })).toBeVisible();
+  await expect(admin.getByText("ADMIN-RETRO the operator view.", { exact: true })).toBeVisible();
+  await expect(workerEntry.getByText("the developer agent", { exact: true })).toBeVisible();
+  await expect(workerEntry.getByText("archived", { exact: true })).toHaveCount(0);
+  const text = await page.locator("body").innerText();
+  expect(text.indexOf("ADMIN-RETRO")).toBeLessThan(text.indexOf("WORKER-RETRO"));
+
+  await page.getByLabel("Search tickets").fill("hides where docs");
+  await expect(workerEntry).toBeVisible();
+  await expect(admin).toHaveCount(0);
+  await page.getByLabel("Search tickets").fill("");
+
+  await admin.getByRole("button", { name: `Open ticket ${old.id}`, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: `#${old.id} ${old.title}`, exact: true })).toBeVisible();
+});

@@ -151,3 +151,113 @@ func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) err
 	}
 	return printMarkdown(out, map[string]any{"kind": "retro_list", "ticket_id": id, "count": len(list)}, b.String())
 }
+
+// parseSince reads --since: an RFC 3339 time, or a positive duration before
+// now, as a Go duration or whole days.
+func parseSince(value string, now time.Time) (time.Time, error) {
+	bad := errors.New("--since must be an RFC 3339 time or a duration such as 24h or 7d")
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t.UTC(), nil
+	}
+	if days, ok := strings.CutSuffix(value, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil || n <= 0 || n > 36500 {
+			return time.Time{}, bad
+		}
+		return now.Add(-time.Duration(n) * 24 * time.Hour).UTC(), nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d <= 0 {
+		return time.Time{}, bad
+	}
+	return now.Add(-d).UTC(), nil
+}
+
+func projectRetroCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
+	const usage = "usage: awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]"
+	if len(args) == 0 || args[0] != "list" {
+		return errors.New("expected project retro list; run awf --help")
+	}
+	fs := flags("project retro list", stderr)
+	base, format := serverFlag(fs), outputFlag(fs)
+	var sinceText string
+	fs.StringVar(&sinceText, "since", "", "only retros recorded at or after this RFC 3339 time or this long ago (36h, 7d)")
+	if err := parseFlags(fs, args[1:]); err != nil {
+		return err
+	}
+	project := tokenProject()
+	if fs.NArg() == 1 {
+		project = fs.Arg(0)
+	}
+	if fs.NArg() > 1 || project == "" {
+		return errors.New(usage)
+	}
+	params := &api.ListProjectRetrosParams{}
+	var since *time.Time
+	if sinceText != "" {
+		t, err := parseSince(sinceText, time.Now())
+		if err != nil {
+			return err
+		}
+		since = &t
+		params.Since = since
+	}
+	c, err := newAPI(*base, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	var list []api.ProjectRetro
+	resp, err := c.ListProjectRetros(ctx, project, params)
+	if err := finishCall(resp, err, http.StatusOK, &list); err != nil {
+		return err
+	}
+	if list == nil {
+		list = []api.ProjectRetro{}
+	}
+	if *format == "json" {
+		return json.NewEncoder(out).Encode(list)
+	}
+	sinceSuffix := ""
+	meta := map[string]any{"kind": "project_retro_list", "project": project, "count": len(list)}
+	if since != nil {
+		sinceSuffix = " since " + since.Format(time.RFC3339Nano)
+		meta["since"] = since.Format(time.RFC3339Nano)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Project %s: retros\n\n", project)
+	if len(list) == 0 {
+		fmt.Fprintf(&b, "No retros recorded%s.\n", sinceSuffix)
+		return printMarkdown(out, meta, b.String())
+	}
+	var order []int64
+	groups := map[int64][]api.ProjectRetro{}
+	for _, r := range list {
+		if _, ok := groups[r.TicketId]; !ok {
+			order = append(order, r.TicketId)
+		}
+		groups[r.TicketId] = append(groups[r.TicketId], r)
+	}
+	plural := func(n int, noun string) string {
+		if n == 1 {
+			return "1 " + noun
+		}
+		return fmt.Sprintf("%d %ss", n, noun)
+	}
+	fmt.Fprintf(&b, "%s on %s%s.\n\n", plural(len(list), "retro"), plural(len(order), "ticket"), sinceSuffix)
+	for _, id := range order {
+		g := groups[id]
+		archived := ""
+		if g[0].TicketArchived {
+			archived = " (archived)"
+		}
+		fmt.Fprintf(&b, "## Ticket %d: %s%s\n\n", id, g[0].TicketTitle, archived)
+		for _, r := range g {
+			author := "admin " + strings.TrimPrefix(r.Author, "admin/")
+			if r.AgentName != nil && *r.AgentName != "" {
+				author = "the " + *r.AgentName + " agent"
+			}
+			fmt.Fprintf(&b, "### %s · stage %s · %s · %s\n\n%s\n\n", r.Label, r.Stage, author, r.CreatedAt.UTC().Format(time.RFC3339), quoteBlock(r.Body))
+		}
+	}
+	return printMarkdown(out, meta, b.String())
+}

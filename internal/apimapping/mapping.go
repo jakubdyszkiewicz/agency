@@ -254,6 +254,10 @@ func ToRetro(r tickets.Retro) api.TicketRetro {
 	return api.TicketRetro{TicketId: r.TicketID, Number: r.Number, Label: r.Label, Stage: r.Stage, Author: r.Author, AgentName: Opt(r.AgentName), AgentId: Opt(r.AgentID), Body: r.Body, CreatedAt: r.CreatedAt}
 }
 
+func ToProjectRetro(r tickets.ProjectRetro) api.ProjectRetro {
+	return api.ProjectRetro{TicketId: r.TicketID, TicketTitle: r.TicketTitle, TicketWorkflow: r.TicketWorkflow, TicketArchived: r.TicketArchived, Number: r.Number, Label: r.Label, Stage: r.Stage, Author: r.Author, AgentName: Opt(r.AgentName), AgentId: Opt(r.AgentID), Body: r.Body, CreatedAt: r.CreatedAt}
+}
+
 func ToRetroRequest(r tickets.RetroRequest) api.RetroRequest {
 	return api.RetroRequest{Id: r.ID, AgentName: r.AgentName, AgentId: r.AgentID, Status: api.RetroRequestStatus(r.Status), Attempts: r.Attempts, Error: Opt(r.Error), Retros: append([]string{}, r.Retros...), CreatedAt: r.CreatedAt}
 }

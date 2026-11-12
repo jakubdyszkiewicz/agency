@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"awf/internal/testenv"
 	"bytes"
 	"context"
 	"database/sql"
@@ -19,9 +20,7 @@ import (
 
 // Operator tests must not inherit the coding agent running this suite.
 func TestMain(m *testing.M) {
-	os.Unsetenv("PASEO_AGENT_ID")
-	os.Unsetenv("PASEO_AGENT_CWD")
-	os.Exit(m.Run())
+	os.Exit(testenv.Run(m))
 }
 
 func TestServerEnvironment(t *testing.T) {

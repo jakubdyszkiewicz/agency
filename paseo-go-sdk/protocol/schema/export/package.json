@@ -1,0 +1,13 @@
+{
+  "name": "paseo-protocol-schema-export",
+  "private": true,
+  "description": "Exports the Paseo daemon protocol messages the Go SDK uses as an OpenAPI document",
+  "type": "module",
+  "scripts": {
+    "export": "node export.mjs ../protocol.json"
+  },
+  "dependencies": {
+    "@getpaseo/protocol": "0.15.4",
+    "zod": "4.4.3"
+  }
+}

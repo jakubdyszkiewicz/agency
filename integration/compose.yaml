@@ -10,6 +10,9 @@ services:
       AWF_SERVER: http://awf:8080
       AWF_TOKEN: ${AWF_INTEGRATION_TOKEN:?AWF_INTEGRATION_TOKEN is required}
       PASEO_HOSTNAMES: paseo
+    ports:
+      # Specs reach the daemon from the host through the Go Paseo SDK.
+      - "127.0.0.1::6767"
     healthcheck:
       test: ["CMD", "test", "-f", "/test/ready.json"]
       interval: 1s
@@ -20,8 +23,6 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-      args:
-        PASEO_VERSION: ${PASEO_VERSION:-0.15.4}
     environment:
       AWF_SIGNING_KEY: ${AWF_INTEGRATION_SIGNING_KEY:?AWF_INTEGRATION_SIGNING_KEY is required}
       AWF_SERVER_ADDR: 0.0.0.0:8080
@@ -29,7 +30,11 @@ services:
       AWF_SERVER_PASEO_HOST: paseo:6767
       AWF_SERVER_ADVERTISED_URL: http://awf:8080
       AWF_SERVER_GITHUB_TOKEN: integration-token
-      AWF_SERVER_GITHUB_POLL_INTERVAL: 15s
+      # The fake gh has no rate limit, so poll often to keep PR specs quick.
+      AWF_SERVER_GITHUB_POLL_INTERVAL: 1s
+      # Notice agent state changes and idle agents within moments, not seconds.
+      AWF_SERVER_AGENT_STATE_INTERVAL: 250ms
+      AWF_SERVER_AGENT_IDLE_GRACE: 1s
     volumes:
       # A stand-in for gh that answers from state files the tests edit.
       - ./testdata/fake-gh:/usr/local/bin/gh:ro

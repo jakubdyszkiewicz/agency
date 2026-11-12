@@ -13,6 +13,8 @@ import (
 
 	"awf/internal/verification"
 	"awf/internal/workflow"
+
+	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 )
 
 // RunChecks executes each check in a fresh terminal on the registered daemon.
@@ -21,55 +23,48 @@ func (Paseo) RunChecks(ctx context.Context, hostID, workspaceID, agentID string,
 	if hostID == "" || workspaceID == "" || agentID == "" {
 		return "", nil, errors.New("verification requires a claimed ticket with a registered worker workspace")
 	}
-	var status struct {
-		ID string `json:"serverId"`
-	}
-	if err := paseoCommand(ctx, &status, "status", "--json"); err != nil {
-		return "", nil, err
-	}
-	if status.ID != hostID {
-		return "", nil, errors.New("worker workspace is on another Paseo host")
-	}
-	var workspaces []struct {
-		ID        string `json:"workspaceId"`
-		Directory string `json:"cwd"`
-	}
-	if err := paseoCommand(ctx, &workspaces, "workspace", "ls", "--json"); err != nil {
-		return "", nil, err
-	}
 	var root string
-	for _, w := range workspaces {
-		if w.ID == workspaceID {
-			root = w.Directory
-			break
-		}
-	}
-	if !filepath.IsAbs(root) {
-		return "", nil, errors.New("registered worker workspace is unavailable")
-	}
-	var agent struct {
-		ID        string `json:"Id"`
-		Directory string `json:"Cwd"`
-		Archived  bool   `json:"Archived"`
-	}
-	if err := paseoCommand(ctx, &agent, "inspect", agentID, "--json"); err != nil {
-		return "", nil, err
-	}
-	if agent.ID != agentID || agent.Archived || filepath.Clean(agent.Directory) != filepath.Clean(root) {
-		return "", nil, errors.New("the saved agent no longer matches its registered workspace")
-	}
 	var results []verification.CheckResult
-	for _, check := range checks {
-		r := runTerminalCheck(ctx, workspaceID, root, check)
-		results = append(results, r)
-		if r.Status != "passed" {
-			return root, results, fmt.Errorf("check %q %s: %s", r.Name, r.Status, r.Error)
+	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+		if c.ServerID() != hostID {
+			return errors.New("worker workspace is on another Paseo host")
 		}
-	}
-	return root, results, nil
+		workspaces, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{})
+		if err != nil {
+			return err
+		}
+		w, _ := findWorkspace(workspaces, workspaceID)
+		if !filepath.IsAbs(w.Directory) {
+			return errors.New("registered worker workspace is unavailable")
+		}
+		agent, err := c.FetchAgent(ctx, agentID)
+		if err != nil && !errors.Is(err, paseo.ErrNotFound) {
+			return err
+		}
+		if agent == nil || agent.ArchivedAt != nil || filepath.Clean(agent.Cwd) != filepath.Clean(w.Directory) {
+			return errors.New("the saved agent no longer matches its registered workspace")
+		}
+		root = w.Directory
+		for _, check := range checks {
+			r := runTerminalCheck(ctx, c, workspaceID, root, check)
+			results = append(results, r)
+			if r.Status != "passed" {
+				return fmt.Errorf("check %q %s: %s", r.Name, r.Status, r.Error)
+			}
+		}
+		return nil
+	})
+	return root, results, err
 }
 
-func runTerminalCheck(ctx context.Context, workspaceID, root string, check workflow.Check) (r verification.CheckResult) {
+// Terminal output is polled quickly at first, since most checks finish within
+// moments, then less often.
+const (
+	firstCapturePoll = 50 * time.Millisecond
+	maxCapturePoll   = 500 * time.Millisecond
+)
+
+func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root string, check workflow.Check) (r verification.CheckResult) {
 	start := time.Now()
 	r = verification.CheckResult{Name: check.Name, Kind: check.Kind, Status: "error", Command: check.Command.Run, Directory: filepath.Join(root, check.Command.WorkingDirectory)}
 	defer func() { r.DurationMS = time.Since(start).Milliseconds() }()
@@ -78,21 +73,15 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 		r.Error = err.Error()
 		return
 	}
-	var terminal struct {
-		ID string `json:"id"`
-	}
-	if err = paseoCommand(ctx, &terminal, "terminal", "create", "--workspace", workspaceID, "--name", "awf-check", "--json"); err != nil {
+	terminal, err := c.CreateTerminal(ctx, workspaceID, root, "awf-check")
+	if err != nil {
 		r.Error = err.Error()
-		return
-	}
-	if terminal.ID == "" {
-		r.Error = "Paseo did not return a terminal ID"
 		return
 	}
 	defer func() {
 		cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer done()
-		_ = paseoCommand(cleanup, nil, "terminal", "kill", terminal.ID, "--json")
+		_ = c.KillTerminal(cleanup, terminal.ID)
 	}()
 	marker := "AWF_" + rand.Text()
 	input, err := terminalCheckInput(marker, check)
@@ -100,19 +89,15 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 		r.Error = err.Error()
 		return
 	}
-	if err = paseoCommand(ctx, nil, "terminal", "send-keys", terminal.ID, "--literal", "--", input); err != nil {
+	if err = c.SendTerminalInput(terminal.ID, input); err != nil {
 		r.Error = err.Error()
 		return
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	poll := firstCapturePoll
 	for {
-		var capture struct {
-			Lines []string `json:"lines"`
-		}
-		err = paseoCommand(checkCtx, &capture, "terminal", "capture", terminal.ID, "--scrollback", "--json")
+		capture, err := c.CaptureTerminal(checkCtx, terminal.ID, 0)
 		if err == nil {
 			begin := -1
 			for i, line := range capture.Lines {
@@ -148,8 +133,10 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 			r.Error = "capture Paseo terminal: " + err.Error()
 			return
 		}
+		timer := time.NewTimer(poll)
 		select {
 		case <-checkCtx.Done():
+			timer.Stop()
 			if errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
 				r.Status = "timed_out"
 				r.Error = fmt.Sprintf("command exceeded its timeout (%s)", duration)
@@ -158,8 +145,9 @@ func runTerminalCheck(ctx context.Context, workspaceID, root string, check workf
 				r.Error = checkCtx.Err().Error()
 			}
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
+		poll = min(2*poll, maxCapturePoll)
 	}
 }
 

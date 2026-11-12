@@ -131,15 +131,16 @@ Use the ID returned by creation instead of `8`. Runtime settings default to the
 start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
-and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later, with the
-`paseo` CLI on its PATH. Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
+and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later.
+It talks to the daemon over Paseo's WebSocket protocol through the
+[Go Paseo SDK](paseo-go-sdk/README.md) and does not need the `paseo` CLI.
+Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
 handoffs; the target repository does not need to contain AWF source.
-AWF resolves projects through Paseo's API. For a password-protected daemon,
+For a password-protected daemon,
 set `AWF_SERVER_PASEO_PASSWORD` on the AWF server so it can authenticate.
 Set `AWF_SERVER_PASEO_HOST` to the daemon's address; it defaults to
-`127.0.0.1:6767`. AWF does not use `PASEO_HOME` for server operations.
-The main Docker image includes Node and the Paseo CLI (version 0.15.4 by
-default); override the `PASEO_VERSION` build argument to select another version.
+`127.0.0.1:6767`. AWF does not use `PASEO_HOME`, `PASEO_HOST` or
+`PASEO_PASSWORD` for server operations.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
 execution approvals are handled automatically. Set `provider.codex.mode` on the named agent
@@ -229,7 +230,7 @@ Once linked, the button becomes **Open agent thread**. Dispatch returns after
 launch; provider execution approvals still happen in the agent thread.
 
 In **Dispatch settings**, set the base branch (default `main`). The AWF server
-needs `paseo` on its PATH and access to the local Paseo daemon and workspace.
+needs access to the Paseo daemon and, for local verification, the workspace.
 Neither creation nor dispatch automatically retries; connection or launch errors
 are shown with recovery guidance, and the server reservation protects against
 duplicate launches.
@@ -330,7 +331,9 @@ current ticket and stop on a stale stage assignment. Handoffs and approval wakeu
 path, with the server URL and session identity explicit in each command; resumed
 sessions do not need to retain their original shell environment.
 
-Handoffs survive server restarts. Delivery retries are bounded to three attempts;
+Handoffs survive server restarts. AWF delivers up to eight handoffs at once, one
+at a time per ticket, so a ticket's handoffs, answers and messages arrive in
+order. Delivery retries are bounded to three attempts;
 the ticket and board expose status, attempts, and errors. Named-session history
 is available as `agents` on ticket responses, and ticket details link to each
 session. Existing sessions keep their runtime model/settings when resumed.
@@ -581,8 +584,8 @@ read-only token in `AWF_SERVER_GITHUB_TOKEN` or a rotating token file via
 project still works, but starting a watch fails with an explanation. Use a
 fine-grained personal access token limited to the repositories, with read access
 to Metadata, Pull requests, Issues, Checks, Commit statuses, Actions and
-Contents. `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, between `15s` and
-`15m`) sets how often one server loop polls every watched PR, in batches of up
+Contents. `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, at most `15m`; every poll
+spends GitHub rate limit) sets how often one server loop polls every watched PR, in batches of up
 to 20. The bot account of the agent needs write access to push, open PRs,
 comment and re-run workflows, but must not be able to merge: require an approval
 and restrict who can update the base branch.
@@ -801,13 +804,14 @@ the agent is waiting for. Statuses are not stored: AWF derives them on every
 read. Gates, handoffs and stages come from SQLite, so they are always current.
 
 Whether the agent is running comes from a background monitor. Every 3 seconds
-it runs `paseo inspect` for the current agent of each unarchived ticket that is
-not done, and keeps the results in memory. `agent_state` reports the latest
+(`AWF_SERVER_AGENT_STATE_INTERVAL`) it fetches the current agent of each
+unarchived ticket that is not done from the Paseo daemon, and keeps the results
+in memory. `agent_state` reports the latest
 observation of the current agent: its Paseo state (`initializing`, `running`,
 `idle`, `error`, `closed`, `missing` or `unknown`), any tools waiting for
 permission, `since` (when the agent entered that state) and `observed_at`. An agent
-must stay idle for 10 seconds before its ticket becomes `awaiting_input`,
-because agents are briefly idle between turns. Paseo unloads sessions that stay
+must stay idle for 10 seconds (`AWF_SERVER_AGENT_IDLE_GRACE`) before its ticket
+becomes `awaiting_input`, because agents are briefly idle between turns. Paseo unloads sessions that stay
 idle for a while and reports them as `closed`; a message resumes them, so they
 still count as waiting for input. If Paseo is unavailable or the
 agent is on another host, the state is `unknown` and the ticket stays `working`.

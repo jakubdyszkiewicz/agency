@@ -71,7 +71,7 @@ awf ticket transition 42
 
 Replace `42` with the ticket's ID. AWF discovers the PR for the ticket branch, checks the head and base, and records a durable watch. Once told to yield, the agent ends its turn.
 
-AWF polls on `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, supported range `15s`–`15m`), processing watches in batches of up to 20. It wakes the agent for failed checks, unanswered review threads/comments, conflicts, a branch behind its base, or a push by someone else. Between rounds, an idle agent is expected.
+AWF polls on `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, at most `15m`; every poll spends GitHub rate limit), processing watches in batches of up to 20. It wakes the agent for failed checks, unanswered review threads/comments, conflicts, a branch behind its base, or a push by someone else. Between rounds, an idle agent is expected.
 
 On wake-up, the agent reads `awf ticket show 42` for the current round's items and conditions. Item labels identify review threads (`T1`), conversation comments or review bodies (`C1`), and failed checks (`K1`). It handles them with `gh` and `git`, then calls `ticket transition` again to submit the round. AWF checks that the worktree is clean, the head is pushed, history was not rewritten, and every item has an answer or a new commit.
 

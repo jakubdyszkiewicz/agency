@@ -190,7 +190,7 @@ Agents and AWF use different credentials.
 | Server variable | Meaning | Default |
 | --- | --- | --- |
 | `AWF_SERVER_GITHUB_TOKEN` | Read-only token for observations. | none; required for PR stages |
-| `AWF_SERVER_GITHUB_POLL_INTERVAL` | Time between polls. 15s to 15m. | `60s` |
+| `AWF_SERVER_GITHUB_POLL_INTERVAL` | Time between polls. Positive, at most 15m. | `60s` |
 
 ### Token permissions
 

@@ -1975,7 +1975,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       operationId: submitRetro
-      description: "Records a free-text retrospective on the ticket. The ticket's current agent or an admin; the author and stage come from the caller and the ticket."
+      description: "Records a free-text retrospective on the ticket. The ticket's current agent, a stage agent session AWF asked for a retro, or an admin; the author and stage come from the caller and the ticket."
       parameters:
       - name: id
         in: path
@@ -1999,6 +1999,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TicketRetro'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/tickets/{id}/retros/requests:
+    post:
+      operationId: requestRetros
+      description: "Asks the ticket's stage agents for a retro: creates missing requests and retries failed ones. Sessions already asked are not asked again. Admins only; the ticket must be done and not archived (409 otherwise)."
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RetroRequest'
         default:
           description: Error
           content:
@@ -2290,6 +2319,11 @@ components:
         retro_count:
           type: integer
           description: Number of retros on the ticket. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+        retro_requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/RetroRequest'
+          description: Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
       required:
       - id
       - title
@@ -2659,6 +2693,8 @@ components:
             $ref: '#/components/schemas/AgentDefinition'
         lead:
           $ref: '#/components/schemas/LeadConfig'
+        retro:
+          $ref: '#/components/schemas/RetroConfig'
         workflows:
           type: object
           additionalProperties:
@@ -2787,6 +2823,46 @@ components:
           description: Project-specific lead instructions.
       required:
       - agent
+    RetroConfig:
+      type: object
+      additionalProperties: false
+      description: Automatic retro collection when a ticket reaches done.
+      properties:
+        enabled:
+          type: boolean
+          description: Ask each stage agent of a ticket for a retro when the ticket reaches done. Default false.
+        prompt:
+          type: string
+          description: Extra instructions appended to AWF's built-in retro prompt.
+    RetroRequest:
+      type: object
+      additionalProperties: false
+      required: [id, agent_name, agent_id, status, attempts, retros, created_at]
+      properties:
+        id:
+          type: string
+        agent_name:
+          type: string
+          description: The stage agent asked.
+        agent_id:
+          type: string
+          description: Its Paseo session.
+        status:
+          type: string
+          enum: [pending, delivering, sent, failed, canceled]
+        attempts:
+          type: integer
+        error:
+          type: string
+          description: Last delivery error.
+        retros:
+          type: array
+          items:
+            type: string
+          description: Labels of retros this session submitted on the ticket.
+        created_at:
+          type: string
+          format: date-time
     LeadSession:
       type: object
       additionalProperties: false

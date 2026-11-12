@@ -85,7 +85,7 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	case t.ArchivedAt != nil:
 		return StatusArchived, ""
 	case t.Terminal || t.Stage == "done":
-		return StatusDone, ""
+		return StatusDone, t.retro.reason()
 	case t.Project == "" || (t.Stage == "backlog" && t.Agent == nil):
 		return StatusBacklog, ""
 	}
@@ -206,6 +206,29 @@ func (s *Store) ObservedAgents(ctx context.Context) ([]agentstate.Target, error)
 		targets = append(targets, target)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A queued retro request waits while its recipient is working, so the
+	// recipients of outstanding requests are observed too.
+	retroRows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.host_id, a.agent_id FROM agent_handoffs h JOIN tickets t ON t.id = h.ticket_id
+ JOIN ticket_agents a ON a.ticket_id = h.ticket_id AND a.agent_id = h.agent_id
+ WHERE h.purpose = 'retro' AND h.status IN ('pending','delivering') AND t.archived_at IS NULL AND a.runtime = 'paseo' ORDER BY a.agent_id`)
+	if err != nil {
+		return nil, err
+	}
+	for retroRows.Next() {
+		var target agentstate.Target
+		if err := retroRows.Scan(&target.HostID, &target.AgentID); err != nil {
+			retroRows.Close()
+			return nil, err
+		}
+		if !slices.Contains(targets, target) {
+			targets = append(targets, target)
+		}
+	}
+	err = retroRows.Err()
+	retroRows.Close()
+	if err != nil {
 		return nil, err
 	}
 	leads, err := s.observedLeads(ctx)

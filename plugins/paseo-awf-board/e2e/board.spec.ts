@@ -624,3 +624,54 @@ test("shows a ticket's retros oldest first with author and stage, and hides the 
   await expect(quietDetails.getByText("Ticket without retros").first()).toBeVisible();
   await expect(quietDetails.getByLabel("Retros", { exact: true })).toHaveCount(0);
 });
+
+test("shows the retro requests of a done ticket, warns about a failed one and asks again", async ({ page, harness }) => {
+  const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "retro-ask-e2e";
+  config.spec.retro = { enabled: true };
+  config.spec.agents = [{ name: "developer", provider: mock, prompt: "Developer standing instructions." }, { name: "tester", provider: mock, prompt: "Tester standing instructions." }];
+  config.spec.workflows = { feature: { stages: [{ name: "design", agent: "developer", prompt: "Design it." }, { name: "testing", agent: "tester", prompt: "Test it." }] } };
+  const configFile = path.posix.join(harness.root, "retro-ask-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const created = JSON.parse((await harness.command("ticket", "create", "--project", "retro-ask-e2e", "--workflow", "feature", "--title", "Ticket with retro requests", "-o", "json")).stdout);
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(created.id), "-o", "json")).stdout);
+  await harness.command("ticket", "transition", String(created.id));
+  await harness.command("ticket", "transition", String(created.id));
+  const handed = await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.handoff?.status === "sent" && r.body.agent?.name === "tester", 60_000);
+  const testerId = handed.body.agent.agent_id;
+  // The tester's session disappears, so AWF cannot deliver its retro request.
+  await harness.paseo("archive", testerId, "--force");
+  await harness.command("ticket", "transition", String(created.id));
+  const failed = await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.retro_requests?.some((q: any) => q.agent_name === "tester" && q.status === "failed"), 90_000);
+  expect(failed.body.stage).toBe("done");
+  expect(failed.body.status).toBe("done");
+  expect(failed.body.status_reason).toMatch(/^Retro request to the tester agent failed/);
+  // The developer's session was asked and answers with its own credential.
+  await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.retro_requests?.some((q: any) => q.agent_name === "developer" && q.status === "sent"), 60_000);
+  const worker = harness.agentToken(created.id, "retro-ask-e2e", "developer", receipt.dispatch_id);
+  await harness.exec("env", `AWF_TOKEN=${worker}`, "awf", "ticket", "retro", "submit", String(created.id), "-m", "The design prompt hid where docs live.");
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "retro-ask-e2e");
+  await page.getByRole("button", { name: `Open ticket ${created.id}: ${created.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${created.id} ${created.title}`, exact: true });
+  await expect(details.getByText("A retro request could not be delivered", { exact: true })).toBeVisible();
+  const retros = details.getByLabel("Retros", { exact: true });
+  const requests = retros.getByLabel("Retro requests", { exact: true });
+  await expect(requests.getByText("AWF asked 2 agents for a retro:", { exact: true })).toBeVisible();
+  await expect(requests.getByText("the developer agent", { exact: true })).toBeVisible();
+  await expect(requests.getByText("answered R1", { exact: true })).toBeVisible();
+  await expect(requests.getByText("the tester agent", { exact: true })).toBeVisible();
+  await expect(requests.getByText("failed", { exact: true }).first()).toBeVisible();
+  await expect(retros.getByText("The design prompt hid where docs live.", { exact: true })).toBeVisible();
+
+  // Ask again resets the failed request: it is retried, and nobody else is asked twice.
+  await retros.getByRole("button", { name: `Ask again for the retros of ticket ${created.id}`, exact: true }).click();
+  await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.retro_requests?.some((q: any) => q.agent_name === "tester" && q.attempts < 3), 30_000);
+  const after = (await harness.api(`/api/v1/tickets/${created.id}`)).body;
+  expect(after.retro_requests.filter((q: any) => q.agent_name === "developer")).toHaveLength(1);
+  expect(after.retro_requests.find((q: any) => q.agent_name === "developer").retros).toEqual(["R1"]);
+});

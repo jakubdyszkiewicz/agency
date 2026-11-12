@@ -1095,7 +1095,7 @@ func TestMigrateVersion10DatabaseToLeads(t *testing.T) {
 	f := newLeadFixture(t, true, false)
 	f.store.Close()
 	f.exec(`DROP TABLE lead_sessions; DROP TABLE ticket_questions; DROP TABLE ticket_messages; DROP TABLE ticket_retros; DROP TABLE lead_notifications;
-DROP INDEX agent_handoffs_active; DROP INDEX agent_handoffs_collaboration; DROP INDEX agent_handoffs_due;
+DROP INDEX agent_handoffs_active; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_collaboration; DROP INDEX agent_handoffs_due;
 ALTER TABLE agent_handoffs DROP COLUMN question_id; ALTER TABLE agent_handoffs DROP COLUMN message_id; ALTER TABLE agent_handoffs DROP COLUMN behavior;
 ALTER TABLE tickets DROP COLUMN created_by; ALTER TABLE ticket_dispatches DROP COLUMN dispatched_by;
 CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed');
@@ -1119,7 +1119,7 @@ PRAGMA user_version = 10;`, f.ticket.ID)
 	var version int
 	var purpose, behavior, createdBy string
 	var questionID sql.NullInt64
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 14 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 15 {
 		t.Fatalf("version %d %v", version, err)
 	}
 	var dueIndex int

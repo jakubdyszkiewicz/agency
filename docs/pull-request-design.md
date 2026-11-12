@@ -489,7 +489,10 @@ When a poll shows the PR merged, AWF in one transaction:
   `transition_attempts` row with actor `awf/pull-request` and status `passed`;
 - queues the normal stage handoff for the next stage. If the next stage has the
   same agent, or is `done`, AWF instead sends the stage agent a notification
-  that the PR was merged and it must stop working on it.
+  that the PR was merged and it must stop working on it. With `spec.retro`
+  enabled and a merge into `done`, that notification is combined with the
+  stage agent's retro request into one message (see
+  [retro-collection-design.md](retro-collection-design.md)).
 
 This uses the same idle checks as other transitions. If a transition attempt is
 running or a handoff is being delivered, the move is retried at the next poll.

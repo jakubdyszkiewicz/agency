@@ -142,3 +142,15 @@ func (s *handler) SubmitRetro(ctx context.Context, r api.SubmitRetroRequestObjec
 	}
 	return api.SubmitRetro201JSONResponse(apimapping.ToRetro(v)), nil
 }
+
+func (s *handler) RequestRetros(ctx context.Context, r api.RequestRetrosRequestObject) (api.RequestRetrosResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.RequestRetros(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.RequestRetros200JSONResponse(apimapping.MapSlice(v, apimapping.ToRetroRequest)), nil
+}

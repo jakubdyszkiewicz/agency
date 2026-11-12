@@ -280,6 +280,11 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		if err := queueHandoff(finishCtx, finish, &ticket, config); err != nil {
 			return Ticket{}, err
 		}
+		if enteredDone(config, ticket, target) {
+			if _, err := queueRetros(finishCtx, finish, ticket, config, nil); err != nil {
+				return Ticket{}, err
+			}
+		}
 		addGuidance(&ticket, config)
 		if err := loadExecution(finishCtx, finish, &ticket); err != nil {
 			return Ticket{}, err

@@ -76,9 +76,10 @@ one never makes a worker yield.
   holds a usable credential: a handoff releases the previous session and its
   credential stops working at once (see [auth-design.md](auth-design.md)). A
   retro-only exception for released sessions would weaken that rule for every
-  ticket. This increment keeps the rule. The automatic-collection ticket decides
-  how earlier stage agents are asked, for example by waking each one in turn as
-  the ticket's current agent.
+  ticket. This increment keeps the rule. The automatic-collection increment
+  ([retro-collection-design.md](retro-collection-design.md)) adds one narrow
+  exception for `submitRetro`: a session AWF asked for a retro may submit it
+  after it was released.
 
 ## Data model
 
@@ -435,7 +436,7 @@ suite is not run: this change does not alter what agents are told.
 ## Possible extensions
 
 - Automatic collection when a ticket reaches `done`, asking each stage agent
-  once (next ticket). `ticket_agent_id` lets AWF see which assignments already
+  once: implemented, see [retro-collection-design.md](retro-collection-design.md). `ticket_agent_id` lets AWF see which assignments already
   submitted.
 - A project-wide list (`awf retro list --project P`) and lead synthesis (third
   ticket).

@@ -392,7 +392,7 @@ func pullRequestBusy(ctx context.Context, db dbq, ticketID int64) (bool, error) 
 // hold back a round or the merge notice.
 func pendingHandoffCount(ctx context.Context, db dbq, ticketID int64) (int, error) {
 	var n int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed') AND purpose NOT IN ('question', 'message')`, ticketID).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed') AND `+stageHandoffPurposes, ticketID).Scan(&n)
 	return n, err
 }
 
@@ -538,12 +538,29 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 	if err := queueHandoff(ctx, tx, &t, c); err != nil {
 		return err
 	}
-	if w == nil || w.Status != PRMerged {
-		return nil
+	merged := w != nil && w.Status == PRMerged
+	pending := 0
+	if merged {
+		var err error
+		if pending, err = pendingHandoffCount(ctx, tx, t.ID); err != nil {
+			return err
+		}
 	}
-	pending, err := pendingHandoffCount(ctx, tx, t.ID)
-	if err != nil || pending > 0 {
-		return err
+	// With retros enabled, the stage agent gets one message: the merge notice
+	// and the retro request, instead of "stop working" followed by "write a retro".
+	var combine *prRow
+	if merged && pending == 0 {
+		combine = w
+	}
+	combined := false
+	if enteredDone(c, t, target) {
+		var err error
+		if combined, err = queueRetros(ctx, tx, t, c, combine); err != nil {
+			return err
+		}
+	}
+	if !merged || pending > 0 || combined {
+		return nil
 	}
 	return wake(ctx, tx, t, c, w, "pull_request_merged")
 }

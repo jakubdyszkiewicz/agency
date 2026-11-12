@@ -68,6 +68,18 @@ A retro is a free-text retrospective on a ticket: what went wrong, where the age
 
 The ticket's current agent records one with `awf ticket retro submit`, in any stage including `done`, using its ordinary ticket credential. An admin can record one too. Leads and agents of other tickets cannot. Only the admin and the project's lead (for its own project) can read retros: `awf ticket retro list`, the count and pointer in `awf ticket show`, and the board's ticket details. Workers cannot read them.
 
+With `spec.retro.enabled`, AWF asks for retros itself: when a ticket reaches `done`, it asks every stage agent that worked on the ticket, once, to write one, so nothing has to be added to stage prompts.
+
+![Automatic retro collection: a ticket enters done, AWF queues one request per stage agent session in the same transaction, each session submits with awf ticket retro submit and ends its turn, the admin and lead read the retros, and reviewers are never asked.](diagrams/retro.svg)
+
+- **Trigger:** the ticket enters `done` through a final transition (with or without verification), a merged pull request, or an admin moving a ticket on after its PR was closed.
+- **Recipients:** each distinct Paseo session of a stage agent, that is, an agent named by one of the workflow's stages such as the ticket owner and the developer. Reviewers and the lead are never asked. A session that worked in several stages is asked once. The sessions are idle but resumable, so they keep their context; AWF never creates a session for a retro.
+- **Message:** AWF's built-in retro prompt (see the [workflow guide](workflows.md#collect-retros-automatically)), the optional `spec.retro.prompt`, and a short factual summary of what AWF recorded about the ticket: stages and time in each, failed transition attempts and checks, review rounds and finding outcomes, human gates, questions and messages, and pull request rounds.
+- **Durable and once:** requests are stored in the same transaction as the move to `done` and delivered like handoffs, so they survive a restart and a session is never asked twice. A request waits while its recipient is working.
+- **Pull request merge:** when the merge finishes the ticket, the PR stage agent gets one message with the merge notice and the retro request instead of two.
+- **Released sessions may submit:** a session AWF asked can submit retros with its own credential after the ticket moved on, until the ticket is archived. It gains no other access.
+- **Failures:** a request that cannot be delivered is retried twice more, then marked failed. The ticket stays in `done`; its status reason, `awf ticket show` and the board report it, and an admin asks again with `awf ticket retro request`. Archiving cancels outstanding requests, and archived tickets are never asked.
+
 Retros are append-only and numbered per ticket (`R1`, `R2`, …); a correction is a new retro. Each records its author, the ticket's stage, the session and the time. A body is trimmed, must not be empty and is limited to 16384 bytes (16 KiB) of UTF-8. Recording a retro notifies nobody and never changes the ticket's status or stage. Archiving keeps retros (and closes the ticket to new ones); deleting the ticket removes them. See [Record a retro](workflows.md#record-a-retro).
 
 ## Live status
@@ -96,4 +108,4 @@ Archiving preserves ticket history and attempts to archive the linked Paseo work
 
 ## Current boundaries
 
-Workflows are sequential; explicit branching and backward transitions are not supported. Command verification supports `worker-workspace` execution only. The runtime adapter's cleanup and approval sender support the local Paseo host. PR stages currently support `github.com` only and cannot be combined with stage verification. Review supports one reviewer per stage, with at most ten rounds. Unconfirmed dispatch outcomes require manual inspection before retrying. Retros are recorded on request only: AWF does not yet collect them automatically when a ticket reaches `done`, and there is no project-wide retro view or summary.
+Workflows are sequential; explicit branching and backward transitions are not supported. Command verification supports `worker-workspace` execution only. The runtime adapter's cleanup and approval sender support the local Paseo host. PR stages currently support `github.com` only and cannot be combined with stage verification. Review supports one reviewer per stage, with at most ten rounds. Unconfirmed dispatch outcomes require manual inspection before retrying. Retro collection has no reminders for agents that do not answer, asks only stage agents (not reviewers or the lead), has no per-workflow overrides, and there is no project-wide retro view or summary. AWF does not record tool permission prompts or idle time, so the facts it gives agents leave them out.

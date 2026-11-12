@@ -31,6 +31,7 @@ Agents and the runtime are optional for manual workflows. For dispatch, configur
 | `spec.agentRuntime` | No | Runtime configuration for dispatch. |
 | `spec.agents` | No | List of named agent definitions. |
 | `spec.lead` | No | Optional project lead configuration. Applying it does not start a session. |
+| `spec.retro` | No | Optional automatic retro collection when a ticket reaches `done`. Disabled unless `enabled: true`. |
 | `spec.workflows` | Yes | Nonempty map from workflow name to workflow definition. |
 
 Project, workflow, agent, stage, check, gate, and reviewer names match `^[a-zA-Z0-9][a-zA-Z0-9_-]*$`. Names are case sensitive. Agent names are unique in the project; stage names are unique within each workflow. `backlog` and `done` are reserved stage names.
@@ -78,6 +79,23 @@ Model, thinking, and mode values depend on the configured Paseo provider. AWF do
 A lead requires `spec.agentRuntime.type: paseo`. It runs in the project's main directory, while dispatched workers use ticket worktrees. Start it explicitly with `awf project lead start PROJECT`; apply alone does not launch it.
 
 Removing `spec.lead` or changing `lead.agent` ends the current session and invalidates its credential on subsequent requests. Other prompt/provider changes take effect on the next session; use `awf project lead start PROJECT --replace` to pick them up. See [Project leads](project-leads.md) for a complete example and collaboration commands.
+
+## Retros
+
+```yaml
+spec:
+  retro:
+    enabled: true
+    prompt: |
+      Also say whether the design document template fit this ticket.
+```
+
+| Field under `spec.retro` | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Ask each stage agent of a ticket for a retro when the ticket reaches `done`. |
+| `prompt` | empty | Extra instructions appended to AWF's built-in retro prompt under "Project instructions for this retro:". |
+
+Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. See [Collect retros automatically](workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
 
 ## Workflows and stages
 

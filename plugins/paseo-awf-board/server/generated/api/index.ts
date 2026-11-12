@@ -60,6 +60,8 @@ export { PullRequestSummary } from './models/PullRequestSummary.ts';
 export type { QuestionText } from './models/QuestionText.ts';
 export { ReplyToFinding } from './models/ReplyToFinding.ts';
 export type { ResumePullRequest } from './models/ResumePullRequest.ts';
+export type { RetroConfig } from './models/RetroConfig.ts';
+export { RetroRequest } from './models/RetroRequest.ts';
 export type { RetroText } from './models/RetroText.ts';
 export { Review } from './models/Review.ts';
 export type { ReviewConfig } from './models/ReviewConfig.ts';

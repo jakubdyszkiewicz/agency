@@ -114,6 +114,12 @@ export const retroSchema = z.object({
   agent_name: z.string().optional(), agent_id: z.string().optional(), body: z.string(), created_at: z.string(),
 });
 export type Retro = z.infer<typeof retroSchema>;
+/** AWF's request to one stage agent session for a retro when the ticket reached done. */
+export const retroRequestSchema = z.object({
+  id: z.string(), agent_name: z.string(), agent_id: z.string(), status: z.enum(["pending", "delivering", "sent", "failed", "canceled"]),
+  attempts: z.number().int(), error: z.string().optional(), retros: z.array(z.string()), created_at: z.string(),
+});
+export type RetroRequest = z.infer<typeof retroRequestSchema>;
 export const leadSessionSchema = z.object({
   id: z.string(), project: z.string(), agent_name: z.string(), status: z.enum(["preparing", "launching", "active", "failed", "ended"]),
   host_id: z.string(), workspace_id: z.string(), agent_id: z.string(), error: z.string().optional(), started_by: z.string(),
@@ -136,6 +142,7 @@ export const ticketSchema = z.object({
   verification: verificationSchema.optional(), review: reviewSummarySchema.optional(), pull_request: pullRequestSummarySchema.optional(),
   status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
   created_by: z.string().optional(), question: questionSchema.optional(),
+  retro_requests: z.array(retroRequestSchema).optional(),
 });
 const providerSettingsSchema = z.object({
   model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
@@ -248,6 +255,16 @@ export const getConversation = defineRpc({
 export const getRetros = defineRpc({
   name: "ticket.retros", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.array(retroSchema),
+});
+/** The retro requests AWF sent for a done ticket. */
+export const getRetroRequests = defineRpc({
+  name: "ticket.retro.requests", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.array(retroRequestSchema),
+});
+/** An admin asks the ticket's stage agents again: failed requests are retried, missing ones created. */
+export const requestRetros = defineRpc({
+  name: "ticket.retro.ask", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.array(retroRequestSchema),
 });
 /** An admin answers a question, overriding the lead when it is still open. */
 export const answerTicketQuestion = defineRpc({
@@ -571,6 +588,14 @@ export function senderLabel(message: Message): string {
 }
 
 /** Who wrote a retro, from the authenticated subject AWF recorded. */
+export function retroRequestState(request: RetroRequest): { label: string; tone: "muted" | "accent" | "success" | "warning" | "danger" } {
+  if (request.retros.length) return { label: `answered ${request.retros.join(", ")}`, tone: "success" };
+  if (request.status === "failed") return { label: "failed", tone: "danger" };
+  if (request.status === "sent") return { label: "asked", tone: "accent" };
+  if (request.status === "canceled") return { label: "canceled", tone: "muted" };
+  return { label: "asking", tone: "warning" };
+}
+
 export function retroAuthor(retro: Retro): string {
   if (retro.agent_name) return `the ${retro.agent_name} agent`;
   const name = retro.author.replace(/^admin\//, "");

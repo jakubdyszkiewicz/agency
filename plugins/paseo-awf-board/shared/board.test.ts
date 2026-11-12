@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -284,4 +284,18 @@ test("retros parse as AWF records and name their author from the recorded subjec
   assert.equal(retroAuthor(admin), "admin alice");
   assert.equal(retroAuthor({ ...admin, author: "admin/" }), "an admin");
   assert.equal(retroSchema.safeParse({ ...base }).success, false);
+});
+
+test("describes the retro requests AWF sent and parses them on a ticket", () => {
+  const base = { id: "A", agent_name: "developer", agent_id: "s1", attempts: 1, retros: [] as string[], created_at: "2026-11-12T18:40:00Z" };
+  const request = (status: string, retros: string[] = []) => retroRequestSchema.parse({ ...base, status, retros });
+  assert.deepEqual(retroRequestState(request("sent", ["R1", "R2"])), { label: "answered R1, R2", tone: "success" });
+  assert.deepEqual(retroRequestState(request("sent")), { label: "asked", tone: "accent" });
+  assert.deepEqual(retroRequestState(request("pending")), { label: "asking", tone: "warning" });
+  assert.deepEqual(retroRequestState(request("delivering")), { label: "asking", tone: "warning" });
+  assert.deepEqual(retroRequestState(request("failed")), { label: "failed", tone: "danger" });
+  assert.deepEqual(retroRequestState(request("canceled")), { label: "canceled", tone: "muted" });
+  assert.equal(retroRequestSchema.safeParse({ ...base, status: "unknown" }).success, false);
+  const ticket = ticketSchema.parse({ id: 1, title: "t", description: "", created_at: "2026-11-12T18:40:00Z", updated_at: "2026-11-12T18:40:00Z", retro_requests: [{ ...base, status: "sent" }] });
+  assert.equal(ticket.retro_requests?.length, 1);
 });

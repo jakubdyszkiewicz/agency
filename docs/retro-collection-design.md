@@ -1,6 +1,6 @@
 # Retro collection design
 
-Status: proposed. This document describes how AWF asks the agents of a ticket
+Status: implemented. This document describes how AWF asks the agents of a ticket
 for a retro when the ticket reaches `done`. It builds on
 [ticket-retros-design.md](ticket-retros-design.md), which added retro records,
 `awf ticket retro submit`, `awf ticket retro list`, their authorization and the
@@ -762,3 +762,23 @@ scenario.
 - Recording observed permission and idle waits so the facts summary can
   include them.
 - The project-wide retro view and lead synthesis (next ticket).
+
+## Implementation notes
+
+- Each request gets three delivery attempts in total (the first send and two
+  retries with the stage-handoff backoff), then it is `failed`.
+- The board reads requests with two RPCs, `ticket.retro.requests` (from
+  `getTicket`, since snapshots omit the list) and `ticket.retro.ask`
+  (`requestRetros`). Board snapshots carry only the aggregate through the
+  ticket's status reason, which the banner uses.
+- `ObservedAgents` adds the recipients of `pending` and `delivering` retro
+  requests with one extra query joined to `ticket_agents` for the host.
+- The integration failure spec makes delivery fail by archiving the recipient's
+  Paseo session before the ticket is done. It checks that the request fails,
+  the ticket stays `done` and the status reason and `ticket show` report it.
+  Resetting a failed request, redelivery with the same ID, archive
+  cancellation and every trigger path are covered by unit tests.
+- The distinct sessions of one named agent are found from `ticket_agents`
+  alone: rows without a name, with another runtime or without a workspace are
+  skipped, and a reviewer's own session is never a recipient because only
+  agents named by stages are.

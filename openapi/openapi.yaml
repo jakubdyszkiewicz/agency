@@ -1661,6 +1661,42 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/projects/{project}/retros:
+    get:
+      operationId: listProjectRetros
+      description: "Retros of every ticket of the project, including archived tickets, oldest first. Admins and the project's lead only."
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: since
+        in: query
+        required: false
+        description: Only retros recorded at or after this time.
+        schema:
+          type: string
+          format: date-time
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProjectRetro'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/projects/{project}/lead:
     get:
       operationId: getLead
@@ -2962,6 +2998,23 @@ components:
       required: [ticket_id, number, label, stage, author, body, created_at]
       properties:
         ticket_id: {type: integer, format: int64}
+        number: {type: integer}
+        label: {type: string, description: 'Per-ticket identifier such as R1.'}
+        stage: {type: string, description: The ticket's stage when the retro was recorded.}
+        author: {type: string, description: Authenticated subject of the author.}
+        agent_name: {type: string, description: The named worker agent that wrote it; absent for an admin.}
+        agent_id: {type: string, description: Runtime session of the worker's assignment; absent for an admin.}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    ProjectRetro:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, ticket_title, ticket_workflow, ticket_archived, number, label, stage, author, body, created_at]
+      properties:
+        ticket_id: {type: integer, format: int64}
+        ticket_title: {type: string}
+        ticket_workflow: {type: string}
+        ticket_archived: {type: boolean, description: Whether the ticket is archived.}
         number: {type: integer}
         label: {type: string, description: 'Per-ticket identifier such as R1.'}
         stage: {type: string, description: The ticket's stage when the retro was recorded.}

@@ -438,8 +438,8 @@ suite is not run: this change does not alter what agents are told.
 - Automatic collection when a ticket reaches `done`, asking each stage agent
   once: implemented, see [retro-collection-design.md](retro-collection-design.md). `ticket_agent_id` lets AWF see which assignments already
   submitted.
-- A project-wide list (`awf retro list --project P`) and lead synthesis (third
-  ticket).
+- A project-wide list (`awf project retro list`) and lead synthesis: implemented,
+  see [project-retros-design.md](project-retros-design.md).
 - Structured fields or categories once enough free-text retros show what is
   worth structuring.
 - Mentioning retros in the default agent instructions.

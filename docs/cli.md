@@ -12,6 +12,7 @@ Usage:
   awf token issue --name NAME [--scope SCOPES]
   awf apply -f FILE [--server URL]
   awf project show [--server URL] [PROJECT]
+  awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
   awf project lead start [--replace] [--server URL] PROJECT
   awf project lead stop [--server URL] PROJECT
   awf project lead show [--server URL] PROJECT
@@ -57,6 +58,8 @@ Review commands run the agent review of a stage: the reviewer adds findings and 
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
+AWF_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m).
+Project retro list shows the retros of every ticket of a project, archived ones included; --since limits it to an RFC 3339 time or a duration such as 36h or 7d. Admins and the project's lead may read it.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
@@ -78,6 +81,7 @@ Options may appear before or after positional arguments.
 | `AWF_SERVER_GITHUB_POLL_INTERVAL` | PR polling interval; defaults to `60s`, at most `15m`. |
 | `AWF_SERVER_AGENT_STATE_INTERVAL` | How often the server observes ticket agents; defaults to `3s`, at most `10m`. |
 | `AWF_SERVER_AGENT_IDLE_GRACE` | How long an agent stays idle before its ticket awaits input; defaults to `10s`, at most `10m`. |
+| `AWF_SERVER_RETRO_NOTIFY_DELAY` | How long a project lead's notice of new retros waits before its first send; defaults to `1m`, at most `10m`. |
 | `AWF_TOKEN` | Bearer token used for API requests. |
 | `AWF_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |
 | `AWF_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
@@ -92,6 +96,7 @@ Options may appear before or after positional arguments.
 - [awf token issue](#awf-token-issue)
 - [awf apply](#awf-apply)
 - [awf project show](#awf-project-show)
+- [awf project retro list](#awf-project-retro-list)
 - [awf project lead start](#awf-project-lead-start)
 - [awf project lead stop](#awf-project-lead-stop)
 - [awf project lead show](#awf-project-lead-show)
@@ -194,6 +199,26 @@ Usage of project show:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf project retro list
+
+```text
+awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of project retro list:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -since string
+        only retros recorded at or after this RFC 3339 time or this long ago (36h, 7d)
 ```
 
 ### awf project lead start

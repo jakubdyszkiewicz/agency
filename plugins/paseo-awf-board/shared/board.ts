@@ -114,6 +114,9 @@ export const retroSchema = z.object({
   agent_name: z.string().optional(), agent_id: z.string().optional(), body: z.string(), created_at: z.string(),
 });
 export type Retro = z.infer<typeof retroSchema>;
+/** A retro with the ticket it was recorded on, as listed for a whole project. */
+export const projectRetroSchema = retroSchema.extend({ ticket_title: z.string(), ticket_workflow: z.string(), ticket_archived: z.boolean() });
+export type ProjectRetro = z.infer<typeof projectRetroSchema>;
 /** AWF's request to one stage agent session for a retro when the ticket reached done. */
 export const retroRequestSchema = z.object({
   id: z.string(), agent_name: z.string(), agent_id: z.string(), status: z.enum(["pending", "delivering", "sent", "failed", "canceled"]),
@@ -255,6 +258,11 @@ export const getConversation = defineRpc({
 export const getRetros = defineRpc({
   name: "ticket.retros", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.array(retroSchema),
+});
+/** The retros of every ticket of a project, archived ones included, oldest first. */
+export const getProjectRetros = defineRpc({
+  name: "project.retros", input: z.object({ serverUrl: z.string().min(1).max(2048), project: z.string().min(1).max(256) }),
+  output: z.array(projectRetroSchema),
 });
 /** The retro requests AWF sent for a done ticket. */
 export const getRetroRequests = defineRpc({
@@ -600,6 +608,14 @@ export function retroAuthor(retro: Retro): string {
   if (retro.agent_name) return `the ${retro.agent_name} agent`;
   const name = retro.author.replace(/^admin\//, "");
   return name ? `admin ${name}` : "an admin";
+}
+
+/** The project's retros for the board, newest first, narrowed by the project view's workflow filter and search. */
+export function projectRetroView(retros: ProjectRetro[], workflow: string, search: string): ProjectRetro[] {
+  const query = search.trim().toLowerCase();
+  return retros.filter(r => (!workflow || r.ticket_workflow === workflow)
+    && (!query || `${r.ticket_id} #${r.ticket_id} ${r.ticket_title} ${r.label} ${retroAuthor(r)} ${r.author} ${r.body}`.toLowerCase().includes(query)))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.ticket_id - a.ticket_id || b.number - a.number);
 }
 
 /** The lead's state for a project header. */

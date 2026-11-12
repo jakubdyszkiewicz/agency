@@ -799,6 +799,13 @@ reviewers are not asked, a failed delivery leaves the ticket in `done` and an
 admin asks again with `awf ticket retro request 42`. See
 [docs/workflows.md](docs/workflows.md#collect-retros-automatically).
 
+`awf project retro list PROJECT [--since 7d]` lists the retros of every ticket
+of a project, archived ones included, and the board's project view has a
+Retros section. A running project lead is notified of new retros (batched,
+queued behind its current turn, never interrupting it), reviews them together
+and brings improvement proposals to the admin. See
+[docs/project-leads.md](docs/project-leads.md#review-retros).
+
 ## Ticket status
 
 Every ticket response includes a `status`, separate from its workflow stage:

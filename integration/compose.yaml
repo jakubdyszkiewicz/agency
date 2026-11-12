@@ -35,6 +35,8 @@ services:
       # Notice agent state changes and idle agents within moments, not seconds.
       AWF_SERVER_AGENT_STATE_INTERVAL: 250ms
       AWF_SERVER_AGENT_IDLE_GRACE: 1s
+      # Send a lead's retro notices within a second.
+      AWF_SERVER_RETRO_NOTIFY_DELAY: 1s
     volumes:
       # A stand-in for gh that answers from state files the tests edit.
       - ./testdata/fake-gh:/usr/local/bin/gh:ro

@@ -761,7 +761,8 @@ scenario.
   re-asking a `sent` session on an admin's explicit `--again`.
 - Recording observed permission and idle waits so the facts summary can
   include them.
-- The project-wide retro view and lead synthesis (next ticket).
+- The project-wide retro view and lead synthesis: implemented, see
+  [project-retros-design.md](project-retros-design.md).
 
 ## Implementation notes
 

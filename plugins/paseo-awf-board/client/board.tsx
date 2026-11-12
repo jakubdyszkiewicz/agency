@@ -5,6 +5,7 @@ import { TicketDetails, TicketHeader } from "./ticket-details";
 import { Chip, IconAction, StagePipeline } from "./ui";
 import { PullRequestChips } from "./pull-request";
 import { AnswerForm, LeadBar } from "./lead";
+import { ProjectRetros } from "./project-retros";
 import type { PluginScreenProps, PluginSurfaceProps, PluginWorkspacePanelProps, SettingsState } from "@getpaseo/plugin/client";
 import { getPaseoClient, useHosts, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, Markdown, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
@@ -12,8 +13,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, answerTicketQuestion, answerableQuestion, archiveTicket, attentionReason, canDispatch, sendTicketMessage, startLead, stopLead, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, moveOnTicket, pullRequestCard, resumePullRequest,
-  inProgress, matchesSearch, reviewBadge, preferences, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type LeadState, type Question, type Review, type Snapshot, type Ticket, type TicketStatus,
+  acceptStage, agentLinkState, answerTicketQuestion, answerableQuestion, archiveTicket, attentionReason, canDispatch, sendTicketMessage, startLead, stopLead, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getProjectRetros, moveOnTicket, pullRequestCard, resumePullRequest,
+  inProgress, matchesSearch, reviewBadge, preferences, projectRetroView, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type LeadState, type Question, type Review, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
 // Screens receive route params (deep links); workspace panels keep their selection locally.
@@ -58,8 +59,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   const answerRpc = useRpc(answerTicketQuestion), sendRpc = useRpc(sendTicketMessage), startLeadRpc = useRpc(startLead), stopLeadRpc = useRpc(stopLead);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<View_>(() => viewFromParams(params));
-  // Section headings the user collapsed. Archived starts collapsed so archived tickets load only on request.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(["Archived"]));
+  // Section headings the user collapsed. Archived and Retros start collapsed so they load only on request.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(["Archived", "Retros"]));
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const archiveGuard = useRef(false);
   const [acceptError, setAcceptError] = useState<{ id: number; message: string } | null>(null);
@@ -107,6 +108,14 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     refetchInterval: 5000, staleTime: 2000, retry: false,
     // Keep showing the current snapshot while archived tickets are added or removed.
     placeholderData: previous => previous,
+  });
+  // Retros load only while the project's Retros section is expanded.
+  const readProjectRetros = useRpc(getProjectRetros);
+  const retrosOpen = view.kind === "project" && view.project !== UNASSIGNED && !collapsed.has("Retros");
+  const projectRetros = useQuery({
+    queryKey: ["awf-project-retros", serverUrl, settings.revision, view.kind === "project" ? view.project : ""],
+    queryFn: () => readProjectRetros({ serverUrl, project: view.kind === "project" ? view.project : "" }),
+    enabled: retrosOpen, refetchInterval: 15000, retry: false, placeholderData: previous => previous,
   });
   const creation = useMutation({ mutationFn: create, retry: false });
   const dispatching = useMutation({ mutationFn: dispatch, retry: false });
@@ -492,6 +501,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     const working = of("working"), backlog = of("backlog"), done = of("done"), archived = of("archived");
     const doneKey = `${project}:${workflow}`, showAllDone = expandedDone.has(doneKey);
     const row = (t: Ticket) => progressRow(t, true);
+    const retroList = projectRetroView(projectRetros.data ?? [], workflow, search);
     return <View style={{ gap: 28 }}>
       {!summary && data && <Text style={{ color: c.foregroundMuted }}>This project is no longer on the server.</Text>}
       {!tickets.length && !board.error && <View style={[s.empty, { borderColor: c.border }]}>
@@ -514,6 +524,8 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       {section("Archived", includeArchived && !board.isPlaceholderData ? archived.length : null, c.foregroundMuted,
         board.isPlaceholderData ? <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Loading archived tickets…</Text>
           : archived.length ? archived.map(row) : <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>No archived tickets{search ? " match your search" : ""}.</Text>)}
+      {project !== UNASSIGNED && section("Retros", retrosOpen && projectRetros.data ? retroList.length : null, c.foregroundMuted,
+        <ProjectRetros c={c} retros={retroList} loading={projectRetros.isPending && !projectRetros.data} error={projectRetros.error} filtered={!!(workflow || search.trim())} onOpen={setSelectedId} />)}
     </View>;
   }
 

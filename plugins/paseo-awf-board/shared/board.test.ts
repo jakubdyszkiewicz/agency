@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectRetroSchema, projectRetroView, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -298,4 +298,22 @@ test("describes the retro requests AWF sent and parses them on a ticket", () => 
   assert.equal(retroRequestSchema.safeParse({ ...base, status: "unknown" }).success, false);
   const ticket = ticketSchema.parse({ id: 1, title: "t", description: "", created_at: "2026-11-12T18:40:00Z", updated_at: "2026-11-12T18:40:00Z", retro_requests: [{ ...base, status: "sent" }] });
   assert.equal(ticket.retro_requests?.length, 1);
+});
+
+test("project retros parse with their ticket, sort newest first and narrow by workflow and search", () => {
+  const base = { number: 1, label: "R1", stage: "done", created_at: "2026-11-12T18:40:00Z", ticket_archived: false, ticket_workflow: "feature" };
+  const retros = [
+    projectRetroSchema.parse({ ...base, ticket_id: 42, ticket_title: "Add CSV export", author: "project/p/ticket/42/agent/developer", agent_name: "developer", body: "Docs location unclear." }),
+    projectRetroSchema.parse({ ...base, ticket_id: 43, ticket_title: "Fix flaky board test", ticket_workflow: "bug", ticket_archived: true, author: "admin/alice", body: "Retried five times.", created_at: "2026-11-12T19:02:11Z" }),
+    projectRetroSchema.parse({ ...base, ticket_id: 42, number: 2, label: "R2", ticket_title: "Add CSV export", author: "admin/bob", body: "Operator view.", created_at: "2026-11-12T18:41:00Z" }),
+  ];
+  assert.deepEqual(projectRetroView(retros, "", "").map(r => `${r.ticket_id}${r.label}`), ["43R1", "42R2", "42R1"]);
+  assert.deepEqual(projectRetroView(retros, "feature", "").map(r => r.ticket_id), [42, 42]);
+  assert.deepEqual(projectRetroView(retros, "", "#43").map(r => r.ticket_id), [43]);
+  assert.deepEqual(projectRetroView(retros, "", "csv").length, 2);
+  assert.deepEqual(projectRetroView(retros, "", "r2").map(r => r.label), ["R2"]);
+  assert.deepEqual(projectRetroView(retros, "", "admin alice").map(r => r.ticket_id), [43]);
+  assert.deepEqual(projectRetroView(retros, "", "five times").map(r => r.ticket_id), [43]);
+  assert.deepEqual(projectRetroView(retros, "bug", "csv"), []);
+  assert.equal(projectRetroSchema.safeParse({ ...base, ticket_id: 1, author: "a", body: "b" }).success, false);
 });

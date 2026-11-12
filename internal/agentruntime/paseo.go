@@ -20,7 +20,8 @@ import (
 type Paseo struct{}
 
 // paseoTimeout bounds one runtime operation, as the CLI calls it replaced did.
-const paseoTimeout = 60 * time.Second
+// It is a variable so tests can shorten it.
+var paseoTimeout = 60 * time.Second
 
 func paseoHost() string {
 	if host := os.Getenv("AWF_SERVER_PASEO_HOST"); host != "" {
@@ -29,24 +30,38 @@ func paseoHost() string {
 	return paseo.DefaultEndpoint
 }
 
-// withPaseo runs fn on a fresh daemon connection. A connection costs a
-// round trip, so operations do not share one and survive daemon restarts.
+// withPaseo runs fn on a fresh daemon connection, bounded by paseoTimeout.
+// A connection costs a round trip, so operations do not share one and
+// survive daemon restarts.
 func withPaseo(ctx context.Context, fn func(context.Context, *paseo.Client) error) error {
+	ctx, cancel := context.WithTimeout(ctx, paseoTimeout)
+	defer cancel()
+	c, err := dialPaseo(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	return fn(ctx, c)
+}
+
+// dialPaseo connects to the daemon within paseoTimeout. The connection itself
+// outlives that budget, so callers bound each later operation.
+func dialPaseo(ctx context.Context) (*paseo.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, paseoTimeout)
 	defer cancel()
 	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: paseoHost(), Password: os.Getenv("AWF_SERVER_PASEO_PASSWORD"), ClientID: "awf-server"})
 	if err != nil {
 		var rejected *paseo.HelloRejectedError
 		if errors.As(err, &rejected) {
-			return fmt.Errorf("Paseo authentication rejected: %s (set AWF_SERVER_PASEO_PASSWORD if required)", rejected.Reason)
+			return nil, fmt.Errorf("Paseo authentication rejected: %s (set AWF_SERVER_PASEO_PASSWORD if required)", rejected.Reason)
 		}
-		return fmt.Errorf("connect to Paseo: %w", err)
+		return nil, fmt.Errorf("connect to Paseo: %w", err)
 	}
-	defer c.Close()
 	if c.ServerID() == "" {
-		return errors.New("Paseo did not return a stable host ID")
+		c.Close()
+		return nil, errors.New("Paseo did not return a stable host ID")
 	}
-	return fn(ctx, c)
+	return c, nil
 }
 
 // paseoWorkspace is a workspace as AWF uses it.

@@ -125,6 +125,12 @@ func configDigest(config workflow.Config) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// verificationBudget bounds a transition's whole verification: the review
+// snapshots, every command check and the gates.
+func verificationBudget(workflow.Verification) time.Duration {
+	return workflow.MaxVerificationDuration
+}
+
 // Reserve in SQLite, release the transaction while commands run, and atomically
 // record the result with any accepted stage change. No client verdict is trusted.
 func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticket, target string, config workflow.Config, spec workflow.Verification) (Ticket, error) {
@@ -140,7 +146,7 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		return Ticket{}, err
 	}
 
-	checkCtx, cancel := context.WithTimeout(ctx, workflow.MaxVerificationDuration)
+	checkCtx, cancel := context.WithTimeout(ctx, verificationBudget(spec))
 	defer cancel()
 	result.Status = "passed"
 	var rev *Review

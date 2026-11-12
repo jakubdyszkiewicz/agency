@@ -88,3 +88,11 @@ func TestWriteBudgetCoversLeadOperations(t *testing.T) {
 		t.Fatal("ordinary reads keep the default write timeout")
 	}
 }
+
+// A transition may wait for checks whose timeouts add up to the 2h total
+// verification limit; the response must still be written afterwards.
+func TestWriteBudgetCoversTheLongestVerification(t *testing.T) {
+	if b := writeBudget("TransitionTicket"); b <= 2*time.Hour {
+		t.Fatalf("TransitionTicket budget %v ends before checks adding up to 2h", b)
+	}
+}

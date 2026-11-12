@@ -30,7 +30,9 @@ type Spec struct {
 	Agents       []AgentDefinition `json:"agents,omitempty" yaml:"agents,omitempty"`
 	// Lead is the optional long-lived agent that grooms features, dispatches
 	// tickets and answers the workers' questions.
-	Lead      *Lead               `json:"lead,omitempty" yaml:"lead,omitempty"`
+	Lead *Lead `json:"lead,omitempty" yaml:"lead,omitempty"`
+	// Retro configures automatic retro collection when a ticket reaches done.
+	Retro     *Retro              `json:"retro,omitempty" yaml:"retro,omitempty"`
 	Workflows map[string]Workflow `json:"workflows" yaml:"workflows"`
 }
 
@@ -39,6 +41,17 @@ type Lead struct {
 	Agent  string `json:"agent" yaml:"agent"`
 	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
 }
+
+// Retro configures asking each stage agent of a ticket for a retro when the
+// ticket reaches done. It is disabled unless Enabled is set.
+type Retro struct {
+	Enabled bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	// Prompt is appended to AWF's built-in retro prompt.
+	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+}
+
+// RetroEnabled reports whether the project collects retros automatically.
+func (c Config) RetroEnabled() bool { return c.Spec.Retro != nil && c.Spec.Retro.Enabled }
 
 type AgentRuntime struct {
 	Type  string `json:"type" yaml:"type"`
@@ -455,6 +468,9 @@ func (c Config) Validate() error {
 		case c.Spec.AgentRuntime == nil || c.Spec.AgentRuntime.Type != "paseo":
 			return errors.New("spec.lead requires a paseo agentRuntime")
 		}
+	}
+	if c.RetroEnabled() && (c.Spec.AgentRuntime == nil || c.Spec.AgentRuntime.Type != "paseo") {
+		return errors.New("spec.retro requires a paseo agentRuntime")
 	}
 	for name, w := range c.Spec.Workflows {
 		if !namePattern.MatchString(name) {

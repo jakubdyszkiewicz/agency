@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -370,5 +371,44 @@ func TestLeadValidation(t *testing.T) {
 	without := strings.Replace(strings.Replace(valid, "  lead:\n    agent: lead\n    prompt: |\n      Prefer finishing features over starting new ones.\n", "", 1), "kind: claude", "kind: claude", 1)
 	if c, err := workflow.Parse(strings.NewReader(without)); err != nil || c.Spec.Lead != nil {
 		t.Fatalf("a project without spec.lead must stay valid: %v", err)
+	}
+}
+
+func TestRetroConfiguration(t *testing.T) {
+	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := string(data)
+	withRetro := func(block string) string {
+		return strings.Replace(valid, "spec:\n", "spec:\n"+block, 1)
+	}
+	c, err := workflow.Parse(strings.NewReader(withRetro("  retro:\n    enabled: true\n    prompt: |\n      Was the template useful?\n")))
+	if err != nil || !c.RetroEnabled() || !strings.Contains(c.Spec.Retro.Prompt, "template") {
+		t.Fatalf("retro not parsed: %+v %v", c.Spec.Retro, err)
+	}
+	// A disabled section with a prompt is valid and does nothing.
+	if c, err := workflow.Parse(strings.NewReader(withRetro("  retro:\n    enabled: false\n    prompt: x\n"))); err != nil || c.RetroEnabled() {
+		t.Fatalf("disabled: %v", err)
+	}
+	for name, input := range map[string]string{
+		"unknown field":   withRetro("  retro:\n    enabled: true\n    reminders: 3\n"),
+		"no runtime":      strings.Replace(withRetro("  retro:\n    enabled: true\n"), "  agentRuntime:\n    type: paseo\n", "", 1),
+		"enabled is text": withRetro("  retro:\n    enabled: sometimes\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected validation error")
+			}
+		})
+	}
+	// Without spec.retro the stored form, and so the digest, is unchanged.
+	base, err := workflow.Parse(strings.NewReader(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(base)
+	if err != nil || strings.Contains(string(raw), "retro") || base.Spec.Retro != nil {
+		t.Fatalf("an absent spec.retro must not appear in the stored JSON: %s %v", raw, err)
 	}
 }

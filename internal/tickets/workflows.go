@@ -240,6 +240,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 			return Ticket{}, err
 		}
 	}
+	if err := attachRetroRequests(ctx, tx, &t, !workerView(ctx)); err != nil {
+		return Ticket{}, err
+	}
 	return t, nil
 }
 
@@ -389,6 +392,11 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	t.Stage, t.UpdatedAt = target, now
 	if err := queueHandoff(ctx, tx, &t, config); err != nil {
 		return Ticket{}, err
+	}
+	if enteredDone(config, t, target) {
+		if _, err := queueRetros(ctx, tx, t, config, nil); err != nil {
+			return Ticket{}, err
+		}
 	}
 	addGuidance(&t, config)
 	if err := loadExecution(ctx, tx, &t); err != nil {

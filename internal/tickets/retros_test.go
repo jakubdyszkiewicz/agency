@@ -136,7 +136,7 @@ func TestGetCountsRetrosExceptForWorkers(t *testing.T) {
 
 func TestMigrationFrom13AddsRetros(t *testing.T) {
 	f := newLeadFixture(t, false, false)
-	f.exec(`DROP TABLE ticket_retros; PRAGMA user_version = 13`)
+	f.exec(`DROP TABLE ticket_retros; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_active; CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message'); PRAGMA user_version = 13`)
 	f.store.Close()
 	s, err := tickets.Open(f.path)
 	if err != nil {

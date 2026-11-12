@@ -46,7 +46,9 @@ func mapPtr[A, B any](v *A, f func(A) B) *B {
 	return &b
 }
 func ToConfig(c workflow.Config) api.Config {
-	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Lead: mapPtr(c.Spec.Lead, func(l workflow.Lead) api.LeadConfig { return api.LeadConfig{Agent: l.Agent, Prompt: Opt(l.Prompt)} }), Workflows: mapWorkflows(c.Spec.Workflows)}}
+	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Lead: mapPtr(c.Spec.Lead, func(l workflow.Lead) api.LeadConfig { return api.LeadConfig{Agent: l.Agent, Prompt: Opt(l.Prompt)} }), Retro: mapPtr(c.Spec.Retro, func(r workflow.Retro) api.RetroConfig {
+		return api.RetroConfig{Enabled: Opt(r.Enabled), Prompt: Opt(r.Prompt)}
+	}), Workflows: mapWorkflows(c.Spec.Workflows)}}
 }
 func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
 	if m == nil {
@@ -109,7 +111,9 @@ func FromConfig(c api.Config) workflow.Config {
 			workflows[k] = fromWorkflow(v)
 		}
 	}
-	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Lead: mapPtr(c.Spec.Lead, func(l api.LeadConfig) workflow.Lead { return workflow.Lead{Agent: l.Agent, Prompt: value(l.Prompt)} }), Workflows: workflows}}
+	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Lead: mapPtr(c.Spec.Lead, func(l api.LeadConfig) workflow.Lead { return workflow.Lead{Agent: l.Agent, Prompt: value(l.Prompt)} }), Retro: mapPtr(c.Spec.Retro, func(r api.RetroConfig) workflow.Retro {
+		return workflow.Retro{Enabled: value(r.Enabled), Prompt: value(r.Prompt)}
+	}), Workflows: workflows}}
 }
 func value[T any](v *T) T {
 	if v == nil {
@@ -158,7 +162,7 @@ func ToVerificationResult(v tickets.VerificationResult) api.VerificationResult {
 	return api.VerificationResult{Id: v.ID, TicketId: v.TicketID, From: v.From, To: v.To, Status: v.Status, Workspace: Opt(v.Workspace), Commit: Opt(v.Commit), WorkflowDigest: v.WorkflowDigest, Definition: toVerification(v.Definition), Gates: optSlice(MapSlice(v.Gates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Actor: Opt(v.Actor), Agent: mapPtr(v.Agent, toAgent), Checks: PtrSlice(MapSlice(v.Checks, toCheck)), Error: Opt(v.Error), StartedAt: v.StartedAt, FinishedAt: v.FinishedAt}
 }
 func ToTicket(v tickets.Ticket) api.Ticket {
-	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Status: api.TicketStatus(v.Status), StatusReason: Opt(v.StatusReason), AgentState: mapPtr(v.AgentState, toAgentState), CreatedBy: Opt(v.CreatedBy), Question: mapPtr(v.Question, ToQuestion), RetroCount: v.RetroCount}
+	return api.Ticket{Agents: optSlice(MapSlice(v.Agents, toAgent)), Handoff: mapPtr(v.Handoff, toHandoff), NextAction: (*api.TicketNextAction)(Opt(v.NextAction)), Id: v.ID, Title: v.Title, Description: v.Description, Project: Opt(v.Project), Workflow: Opt(v.Workflow), Stage: Opt(v.Stage), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Agent: mapPtr(v.Agent, toAgent), ArchivedAt: v.ArchivedAt, Prompt: Opt(v.Prompt), PreviousStage: Opt(v.PreviousStage), NextStages: optSlice(v.NextStages), Terminal: Opt(v.Terminal), Verification: mapPtr(v.Verification, ToVerificationResult), HumanGates: optSlice(MapSlice(v.HumanGates, ToGate)), Review: mapPtr(v.Review, ToReviewSummary), PullRequest: mapPtr(v.PullRequest, ToPullRequestSummary), Status: api.TicketStatus(v.Status), StatusReason: Opt(v.StatusReason), AgentState: mapPtr(v.AgentState, toAgentState), CreatedBy: Opt(v.CreatedBy), Question: mapPtr(v.Question, ToQuestion), RetroCount: v.RetroCount, RetroRequests: optSlice(MapSlice(v.RetroRequests, ToRetroRequest))}
 }
 func toAgentState(o agentstate.Observation) api.AgentState {
 	return api.AgentState{AgentId: o.AgentID, State: api.AgentStateState(o.State), PendingPermissions: optSlice(o.PendingPermissions), Detail: Opt(o.Detail), Since: o.Since, ObservedAt: o.ObservedAt}
@@ -248,4 +252,8 @@ func ToMessage(m tickets.Message) api.TicketMessage {
 
 func ToRetro(r tickets.Retro) api.TicketRetro {
 	return api.TicketRetro{TicketId: r.TicketID, Number: r.Number, Label: r.Label, Stage: r.Stage, Author: r.Author, AgentName: Opt(r.AgentName), AgentId: Opt(r.AgentID), Body: r.Body, CreatedAt: r.CreatedAt}
+}
+
+func ToRetroRequest(r tickets.RetroRequest) api.RetroRequest {
+	return api.RetroRequest{Id: r.ID, AgentName: r.AgentName, AgentId: r.AgentID, Status: api.RetroRequestStatus(r.Status), Attempts: r.Attempts, Error: Opt(r.Error), Retros: append([]string{}, r.Retros...), CreatedAt: r.CreatedAt}
 }

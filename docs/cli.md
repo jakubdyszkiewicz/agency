@@ -44,6 +44,7 @@ Usage:
   awf ticket message list [--server URL] ID
   awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
   awf ticket retro list [--server URL] ID
+  awf ticket retro request [--server URL] [-o json] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -123,6 +124,7 @@ Options may appear before or after positional arguments.
 - [awf ticket message list](#awf-ticket-message-list)
 - [awf ticket retro submit](#awf-ticket-retro-submit)
 - [awf ticket retro list](#awf-ticket-retro-list)
+- [awf ticket retro request](#awf-ticket-retro-request)
 - [awf ticket attachment upload](#awf-ticket-attachment-upload)
 - [awf ticket attachment list](#awf-ticket-attachment-list)
 - [awf ticket attachment download](#awf-ticket-attachment-download)
@@ -888,6 +890,24 @@ Flags (from command help; single and double dashes are accepted):
 
 ```text
 Usage of ticket retro list:
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket retro request
+
+```text
+awf ticket retro request [--server URL] [-o json] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket retro request:
   -o value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value

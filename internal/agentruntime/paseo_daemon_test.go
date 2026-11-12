@@ -354,3 +354,44 @@ func TestRunChecksTimesOut(t *testing.T) {
 		t.Fatalf("timeout: %+v %v", results, err)
 	}
 }
+
+// Each check runs up to its own timeout: the per-operation Paseo budget does
+// not bound the whole run.
+func TestRunChecksOutlastTheOperationBudget(t *testing.T) {
+	s := fakeDaemon(t)
+	dir := t.TempDir()
+	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
+	defer func(previous time.Duration) { paseoTimeout = previous }(paseoTimeout)
+	paseoTimeout = 500 * time.Millisecond
+	checks := []workflow.Check{
+		{Name: "first", Kind: "command", Command: &workflow.Command{Run: "sleep 0.4", Timeout: "5s"}},
+		{Name: "second", Kind: "command", Command: &workflow.Command{Run: "sleep 0.4", Timeout: "5s"}},
+		{Name: "long", Kind: "command", Command: &workflow.Command{Run: "sleep 0.8", Timeout: "5s"}},
+	}
+	_, results, err := (Paseo{}).RunChecks(testContext(t), "host", "ws", "agent", checks)
+	if err != nil || len(results) != 3 {
+		t.Fatalf("run: %v %+v", err, results)
+	}
+	for _, r := range results {
+		if r.Status != "passed" {
+			t.Fatalf("results: %+v", results)
+		}
+	}
+}
+
+// A check stopped by its caller's deadline did not exceed its own timeout.
+func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
+	s := fakeDaemon(t)
+	dir := t.TempDir()
+	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
+	ctx, cancel := context.WithTimeout(testContext(t), time.Second)
+	defer cancel()
+	_, results, err := (Paseo{}).RunChecks(ctx, "host", "ws", "agent", []workflow.Check{{Name: "slow", Kind: "command", Command: &workflow.Command{Run: "sleep 5", Timeout: "30m"}}})
+	if err == nil || len(results) != 1 || results[0].Status != "canceled" || strings.Contains(results[0].Error, "30m") {
+		t.Fatalf("caller deadline: %+v %v", results, err)
+	}
+}

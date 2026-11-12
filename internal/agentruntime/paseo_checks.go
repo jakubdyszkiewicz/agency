@@ -19,43 +19,60 @@ import (
 
 // RunChecks executes each check in a fresh terminal on the registered daemon.
 // Terminal output combines stdout and stderr and is limited by Paseo's scrollback.
+// Each daemon operation is bounded by paseoTimeout and each check by its own
+// timeout, so the run as a whole is bounded only by ctx.
 func (Paseo) RunChecks(ctx context.Context, hostID, workspaceID, agentID string, checks []workflow.Check) (string, []verification.CheckResult, error) {
 	if hostID == "" || workspaceID == "" || agentID == "" {
 		return "", nil, errors.New("verification requires a claimed ticket with a registered worker workspace")
 	}
-	var root string
+	c, err := dialPaseo(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	defer c.Close()
+	if c.ServerID() != hostID {
+		return "", nil, errors.New("worker workspace is on another Paseo host")
+	}
+	root, err := checkWorkspace(ctx, c, workspaceID, agentID)
+	if err != nil {
+		return "", nil, err
+	}
 	var results []verification.CheckResult
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
-		if c.ServerID() != hostID {
-			return errors.New("worker workspace is on another Paseo host")
+	for _, check := range checks {
+		r := runTerminalCheck(ctx, c, workspaceID, root, check)
+		results = append(results, r)
+		if r.Status != "passed" {
+			return root, results, fmt.Errorf("check %q %s: %s", r.Name, r.Status, r.Error)
 		}
-		workspaces, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{})
-		if err != nil {
-			return err
-		}
-		w, _ := findWorkspace(workspaces, workspaceID)
-		if !filepath.IsAbs(w.Directory) {
-			return errors.New("registered worker workspace is unavailable")
-		}
-		agent, err := c.FetchAgent(ctx, agentID)
-		if err != nil && !errors.Is(err, paseo.ErrNotFound) {
-			return err
-		}
-		if agent == nil || agent.ArchivedAt != nil || filepath.Clean(agent.Cwd) != filepath.Clean(w.Directory) {
-			return errors.New("the saved agent no longer matches its registered workspace")
-		}
-		root = w.Directory
-		for _, check := range checks {
-			r := runTerminalCheck(ctx, c, workspaceID, root, check)
-			results = append(results, r)
-			if r.Status != "passed" {
-				return fmt.Errorf("check %q %s: %s", r.Name, r.Status, r.Error)
-			}
-		}
-		return nil
-	})
-	return root, results, err
+	}
+	return root, results, nil
 }
+
+// checkWorkspace returns the directory of the registered worker workspace once
+// the saved agent still owns it.
+func checkWorkspace(ctx context.Context, c *paseo.Client, workspaceID, agentID string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, paseoTimeout)
+	defer cancel()
+	workspaces, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{})
+	if err != nil {
+		return "", err
+	}
+	w, _ := findWorkspace(workspaces, workspaceID)
+	if !filepath.IsAbs(w.Directory) {
+		return "", errors.New("registered worker workspace is unavailable")
+	}
+	agent, err := c.FetchAgent(ctx, agentID)
+	if err != nil && !errors.Is(err, paseo.ErrNotFound) {
+		return "", err
+	}
+	if agent == nil || agent.ArchivedAt != nil || filepath.Clean(agent.Cwd) != filepath.Clean(w.Directory) {
+		return "", errors.New("the saved agent no longer matches its registered workspace")
+	}
+	return w.Directory, nil
+}
+
+// errCheckTimeout marks a check stopped by its own configured timeout.
+var errCheckTimeout = errors.New("check timeout")
 
 // Terminal output is polled quickly at first, since most checks finish within
 // moments, then less often.
@@ -73,7 +90,9 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 		r.Error = err.Error()
 		return
 	}
-	terminal, err := c.CreateTerminal(ctx, workspaceID, root, "awf-check")
+	createCtx, created := context.WithTimeout(ctx, paseoTimeout)
+	terminal, err := c.CreateTerminal(createCtx, workspaceID, root, "awf-check")
+	created()
 	if err != nil {
 		r.Error = err.Error()
 		return
@@ -93,11 +112,13 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 		r.Error = err.Error()
 		return
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, duration)
+	checkCtx, cancel := context.WithTimeoutCause(ctx, duration, errCheckTimeout)
 	defer cancel()
 	poll := firstCapturePoll
 	for {
-		capture, err := c.CaptureTerminal(checkCtx, terminal.ID, 0)
+		captureCtx, captured := context.WithTimeout(checkCtx, paseoTimeout)
+		capture, err := c.CaptureTerminal(captureCtx, terminal.ID, 0)
+		captured()
 		if err == nil {
 			begin := -1
 			for i, line := range capture.Lines {
@@ -137,12 +158,14 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 		select {
 		case <-checkCtx.Done():
 			timer.Stop()
-			if errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
+			// Only the check's own deadline is its timeout; the caller's
+			// deadline or cancellation may stop it sooner.
+			if context.Cause(checkCtx) == errCheckTimeout {
 				r.Status = "timed_out"
 				r.Error = fmt.Sprintf("command exceeded its timeout (%s)", duration)
 			} else {
 				r.Status = "canceled"
-				r.Error = checkCtx.Err().Error()
+				r.Error = fmt.Sprintf("verification stopped after %s, before the command finished: %v", time.Since(start).Round(time.Millisecond), context.Cause(checkCtx))
 			}
 			return
 		case <-timer.C:

@@ -10,6 +10,9 @@ services:
       AWF_SERVER: http://awf:8080
       AWF_TOKEN: ${AWF_INTEGRATION_TOKEN:?AWF_INTEGRATION_TOKEN is required}
       PASEO_HOSTNAMES: paseo
+    ports:
+      # Specs reach the daemon from the host through the Go Paseo SDK.
+      - "127.0.0.1::6767"
     healthcheck:
       test: ["CMD", "test", "-f", "/test/ready.json"]
       interval: 1s
@@ -20,8 +23,6 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-      args:
-        PASEO_VERSION: ${PASEO_VERSION:-0.15.4}
     environment:
       AWF_SIGNING_KEY: ${AWF_INTEGRATION_SIGNING_KEY:?AWF_INTEGRATION_SIGNING_KEY is required}
       AWF_SERVER_ADDR: 0.0.0.0:8080

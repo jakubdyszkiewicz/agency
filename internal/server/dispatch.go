@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -136,9 +135,6 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	}
 	if _, _, err = runtimeRequest(config, ticket.Workflow, options); err != nil {
 		return nil, fmt.Errorf("%w: %v", tickets.ErrInvalid, err)
-	}
-	if _, err = exec.LookPath("paseo"); err != nil {
-		return nil, dispatchFailure("Paseo CLI is required for dispatch: %v", err)
 	}
 	dispatch, err := s.store.BeginDispatchWithBase(ctx, id, options.Base)
 	if err != nil {

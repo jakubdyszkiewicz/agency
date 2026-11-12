@@ -49,6 +49,12 @@ if [ -z "$AWF_INTEGRATION_AWF_CONTAINER_ID" ]; then
 fi
 awf_container_name="$(docker inspect --format '{{.Name}}' "$AWF_INTEGRATION_AWF_CONTAINER_ID")"
 export AWF_INTEGRATION_AWF_CONTAINER="${awf_container_name#/}"
+# Specs inspect and prepare the shared daemon directly, without the paseo CLI.
+export AWF_INTEGRATION_PASEO_ENDPOINT="$("${compose[@]}" port paseo 6767)"
+if [ -z "$AWF_INTEGRATION_PASEO_ENDPOINT" ]; then
+  echo 'Compose did not publish the Paseo daemon port' >&2
+  exit 1
+fi
 # Specs run in parallel against the shared stack, one Ginkgo process per CPU
 # Docker can use; specs mostly wait on the stack, so this keeps it busy without
 # saturating it. AWF_INTEGRATION_PROCS overrides the count.

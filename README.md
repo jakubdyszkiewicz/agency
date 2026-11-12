@@ -131,15 +131,16 @@ Use the ID returned by creation instead of `8`. Runtime settings default to the
 start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
 `--base` defaults to `main`. The Paseo project, repository directory, workspace,
-and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later, with the
-`paseo` CLI on its PATH. Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
+and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later.
+It talks to the daemon over Paseo's WebSocket protocol through the
+[Go Paseo SDK](paseo-go-sdk/README.md) and does not need the `paseo` CLI.
+Install the `awf` CLI on the Paseo host's PATH for dispatched agents and
 handoffs; the target repository does not need to contain AWF source.
-AWF resolves projects through Paseo's API. For a password-protected daemon,
+For a password-protected daemon,
 set `AWF_SERVER_PASEO_PASSWORD` on the AWF server so it can authenticate.
 Set `AWF_SERVER_PASEO_HOST` to the daemon's address; it defaults to
-`127.0.0.1:6767`. AWF does not use `PASEO_HOME` for server operations.
-The main Docker image includes Node and the Paseo CLI (version 0.15.4 by
-default); override the `PASEO_VERSION` build argument to select another version.
+`127.0.0.1:6767`. AWF does not use `PASEO_HOME`, `PASEO_HOST` or
+`PASEO_PASSWORD` for server operations.
 
 Codex workers default to Paseo's **Auto-review** mode (`auto-review`), so eligible
 execution approvals are handled automatically. Set `provider.codex.mode` on the named agent
@@ -229,7 +230,7 @@ Once linked, the button becomes **Open agent thread**. Dispatch returns after
 launch; provider execution approvals still happen in the agent thread.
 
 In **Dispatch settings**, set the base branch (default `main`). The AWF server
-needs `paseo` on its PATH and access to the local Paseo daemon and workspace.
+needs access to the Paseo daemon and, for local verification, the workspace.
 Neither creation nor dispatch automatically retries; connection or launch errors
 are shown with recovery guidance, and the server reservation protects against
 duplicate launches.

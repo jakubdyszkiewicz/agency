@@ -12,7 +12,7 @@ Set these on the `awf serve` process, including when it runs as a service or con
 | `AWF_SERVER_ADDR` | `127.0.0.1:8080` | Listen address in `host:port` form. Use `0.0.0.0:8080` for container/network access. |
 | `AWF_SERVER_DB_PATH` | `awf.db` | SQLite file path, relative to the process working directory unless absolute. |
 | `AWF_SERVER_ADVERTISED_URL` | Derived from bound listener | HTTP(S) URL reachable by agents, used for leads, dispatch instructions, handoffs, approvals, and collaboration deliveries. No query or fragment. Wildcard listener addresses fall back to loopback when deriving a URL. |
-| `AWF_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint used by the server/runtime adapter. |
+| `AWF_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint the server connects to over WebSocket: a port, `host:port`, a `ws://` or `wss://` URL, or a Unix socket path (`unix:///path`). The server does not need the `paseo` CLI. |
 | `AWF_SERVER_PASEO_PASSWORD` | Unset | Password for the Paseo daemon, when required. |
 | `AWF_SERVER_GITHUB_TOKEN` | Unset | Read-only GitHub token used by the server to observe PRs. Required to start a PR watch. |
 | `AWF_SERVER_GITHUB_TOKEN_FILE` | Unset | Path to a GitHub token file, read for each `gh` command; takes precedence over `AWF_SERVER_GITHUB_TOKEN`. |

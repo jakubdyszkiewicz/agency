@@ -122,24 +122,32 @@ the insert, it calls `queueRetroNotice(ctx, tx, project, retroID, now)`:
    not configured, or no lead session is current, return without doing
    anything. Recording the retro succeeds either way: "no lead" means no
    notice and no error.
-2. Join the open batch of the project, if there is one:
-
-   ```sql
-   UPDATE lead_notifications SET retro_to = ?
-   WHERE kind = 'retro' AND project = ? AND status IN ('pending','failed')
-   ```
-
-3. If no row was updated, start a batch:
+2. Start a batch, or join the open batch of the project, in one statement:
 
    ```sql
    INSERT INTO lead_notifications (id, kind, project, retro_from, retro_to, status, next_attempt_at)
    VALUES (?, 'retro', ?, ?, ?, 'pending', ?)   -- retro_from = retro_to = retroID, next_attempt_at = now + delay
+   ON CONFLICT (project) WHERE kind = 'retro' AND status IN ('pending','failed')
+   DO UPDATE SET retro_to = max(retro_to, excluded.retro_to)
    ```
 
-A unique partial index allows one open batch per project. Joining a batch does
-not move its `next_attempt_at`, so the first retro of a batch waits at most
-the notice delay plus the lead's current turn. Once a batch is being sent
-(`sending`), new retros start the next batch.
+The unique partial index `lead_notifications_retro` allows one open batch per
+project, and the upsert's conflict target names that index (SQLite 3.24 and
+later support `ON CONFLICT` with a partial index's `WHERE`). The statement
+never fails on the index: whichever submission inserts first starts the batch,
+and every later one joins it, so a retro is never lost or rejected because
+another retro of the project was recorded at the same moment. A separate
+`UPDATE` followed by an `INSERT` would let two submissions both see no open
+batch and the second fail on the index; the single statement has no such
+window. (The store also uses one database connection, so its write
+transactions are serialized today; the upsert does not rely on that.)
+`max(…)` keeps `retro_to` from moving backwards if IDs ever arrive out of
+order.
+
+Joining a batch does not move its `next_attempt_at`, so the first retro of a
+batch waits at most the notice delay plus the lead's current turn. Once a
+batch is being sent (`sending`), it no longer matches the index, and new
+retros start the next batch.
 
 Notices are queued for retros by every author: worker retros (asked for by AWF
 or by a stage prompt) and admin retros, which carry the operator's view.
@@ -536,6 +544,12 @@ Workers still cannot read any retro, including through the project list.
   `next_attempt_at` one delay later; a second retro on another ticket joins it
   (one row, `retro_to` advanced); after the batch is leased, a third retro
   starts a new row.
+- Concurrent submissions: retros submitted from several goroutines at once on
+  two tickets of the project (as at `done`) all succeed, and exactly one open
+  notice covers all of them (`retro_from` is the smallest ID, `retro_to` the
+  largest). The upsert is also checked directly against an existing open row,
+  so the test does not depend on the store's single connection serializing
+  the transactions.
 - Delivery with a fake notifier: nothing is sent before the delay; then one
   message lists both retros grouped by ticket, with excerpts cut at 160
   characters, the archived marker, the `awf ticket retro list` lines and the

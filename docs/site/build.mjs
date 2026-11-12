@@ -5,9 +5,11 @@ import { marked } from 'marked';
 import YAML from 'yaml';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const out = path.join(root, '.dev/docs');
+// The awf binary embeds this directory and serves it at /docs/.
+const out = path.join(root, 'internal/docsite/dist');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
+await writeFile(path.join(out, '.gitkeep'), '');
 const pages = [
   ['index', 'Overview', 'Start'], ['quickstart', 'Quickstart', 'Start'],
   ['features', 'Features & concepts', 'Start'], ['workflows', 'Workflow guide', 'Guides'],
@@ -81,4 +83,4 @@ for (const asset of ['style.css','app.js']) await cp(path.join(root,'docs/site',
 await mkdir(path.join(out,'swagger'),{recursive:true});
 for (const asset of ['swagger-ui.css','swagger-ui-bundle.js']) await cp(path.join(root,'docs/node_modules/swagger-ui-dist',asset),path.join(out,'swagger',asset));
 await writeFile(path.join(out,'api-reference.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API explorer · AWF</title><link rel="stylesheet" href="swagger/swagger-ui.css"><style>body{margin:0}header{background:#152923;padding:18px 30px;color:white;font:15px system-ui}header a{color:#bfe8b9;margin-right:24px}.swagger-ui .topbar{display:none}</style></head><body><header><a href="api.html">← AWF documentation</a>API reference · read only · <a href="openapi.yaml">Download OAS</a></header><div id="swagger-ui"></div><script src="swagger/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'openapi.json',dom_id:'#swagger-ui',deepLinking:true,supportedSubmitMethods:[],validatorUrl:null,persistAuthorization:false,displayOperationId:true,defaultModelsExpandDepth:1});</script></body></html>`);
-console.log(`Built ${pages.length} pages and ${operations.length} API operations in .dev/docs`);
+console.log(`Built ${pages.length} pages and ${operations.length} API operations in internal/docsite/dist`);

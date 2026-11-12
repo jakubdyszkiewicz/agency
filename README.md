@@ -5,8 +5,10 @@ YAML, create tickets, and move them between stages. The server owns SQLite;
 every CLI operation goes through HTTP.
 
 Read the [project documentation](docs/index.md) for setup, features, Project YAML,
-environment variables, and the API reference. Preview the searchable documentation
-site with `mise run docs:serve` (port 4321).
+environment variables, and the API reference. A running `awf serve` publishes the
+searchable documentation site at `/docs/` (for example
+`http://127.0.0.1:8080/docs/`); preview it without a server using
+`mise run docs:serve` (port 4321).
 
 See the generated [CLI reference](docs/cli.md) for command syntax, flags, and defaults.
 
@@ -437,6 +439,9 @@ This version supports the stage definitions shown above. Unknown YAML fields
 are rejected, including future artifact, agent-review, and acceptance-action
 fields in the archived research sketch. Runnable examples are in `examples/`;
 `docs/research/examples/` remains illustrative research.
+
+The API lives under `/api/v1/`. The server also publishes the documentation site,
+embedded in the binary, at `/docs/` without authentication, and redirects `/` there.
 
 Set `AWF_SERVER_ADDR=0.0.0.0:8080` to listen on all interfaces. The API uses bearer tokens but does not provide TLS itself; use a trusted network or a TLS-terminating proxy. Ctrl-C or SIGTERM
 gracefully stops the server. The database file is created automatically in an
@@ -876,7 +881,7 @@ Attachments are optional evidence, not stage submission requirements or trusted 
 Run `mise run docs:generate` to regenerate [docs/cli.md](docs/cli.md) from the
 CLI command synopsis and live flag help. Include the generated diff with CLI
 changes so reviewers can inspect the public interface without reading Go code.
-`mise run generate` also updates this reference; Go tests and CI reject stale docs.
+`mise run generate` also updates this reference; Go tests reject stale docs.
 Keep command synopses in the CLI help up to date when adding commands.
 
 ### Server API contract
@@ -910,7 +915,7 @@ dispatch, concurrent project isolation, remote command checks, named-agent
 handoffs and resumption, approval wake-ups, restart persistence and workspace
 archive. Browser tests use the same stack with a UI-enabled Compose override.
 
-The test image and CI target Paseo `0.15.4`. Set `GINKGO_FLAGS` for extra runner options,
+The test image targets Paseo `0.15.4`. Set `GINKGO_FLAGS` for extra runner options,
 for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests
 are excluded from ordinary `go test ./...` runs. Real-provider E2E tests are not
 part of either suite.

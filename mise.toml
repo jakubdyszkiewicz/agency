@@ -5,7 +5,8 @@ node = "24"
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.33.1"
 
 [tasks.build]
-description = "Build the AWF CLI"
+description = "Build the AWF CLI with the embedded documentation site"
+depends = ["docs:build"]
 run = "mkdir -p bin && go build -o bin/awf ./cmd/awf"
 
 [tasks.run]
@@ -179,7 +180,7 @@ sources = ["docs/package.json", "docs/package-lock.json"]
 outputs = ["docs/node_modules"]
 
 [tasks.'docs:build']
-description = "Build the static documentation site in .dev/docs"
+description = "Build the static documentation site that awf embeds (internal/docsite/dist)"
 depends = ["docs:install", "docs:generate"]
 run = "node docs/site/build.mjs"
 

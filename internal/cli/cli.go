@@ -15,6 +15,7 @@ import (
 
 	"awf/internal/agentruntime"
 	"awf/internal/agentstate"
+	"awf/internal/docsite"
 	"awf/internal/server"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
@@ -170,8 +171,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		<-notificationsDone
 		<-pullRequestsDone
 	}()
+	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get)
 	srv := &http.Server{
-		Handler: server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get), ReadHeaderTimeout: 5 * time.Second,
+		Handler: server.Routes(apiHandler, docsite.Handler(server.DocsPath)), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	finished := make(chan struct{})

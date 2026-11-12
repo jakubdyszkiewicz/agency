@@ -11,7 +11,9 @@ mise run check
 mise run test
 ```
 
-`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. `mise run e2e` runs [real-agent E2E tests](../e2e/README.md) on demand: real OpenCode agents work tickets through AWF, so the tests are not deterministic, call a paid model, and do not run in CI. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
+`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. `mise run e2e` runs [real-agent E2E tests](../e2e/README.md) on demand: real OpenCode agents work tickets through AWF, so the tests are not deterministic, call a paid model, and run only when asked. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
+
+The repository has no CI. Run the relevant checks locally before committing: `mise run check` and `mise run test`, `mise run generate` followed by a clean `git diff` for API, CLI or documentation changes, `mise run integration` for server and CLI changes, and `mise run board:test:e2e` for board changes.
 
 ## Architecture
 
@@ -34,7 +36,7 @@ Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. Th
 
 ## Generated references
 
-`mise run docs:generate` regenerates `docs/cli.md` from command synopses and live flag help. `docs:build` runs it automatically. Include its diff when commands or flags change. Existing Go tests and CI reject stale CLI docs.
+`mise run docs:generate` regenerates `docs/cli.md` from command synopses and live flag help. `docs:build` runs it automatically. Include its diff when commands or flags change. Existing Go tests reject stale CLI docs.
 
 The API endpoint index and explorer are built directly from `openapi/openapi.yaml`. Rebuild the site after changing the contract. The explorer includes all operations, request bodies, parameters, responses, and component schemas; no separate endpoint list is maintained by hand.
 

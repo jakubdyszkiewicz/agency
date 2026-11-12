@@ -881,7 +881,7 @@ Attachments are optional evidence, not stage submission requirements or trusted 
 Run `mise run docs:generate` to regenerate [docs/cli.md](docs/cli.md) from the
 CLI command synopsis and live flag help. Include the generated diff with CLI
 changes so reviewers can inspect the public interface without reading Go code.
-`mise run generate` also updates this reference; Go tests and CI reject stale docs.
+`mise run generate` also updates this reference; Go tests reject stale docs.
 Keep command synopses in the CLI help up to date when adding commands.
 
 ### Server API contract
@@ -915,7 +915,7 @@ dispatch, concurrent project isolation, remote command checks, named-agent
 handoffs and resumption, approval wake-ups, restart persistence and workspace
 archive. Browser tests use the same stack with a UI-enabled Compose override.
 
-The test image and CI target Paseo `0.15.4`. Set `GINKGO_FLAGS` for extra runner options,
+The test image targets Paseo `0.15.4`. Set `GINKGO_FLAGS` for extra runner options,
 for example `GINKGO_FLAGS=--focus=dispatches mise run integration`. These tests
 are excluded from ordinary `go test ./...` runs. Real-provider E2E tests are not
 part of either suite.

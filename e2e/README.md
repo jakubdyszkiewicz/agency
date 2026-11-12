@@ -6,7 +6,7 @@ commit work, transition, react to failing checks, hand off, wait for gates, ask
 questions and pass reviews.
 
 Agents are not deterministic and every run calls a paid model, so the suite is
-**not part of CI** or `mise run integration`. Run it on demand:
+**not part of** `mise run integration`. Run it on demand:
 
 ```sh
 mise run e2e

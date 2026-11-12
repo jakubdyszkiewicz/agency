@@ -399,3 +399,65 @@ func TestReplacedWorkerCredentialIsRefused(t *testing.T) {
 		t.Fatalf("the new session lists: %d", code)
 	}
 }
+
+func TestRetroAuthorization(t *testing.T) {
+	h := newLeadHarness(t)
+	own, foreign := h.own.ID, h.foreign.ID
+	ownPath := fmt.Sprintf("/api/v1/tickets/%d/retros", own)
+	otherWorker, err := tickets.AgentToken("other", foreign, "developer", "binding-other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleWorker, err := tickets.AgentToken("example-project", own, "developer", "binding-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, token, method, path, body string
+		status                          int
+	}{
+		{"lead cannot submit", h.leadToken, "POST", ownPath, `{"body":"x"}`, 403},
+		{"worker of another ticket cannot submit", otherWorker, "POST", ownPath, `{"body":"x"}`, 403},
+		{"released session cannot submit", staleWorker, "POST", ownPath, `{"body":"x"}`, 403},
+		{"worker submits", h.workerToken, "POST", ownPath, `{"body":"The prompt was unclear."}`, 201},
+		{"worker cannot list", h.workerToken, "GET", ownPath, "", 403},
+		{"admin submits", h.adminToken, "POST", ownPath, `{"body":"Operator note."}`, 201},
+		{"empty body is rejected", h.adminToken, "POST", ownPath, `{"body":""}`, 400},
+		{"whitespace body is rejected", h.adminToken, "POST", ownPath, `{"body":"  \n "}`, 400},
+		{"oversized body is rejected", h.adminToken, "POST", ownPath, `{"body":"` + strings.Repeat("x", tickets.MaxRetroText+1) + `"}`, 400},
+		{"unknown field is rejected", h.adminToken, "POST", ownPath, `{"body":"x","stage":"done"}`, 400},
+		{"admin lists", h.adminToken, "GET", ownPath, "", 200},
+		{"lead lists its project", h.leadToken, "GET", ownPath, "", 200},
+		{"lead gets not found for another project", h.leadToken, "GET", fmt.Sprintf("/api/v1/tickets/%d/retros", foreign), "", 404},
+		{"admin submits on another project", h.adminToken, "POST", fmt.Sprintf("/api/v1/tickets/%d/retros", foreign), `{"body":"x"}`, 201},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, body := h.do(tc.token, tc.method, tc.path, tc.body)
+			if code != tc.status {
+				t.Fatalf("status %d want %d: %s", code, tc.status, body)
+			}
+		})
+	}
+	code, body := h.do(h.leadToken, "GET", ownPath, "")
+	var list []api.TicketRetro
+	if err := json.Unmarshal(body, &list); code != 200 || err != nil || len(list) != 2 || list[0].Label != "R1" || list[0].AgentName == nil || *list[0].AgentName != "developer" || list[1].Label != "R2" {
+		t.Fatalf("list: %d %s %v", code, body, err)
+	}
+	count := func(token string) *int {
+		code, body := h.do(token, "GET", fmt.Sprintf("/api/v1/tickets/%d", own), "")
+		var v api.Ticket
+		if code != 200 || json.Unmarshal(body, &v) != nil {
+			t.Fatalf("get: %d %s", code, body)
+		}
+		return v.RetroCount
+	}
+	if n := count(h.adminToken); n == nil || *n != 2 {
+		t.Fatalf("admin count: %v", n)
+	}
+	if n := count(h.leadToken); n == nil || *n != 2 {
+		t.Fatalf("lead count: %v", n)
+	}
+	if n := count(h.workerToken); n != nil {
+		t.Fatalf("worker count: %v", *n)
+	}
+}

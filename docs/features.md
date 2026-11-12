@@ -62,6 +62,14 @@ A worker asks a blocking question with `ticket question ask` and yields its turn
 
 Questions and messages are recorded on the ticket and scoped to its stage/assignment. The board exposes the conversation and escalated questions under **Needs your attention**. See [Project leads and collaboration](project-leads.md).
 
+## Retros
+
+A retro is a free-text retrospective on a ticket: what went wrong, where the agent was blocked or confused, what wasted effort, and what would help next time. The feedback can be about anything: prompts, `AGENTS.md`, the repository, tooling, the environment, or AWF itself.
+
+The ticket's current agent records one with `awf ticket retro submit`, in any stage including `done`, using its ordinary ticket credential. An admin can record one too. Leads and agents of other tickets cannot. Only the admin and the project's lead (for its own project) can read retros: `awf ticket retro list`, the count and pointer in `awf ticket show`, and the board's ticket details. Workers cannot read them.
+
+Retros are append-only and numbered per ticket (`R1`, `R2`, …); a correction is a new retro. Each records its author, the ticket's stage, the session and the time. A body is trimmed, must not be empty and is limited to 16384 bytes (16 KiB) of UTF-8. Recording a retro notifies nobody and never changes the ticket's status or stage. Archiving keeps retros (and closes the ticket to new ones); deleting the ticket removes them. See [Record a retro](workflows.md#record-a-retro).
+
 ## Live status
 
 | Status | Meaning |
@@ -84,8 +92,8 @@ The Paseo board combines tickets with applied workflows in a consistent snapshot
 
 Attachments store reports, screenshots, or logs in SQLite, up to 10 MiB per upload. Stage and optional commit metadata provide context; they are informational evidence.
 
-Archiving preserves ticket history and attempts to archive the linked Paseo workspace, including its agents and terminals. Restore is not implemented. Deletion permanently removes a ticket and its associated history and attachments.
+Archiving preserves ticket history and attempts to archive the linked Paseo workspace, including its agents and terminals. Restore is not implemented. Deletion permanently removes a ticket and its associated history, attachments, and retros.
 
 ## Current boundaries
 
-Workflows are sequential; explicit branching and backward transitions are not supported. Command verification supports `worker-workspace` execution only. The runtime adapter's cleanup and approval sender support the local Paseo host. PR stages currently support `github.com` only and cannot be combined with stage verification. Review supports one reviewer per stage, with at most ten rounds. Unconfirmed dispatch outcomes require manual inspection before retrying.
+Workflows are sequential; explicit branching and backward transitions are not supported. Command verification supports `worker-workspace` execution only. The runtime adapter's cleanup and approval sender support the local Paseo host. PR stages currently support `github.com` only and cannot be combined with stage verification. Review supports one reviewer per stage, with at most ten rounds. Unconfirmed dispatch outcomes require manual inspection before retrying. Retros are recorded on request only: AWF does not yet collect them automatically when a ticket reaches `done`, and there is no project-wide retro view or summary.

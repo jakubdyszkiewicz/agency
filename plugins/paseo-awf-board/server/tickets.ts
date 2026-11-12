@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
+import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
@@ -93,6 +93,14 @@ export async function readConversation({ serverUrl, ticketId }: RpcInput<typeof 
   const [questions, messages] = await Promise.all([api.listTicketQuestions({ id: String(ticketId) }), api.listTicketMessages({ id: String(ticketId) })]);
   const parsed = getConversation.output.safeParse({ questions, messages });
   if (!parsed.success) throw new Error("AWF returned an incompatible conversation. Update the AWF server to one with questions and messages.");
+  return parsed.data;
+}
+
+/** The ticket's retros, oldest first. */
+export async function readRetros({ serverUrl, ticketId }: RpcInput<typeof getRetros>, token = "") {
+  const retros = await client(serverUrl, token).listRetros({ id: String(ticketId) });
+  const parsed = getRetros.output.safeParse(retros);
+  if (!parsed.success) throw new Error("AWF returned incompatible retros. Update the AWF server to one with ticket retros.");
   return parsed.data;
 }
 

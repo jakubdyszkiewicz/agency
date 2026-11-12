@@ -110,6 +110,31 @@ A worker asks a blocking question with `awf ticket question ask ID -m "Question"
 
 Use `awf ticket message send ID -m "Guidance"` for nonblocking communication and `awf ticket message list ID` for the recorded conversation. Lead/admin messages queue behind the worker's turn unless sent with `--interrupt`. See [the collaboration guide](project-leads.md) for routing, permissions, and stale-question handling.
 
+## Record a retro
+
+The ticket's current agent records feedback on how the work went:
+
+```sh
+awf ticket retro submit 42 -m "The design prompt does not say where docs live."
+awf ticket retro submit 42 --file retro.md
+awf ticket retro submit 42 --file - <<'END'
+Multi-line retro from standard input.
+END
+```
+
+Pass exactly one of `-m` and `--file` (`--file -` reads standard input). The text is trimmed; an empty retro is rejected, and a retro is limited to 16384 bytes (16 KiB) of UTF-8. Retros can be recorded in any stage, including `done`, but not on an archived ticket. They are append-only: submit another retro to correct one. Recording a retro does not end the agent's turn or move the ticket.
+
+To ask for retros, say so in a stage prompt, for example: "Before you finish, record a retro with `awf ticket retro submit ID -m TEXT`: what went wrong, where you were blocked or confused, what wasted effort, and what would help next time."
+
+The admin and the project's lead (for its own project) read them:
+
+```sh
+awf ticket retro list 42
+awf ticket retro list 42 -o json
+```
+
+`list` shows the retros oldest first with label, author, stage and time. `awf ticket show` adds a **Retros** pointer with the count, and the board's ticket details show a **Retros** section. Workers cannot read retros, and leads cannot record them; an admin can do both. Retros stay when a ticket is archived and are removed when it is deleted.
+
 ## Keep a pull request moving
 
 Use a stage with `pullRequest` to open a PR and wait for human merge. AWF polls GitHub and wakes the agent for actionable feedback, while the idle ticket reports `awaiting_external` during CI and review. The [pull request guide](pull-requests.md) explains credentials, round submission, escalation, resume, and closed PRs.
@@ -124,4 +149,4 @@ awf ticket delete 1
 
 Archive preserves history, prevents transitions/dispatch/reassignment, cancels queued handoffs and wake-ups, and attempts to archive the linked Paseo workspace. That cleanup also stops unfinished agents. If Paseo is unavailable, the ticket stays archived; repeat archive to retry cleanup. There is no automatic cleanup retry or restore operation.
 
-Archive may return `409` while dispatch, checks, or handoff delivery is in flight. Retry when that operation finishes. Delete permanently removes ticket data, history, and attachments. The board offers Delete only for archived tickets. To stop workers and clean up workspaces, archive before deleting.
+Archive may return `409` while dispatch, checks, or handoff delivery is in flight. Retry when that operation finishes. Delete permanently removes ticket data, history, attachments, and retros. The board offers Delete only for archived tickets. To stop workers and clean up workspaces, archive before deleting.

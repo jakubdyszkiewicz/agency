@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -274,4 +274,14 @@ test("a board snapshot carries spec.lead and the lead summaries", () => {
   assert.equal(parsed.projects[0]!.spec.lead?.agent, "lead");
   assert.equal(parsed.leads?.[0]?.configured, true);
   assert.equal(snapshotSchema.parse({ projects: [], tickets: [], leads: null }).leads, null);
+});
+
+test("retros parse as AWF records and name their author from the recorded subject", () => {
+  const base = { ticket_id: 7, number: 1, label: "R1", stage: "design", body: "The prompt hid where docs live.", created_at: "2026-11-12T18:40:00Z" };
+  const worker = retroSchema.parse({ ...base, author: "project/p/ticket/7/agent/developer", agent_name: "developer", agent_id: "agent-1" });
+  const admin = retroSchema.parse({ ...base, number: 2, label: "R2", author: "admin/alice" });
+  assert.equal(retroAuthor(worker), "the developer agent");
+  assert.equal(retroAuthor(admin), "admin alice");
+  assert.equal(retroAuthor({ ...admin, author: "admin/" }), "an admin");
+  assert.equal(retroSchema.safeParse({ ...base }).success, false);
 });

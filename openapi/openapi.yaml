@@ -1944,6 +1944,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/tickets/{id}/retros:
+    get:
+      operationId: listRetros
+      description: "Retros of the ticket, oldest first. Admins and the project's lead only."
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketRetro'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: submitRetro
+      description: "Records a free-text retrospective on the ticket. The ticket's current agent or an admin; the author and stage come from the caller and the ticket."
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetroText'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketRetro'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/questions:
     get:
       operationId: listQuestions
@@ -2226,6 +2287,9 @@ components:
           description: Subject that created the ticket. Empty for tickets created before project leads.
         question:
           $ref: '#/components/schemas/TicketQuestion'
+        retro_count:
+          type: integer
+          description: Number of retros on the ticket. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
       required:
       - id
       - title
@@ -2806,6 +2870,30 @@ components:
         interrupt:
           type: boolean
           description: Steer into the worker's running turn. Lead and admin only.
+    RetroText:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+          description: Free text, at most 16384 bytes of UTF-8 after trimming surrounding whitespace.
+    TicketRetro:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, number, label, stage, author, body, created_at]
+      properties:
+        ticket_id: {type: integer, format: int64}
+        number: {type: integer}
+        label: {type: string, description: 'Per-ticket identifier such as R1.'}
+        stage: {type: string, description: The ticket's stage when the retro was recorded.}
+        author: {type: string, description: Authenticated subject of the author.}
+        agent_name: {type: string, description: The named worker agent that wrote it; absent for an admin.}
+        agent_id: {type: string, description: Runtime session of the worker's assignment; absent for an admin.}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
     TicketQuestion:
       type: object
       additionalProperties: false

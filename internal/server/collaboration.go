@@ -118,3 +118,27 @@ func (s *handler) SendMessage(ctx context.Context, r api.SendMessageRequestObjec
 	}
 	return api.SendMessage201JSONResponse(apimapping.ToMessage(v)), nil
 }
+
+func (s *handler) ListRetros(ctx context.Context, r api.ListRetrosRequestObject) (api.ListRetrosResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.Retros(ctx, id)
+	if e != nil {
+		return nil, e
+	}
+	return api.ListRetros200JSONResponse(apimapping.MapSlice(v, apimapping.ToRetro)), nil
+}
+
+func (s *handler) SubmitRetro(ctx context.Context, r api.SubmitRetroRequestObject) (api.SubmitRetroResponseObject, error) {
+	id, e := ticketID(r.Id)
+	if e != nil {
+		return nil, e
+	}
+	v, e := s.store.SubmitRetro(ctx, id, caller(ctx), r.Body.Body)
+	if e != nil {
+		return nil, e
+	}
+	return api.SubmitRetro201JSONResponse(apimapping.ToRetro(v)), nil
+}

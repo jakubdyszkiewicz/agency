@@ -783,6 +783,16 @@ messages to a worker are queued behind its current turn and wake it when idle;
 visit and one agent session: moving the ticket or replacing the agent cancels
 it. See [docs/project-lead-design.md](docs/project-lead-design.md).
 
+### Retros
+
+An agent records feedback on a ticket (what went wrong, where it was blocked,
+what would help next time) with `awf ticket retro submit 42 -m "..."` or
+`--file FILE` (`-` for standard input), in any stage including `done`. Retros
+are free text of at most 16384 bytes and append-only. The admin and the
+project's lead read them with `awf ticket retro list 42`, in `awf ticket show`
+and in the board's ticket details; workers cannot. Archiving keeps them and
+deleting the ticket removes them. See [docs/workflows.md](docs/workflows.md#record-a-retro).
+
 ## Ticket status
 
 Every ticket response includes a `status`, separate from its workflow stage:

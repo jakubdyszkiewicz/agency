@@ -56,6 +56,10 @@ export type Ticket = {
      */
     created_by?: string;
     question?: TicketQuestion;
+    /**
+     * Number of retros on the ticket. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+     */
+    retro_count?: number;
 };
 export namespace Ticket {
     /**

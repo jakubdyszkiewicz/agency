@@ -1095,7 +1095,7 @@ func TestMigrateVersion10DatabaseToLeads(t *testing.T) {
 	f := newLeadFixture(t, true, false)
 	f.store.Close()
 	f.exec(`DROP TABLE lead_sessions; DROP TABLE ticket_questions; DROP TABLE ticket_messages; DROP TABLE lead_notifications;
-DROP INDEX agent_handoffs_active; DROP INDEX agent_handoffs_collaboration;
+DROP INDEX agent_handoffs_active; DROP INDEX agent_handoffs_collaboration; DROP INDEX agent_handoffs_due;
 ALTER TABLE agent_handoffs DROP COLUMN question_id; ALTER TABLE agent_handoffs DROP COLUMN message_id; ALTER TABLE agent_handoffs DROP COLUMN behavior;
 ALTER TABLE tickets DROP COLUMN created_by; ALTER TABLE ticket_dispatches DROP COLUMN dispatched_by;
 CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed');
@@ -1119,8 +1119,12 @@ PRAGMA user_version = 10;`, f.ticket.ID)
 	var version int
 	var purpose, behavior, createdBy string
 	var questionID sql.NullInt64
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 12 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 13 {
 		t.Fatalf("version %d %v", version, err)
+	}
+	var dueIndex int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'agent_handoffs_due'`).Scan(&dueIndex); err != nil || dueIndex != 1 {
+		t.Fatalf("due handoff index: %d %v", dueIndex, err)
 	}
 	if err := db.QueryRow(`SELECT purpose, behavior, question_id FROM agent_handoffs WHERE id = 'stage-handoff'`).Scan(&purpose, &behavior, &questionID); err != nil || purpose != "stage" || behavior != "steer" || questionID.Valid {
 		t.Fatalf("existing handoff: %q %q %v %v", purpose, behavior, questionID, err)

@@ -40,7 +40,11 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-docker build -q -f integration/Dockerfile.integration -t "$base_image" . >/dev/null
+# Compose always builds with BuildKit, which the base image's cache mounts need;
+# plain docker build falls back to the legacy builder when buildx is missing.
+# The other variables only satisfy the compose file and are not used.
+AWF_INTEGRATION_IMAGE="$base_image" AWF_INTEGRATION_AWF_IMAGE=unused AWF_INTEGRATION_TOKEN=unused AWF_INTEGRATION_SIGNING_KEY=unused \
+  docker compose -p "$run_name" -f integration/compose.yaml build --quiet paseo >/dev/null
 docker build -q -f e2e/Dockerfile --build-arg BASE_IMAGE="$base_image" -t "$image" e2e >/dev/null
 
 mkdir -p "$artifacts"

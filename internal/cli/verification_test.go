@@ -3,7 +3,6 @@ package cli_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -16,6 +15,8 @@ import (
 	"awf/internal/cli"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
+
+	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
 
 type verificationFixture struct {
@@ -23,14 +24,14 @@ type verificationFixture struct {
 	root, directory, dbPath string
 	id                      int64
 	config                  workflow.Config
+	paseo                   *fakePaseo
 }
 
 func newVerificationFixture(t *testing.T, command, timeout string) verificationFixture {
 	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "worker")
-	tools := filepath.Join(dir, "tools")
-	for _, path := range []string{filepath.Join(root, "subdir"), tools} {
+	for _, path := range []string{filepath.Join(root, "subdir")} {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -71,29 +72,45 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 			t.Fatal(err)
 		}
 	}
-	for name, value := range map[string]any{"status": map[string]string{"serverId": "local-host"}, "workspaces": []map[string]string{{"workspaceId": "workspace", "cwd": root}}, "agent": map[string]string{"Id": "worker-agent", "Cwd": root}} {
-		data, _ := json.Marshal(value)
-		if err := os.WriteFile(filepath.Join(dir, name+".json"), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	script := `#!/bin/sh
-case "$1/$2" in
-status/--json) cat "$CHECK_FIXTURE/status.json" ;;
-workspace/ls) cat "$CHECK_FIXTURE/workspaces.json" ;;
-inspect/*) cat "$CHECK_FIXTURE/agent.json" ;;
-*) exit 9 ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(tools, "paseo"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CHECK_FIXTURE", dir)
-	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	daemon := newFakePaseo(t, root)
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	t.Cleanup(srv.Close)
 	t.Setenv("AWF_SERVER", srv.URL)
-	return verificationFixture{store, root, dir, dbPath, ticket.ID, config}
+	return verificationFixture{store, root, dir, dbPath, ticket.ID, config, daemon}
+}
+
+// fakePaseo is the daemon of a worker whose workspace is root on host
+// local-host. It has no terminals, so command checks cannot run.
+type fakePaseo struct {
+	local, other *paseotest.Server
+}
+
+func newFakePaseo(t *testing.T, root string) *fakePaseo {
+	t.Helper()
+	f := &fakePaseo{local: paseotest.New(t), other: paseotest.New(t)}
+	f.local.ServerID, f.other.ServerID = "local-host", "another-host"
+	f.local.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{
+		"entries": []any{map[string]any{"id": "workspace", "workspaceDirectory": root, "workspaceKind": "worktree"}}, "pageInfo": map[string]any{"hasMore": false},
+	}))
+	f.local.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{
+		"agent": map[string]any{"id": "worker-agent", "cwd": root, "provider": "mock", "status": "idle"}, "error": nil,
+	}))
+	t.Setenv("AWF_SERVER_PASEO_HOST", f.local.Endpoint())
+	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
+	return f
+}
+
+// use points AWF at the worker's daemon (""), an unreachable one
+// ("unavailable") or one on another host ("wrong-host").
+func (f *fakePaseo) use(mode string) {
+	endpoint := f.local.Endpoint()
+	switch mode {
+	case "unavailable":
+		endpoint = "127.0.0.1:1"
+	case "wrong-host":
+		endpoint = f.other.Endpoint()
+	}
+	os.Setenv("AWF_SERVER_PASEO_HOST", endpoint)
 }
 
 func (f verificationFixture) transition(format string) (string, error) {

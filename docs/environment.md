@@ -12,11 +12,13 @@ Set these on the `awf serve` process, including when it runs as a service or con
 | `AWF_SERVER_ADDR` | `127.0.0.1:8080` | Listen address in `host:port` form. Use `0.0.0.0:8080` for container/network access. |
 | `AWF_SERVER_DB_PATH` | `awf.db` | SQLite file path, relative to the process working directory unless absolute. |
 | `AWF_SERVER_ADVERTISED_URL` | Derived from bound listener | HTTP(S) URL reachable by agents, used for leads, dispatch instructions, handoffs, approvals, and collaboration deliveries. No query or fragment. Wildcard listener addresses fall back to loopback when deriving a URL. |
-| `AWF_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint used by the server/runtime adapter. |
+| `AWF_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint the server connects to over WebSocket: a port, `host:port`, a `ws://` or `wss://` URL, or a Unix socket path (`unix:///path`). The server does not need the `paseo` CLI. |
 | `AWF_SERVER_PASEO_PASSWORD` | Unset | Password for the Paseo daemon, when required. |
 | `AWF_SERVER_GITHUB_TOKEN` | Unset | Read-only GitHub token used by the server to observe PRs. Required to start a PR watch. |
 | `AWF_SERVER_GITHUB_TOKEN_FILE` | Unset | Path to a GitHub token file, read for each `gh` command; takes precedence over `AWF_SERVER_GITHUB_TOKEN`. |
-| `AWF_SERVER_GITHUB_POLL_INTERVAL` | `60s` | Time between PR polling passes. Positive Go duration from `15s` through `15m`; invalid values prevent server startup. |
+| `AWF_SERVER_AGENT_STATE_INTERVAL` | `3s` | How often the server observes the Paseo agents of active tickets. Positive Go duration of at most `10m`. Each observation is one daemon connection with a request per agent. |
+| `AWF_SERVER_AGENT_IDLE_GRACE` | `10s` | How long a ticket's agent stays idle before the ticket shows `awaiting_input`. Agents are briefly idle between turns and while AWF delivers a message, so a short grace can flag a ticket that is about to continue. Positive Go duration of at most `10m`. |
+| `AWF_SERVER_GITHUB_POLL_INTERVAL` | `60s` | Time between PR polling passes. Positive Go duration of at most `15m`; invalid values prevent server startup. Every poll spends GitHub rate limit, so keep production intervals in the tens of seconds. |
 
 `AWF_SERVER` is a client setting; changing it does not change where the server listens. `AWF_SERVER_ADVERTISED_URL` does not change the listen address. Server operations use the Paseo API and do not use `PASEO_HOME` to find registered projects.
 

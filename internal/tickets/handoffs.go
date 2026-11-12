@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"awf/internal/agentruntime"
@@ -268,13 +269,37 @@ func jobCurrent(j HandoffJob, t Ticket, c workflow.Config) bool {
 	return agentJSON(t.Agent) == j.sourceJSON || (j.AgentID != "" && t.Agent.AgentID == j.AgentID && t.Agent.WorkspaceID == j.Source.WorkspaceID && t.Agent.HostID == j.Source.HostID)
 }
 
-// DeliverHandoffs leases one durable handoff. There is deliberately no idle wait.
-// Runtime side effects happen after commit. An uncertain create is reconciled by
-// its handoff label, never retried as a second new session.
+// DeliverHandoffs leases and delivers one durable handoff. There is
+// deliberately no idle wait. Runtime side effects happen after commit. An
+// uncertain create is reconciled by its handoff label, never retried as a
+// second new session.
 func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor HandoffExecutor) error {
+	d, _, err := s.claimHandoff(ctx, serverURL)
+	if err != nil || d == nil {
+		return err
+	}
+	return d.deliver(ctx, executor)
+}
+
+// handoffDelivery is a leased handoff whose ticket stays marked as delivering
+// until deliver returns.
+type handoffDelivery struct {
+	s            *Store
+	j            HandoffJob
+	lease        string
+	preflightErr error
+}
+
+// claimHandoff leases the next due handoff of a ticket that has no delivery in
+// progress. claimed reports that a handoff was processed: it returns a delivery
+// to run, or nil when the handoff was stale and has been canceled.
+func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffDelivery, claimed bool, err error) {
+	// Claims are serialized so that the ticket check and the lease are one step.
+	s.handoffMu.Lock()
+	defer s.handoffMu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	defer tx.Rollback()
 	var j HandoffJob
@@ -282,61 +307,61 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	now := time.Now().UTC()
 	id, err := s.nextHandoff(ctx, tx, now)
 	if err != nil || id == "" {
-		return err
+		return nil, false, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs WHERE id=?`, id).Scan(
 		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Behavior, &j.QuestionID, &j.MessageID, &j.ref, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	j.setLabel()
 	j.sourceJSON = source
 	j.ServerURL = serverURL
 	if err := json.Unmarshal([]byte(source), &j.Source); err != nil {
-		return err
+		return nil, false, err
 	}
 	t, err := readTicket(ctx, tx, j.Ticket.ID)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	c, err := projectConfig(ctx, tx, t.Project)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	if j.collaboration() {
 		current, err := collaborationCurrent(ctx, tx, j, t)
 		if err != nil {
-			return err
+			return nil, false, err
 		}
 		if !current {
 			reason := "The ticket or its agent changed before delivery"
 			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error=? WHERE id=?`, reason, j.ID); err != nil {
-				return err
+				return nil, false, err
 			}
 			if j.MessageID != 0 {
 				if _, err := tx.ExecContext(ctx, `UPDATE ticket_messages SET status='canceled',cancel_reason=? WHERE id=? AND status='pending'`, strings.ToLower(reason[:1])+reason[1:], j.MessageID); err != nil {
-					return err
+					return nil, false, err
 				}
 			}
-			return tx.Commit()
+			return nil, true, tx.Commit()
 		}
 	} else if !jobCurrent(j, t, c) {
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='Ticket, assignment, or workflow changed before delivery' WHERE id=?`, j.ID); err != nil {
-			return err
+			return nil, false, err
 		}
-		return tx.Commit()
+		return nil, true, tx.Commit()
 	}
 	j.Ticket = t
 	if strings.HasPrefix(j.Purpose, "pull_request") {
 		current, err := pullRequestHandoffCurrent(ctx, tx, j)
 		if err != nil {
-			return err
+			return nil, false, err
 		}
 		if !current {
 			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='The pull request changed before delivery' WHERE id=?`, j.ID); err != nil {
-				return err
+				return nil, false, err
 			}
-			return tx.Commit()
+			return nil, true, tx.Commit()
 		}
 	}
 	j.Definition, _ = c.Agent(j.ToAgent)
@@ -345,7 +370,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 		var host, sessionID string
 		err := tx.QueryRowContext(ctx, `SELECT agent_id,host_id FROM ticket_agents WHERE ticket_id=? AND name=? ORDER BY id DESC LIMIT 1`, t.ID, j.ToAgent).Scan(&sessionID, &host)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return nil, false, err
 		}
 		if err == nil {
 			if host != j.Source.HostID {
@@ -362,7 +387,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 		var binding string
 		err := tx.QueryRowContext(ctx, `SELECT auth_session_id FROM ticket_agents WHERE ticket_id=? AND name=? AND agent_id=? ORDER BY id DESC LIMIT 1`, t.ID, j.ToAgent, j.AgentID).Scan(&binding)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return nil, false, err
 		}
 		if err == nil {
 			j.authSessionID = binding
@@ -371,11 +396,19 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	j.Attempts++
 	lease := now.Add(2 * time.Minute).Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='delivering',attempts=?,agent_id=?,lease_until=? WHERE id=?`, j.Attempts, j.AgentID, lease, j.ID); err != nil {
-		return err
+		return nil, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return nil, false, err
 	}
+	s.markHandoffTicket(j.Ticket.ID, true)
+	return &handoffDelivery{s: s, j: j, lease: lease, preflightErr: preflightErr}, true, nil
+}
+
+// deliver runs a claimed handoff against the runtime and records the outcome.
+func (d *handoffDelivery) deliver(ctx context.Context, executor HandoffExecutor) error {
+	s, j, lease, preflightErr := d.s, &d.j, d.lease, d.preflightErr
+	defer s.markHandoffTicket(j.Ticket.ID, false)
 	if executor == nil {
 		executor = paseoHandoffExecutor{}
 	}
@@ -383,7 +416,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 	defer cancel()
 	deliverErr := preflightErr
 	if deliverErr == nil {
-		deliverErr = s.executeHandoff(runCtx, &j, executor)
+		deliverErr = s.executeHandoff(runCtx, j, executor)
 	}
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
@@ -399,7 +432,7 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 			detail = detail[:2000]
 		}
 	}
-	_, err = s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
+	_, err := s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
 		status, detail, j.AgentID, time.Now().UTC().Add(time.Duration(1<<min(j.Attempts, 6))*time.Second).Format(time.RFC3339Nano), j.ID, lease)
 	if err == nil && status == "sent" && j.MessageID != 0 {
 		_, err = s.db.ExecContext(finishCtx, `UPDATE ticket_messages SET status='delivered',delivered_at=? WHERE id=? AND status='pending'`, time.Now().UTC().Format(time.RFC3339Nano), j.MessageID)
@@ -410,10 +443,12 @@ func (s *Store) DeliverHandoffs(ctx context.Context, serverURL string, executor 
 // nextHandoff picks the next due delivery. An answer or message with queued
 // behavior waits while its recipient is observed working, so it never cuts into
 // a running turn; Paseo's send has no queued mode, so AWF queues it itself.
+// A ticket with a delivery in progress waits for it to finish.
 func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (string, error) {
 	stamp := now.Format(time.RFC3339Nano)
-	rows, err := tx.QueryContext(ctx, `SELECT id,behavior,agent_id FROM agent_handoffs
- WHERE (status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?)
+	// The status term matches the agent_handoffs_due partial index.
+	rows, err := tx.QueryContext(ctx, `SELECT id,behavior,agent_id,ticket_id FROM agent_handoffs
+ WHERE status IN ('pending','delivering') AND ((status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?))
  ORDER BY created_at,rowid LIMIT 50`, stamp, stamp)
 	if err != nil {
 		return "", err
@@ -421,8 +456,12 @@ func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (str
 	defer rows.Close()
 	for rows.Next() {
 		var id, behavior, agentID string
-		if err := rows.Scan(&id, &behavior, &agentID); err != nil {
+		var ticketID int64
+		if err := rows.Scan(&id, &behavior, &agentID, &ticketID); err != nil {
 			return "", err
+		}
+		if _, busy := s.handoffTickets.Load(ticketID); busy {
+			continue
 		}
 		if behavior == "queue" && s.recipientBusy(agentID) {
 			continue
@@ -430,6 +469,15 @@ func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (str
 		return id, nil
 	}
 	return "", rows.Err()
+}
+
+// markHandoffTicket records whether a delivery of the ticket is in progress.
+func (s *Store) markHandoffTicket(id int64, delivering bool) {
+	if delivering {
+		s.handoffTickets.Store(id, struct{}{})
+	} else {
+		s.handoffTickets.Delete(id)
+	}
 }
 
 // recipientBusy reports whether the agent is observed in a running turn.
@@ -575,20 +623,66 @@ func (paseoHandoffExecutor) Create(ctx context.Context, j HandoffJob) (string, e
 func (paseoHandoffExecutor) Send(ctx context.Context, j HandoffJob, a Agent, message string) error {
 	return (agentruntime.Paseo{}).Notify(ctx, a.HostID, a.AgentID, message)
 }
-func (s *Store) RunHandoffs(ctx context.Context, serverURL string) {
-	ticker := time.NewTicker(time.Second)
+
+// HandoffWorkers bounds how many handoffs RunHandoffs delivers at once. A
+// delivery waits seconds on Paseo, so delivering one at a time would queue
+// every ticket behind the others.
+const HandoffWorkers = 8
+
+// handoffIdlePoll is how often an idle RunHandoffs looks for due handoffs. The
+// lookup reads a small index, so a short interval only costs a query.
+const handoffIdlePoll = 200 * time.Millisecond
+
+// RunHandoffs delivers due handoffs until ctx ends, up to HandoffWorkers at a
+// time and never two of one ticket at once. It returns after the deliveries it
+// started have finished. A nil executor uses Paseo.
+func (s *Store) RunHandoffs(ctx context.Context, serverURL string, executor HandoffExecutor) {
+	var running sync.WaitGroup
+	defer running.Wait()
+	slots := make(chan struct{}, HandoffWorkers)
+	finished := make(chan struct{}, 1)
+	ticker := time.NewTicker(handoffIdlePoll)
 	defer ticker.Stop()
 	for {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := s.DeliverHandoffs(ctx, serverURL, nil); err != nil && ctx.Err() == nil {
-			slog.Error("agent handoff delivery", "error", err)
+		// Claim until the workers are busy or nothing more is due.
+	claiming:
+		for ctx.Err() == nil {
+			select {
+			case slots <- struct{}{}:
+			default:
+				break claiming
+			}
+			d, claimed, err := s.claimHandoff(ctx, serverURL)
+			if d == nil {
+				<-slots
+			}
+			if err != nil && ctx.Err() == nil {
+				slog.Error("agent handoff delivery", "error", err)
+			}
+			if err != nil || !claimed {
+				break
+			}
+			if d == nil {
+				continue // canceled as stale; look for the next one
+			}
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				if err := d.deliver(ctx, executor); err != nil && ctx.Err() == nil {
+					slog.Error("agent handoff delivery", "error", err)
+				}
+				<-slots
+				select {
+				case finished <- struct{}{}:
+				default:
+				}
+			}()
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-finished:
 		}
 	}
 }

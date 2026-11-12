@@ -117,3 +117,27 @@ func TestObservedAgentsListsCurrentAgentsOfActiveTickets(t *testing.T) {
 		t.Fatalf("targets: %+v", targets)
 	}
 }
+
+func TestTicketStatusWithIdleGrace(t *testing.T) {
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+	agent := &tickets.Agent{AgentID: "dev", Name: "developer"}
+	idle := func(idleFor time.Duration) tickets.AgentObserver {
+		return func(string) (agentstate.Observation, bool) {
+			return agentstate.Observation{AgentID: "dev", State: agentstate.Idle, Since: now.Add(-idleFor)}, true
+		}
+	}
+	for _, c := range []struct {
+		grace, idleFor time.Duration
+		status         tickets.Status
+	}{
+		{time.Second, 500 * time.Millisecond, tickets.StatusWorking},
+		{time.Second, time.Second, tickets.StatusAwaitingInput},
+		{time.Minute, 30 * time.Second, tickets.StatusWorking},
+	} {
+		ticket := tickets.Ticket{Project: "p", Workflow: "feature", Stage: "build", Agent: agent}
+		ticket.ApplyStatusWithGrace(idle(c.idleFor), now, c.grace)
+		if ticket.Status != c.status {
+			t.Errorf("grace %s, idle %s: %s, want %s", c.grace, c.idleFor, ticket.Status, c.status)
+		}
+	}
+}

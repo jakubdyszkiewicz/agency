@@ -76,7 +76,7 @@ Questions and messages are recorded on the ticket and scoped to its stage/assign
 | `done` | Terminal stage reached. |
 | `archived` | Ticket archived. |
 
-Status is derived when read. `status_reason` explains it. A background monitor polls current agents every three seconds. Idle must persist for ten seconds before becoming `awaiting_input`; closed sessions are resumable and also count as waiting. Unknown agent state keeps a ticket `working`. After restart, agent observations need one poll to populate.
+Status is derived when read. `status_reason` explains it. A background monitor polls current agents every three seconds (`AWF_SERVER_AGENT_STATE_INTERVAL`). Idle must persist for ten seconds (`AWF_SERVER_AGENT_IDLE_GRACE`) before becoming `awaiting_input`; closed sessions are resumable and also count as waiting. Unknown agent state keeps a ticket `working`. After restart, agent observations need one poll to populate.
 
 ## Board, evidence, and lifecycle
 

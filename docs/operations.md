@@ -7,7 +7,7 @@ and reload the Paseo board with `mise run board:install` and `mise run
 local:board:install`; set `PASEO_BIN_DIR` when Paseo or Node is outside PATH.
 
 For a server on the same Linux host as Paseo, build the repository's Dockerfile
-and use host networking. For example, in a Compose file:
+(it needs BuildKit, which Compose and `docker buildx build` use) and use host networking. For example, in a Compose file:
 
 ```yaml
 services:
@@ -69,7 +69,7 @@ Ticket-agent tokens are scoped to a ticket and active session. They cannot apply
 
 ## GitHub access for PR stages
 
-Install `gh` on the AWF server (included in the AWF Docker image). Set `AWF_SERVER_GITHUB_TOKEN` to a repository-limited read-only token, or set `AWF_SERVER_GITHUB_TOKEN_FILE` to a file containing one. The file takes precedence and is read for each `gh` command, supporting rotating tokens. `AWF_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s`, with a supported range of `15s`–`15m`.
+Install `gh` on the AWF server (included in the AWF Docker image). Set `AWF_SERVER_GITHUB_TOKEN` to a repository-limited read-only token, or set `AWF_SERVER_GITHUB_TOKEN_FILE` to a file containing one. The file takes precedence and is read for each `gh` command, supporting rotating tokens. `AWF_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s` and may be at most `15m`; shorter intervals spend more of the token's GitHub rate limit.
 
 The agent's environment needs a separate bot credential for Git pushes, PR creation, comments, and workflow reruns. Configure branch protection to require approval and prevent that bot from merging or bypassing base-branch rules. The AWF observer only reads GitHub; it does not perform those writes. See [the setup and recovery guide](pull-requests.md).
 
@@ -113,4 +113,4 @@ To restore, stop AWF, restore the database files at `AWF_SERVER_DB_PATH`, restor
 | PR polling failed | Fix GitHub connectivity/token access; polling retries with backoff and recovers automatically. |
 | Agent state unknown after restart | Allow one monitor poll; inspect Paseo connectivity if it persists. |
 
-Handoffs and gate wake-ups survive AWF restarts. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.
+Handoffs and gate wake-ups survive AWF restarts. AWF delivers up to eight handoffs at once (one at a time per ticket, which keeps each ticket's deliveries in order) and picks up a new one within a fraction of a second. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"awf/internal/cli"
 	"awf/internal/tickets"
 	"awf/internal/workflow"
+
+	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
 
 func archiveFixture(t *testing.T, done bool) verificationFixture {
@@ -36,21 +39,25 @@ func archiveFixture(t *testing.T, done bool) verificationFixture {
 			t.Fatal(err)
 		}
 	}
-	script := `#!/bin/sh
-case "$1/$2" in
-status/--json)
-  case "$ARCHIVE_CASE" in unavailable) echo 'daemon unavailable' >&2; exit 1 ;; wrong-host) printf '{"serverId":"another-host"}'; exit 0 ;; esac
-  printf '{"serverId":"local-host"}' ;;
-workspace/ls)
-  if [ "$ARCHIVE_CASE" = missing ] || [ -f "$CHECK_FIXTURE/archived" ]; then printf '[]'; else printf '[{"workspaceId":"workspace"}]'; fi ;;
-workspace/archive) printf '%s\n' "$@" >> "$CHECK_FIXTURE/archive-calls"; touch "$CHECK_FIXTURE/archived"; printf '{"workspaceId":"workspace","archivedAt":"now","error":null}' ;;
-inspect/*) echo 'Agent thread not found; workspace still exists' >&2; exit 1 ;;
-*) exit 9 ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(f.directory, "tools", "paseo"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	// The workspace is active until it is archived; "missing" starts without it.
+	f.paseo.local.Handle("fetch_workspaces_request", func(paseotest.Request) paseotest.Response {
+		entries := []any{}
+		if _, err := os.Stat(filepath.Join(f.directory, "archived")); os.IsNotExist(err) && os.Getenv("ARCHIVE_CASE") != "missing" {
+			entries = append(entries, map[string]any{"id": "workspace", "workspaceDirectory": f.root, "workspaceKind": "worktree"})
+		}
+		return paseotest.Response{Type: "fetch_workspaces_response", Payload: map[string]any{"entries": entries, "pageInfo": map[string]any{"hasMore": false}}}
+	})
+	f.paseo.local.Handle("archive_workspace_request", func(r paseotest.Request) paseotest.Response {
+		calls, err := os.OpenFile(filepath.Join(f.directory, "archive-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err == nil {
+			fmt.Fprintf(calls, "archive %s\n", r.Field("workspaceId"))
+			calls.Close()
+		}
+		_ = os.WriteFile(filepath.Join(f.directory, "archived"), nil, 0600)
+		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": r.Field("workspaceId"), "archivedAt": "now", "error": nil}}
+	})
+	// The agent thread is gone while its workspace still exists.
+	f.paseo.local.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": nil, "error": "Agent thread not found; workspace still exists"}))
 	t.Setenv("ARCHIVE_CASE", "")
 	return f
 }
@@ -97,7 +104,7 @@ func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(calls), "archive\n") != 1 || !strings.Contains(string(calls), "workspace\narchive\nworkspace\n--json") {
+	if string(calls) != "archive workspace\n" {
 		t.Fatalf("wrong or duplicated runtime archive: %s", calls)
 	}
 	if _, err := f.store.Transition(ctx, f.id, "done"); !errors.Is(err, tickets.ErrConflict) {
@@ -143,12 +150,12 @@ func TestArchivePreviouslyArchivedTicketStillArchivesActiveWorkspace(t *testing.
 	f := archiveFixture(t, true)
 	// Simulate a previous AWF version that saved the ticket archive but left its
 	// workspace active. Agent inspection fails in this fixture and is unnecessary.
-	t.Setenv("ARCHIVE_CASE", "unavailable")
+	f.paseo.use("unavailable")
 	old, _, err := archiveCLI(f)
 	if err != nil || old.Ticket.ArchivedAt == nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ARCHIVE_CASE", "")
+	f.paseo.use("")
 	result, output, err := archiveCLI(f)
 	if err != nil || result.Changed || result.WorkspaceArchive.Status != "archived" || !result.Ticket.ArchivedAt.Equal(*old.Ticket.ArchivedAt) {
 		t.Fatalf("legacy archive cleanup: %s %v", output, err)
@@ -205,12 +212,12 @@ func TestArchiveKeepsTicketOnRuntimeFailure(t *testing.T) {
 	if _, err := f.store.Transition(context.Background(), f.id, "done"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ARCHIVE_CASE", "unavailable")
+	f.paseo.use("unavailable")
 	result, output, err := archiveCLI(f)
 	if err != nil || result.Ticket.ArchivedAt == nil || result.WorkspaceArchive.Status != "unavailable" || result.WorkspaceArchive.Error == "" {
 		t.Fatalf("runtime failure blocked ticket archive: %s %v", output, err)
 	}
-	t.Setenv("ARCHIVE_CASE", "wrong-host")
+	f.paseo.use("wrong-host")
 	wrong, _, err := archiveCLI(f)
 	if err != nil || wrong.WorkspaceArchive.Status != "unavailable" {
 		t.Fatalf("host mismatch: %+v %v", wrong, err)
@@ -218,7 +225,7 @@ func TestArchiveKeepsTicketOnRuntimeFailure(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.directory, "archive-calls")); !os.IsNotExist(err) {
 		t.Fatal("archived an agent on the wrong host")
 	}
-	t.Setenv("ARCHIVE_CASE", "")
+	f.paseo.use("")
 	retry, output, err := archiveCLI(f)
 	if err != nil || retry.Changed || retry.WorkspaceArchive.Status != "archived" || !retry.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) {
 		t.Fatalf("retry cleanup: %s %v", output, err)

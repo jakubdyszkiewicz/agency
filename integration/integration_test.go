@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
+	"github.com/jakubdyszkiewicz/paseo-go-sdk/protocol"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -29,7 +31,7 @@ import (
 
 func TestIntegration(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF integration suite") }
 
-type suiteState struct{ Image, AWFImage, Container, ContainerID, AWFContainer, AWFContainerID string }
+type suiteState struct{ Image, AWFImage, Container, ContainerID, AWFContainer, AWFContainerID, PaseoEndpoint string }
 
 var suite suiteState
 
@@ -43,6 +45,7 @@ var _ = BeforeSuite(func() {
 		ContainerID:    os.Getenv("AWF_INTEGRATION_CONTAINER_ID"),
 		AWFContainer:   os.Getenv("AWF_INTEGRATION_AWF_CONTAINER"),
 		AWFContainerID: os.Getenv("AWF_INTEGRATION_AWF_CONTAINER_ID"),
+		PaseoEndpoint:  os.Getenv("AWF_INTEGRATION_PASEO_ENDPOINT"),
 	}
 	Expect(suite.Image).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.AWFImage).NotTo(BeEmpty(), "run the suite with mise run integration")
@@ -50,6 +53,7 @@ var _ = BeforeSuite(func() {
 	Expect(suite.ContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.AWFContainer).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.AWFContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.PaseoEndpoint).NotTo(BeEmpty(), "run the suite with mise run integration")
 })
 
 var _ = Describe("the CLI against a running server", func() {
@@ -59,6 +63,72 @@ var _ = Describe("the CLI against a running server", func() {
 	var testDir, projectName, runtimeName, paseoProjectID, projectKey string
 	var ticketIDs []string
 	isolated := false
+	// paseoEndpoint is this spec's daemon, resolved on every call because an
+	// isolated runtime gets a new host port when its container restarts.
+	paseoEndpoint := func() string {
+		if !isolated {
+			return suite.PaseoEndpoint
+		}
+		endpoint, err := container.PortEndpoint(ctx, "6767/tcp", "")
+		Expect(err).NotTo(HaveOccurred())
+		return endpoint
+	}
+	type inspected struct {
+		ID, Cwd, Provider string
+		ParentAgentId     *string
+	}
+	inspectAgent := func(id string) inspected {
+		var a inspected
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			agent, err := c.FetchAgent(ctx, id)
+			if err == nil {
+				a = inspected{ID: agent.Id, Cwd: agent.Cwd, Provider: agent.Provider}
+				if parent, ok := paseo.Value(agent.Labels)[paseo.ParentAgentIDLabel]; ok {
+					a.ParentAgentId = &parent
+				}
+			}
+			return err
+		})).To(Succeed())
+		return a
+	}
+	agentsWithLabel := func(key, value string) []string {
+		var ids []string
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{key: value}})
+			for _, a := range agents {
+				ids = append(ids, a.Id)
+			}
+			return err
+		})).To(Succeed())
+		return ids
+	}
+	type activeWorkspace struct{ ID, Cwd string }
+	activeWorkspaces := func(background bool) []activeWorkspace {
+		var out []activeWorkspace
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			workspaces, err := c.ListWorkspaces(ctx, paseo.WorkspaceFilter{IncludeBackground: background})
+			for _, w := range workspaces {
+				out = append(out, activeWorkspace{ID: w.Id, Cwd: paseo.Value(w.WorkspaceDirectory)})
+			}
+			return err
+		})).To(Succeed())
+		return out
+	}
+	// agentTimeline is the agent's conversation as text, like `paseo logs`.
+	agentTimeline := func(id string) string {
+		var text string
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			timeline, err := c.FetchAgentTimeline(ctx, protocol.FetchAgentTimelineRequestMessage{
+				AgentId: id, Direction: paseo.Ptr(protocol.FetchAgentTimelineRequestMessageDirectionTail), Limit: paseo.Ptr(0),
+				Projection: paseo.Ptr(protocol.FetchAgentTimelineRequestMessageProjectionProjected),
+			})
+			if err == nil {
+				text = renderTimeline(timeline.Payload.Entries)
+			}
+			return err
+		})).To(Succeed())
+		return text
+	}
 	BeforeEach(func() {
 		ctx = context.Background()
 		bytes := make([]byte, 8)
@@ -84,7 +154,7 @@ var _ = Describe("the CLI against a running server", func() {
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "15s"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s"},
 					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
@@ -93,7 +163,7 @@ var _ = Describe("the CLI against a running server", func() {
 			Expect(err).NotTo(HaveOccurred())
 			DeferCleanup(func() { Expect(awfContainer.Terminate(context.Background())).To(Succeed()) })
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": os.Getenv("AWF_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
+				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": os.Getenv("AWF_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, ExposedPorts: []string{"6767/tcp"}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 			})
 		} else {
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -129,7 +199,7 @@ var _ = Describe("the CLI against a running server", func() {
 				var cleanupErrors []string
 				// Recover the project by its unique path if setup failed after
 				// registration but before returning or parsing the project ID.
-				if err := deleteOwnedProject(context.Background(), container, testDir+"/project", paseoProjectID); err != nil {
+				if err := deleteOwnedProject(paseoEndpoint(), testDir+"/project", paseoProjectID); err != nil {
 					cleanupErrors = append(cleanupErrors, fmt.Sprintf("Paseo project: %v", err))
 				}
 				for _, id := range ticketIDs {
@@ -158,20 +228,7 @@ var _ = Describe("the CLI against a running server", func() {
 		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", testDir)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output, err = execInContainer(ctx, container, "paseo", "project", "create", testDir+"/project", "--json")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(code).To(Equal(0), output)
-		var registered struct {
-			ProjectID string `json:"projectId"`
-		}
-		Expect(json.Unmarshal([]byte(output), &registered)).To(Succeed())
-		paseoProjectID = registered.ProjectID
-		Expect(paseoProjectID).NotTo(BeEmpty())
-		script = `const fs=require("fs");const r=JSON.parse(fs.readFileSync(process.env.PASEO_HOME+"/projects/projects.json"));const p=r.find(x=>x.projectId===process.argv[1]);if(!p?.projectKey)process.exit(1);console.log(p.projectKey)`
-		code, output, err = execInContainer(ctx, container, "node", "-e", script, paseoProjectID)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(code).To(Equal(0), output)
-		projectKey = strings.TrimSpace(output)
+		paseoProjectID, projectKey = addPaseoProject(paseoEndpoint(), testDir+"/project")
 	})
 	sandboxPath := func(path string) string {
 		if strings.HasPrefix(path, "/tmp/") {
@@ -331,27 +388,15 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		otherPath := testDir + "/other/project"
 		otherID := ""
 		DeferCleanup(func() {
-			Expect(deleteOwnedProject(context.Background(), container, otherPath, otherID)).To(Succeed())
+			Expect(deleteOwnedProject(paseoEndpoint(), otherPath, otherID)).To(Succeed())
 		})
 		script := `set -eu; mkdir -p "$1"; git init -q -b main "$1"; printf 'second fixture\n' > "$1/README.md"; git -C "$1" add README.md; git -C "$1" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm fixture`
 		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", otherPath)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output, err = execInContainer(ctx, container, "paseo", "project", "create", otherPath, "--json")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(code).To(Equal(0), output)
-		var registered struct {
-			ProjectID string `json:"projectId"`
-		}
-		Expect(json.Unmarshal([]byte(output), &registered)).To(Succeed())
-		otherID = registered.ProjectID
-		Expect(otherID).NotTo(BeEmpty())
+		var otherKey string
+		otherID, otherKey = addPaseoProject(paseoEndpoint(), otherPath)
 		Expect(otherID).NotTo(Equal(paseoProjectID))
-		script = `const fs=require("fs");const r=JSON.parse(fs.readFileSync(process.env.PASEO_HOME+"/projects/projects.json"));const p=r.find(x=>x.projectId===process.argv[1]);if(!p?.projectKey)process.exit(1);console.log(p.projectKey)`
-		code, output, err = execInContainer(ctx, container, "node", "-e", script, otherID)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(code).To(Equal(0), output)
-		otherKey := strings.TrimSpace(output)
 		Expect(otherKey).NotTo(Equal(projectKey))
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
@@ -419,7 +464,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		}
 		// Simulate setup losing its project-create response: cleanup must find
 		// and remove only the project at this spec's unique path.
-		Expect(deleteOwnedProject(ctx, container, otherPath, "")).To(Succeed())
+		Expect(deleteOwnedProject(paseoEndpoint(), otherPath, "")).To(Succeed())
 		Expect(removeOwnedWorktrees(ctx, container, otherPath)).To(Succeed())
 		code, _, err = execInContainer(ctx, container, "test", "-e", receipts[1].Workspace.Directory)
 		Expect(err).NotTo(HaveOccurred())
@@ -427,7 +472,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		code, _, err = execInContainer(ctx, container, "test", "-d", receipts[0].Workspace.Directory)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), "first project's worktree must remain")
-		remaining, err := projectIDForPath(ctx, container, otherPath)
+		remaining, err := projectIDForPath(paseoEndpoint(), otherPath)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(remaining).To(BeEmpty())
 		otherID = ""
@@ -465,13 +510,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		command("apply", "-f", "/test/runtime.yaml")
 		workspace := getTicket(id).Agent.WorkspaceId
 		Expect(workspace).NotTo(BeNil())
-		var workspaces []struct {
-			ID  string `json:"workspaceId"`
-			Cwd string `json:"cwd"`
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--json")), &workspaces)).To(Succeed())
 		var cwd string
-		for _, w := range workspaces {
+		for _, w := range activeWorkspaces(false) {
 			if w.ID == *workspace {
 				cwd = w.Cwd
 			}
@@ -563,7 +603,9 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(waiting.AgentState.State).To(Equal(api.AgentStateStateIdle))
 		Expect(waiting.StatusReason).To(HaveValue(ContainSubstring("waiting for input")))
 		Expect(command("ticket", "show", id)).To(ContainSubstring("Status: awaiting_input."))
-		runtimeCommand("paseo", "archive", waiting.Agent.AgentId, "--force", "--json")
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			return c.ArchiveAgent(ctx, waiting.Agent.AgentId)
+		})).To(Succeed())
 		var stopped api.Ticket
 		Eventually(func() api.TicketStatus {
 			stopped = getTicket(id)
@@ -593,12 +635,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(initial.Agent.Name).To(HaveValue(Equal("developer")))
 		Expect(initial.Agent.WorkspaceId).NotTo(BeNil())
 		developer, workspace := initial.Agent.AgentId, *initial.Agent.WorkspaceId
-		var source struct {
-			Cwd           string
-			Provider      string
-			ParentAgentId *string
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", developer, "--json")), &source)).To(Succeed())
+		source := inspectAgent(developer)
 		Expect(source.Provider).To(Equal("mock"))
 		Expect(source.ParentAgentId).To(BeNil())
 		Expect(source.Cwd).To(HavePrefix("/test/worktrees/"))
@@ -624,12 +661,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(assigned.Agent.WorkspaceId).To(HaveValue(Equal(workspace)))
 		Expect(assigned.Agents).To(HaveValue(HaveLen(2)))
 		Expect(assigned.Prompt).To(HaveValue(ContainSubstring("DESTINATION-TESTER-PROMPT")))
-		var destination struct {
-			Cwd           string
-			Provider      string
-			ParentAgentId *string
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", tester, "--json")), &destination)).To(Succeed())
+		destination := inspectAgent(tester)
 		Expect(destination.Cwd).To(Equal(source.Cwd))
 		Expect(destination.Provider).To(Equal("mock"))
 		Expect(destination.ParentAgentId).To(BeNil())
@@ -643,11 +675,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			ticket := getTicket(id)
 			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == tester
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		var sessions []struct {
-			ID string `json:"id"`
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "ls", "--global", "--label", "awf-ticket="+id, "--json")), &sessions)).To(Succeed())
-		Expect(sessions).To(HaveLen(2))
+		Expect(agentsWithLabel("awf-ticket", id)).To(HaveLen(2))
 		code, output = run("ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("waiting_for_human"))
@@ -663,18 +691,14 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			return (*ticket.HumanGates)[0].Wakeup.Status
 		}, 45*time.Second, 200*time.Millisecond).Should(Equal("sent"))
 		Eventually(func() string {
-			return runtimeCommand("paseo", "logs", tester, "--tail", "100", "--json")
+			return agentTimeline(tester)
 		}, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF human approval " + gate.Id + " was accepted"))
 		command("ticket", "transition", id)
 		var archived api.ArchiveResult
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &archived)).To(Succeed())
 		Expect(archived.WorkspaceArchive.Status).To(Equal("archived"))
-		var workspaces []struct {
-			WorkspaceID string `json:"workspaceId"`
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--background", "--json")), &workspaces)).To(Succeed())
-		for _, active := range workspaces {
-			Expect(active.WorkspaceID).NotTo(Equal(workspace))
+		for _, active := range activeWorkspaces(true) {
+			Expect(active.ID).NotTo(Equal(workspace))
 		}
 	})
 	// The review specs act as the agents: they mint the credential AWF gives each
@@ -1019,7 +1043,7 @@ spec:
 			current = getTicket(id)
 			return current.PullRequest != nil && current.PullRequest.Round == round && current.PullRequest.RoundOpen && current.Handoff != nil &&
 				current.Handoff.Status == "sent" && current.Handoff.Purpose != nil && *current.Handoff.Purpose == "pull_request"
-		}, 120*time.Second, time.Second).Should(BeTrue(), "round %d did not open", round)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), "round %d did not open", round)
 		return current
 	}
 	eventuallyTicket := func(id, what string, check func(api.Ticket) bool) api.Ticket {
@@ -1027,11 +1051,11 @@ spec:
 		Eventually(func() bool {
 			current = getTicket(id)
 			return check(current)
-		}, 120*time.Second, time.Second).Should(BeTrue(), what)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), what)
 		return current
 	}
 	agentLogs := func(ticket api.Ticket) string {
-		return runtimeCommand("paseo", "logs", ticket.Agent.AgentId, "--tail", "300", "--json")
+		return agentTimeline(ticket.Agent.AgentId)
 	}
 	alice := func(id, text string, at time.Time) ghComment {
 		return ghComment{ID: id, Author: "alice", Body: text, Database: 5000 + len(id), At: at}
@@ -1337,7 +1361,7 @@ spec:
 		Expect(after.Agent.AgentId).To(Equal(before.Agent.AgentId))
 		Expect(after.Agent.WorkspaceId).To(Equal(before.Agent.WorkspaceId))
 		Expect(after.Stage).To(HaveValue(Equal("design")))
-		Expect(runtimeCommand("paseo", "inspect", after.Agent.AgentId, "--json")).To(ContainSubstring(after.Agent.AgentId))
+		Expect(inspectAgent(after.Agent.AgentId).ID).To(Equal(after.Agent.AgentId))
 		command("ticket", "transition", id)
 		Expect(getTicket(id).Agent.AgentId).To(Equal(before.Agent.AgentId))
 	})
@@ -1687,7 +1711,7 @@ spec:
 		return receipt, leadEnvFor(runtimeName, receipt.SessionId)
 	}
 	agentLog := func(agentID string) string {
-		return runtimeCommand("paseo", "logs", agentID, "--tail", "300", "--json")
+		return agentTimeline(agentID)
 	}
 	eventuallyLogs := func(agentID string, parts ...string) {
 		Eventually(func() string { return agentLog(agentID) }, 60*time.Second, 500*time.Millisecond).Should(And(func() []types.GomegaMatcher {
@@ -1729,8 +1753,7 @@ spec:
 		Expect(state.Session).NotTo(BeNil())
 		Expect(state.Session.Status).To(Equal(api.LeadSessionStatus("active")))
 		Expect(state.Session.AgentId).To(Equal(receipt.AgentId))
-		var inspected struct{ Cwd, Provider string }
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "inspect", receipt.AgentId, "--json")), &inspected)).To(Succeed())
+		inspected := inspectAgent(receipt.AgentId)
 		Expect(inspected.Cwd).To(Equal(testDir + "/project"))
 		Expect(inspected.Provider).To(Equal("mock"))
 		// No worktree and no new branch: the lead sees what the admin sees.
@@ -1738,14 +1761,8 @@ spec:
 		Expect(strings.Count(worktrees, "worktree ")).To(Equal(1), worktrees)
 		Expect(strings.TrimSpace(runtimeCommand("git", "-C", testDir+"/project", "branch", "--format=%(refname:short)"))).To(Equal("main"))
 		for _, label := range []string{"awf-lead=" + receipt.SessionId, "awf-project=" + runtimeName, "awf-server=http://awf:8080"} {
-			var sessions []struct {
-				ID string `json:"id"`
-			}
-			Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "ls", "--global", "--label", label, "--json")), &sessions)).To(Succeed())
-			var ids []string
-			for _, session := range sessions {
-				ids = append(ids, session.ID)
-			}
+			key, value, _ := strings.Cut(label, "=")
+			ids := agentsWithLabel(key, value)
 			// The project and lead labels are unique to this spec; the server label is shared.
 			if strings.HasPrefix(label, "awf-server=") {
 				Expect(ids).To(ContainElement(receipt.AgentId), label)
@@ -1775,14 +1792,9 @@ spec:
 		code, output = asLead(secondEnv, "project", "show")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("401"))
-		var workspaces []struct {
-			WorkspaceID string `json:"workspaceId"`
-			Cwd         string `json:"cwd"`
-		}
-		Expect(json.Unmarshal([]byte(runtimeCommand("paseo", "workspace", "ls", "--background", "--json")), &workspaces)).To(Succeed())
 		var found bool
-		for _, w := range workspaces {
-			found = found || w.WorkspaceID == second.Workspace.WorkspaceId
+		for _, w := range activeWorkspaces(true) {
+			found = found || w.ID == second.Workspace.WorkspaceId
 		}
 		Expect(found).To(BeTrue(), "the main directory workspace must survive stopping the lead")
 		code, output = run("project", "lead", "show", "runtime")
@@ -2162,35 +2174,54 @@ func execInContainer(ctx context.Context, container testcontainers.Container, ar
 	return code, string(output), err
 }
 
-func projectIDForPath(ctx context.Context, container testcontainers.Container, path string) (string, error) {
-	code, output, err := execInContainer(ctx, container, "paseo", "project", "ls", "--json")
+// withPaseo runs fn on a connection to the Paseo daemon at endpoint.
+func withPaseo(endpoint string, fn func(context.Context, *paseo.Client) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: endpoint, ClientID: "awf-integration"})
 	if err != nil {
-		return "", err
+		return err
 	}
-	if code != 0 {
-		return "", fmt.Errorf("project list exited %d: %s", code, output)
-	}
-	var projects []struct {
-		ProjectID string `json:"projectId"`
-		Path      string `json:"path"`
-	}
-	if err := json.Unmarshal([]byte(output), &projects); err != nil {
-		return "", err
-	}
-	for _, p := range projects {
-		if p.Path == path {
-			return p.ProjectID, nil
+	defer c.Close()
+	return fn(ctx, c)
+}
+
+// addPaseoProject registers the repository at path, a path in the Paseo
+// container, and returns its project ID and key.
+func addPaseoProject(endpoint, path string) (id, key string) {
+	GinkgoHelper()
+	Expect(withPaseo(endpoint, func(ctx context.Context, c *paseo.Client) error {
+		project, err := c.AddProject(ctx, path)
+		if err == nil {
+			id, key = project.ProjectId, paseo.Value(project.ProjectKey)
 		}
-	}
-	return "", nil
+		return err
+	})).To(Succeed())
+	Expect(id).NotTo(BeEmpty())
+	Expect(key).NotTo(BeEmpty())
+	return id, key
+}
+
+func projectIDForPath(endpoint, path string) (string, error) {
+	var id string
+	err := withPaseo(endpoint, func(ctx context.Context, c *paseo.Client) error {
+		projects, err := c.ListProjects(ctx)
+		for _, p := range projects {
+			if p.ProjectRootPath == path {
+				id = p.ProjectId
+			}
+		}
+		return err
+	})
+	return id, err
 }
 
 // deleteOwnedProject also handles partial setup where project creation succeeded
 // but its response was lost. The path must be a test-owned, per-spec location.
-func deleteOwnedProject(ctx context.Context, container testcontainers.Container, path, id string) error {
+func deleteOwnedProject(endpoint, path, id string) error {
 	if id == "" {
 		var err error
-		id, err = projectIDForPath(ctx, container, path)
+		id, err = projectIDForPath(endpoint, path)
 		if err != nil {
 			return err
 		}
@@ -2198,14 +2229,29 @@ func deleteOwnedProject(ctx context.Context, container testcontainers.Container,
 	if id == "" {
 		return nil
 	}
-	code, output, err := execInContainer(ctx, container, "paseo", "project", "delete", id, "--json")
-	if err != nil {
-		return err
+	return withPaseo(endpoint, func(ctx context.Context, c *paseo.Client) error { return c.RemoveProject(ctx, id) })
+}
+
+// renderTimeline is an agent's timeline as `paseo logs` prints it: user
+// messages prefixed with [User], other items by their text.
+func renderTimeline(entries []protocol.AgentTimelineEntryPayload) string {
+	var b strings.Builder
+	for _, entry := range entries {
+		data, err := json.Marshal(entry.Item)
+		if err != nil {
+			continue
+		}
+		var item struct{ Type, Text string }
+		if json.Unmarshal(data, &item) != nil || item.Text == "" {
+			continue
+		}
+		if item.Type == "user_message" {
+			b.WriteString("[User] ")
+		}
+		b.WriteString(item.Text)
+		b.WriteString("\n")
 	}
-	if code != 0 {
-		return fmt.Errorf("project delete exited %d: %s", code, output)
-	}
-	return nil
+	return b.String()
 }
 
 // removeOwnedWorktrees only removes worktrees recorded by a spec-owned Git

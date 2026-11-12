@@ -20,14 +20,25 @@ type handler struct {
 	store          *tickets.Store
 	agentServerURL string
 	agents         tickets.AgentObserver
+	idleGrace      time.Duration
 }
+
+// Option configures NewAuthenticated.
+type Option func(*handler)
+
+// WithIdleGrace sets how long a ticket's agent stays idle before the ticket
+// awaits input; the default is tickets.IdleGrace.
+func WithIdleGrace(d time.Duration) Option { return func(h *handler) { h.idleGrace = d } }
 
 var _ api.StrictServerInterface = (*handler)(nil)
 
 // NewAuthenticated enforces JWT authentication for all API requests. Ticket
 // statuses use the agents observer for runtime state; it may be nil.
-func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, agents tickets.AgentObserver) http.Handler {
-	h := &handler{store: store, agentServerURL: agentServerURL, agents: agents}
+func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, agents tickets.AgentObserver, opts ...Option) http.Handler {
+	h := &handler{store: store, agentServerURL: agentServerURL, agents: agents, idleGrace: tickets.IdleGrace}
+	for _, opt := range opts {
+		opt(h)
+	}
 	middleware := func(next api.StrictHandlerFunc, operation string) api.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 			ctx, ok := h.authorize(ctx, r, operation)
@@ -66,7 +77,7 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 
 // ticket maps a ticket to the API with its derived status.
 func (s *handler) ticket(v tickets.Ticket) api.Ticket {
-	v.ApplyStatus(s.agents, time.Now())
+	v.ApplyStatusWithGrace(s.agents, time.Now(), s.idleGrace)
 	return apimapping.ToTicket(v)
 }
 

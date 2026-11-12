@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-const root = fileURLToPath(new URL('../../.dev/docs/', import.meta.url));
+const root = fileURLToPath(new URL('../../internal/docsite/dist/', import.meta.url));
 const files = (await readdir(root)).filter(f=>f.endsWith('.html'));
 const errors = [];
 let count = 0;

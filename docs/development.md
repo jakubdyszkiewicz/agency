@@ -28,7 +28,7 @@ mise run docs:serve
 PORT=4322 HOST=127.0.0.1 mise run docs:serve
 ```
 
-The static output is `.dev/docs`, served by default on port 4321. Build with `mise run docs:build` for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
+The static output is `internal/docsite/dist` (git-ignored), served by `docs:serve` on port 4321 by default. The `awf` binary embeds that directory and serves it at `/docs/`; `mise run build` and the Dockerfile run the docs build before compiling Go, so rebuild the binary to publish documentation changes. A plain `go build` without a docs build still compiles, and the server answers `404` at `/docs/`. Copy the directory for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
 
 Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, board test guide, and runnable example downloads so links work when hosted independently of the repository.
 

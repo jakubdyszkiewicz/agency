@@ -39,6 +39,16 @@ operator` in a trusted environment. Add `~/.local/bin` to PATH. The board task
 stops if the existing plugin belongs to another directory; removing a Paseo
 plugin deletes its saved settings, so record them first.
 
+## Server documentation
+
+The server publishes this documentation site at `/docs/`, for example
+`http://127.0.0.1:8080/docs/`, and redirects `/` there. The pages are embedded in
+the binary at build time, so they match the server's version, and are served
+without authentication; they contain no project data. The API stays under
+`/api/v1/` and keeps requiring a bearer token. The Docker image always includes
+the site; `mise run build` builds it first. A binary compiled with plain `go
+build` before `mise run docs:build` answers `404` at `/docs/`.
+
 ## Board connection
 
 Enter the AWF server URL and an admin token in the Paseo board's connection settings. Paseo stores the token in host plugin settings. Protect access to those settings. The board and CLI talk to the same server; select a URL reachable from the board's host environment.

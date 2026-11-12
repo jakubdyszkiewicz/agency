@@ -10,3 +10,5 @@ test-results/
 /.dev/
 /paseo.json
 /.e2e/
+/internal/docsite/dist/*
+!/internal/docsite/dist/.gitkeep

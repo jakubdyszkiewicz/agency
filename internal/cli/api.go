@@ -34,15 +34,22 @@ func newAPI(base string, timeout time.Duration) (*api.Client, error) {
 		}),
 	)
 }
+
+// requestTimeout is how long the CLI waits for the server to answer op.
+func requestTimeout(op string) time.Duration {
+	switch op {
+	case "transition":
+		return workflow.MaxTransitionDuration
+	case "launchDispatch":
+		return workflow.MaxVerificationDuration + 30*time.Second
+	case "archive":
+		return tickets.WorkspaceArchiveTimeout + 30*time.Second
+	}
+	return 10 * time.Second
+}
+
 func apiCall(ctx context.Context, base, op, id, extra string, input any, status int, output any) error {
-	timeout := 10 * time.Second
-	if op == "transition" || op == "launchDispatch" {
-		timeout = workflow.MaxVerificationDuration + 30*time.Second
-	}
-	if op == "archive" {
-		timeout = tickets.WorkspaceArchiveTimeout + 30*time.Second
-	}
-	c, e := newAPI(base, timeout)
+	c, e := newAPI(base, requestTimeout(op))
 	if e != nil {
 		return e
 	}

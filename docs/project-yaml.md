@@ -121,6 +121,7 @@ New tickets start in `backlog`, then advance through the list to `done`. Do not 
 | `checks[].command.run` | Yes | Nonblank shell command executed in the worker workspace. |
 | `checks[].command.workingDirectory` | No | Relative directory inside the workspace; defaults to workspace root. Absolute paths and paths escaping through `..` are rejected. |
 | `checks[].command.timeout` | No | Positive Go duration, at most `30m`; default `10m`. Examples: `30s`, `5m`, `1m30s`. |
+| (all checks of a stage) | — | The timeouts of a stage's checks, defaults included, may add up to at most `2h`; a longer total is rejected when the project is applied. AWF allows the checks' timeouts plus 5 minutes for the work around them (workspace lookup, Git snapshot, gates), so a check is never cut off before its own timeout. `awf ticket transition` and the transition API request block for as long as the checks run, up to about 2h 5m. |
 
 ```yaml
 verification:

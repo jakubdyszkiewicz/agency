@@ -127,8 +127,8 @@ func configDigest(config workflow.Config) string {
 
 // verificationBudget bounds a transition's whole verification: the review
 // snapshots, every command check and the gates.
-func verificationBudget(workflow.Verification) time.Duration {
-	return workflow.MaxVerificationDuration
+func verificationBudget(spec workflow.Verification) time.Duration {
+	return spec.Budget()
 }
 
 // Reserve in SQLite, release the transaction while commands run, and atomically

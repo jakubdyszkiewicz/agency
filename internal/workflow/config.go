@@ -141,7 +141,36 @@ type Transition struct {
 	Verification `yaml:",inline"`
 }
 
+// MaxVerificationDuration bounds a single check's timeout.
 const MaxVerificationDuration = 30 * time.Minute
+
+// MaxTotalVerificationDuration bounds the timeouts of all checks of a transition
+// added together.
+const MaxTotalVerificationDuration = 2 * time.Hour
+
+// VerificationOverhead is the allowance on top of the check timeouts for the Paseo
+// work around them: workspace lookup, terminals, Git snapshots and gates.
+const VerificationOverhead = 5 * time.Minute
+
+// MaxTransitionDuration is the longest a transition request can run, with a margin
+// for writing the response.
+const MaxTransitionDuration = MaxTotalVerificationDuration + VerificationOverhead + 30*time.Second
+
+// Budget bounds the whole verification: every check's timeout plus the overhead.
+func (v Verification) Budget() time.Duration {
+	total := VerificationOverhead
+	for _, c := range v.Checks {
+		if c.Command == nil {
+			continue
+		}
+		d, err := c.Command.Duration()
+		if err != nil {
+			d = MaxVerificationDuration
+		}
+		total += d
+	}
+	return total
+}
 
 type Gate struct {
 	Name string `json:"name" yaml:"name"`
@@ -257,6 +286,7 @@ func (v Verification) Validate() error {
 	if len(v.Checks) > 16 || len(v.Gates) > 16 {
 		return errors.New("a transition may contain at most 16 checks and 16 gates")
 	}
+	var total time.Duration
 	names := map[string]bool{}
 	for _, c := range v.Checks {
 		if !namePattern.MatchString(c.Name) || names[c.Name] {
@@ -276,9 +306,14 @@ func (v Verification) Validate() error {
 		if filepath.IsAbs(path) || path == ".." || strings.HasPrefix(path, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("check %q: workingDirectory must stay inside the worker workspace", c.Name)
 		}
-		if _, err := c.Command.Duration(); err != nil {
+		d, err := c.Command.Duration()
+		if err != nil {
 			return fmt.Errorf("check %q: %w", c.Name, err)
 		}
+		total += d
+	}
+	if total > MaxTotalVerificationDuration {
+		return fmt.Errorf("check timeouts add up to %s; a transition's checks may add up to at most %s", total, MaxTotalVerificationDuration)
 	}
 	if r := v.Review; r != nil {
 		if v.Execution != "worker-workspace" {

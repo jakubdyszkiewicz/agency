@@ -16,7 +16,7 @@ func TestVerificationBudgetCoversEveryCheckTimeout(t *testing.T) {
 	}
 	for name, spec := range map[string]workflow.Verification{
 		// This project's own implement stage: 65m of checks in total.
-		"checks adding up to 65m": {Execution: "worker-workspace", Checks: []workflow.Check{check("check", "10m"), check("test", "15m"), check("docs", "10m"), check("integration", "30m")}},
+		"checks adding up to 65m":   {Execution: "worker-workspace", Checks: []workflow.Check{check("check", "10m"), check("test", "15m"), check("docs", "10m"), check("integration", "30m")}},
 		"one 30m check with review": {Execution: "worker-workspace", Checks: []workflow.Check{check("integration", "30m")}, Review: &workflow.Review{Reviewers: []workflow.Reviewer{{Name: "reviewer", Agent: "reviewer"}}}},
 		"default timeouts":          {Execution: "worker-workspace", Checks: []workflow.Check{check("a", ""), check("b", ""), check("c", ""), check("d", "")}},
 	} {

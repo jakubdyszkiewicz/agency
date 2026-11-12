@@ -24,8 +24,19 @@ depends = ["board:build"]
 run = "./scripts/install-board.sh"
 
 [tasks.'api:generate']
-description = "Generate Go API code from the OpenAPI contract"
-run = "go generate ./..."
+description = "Generate Go API code from the OpenAPI contract and the Paseo protocol types"
+run = ["go generate ./...", "cd paseo-go-sdk && go generate ./..."]
+
+[tasks.'paseo:schema:install']
+description = "Install the Paseo protocol schema exporter"
+sources = ["paseo-go-sdk/protocol/schema/export/package.json", "paseo-go-sdk/protocol/schema/export/package-lock.json"]
+outputs = ["paseo-go-sdk/protocol/schema/export/node_modules"]
+run = "cd paseo-go-sdk/protocol/schema/export && npm ci"
+
+[tasks.'paseo:schema']
+description = "Export the Paseo protocol messages the Go SDK uses from @getpaseo/protocol (then run api:generate)"
+depends = ["paseo:schema:install"]
+run = "cd paseo-go-sdk/protocol/schema/export && node export.mjs ../protocol.json"
 
 [tasks.'board:generate']
 description = "Generate the board API client from the OpenAPI contract"
@@ -53,11 +64,12 @@ if [ -n "$unformatted" ]; then
   exit 1
 fi
 go vet ./...
+cd paseo-go-sdk && go vet ./...
 '''
 
 [tasks.'go:test']
 description = "Run Go tests with the race detector"
-run = "go test -race ./..."
+run = ["go test -race ./...", "cd paseo-go-sdk && go test -race ./..."]
 
 [tasks.'board:install']
 description = "Install board dependencies"

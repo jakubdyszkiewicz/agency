@@ -2,8 +2,8 @@ import { list, upload, read, remove } from "./server/attachments";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { normalizeServerUrl, readBoard } from "./server/board";
-import { acceptBoardStage, answerBoardQuestion, readConversation, sendBoardMessage, startBoardLead, stopBoardLead, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./server/tickets";
-import { acceptStage, answerTicketQuestion, getConversation, sendTicketMessage, startLead, stopLead, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, preferences, resumePullRequest } from "./shared/board";
+import { acceptBoardStage, answerBoardQuestion, readConversation, readRetros, sendBoardMessage, startBoardLead, stopBoardLead, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./server/tickets";
+import { acceptStage, answerTicketQuestion, getConversation, getRetros, sendTicketMessage, startLead, stopLead, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, preferences, resumePullRequest } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
@@ -26,6 +26,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resumePullRequest, async input => resumeTicketPullRequest(input, (await connection(input.serverUrl)).token));
   server.handle(moveOnTicket, async input => moveOnBoardTicket(input, (await connection(input.serverUrl)).token));
   server.handle(getConversation, async input => readConversation(input, (await connection(input.serverUrl)).token));
+  server.handle(getRetros, async input => readRetros(input, (await connection(input.serverUrl)).token));
   server.handle(answerTicketQuestion, async input => answerBoardQuestion(input, (await connection(input.serverUrl)).token));
   server.handle(sendTicketMessage, async input => sendBoardMessage(input, (await connection(input.serverUrl)).token));
   server.handle(startLead, async input => startBoardLead(input, (await connection(input.serverUrl)).token));

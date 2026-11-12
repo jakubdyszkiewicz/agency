@@ -30,6 +30,7 @@ import type { PullRequestSummary } from '../models/PullRequestSummary.ts';
 import type { QuestionText } from '../models/QuestionText.ts';
 import type { ReplyToFinding } from '../models/ReplyToFinding.ts';
 import type { ResumePullRequest } from '../models/ResumePullRequest.ts';
+import type { RetroText } from '../models/RetroText.ts';
 import type { Review } from '../models/Review.ts';
 import type { ReviewList } from '../models/ReviewList.ts';
 import type { SendMessage } from '../models/SendMessage.ts';
@@ -38,6 +39,7 @@ import type { SubmitReview } from '../models/SubmitReview.ts';
 import type { Ticket } from '../models/Ticket.ts';
 import type { TicketMessage } from '../models/TicketMessage.ts';
 import type { TicketQuestion } from '../models/TicketQuestion.ts';
+import type { TicketRetro } from '../models/TicketRetro.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
 import type { UpdateFinding } from '../models/UpdateFinding.ts';
@@ -1214,6 +1216,56 @@ export class DefaultService {
         return this.httpRequest.request({
             method: 'POST',
             url: '/api/v1/tickets/{id}/messages',
+            path: {
+                'id': id,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Retros of the ticket, oldest first. Admins and the project's lead only.
+     * @returns TicketRetro Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listRetros({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Array<TicketRetro> | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/retros',
+            path: {
+                'id': id,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Records a free-text retrospective on the ticket. The ticket's current agent or an admin; the author and stage come from the caller and the ticket.
+     * @returns Error Error
+     * @returns TicketRetro Success
+     * @throws ApiError
+     */
+    public submitRetro({
+        id,
+        requestBody,
+    }: {
+        id: string,
+        requestBody: RetroText,
+    }): CancelablePromise<Error | TicketRetro> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/retros',
             path: {
                 'id': id,
             },

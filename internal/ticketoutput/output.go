@@ -97,6 +97,13 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	if q := t.Question; q != nil {
 		writeQuestion(&text, t, *q, lead)
 	}
+	if t.RetroCount != nil && *t.RetroCount > 0 {
+		noun := "retros"
+		if *t.RetroCount == 1 {
+			noun = "retro"
+		}
+		fmt.Fprintf(&text, "\n## Retros\n\n%d %s recorded. Read them with `awf ticket retro list %d`.\n", *t.RetroCount, noun, t.ID)
+	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
 		writeVerificationChecks(&text, *t.Verification)
@@ -182,6 +189,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.Question != nil {
 		metadata["question"] = map[string]any{"label": t.Question.Label, "status": t.Question.Status}
+	}
+	if t.RetroCount != nil && *t.RetroCount > 0 {
+		metadata["retros"] = *t.RetroCount
 	}
 	if t.CreatedBy != "" {
 		metadata["created_by"] = t.CreatedBy

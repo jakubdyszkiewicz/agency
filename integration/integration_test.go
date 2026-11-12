@@ -379,6 +379,10 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
+		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "retro", "submit", id, "-m", "released")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
 		tester := issueAgentToken("tester", assigned.Handoff.Id)
 		code, output, err = execInContainer(ctx, container, "env", tester, "awf", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
@@ -1869,6 +1873,94 @@ spec:
 		code, output = asLead(lead, "ticket", "edit", id, "--title", "Too late")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
+	})
+	It("lets the ticket's agent record retros that the admin and lead read, and denies everyone else", func() {
+		leadWorkflow(true)
+		_, lead := startLead(false)
+		id, worker, _ := leadTicket(lead)
+		_, otherWorker, _ := leadTicket(lead)
+		Expect(copyData([]byte("  \n\n"), "/test/blank.txt", 0644)).To(Succeed())
+		Expect(copyData([]byte("Second retro from a file.\nIt has two lines.\n"), "/test/retro.md", 0644)).To(Succeed())
+
+		// The worker submits with -m, --file and --file -; an empty file is refused.
+		var first api.TicketRetro
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "retro", "submit", id, "-m", "The design prompt does not say where docs live.", "-o", "json")), &first)).To(Succeed())
+		Expect(first.Label).To(Equal("R1"))
+		Expect(first.Stage).To(Equal("design"))
+		Expect(first.AgentName).To(HaveValue(Equal("developer")))
+		Expect(agentCommand(worker, "ticket", "retro", "submit", id, "--file", "/test/retro.md")).To(And(ContainSubstring("retro R2 recorded"), ContainSubstring("kind: retro")))
+		code, output, err := execInContainer(ctx, container, "sh", "-c", `printf 'From stdin.' | env "$1" awf ticket retro submit "$2" --file -`, "sh", worker, id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		code, output = asAgent(worker, "ticket", "retro", "submit", id, "--file", "/test/blank.txt")
+		Expect(code).NotTo(Equal(0))
+		code, output = asAgent(worker, "ticket", "retro", "submit", id, "-m", "a", "--file", "/test/retro.md")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("exactly one"))
+
+		// Workers cannot read retros, and a worker of another ticket cannot write.
+		code, output = asAgent(worker, "ticket", "retro", "list", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = asAgent(otherWorker, "ticket", "retro", "submit", id, "-m", "not mine")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+
+		// The lead reads them oldest first but cannot write; other projects are hidden.
+		var listed []api.TicketRetro
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "retro", "list", id, "-o", "json")), &listed)).To(Succeed())
+		Expect(listed).To(HaveLen(3))
+		for i, r := range listed {
+			Expect(r.Label).To(Equal(fmt.Sprintf("R%d", i+1)))
+			Expect(r.Author).To(Equal(auth.Subject("project", runtimeName, "ticket", id, "agent", "developer")))
+			Expect(r.AgentName).To(HaveValue(Equal("developer")))
+			Expect(r.Stage).To(Equal("design"))
+			if i > 0 {
+				Expect(r.CreatedAt).To(BeTemporally(">=", listed[i-1].CreatedAt))
+			}
+		}
+		Expect(listed[1].Body).To(Equal("Second retro from a file.\nIt has two lines."))
+		Expect(agentCommand(lead, "ticket", "retro", "list", id)).To(And(ContainSubstring("## R1 · stage design · the developer agent"), ContainSubstring("> From stdin.")))
+		code, output = asLead(lead, "ticket", "retro", "submit", id, "-m", "lead note")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		foreignID := createStandalone(command)
+		code, output = asLead(lead, "ticket", "retro", "list", foreignID)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
+
+		// Retros can be written in the done stage and by the admin.
+		agentCommand(worker, "ticket", "transition", id)
+		agentCommand(worker, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("done")))
+		var last api.TicketRetro
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "retro", "submit", id, "-m", "Done; all fine.", "-o", "json")), &last)).To(Succeed())
+		Expect(last.Stage).To(Equal("done"))
+		var operator api.TicketRetro
+		Expect(json.Unmarshal([]byte(command("ticket", "retro", "submit", id, "-m", "Operator view.", "-o", "json")), &operator)).To(Succeed())
+		Expect(operator.Label).To(Equal("R5"))
+		Expect(operator.AgentName).To(BeNil())
+
+		// ticket show points the admin and lead to them and tells workers nothing.
+		shown := getTicket(id)
+		Expect(shown.RetroCount).To(HaveValue(Equal(5)))
+		Expect(command("ticket", "show", id)).To(ContainSubstring("5 retros recorded. Read them with `awf ticket retro list " + id + "`."))
+		Expect(agentCommand(lead, "ticket", "show", id)).To(ContainSubstring("## Retros"))
+		workerView := agentCommand(worker, "ticket", "show", id, "-o", "json")
+		Expect(workerView).NotTo(ContainSubstring("retro_count"))
+		Expect(agentCommand(worker, "ticket", "show", id)).NotTo(ContainSubstring("Retros"))
+
+		// Archiving keeps the retros and closes submissions; deleting removes them.
+		command("ticket", "archive", id)
+		Expect(json.Unmarshal([]byte(command("ticket", "retro", "list", id, "-o", "json")), &listed)).To(Succeed())
+		Expect(listed).To(HaveLen(5))
+		code, output = run("ticket", "retro", "submit", id, "-m", "too late")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		command("ticket", "delete", id)
+		code, output = run("ticket", "retro", "list", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
 	})
 	It("lets a worker ask the lead, which answers and wakes it, and lets them exchange messages through AWF", func() {
 		leadWorkflow(true)

@@ -49,6 +49,8 @@ type Ticket struct {
 	CreatedBy string `json:"created_by,omitempty"`
 	// Question is the open or most recent question of the current stage visit.
 	Question *Question `json:"question,omitempty"`
+	// RetroCount is set by Get for admins and leads, never for workers.
+	RetroCount *int `json:"retro_count,omitempty"`
 
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
@@ -220,6 +222,7 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		`DELETE FROM lead_notifications WHERE question_id IN (SELECT id FROM ticket_questions WHERE ticket_id = ?) OR message_id IN (SELECT id FROM ticket_messages WHERE ticket_id = ?)`,
 		`DELETE FROM ticket_questions WHERE ticket_id = ?`,
 		`DELETE FROM ticket_messages WHERE ticket_id = ?`,
+		`DELETE FROM ticket_retros WHERE ticket_id = ?`,
 		`DELETE FROM pull_request_items WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
 		`DELETE FROM pull_request_rounds WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE ticket_id = ?)`,
 		`DELETE FROM pull_requests WHERE ticket_id = ?`,
@@ -262,7 +265,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 13 {
+	if version > 14 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -480,6 +483,17 @@ PRAGMA user_version = 12;`); err != nil {
 		// the lookup to the few undelivered rows however long the history grows.
 		if _, err := tx.Exec(`CREATE INDEX agent_handoffs_due ON agent_handoffs(created_at) WHERE status IN ('pending','delivering');
 PRAGMA user_version = 13;`); err != nil {
+			return err
+		}
+		version = 13
+	}
+	if version == 13 {
+		if _, err := tx.Exec(`CREATE TABLE ticket_retros (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, number INTEGER NOT NULL, stage TEXT NOT NULL,
+  author TEXT NOT NULL, agent_name TEXT NOT NULL DEFAULT '', ticket_agent_id INTEGER, agent_id TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (ticket_id, number)
+);
+PRAGMA user_version = 14;`); err != nil {
 			return err
 		}
 	}

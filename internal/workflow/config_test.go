@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -105,6 +106,39 @@ spec:
 				t.Fatal("expected invalid verification")
 			}
 		})
+	}
+}
+
+// A transition's check timeouts add up to at most 2h, the total verification
+// limit; longer stages are rejected at apply time instead of being cut off.
+func TestCheckTimeoutsAddUpToTheTotalLimit(t *testing.T) {
+	stage := func(timeouts ...string) string {
+		doc := `apiVersion: awf/v1
+kind: Project
+metadata: {project: checks}
+spec:
+  repository: github.com/example/project
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          verification:
+            execution: worker-workspace
+            checks:
+`
+		for i, timeout := range timeouts {
+			doc += fmt.Sprintf("              - {name: check-%d, kind: command, command: {run: 'true', timeout: %s}}\n", i, timeout)
+		}
+		return doc
+	}
+	for _, timeouts := range [][]string{{"10m", "15m", "10m", "30m"}, {"30m", "30m", "30m", "30m"}} {
+		if _, err := workflow.Parse(strings.NewReader(stage(timeouts...))); err != nil {
+			t.Fatalf("%v: %v", timeouts, err)
+		}
+	}
+	_, err := workflow.Parse(strings.NewReader(stage("30m", "30m", "30m", "30m", "1s")))
+	if err == nil || !strings.Contains(err.Error(), "2h") {
+		t.Fatalf("check timeouts adding up to more than 2h: %v", err)
 	}
 }
 

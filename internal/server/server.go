@@ -282,7 +282,9 @@ func storeError(w http.ResponseWriter, err error) {
 // respond, beyond the server's default write timeout; zero keeps the default.
 func writeBudget(operation string) time.Duration {
 	switch operation {
-	case "TransitionTicket", "LaunchDispatch", "SubmitReview":
+	case "TransitionTicket":
+		return workflow.MaxTransitionDuration
+	case "LaunchDispatch", "SubmitReview":
 		return workflow.MaxVerificationDuration + 30*time.Second
 	case "ArchiveTicket":
 		return tickets.WorkspaceArchiveTimeout + 30*time.Second

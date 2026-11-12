@@ -581,8 +581,8 @@ read-only token in `AWF_SERVER_GITHUB_TOKEN` or a rotating token file via
 project still works, but starting a watch fails with an explanation. Use a
 fine-grained personal access token limited to the repositories, with read access
 to Metadata, Pull requests, Issues, Checks, Commit statuses, Actions and
-Contents. `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, between `15s` and
-`15m`) sets how often one server loop polls every watched PR, in batches of up
+Contents. `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, at most `15m`; every poll
+spends GitHub rate limit) sets how often one server loop polls every watched PR, in batches of up
 to 20. The bot account of the agent needs write access to push, open PRs,
 comment and re-run workflows, but must not be able to merge: require an approval
 and restrict who can update the base branch.
@@ -801,13 +801,14 @@ the agent is waiting for. Statuses are not stored: AWF derives them on every
 read. Gates, handoffs and stages come from SQLite, so they are always current.
 
 Whether the agent is running comes from a background monitor. Every 3 seconds
-it runs `paseo inspect` for the current agent of each unarchived ticket that is
-not done, and keeps the results in memory. `agent_state` reports the latest
+(`AWF_SERVER_AGENT_STATE_INTERVAL`) it fetches the current agent of each
+unarchived ticket that is not done from the Paseo daemon, and keeps the results
+in memory. `agent_state` reports the latest
 observation of the current agent: its Paseo state (`initializing`, `running`,
 `idle`, `error`, `closed`, `missing` or `unknown`), any tools waiting for
 permission, `since` (when the agent entered that state) and `observed_at`. An agent
-must stay idle for 10 seconds before its ticket becomes `awaiting_input`,
-because agents are briefly idle between turns. Paseo unloads sessions that stay
+must stay idle for 10 seconds (`AWF_SERVER_AGENT_IDLE_GRACE`) before its ticket
+becomes `awaiting_input`, because agents are briefly idle between turns. Paseo unloads sessions that stay
 idle for a while and reports them as `closed`; a message resumes them, so they
 still count as waiting for input. If Paseo is unavailable or the
 agent is on another host, the state is `unknown` and the ticket stays `working`.

@@ -49,6 +49,15 @@ if [ -z "$AWF_INTEGRATION_AWF_CONTAINER_ID" ]; then
 fi
 awf_container_name="$(docker inspect --format '{{.Name}}' "$AWF_INTEGRATION_AWF_CONTAINER_ID")"
 export AWF_INTEGRATION_AWF_CONTAINER="${awf_container_name#/}"
+# Specs run in parallel against the shared stack, one Ginkgo process per CPU
+# Docker can use; specs mostly wait on the stack, so this keeps it busy without
+# saturating it. AWF_INTEGRATION_PROCS overrides the count.
+procs="${AWF_INTEGRATION_PROCS:-}"
+if [ -z "$procs" ]; then
+  procs="$(docker info --format '{{.NCPU}}' 2>/dev/null || true)"
+  case "$procs" in '' | *[!0-9]*) procs=4 ;; esac
+  if [ "$procs" -lt 2 ]; then procs=2; fi
+fi
 # GINKGO_FLAGS is intentionally split into arguments, as in the original task.
 # shellcheck disable=SC2086
-ginkgo -p --procs=4 --tags=integration ${GINKGO_FLAGS:-} ./integration "$@"
+ginkgo -p --procs="$procs" --tags=integration ${GINKGO_FLAGS:-} ./integration "$@"

@@ -67,6 +67,7 @@ AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
+AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
@@ -106,9 +107,6 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 	return fs
 }
 
-// agentStateInterval is how often AWF observes the agents of active tickets.
-const agentStateInterval = 3 * time.Second
-
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flags("serve", stderr)
 	addr := serverEnv("AWF_SERVER_ADDR", "127.0.0.1:8080")
@@ -146,7 +144,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if agentServerURL != "" {
 		serverURL = agentServerURL
 	}
-	pollInterval, err := githubPollInterval()
+	pollInterval, err := durationSetting("AWF_SERVER_GITHUB_POLL_INTERVAL", time.Minute, maxGitHubPollInterval)
+	if err != nil {
+		return err
+	}
+	agentStateInterval, err := durationSetting("AWF_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming)
+	if err != nil {
+		return err
+	}
+	idleGrace, err := durationSetting("AWF_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming)
 	if err != nil {
 		return err
 	}
@@ -171,7 +177,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		<-notificationsDone
 		<-pullRequestsDone
 	}()
-	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get)
+	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get, server.WithIdleGrace(idleGrace))
 	srv := &http.Server{
 		Handler: server.Routes(apiHandler, docsite.Handler(server.DocsPath)), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
@@ -403,20 +409,29 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	return printTicket(out, *format, action, *baseURL, result)
 }
 
-// Bounds of AWF_SERVER_GITHUB_POLL_INTERVAL.
-const (
-	minGitHubPollInterval = 15 * time.Second
-	maxGitHubPollInterval = 15 * time.Minute
-)
+// maxGitHubPollInterval bounds AWF_SERVER_GITHUB_POLL_INTERVAL. There is no
+// lower bound: short intervals suit tests against a fake gh, while every poll
+// against GitHub spends rate limit.
+const maxGitHubPollInterval = 15 * time.Minute
 
-func githubPollInterval() (time.Duration, error) {
-	value := os.Getenv("AWF_SERVER_GITHUB_POLL_INTERVAL")
+// defaultAgentStateInterval is how often AWF observes the agents of active
+// tickets unless AWF_SERVER_AGENT_STATE_INTERVAL says otherwise.
+const defaultAgentStateInterval = 3 * time.Second
+
+// maxAgentTiming bounds AWF_SERVER_AGENT_STATE_INTERVAL and
+// AWF_SERVER_AGENT_IDLE_GRACE.
+const maxAgentTiming = 10 * time.Minute
+
+// durationSetting reads a positive duration of at most max from the
+// environment variable name, or returns def when it is unset.
+func durationSetting(name string, def, max time.Duration) (time.Duration, error) {
+	value := os.Getenv(name)
 	if value == "" {
-		return time.Minute, nil
+		return def, nil
 	}
 	d, err := time.ParseDuration(value)
-	if err != nil || d < minGitHubPollInterval || d > maxGitHubPollInterval {
-		return 0, fmt.Errorf("AWF_SERVER_GITHUB_POLL_INTERVAL must be a duration between %s and %s, for example 60s", minGitHubPollInterval, maxGitHubPollInterval)
+	if err != nil || d <= 0 || d > max {
+		return 0, fmt.Errorf("%s must be a positive duration of at most %s, for example %s", name, max, def)
 	}
 	return d, nil
 }

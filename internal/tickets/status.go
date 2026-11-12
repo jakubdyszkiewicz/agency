@@ -29,15 +29,23 @@ const (
 	StatusArchived         Status = "archived"
 )
 
-// IdleGrace is how long an agent stays idle before its ticket awaits input.
-// Agents are briefly idle between turns and while AWF delivers a wake-up.
+// IdleGrace is the default time an agent stays idle before its ticket awaits
+// input. Agents are briefly idle between turns and while AWF delivers a
+// wake-up. AWF_SERVER_AGENT_IDLE_GRACE overrides it on the server.
 const IdleGrace = 10 * time.Second
 
 // AgentObserver returns the latest runtime observation of an agent.
 type AgentObserver func(agentID string) (agentstate.Observation, bool)
 
-// ApplyStatus sets the ticket's status, reason and current agent observation.
+// ApplyStatus sets the ticket's status, reason and current agent observation,
+// with the default IdleGrace.
 func (t *Ticket) ApplyStatus(observe AgentObserver, now time.Time) {
+	t.ApplyStatusWithGrace(observe, now, IdleGrace)
+}
+
+// ApplyStatusWithGrace is ApplyStatus with a ticket awaiting input once its
+// agent has been idle for grace.
+func (t *Ticket) ApplyStatusWithGrace(observe AgentObserver, now time.Time, grace time.Duration) {
 	t.AgentState = nil
 	var observation *agentstate.Observation
 	if t.Agent != nil && observe != nil && t.ArchivedAt == nil {
@@ -46,11 +54,11 @@ func (t *Ticket) ApplyStatus(observe AgentObserver, now time.Time) {
 			t.AgentState = &o
 		}
 	}
-	t.Status, t.StatusReason = deriveStatus(*t, observation, now)
+	t.Status, t.StatusReason = deriveStatus(*t, observation, now, grace)
 }
 
-func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
-	status, reason := deriveBaseStatus(t, observation, now)
+func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time, grace time.Duration) (Status, string) {
+	status, reason := deriveBaseStatus(t, observation, now, grace)
 	// The stage agent works on a round of the pull request.
 	if p := t.PullRequest; p != nil && t.ArchivedAt == nil && p.active() && p.Stage == t.Stage && p.RoundOpen && status == StatusWorking && reason == "" {
 		agent := p.StageAgent
@@ -72,7 +80,7 @@ func deriveStatus(t Ticket, observation *agentstate.Observation, now time.Time) 
 	return status, reason
 }
 
-func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Time) (Status, string) {
+func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Time, grace time.Duration) (Status, string) {
 	switch {
 	case t.ArchivedAt != nil:
 		return StatusArchived, ""
@@ -157,7 +165,7 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	}
 	switch observation.State {
 	case agentstate.Idle:
-		if now.Sub(observation.Since) < IdleGrace {
+		if now.Sub(observation.Since) < grace {
 			return StatusWorking, ""
 		}
 		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"

@@ -84,7 +84,7 @@ var _ = Describe("the CLI against a running server", func() {
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "15s"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s"},
 					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
@@ -1019,7 +1019,7 @@ spec:
 			current = getTicket(id)
 			return current.PullRequest != nil && current.PullRequest.Round == round && current.PullRequest.RoundOpen && current.Handoff != nil &&
 				current.Handoff.Status == "sent" && current.Handoff.Purpose != nil && *current.Handoff.Purpose == "pull_request"
-		}, 120*time.Second, time.Second).Should(BeTrue(), "round %d did not open", round)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), "round %d did not open", round)
 		return current
 	}
 	eventuallyTicket := func(id, what string, check func(api.Ticket) bool) api.Ticket {
@@ -1027,7 +1027,7 @@ spec:
 		Eventually(func() bool {
 			current = getTicket(id)
 			return check(current)
-		}, 120*time.Second, time.Second).Should(BeTrue(), what)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), what)
 		return current
 	}
 	agentLogs := func(ticket api.Ticket) string {

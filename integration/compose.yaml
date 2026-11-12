@@ -29,7 +29,11 @@ services:
       AWF_SERVER_PASEO_HOST: paseo:6767
       AWF_SERVER_ADVERTISED_URL: http://awf:8080
       AWF_SERVER_GITHUB_TOKEN: integration-token
-      AWF_SERVER_GITHUB_POLL_INTERVAL: 15s
+      # The fake gh has no rate limit, so poll often to keep PR specs quick.
+      AWF_SERVER_GITHUB_POLL_INTERVAL: 1s
+      # Notice agent state changes and idle agents within moments, not seconds.
+      AWF_SERVER_AGENT_STATE_INTERVAL: 250ms
+      AWF_SERVER_AGENT_IDLE_GRACE: 1s
     volumes:
       # A stand-in for gh that answers from state files the tests edit.
       - ./testdata/fake-gh:/usr/local/bin/gh:ro

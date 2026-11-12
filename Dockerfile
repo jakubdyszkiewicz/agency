@@ -13,10 +13,13 @@ RUN node docs/site/build.mjs && node docs/site/check.mjs
 FROM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 COPY --from=docs /src/internal/docsite/dist internal/docsite/dist
-RUN CGO_ENABLED=0 go build -o /awf ./cmd/awf
+# The cache mounts keep compiled packages between builds, so a source change
+# recompiles only what it touches instead of the whole binary.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -o /awf ./cmd/awf
 
 FROM node:24-bookworm-slim
 ARG PASEO_VERSION=0.15.4

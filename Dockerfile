@@ -8,6 +8,7 @@ COPY examples examples
 COPY dev/README.md dev/
 COPY e2e/README.md e2e/
 COPY paseo-go-sdk/README.md paseo-go-sdk/
+COPY IDEAS.md ./
 COPY plugins/paseo-awf-board/e2e/README.md plugins/paseo-awf-board/e2e/
 RUN node docs/site/build.mjs && node docs/site/check.mjs
 

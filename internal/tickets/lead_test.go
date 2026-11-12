@@ -821,7 +821,7 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project", "awf project retro list", "awf ticket retro list ID", "improvement proposals", "Agreed proposals become tickets", "Never change prompts"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}
@@ -1119,7 +1119,7 @@ PRAGMA user_version = 10;`, f.ticket.ID)
 	var version int
 	var purpose, behavior, createdBy string
 	var questionID sql.NullInt64
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 15 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 16 {
 		t.Fatalf("version %d %v", version, err)
 	}
 	var dueIndex int

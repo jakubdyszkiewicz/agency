@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getRetroRequests, getRetros, requestRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
+import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getProjectRetros, getRetroRequests, getRetros, requestRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
@@ -101,6 +101,14 @@ export async function readRetros({ serverUrl, ticketId }: RpcInput<typeof getRet
   const retros = await client(serverUrl, token).listRetros({ id: String(ticketId) });
   const parsed = getRetros.output.safeParse(retros);
   if (!parsed.success) throw new Error("AWF returned incompatible retros. Update the AWF server to one with ticket retros.");
+  return parsed.data;
+}
+
+/** The retros of every ticket of the project, archived ones included, oldest first. */
+export async function readProjectRetros({ serverUrl, project }: RpcInput<typeof getProjectRetros>, token = "") {
+  const retros = await client(serverUrl, token).listProjectRetros({ project });
+  const parsed = getProjectRetros.output.safeParse(retros);
+  if (!parsed.success) throw new Error("AWF returned incompatible project retros. Update the AWF server to one with the project retro list.");
   return parsed.data;
 }
 

@@ -227,6 +227,31 @@ func (s *Store) ActivateLead(ctx context.Context, id, hostID, workspaceID, agent
  OR message_id IN (SELECT m.id FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE m.status = 'pending' AND m.direction = 'to_lead' AND t.project = ?))`, id, project, project); err != nil {
 		return err
 	}
+	// A retro notice in flight to the previous session is not repeated to it:
+	// its retros join the project's open batch for the new lead.
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM lead_notifications WHERE kind = 'retro' AND project = ? AND status = 'sending' AND lead_session_id <> ?`, project, id)
+	if err != nil {
+		return err
+	}
+	var inFlight []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return err
+		}
+		inFlight = append(inFlight, n)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, n := range inFlight {
+		if err := requeueRetroNotice(ctx, tx, n, "The project lead was replaced", time.Now().UTC()); err != nil {
+			return err
+		}
+	}
 	// Every open question goes to the new lead, including ones its predecessor
 	// already received; skip those that still have a delivery in flight.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at)
@@ -273,6 +298,9 @@ func endLead(ctx context.Context, tx dbq, l LeadSession, by string, escalate boo
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = ? WHERE status IN ('pending','sending','failed') AND
  question_id IN (SELECT q.id FROM ticket_questions q JOIN tickets t ON t.id = q.ticket_id WHERE t.project = ?)`, leadStoppedReason, l.Project); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = ?, lease_until = '' WHERE kind = 'retro' AND project = ? AND status IN ('pending','sending','failed')`, leadStoppedReason, l.Project); err != nil {
 		return err
 	}
 	return unrouteLeadMessages(ctx, tx, l.Project)

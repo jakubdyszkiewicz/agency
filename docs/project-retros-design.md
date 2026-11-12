@@ -1,6 +1,6 @@
 # Project retros and lead synthesis design
 
-Status: proposed. This document describes how retros across a project can be
+Status: implemented. This document describes how retros across a project can be
 reviewed together, and how the project lead turns recurring problems into
 improvement proposals for the admin. It is the third of three increments:
 [ticket-retros-design.md](ticket-retros-design.md) added retro records and
@@ -647,3 +647,14 @@ alter what workers are told.
 - Structured retro fields that AWF could group by.
 - Other ticket events for the lead (see
   [project-lead-design.md](project-lead-design.md)).
+
+## Implementation notes
+
+- A notice whose send fails while a newer batch has opened is merged into the
+  newer batch (`retroSendFailed`), because the unique index allows only one
+  open batch per project. The same merge handles a notice in flight to a lead
+  session that `lead start --replace` ended: its retros join the open batch
+  for the new lead (`requeueRetroNotice`).
+- `awf project retro list` pluralizes its summary line (`1 retro on 1 ticket`).
+- The board loads the project retros with the `project.retros` RPC only while
+  the Retros section is expanded.

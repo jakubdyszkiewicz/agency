@@ -35,6 +35,7 @@ func TestPackageIgnoresAgentSession(t *testing.T) {
 		"AWF_SERVER_GITHUB_POLL_INTERVAL": "invalid",
 		"AWF_SERVER_GITHUB_TOKEN":         "session-github-token",
 		"AWF_SERVER_GITHUB_TOKEN_FILE":    "/nonexistent/github-token",
+		"AWF_SERVER_RETRO_NOTIFY_DELAY":   "invalid",
 		"AWF_SERVER_PASEO_HOST":           "127.0.0.1:1",
 		"AWF_SERVER_PASEO_PASSWORD":       "session-password",
 		"PASEO_AGENT_ID":                  "session-agent",

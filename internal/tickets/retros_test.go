@@ -3,8 +3,10 @@ package tickets_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"awf/internal/tickets"
 )
@@ -136,7 +138,7 @@ func TestGetCountsRetrosExceptForWorkers(t *testing.T) {
 
 func TestMigrationFrom13AddsRetros(t *testing.T) {
 	f := newLeadFixture(t, false, false)
-	f.exec(`DROP TABLE ticket_retros; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_active; CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message'); PRAGMA user_version = 13`)
+	f.exec(`DROP TABLE ticket_retros; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_active; CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message'); DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 13`)
 	f.store.Close()
 	s, err := tickets.Open(f.path)
 	if err != nil {
@@ -146,4 +148,98 @@ func TestMigrationFrom13AddsRetros(t *testing.T) {
 	if _, err := s.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "after migration"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (f *leadFixture) second(title string) tickets.Ticket {
+	f.t.Helper()
+	v, err := f.store.Create(f.ctx, tickets.CreateInput{Title: title, Project: "example-project", Workflow: "feature"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return v
+}
+
+func TestProjectRetrosListEveryTicketOldestFirst(t *testing.T) {
+	f := newLeadFixture(t, false, false)
+	second := f.second("Fix flaky test")
+	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "From the worker."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SubmitRetro(f.ctx, second.ID, f.admin(), "From the admin."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Archive(f.ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.store.ProjectRetros(f.ctx, "example-project", nil)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if list[0].TicketID != f.ticket.ID || list[0].TicketTitle != "Add export" || list[0].TicketWorkflow != "feature" || list[0].TicketArchived || list[0].AgentName != "developer" {
+		t.Fatalf("first: %+v", list[0])
+	}
+	if list[1].TicketID != second.ID || list[1].TicketTitle != "Fix flaky test" || !list[1].TicketArchived || list[1].Label != "R1" || list[1].Author != "admin/alice" {
+		t.Fatalf("second: %+v", list[1])
+	}
+	// Retros of another project are not listed, and an unknown project is not found.
+	other := f.config
+	other.Metadata.Project = "other"
+	if _, err := f.store.Apply(f.ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.store.ProjectRetros(f.ctx, "other", nil); err != nil || len(list) != 0 || list == nil {
+		t.Fatalf("empty project: %+v %v", list, err)
+	}
+	if _, err := f.store.ProjectRetros(f.ctx, "missing", nil); !errors.Is(err, tickets.ErrProjectNotFound) {
+		t.Fatalf("unknown project: %v", err)
+	}
+	if _, err := f.store.ProjectRetros(tickets.WithProjectScope(f.ctx, "other"), "example-project", nil); !errors.Is(err, tickets.ErrNotFound) {
+		t.Fatalf("lead of another project: %v", err)
+	}
+	if list, err := f.store.ProjectRetros(tickets.WithProjectScope(f.ctx, "example-project"), "example-project", nil); err != nil || len(list) != 2 {
+		t.Fatalf("own lead: %+v %v", list, err)
+	}
+	if err := f.store.Delete(f.ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.store.ProjectRetros(f.ctx, "example-project", nil); err != nil || len(list) != 1 {
+		t.Fatalf("after delete: %+v %v", list, err)
+	}
+}
+
+func TestProjectRetrosSinceIsInclusiveAndExact(t *testing.T) {
+	f := newLeadFixture(t, false, false)
+	for i := 0; i < 3; i++ {
+		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "retro"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for number, stamp := range map[int]string{1: "2026-11-12T10:00:00Z", 2: "2026-11-12T10:00:00.5Z", 3: "2026-11-12T10:00:01Z"} {
+		f.exec(`UPDATE ticket_retros SET created_at = ? WHERE ticket_id = ? AND number = ?`, stamp, f.ticket.ID, number)
+	}
+	for since, want := range map[string]string{
+		"2026-11-12T10:00:00.4Z": "[2 3]", "2026-11-12T10:00:00Z": "[1 2 3]", "2026-11-12T10:00:00.5Z": "[2 3]",
+		"2026-11-12T10:00:01Z": "[3]", "2026-11-12T12:00:00+02:00": "[1 2 3]", "2030-01-01T00:00:00Z": "[]",
+	} {
+		if got := fmt.Sprint(sinceNumbers(t, f, since)); got != want {
+			t.Fatalf("since %s: got %s, want %s", since, got, want)
+		}
+	}
+}
+
+func sinceNumbers(t *testing.T, f *leadFixture, value string) []int {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.store.ProjectRetros(f.ctx, "example-project", &at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	numbers := []int{}
+	for _, r := range list {
+		numbers = append(numbers, r.Number)
+	}
+	return numbers
 }

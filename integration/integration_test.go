@@ -154,7 +154,7 @@ var _ = Describe("the CLI against a running server", func() {
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s", "AWF_SERVER_RETRO_NOTIFY_DELAY": "1s"},
 					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
@@ -2229,6 +2229,64 @@ spec:
 		code, output = run("ticket", "retro", "list", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("404"))
+	})
+	It("lists a project's retros for the admin and its lead and refuses others", func() {
+		leadWorkflow(true)
+		_, lead := startLead(false)
+		id, worker, _ := leadTicket(lead)
+		second, _, _ := leadTicket(lead)
+		var first api.TicketRetro
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "retro", "submit", id, "-m", "The design prompt hid where docs live.\nMore detail.", "-o", "json")), &first)).To(Succeed())
+		time.Sleep(1100 * time.Millisecond)
+		command("ticket", "retro", "submit", second, "-m", "Operator view of the second ticket.")
+		command("ticket", "archive", second)
+
+		var listed []api.ProjectRetro
+		Expect(json.Unmarshal([]byte(command("project", "retro", "list", "runtime", "-o", "json")), &listed)).To(Succeed())
+		Expect(listed).To(HaveLen(2))
+		Expect(listed[0].TicketTitle).To(Equal("From the lead"))
+		Expect(strconv.FormatInt(listed[0].TicketId, 10)).To(Equal(id))
+		Expect(listed[0].TicketArchived).To(BeFalse())
+		Expect(listed[0].AgentName).To(HaveValue(Equal("developer")))
+		Expect(strconv.FormatInt(listed[1].TicketId, 10)).To(Equal(second))
+		Expect(listed[1].TicketArchived).To(BeTrue())
+		Expect(listed[1].AgentName).To(BeNil())
+		Expect(listed[1].CreatedAt).To(BeTemporally(">=", listed[0].CreatedAt))
+
+		var recent []api.ProjectRetro
+		Expect(json.Unmarshal([]byte(command("project", "retro", "list", "runtime", "--since", listed[1].CreatedAt.Format(time.RFC3339Nano), "-o", "json")), &recent)).To(Succeed())
+		Expect(recent).To(HaveLen(1))
+		Expect(strconv.FormatInt(recent[0].TicketId, 10)).To(Equal(second))
+
+		// The lead reads its own project without naming it.
+		var asLeadList []api.ProjectRetro
+		Expect(json.Unmarshal([]byte(agentCommand(lead, "project", "retro", "list", "-o", "json")), &asLeadList)).To(Succeed())
+		Expect(asLeadList).To(HaveLen(2))
+		markdown := agentCommand(lead, "project", "retro", "list")
+		Expect(markdown).To(And(ContainSubstring("kind: project_retro_list"), ContainSubstring("## Ticket "+id+": From the lead"), ContainSubstring("## Ticket "+second+": From the lead (archived)"), ContainSubstring("> The design prompt hid where docs live.")))
+		code, output := asLead(lead, "project", "retro", "list", "other-project")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
+		code, output = asAgent(worker, "project", "retro", "list", "runtime")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+	})
+	It("notifies the running lead of new retros and records retros without a lead", func() {
+		leadWorkflow(true)
+		receipt, lead := startLead(false)
+		id, worker, _ := leadTicket(lead)
+		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-ONE the integration tests need Docker.")
+		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-TWO the stage prompt omits the test command.")
+		eventuallyLogs(receipt.AgentId, "AWF retros:", "RETRO-ONE the integration tests need Docker.", "RETRO-TWO the stage prompt omits the test command.", "awf ticket retro list "+id, "awf project retro list --since")
+
+		// Without a lead, recording still works and nothing breaks.
+		command("project", "lead", "stop", "runtime")
+		code, output := asAgent(worker, "ticket", "retro", "submit", id, "-m", "Recorded after the lead stopped.")
+		Expect(code).To(Equal(0), output)
+		leadWorkflow(false)
+		code, output = run("ticket", "retro", "submit", id, "-m", "Recorded in a project without a lead.")
+		Expect(code).To(Equal(0), output)
+		Expect(command("project", "retro", "list", "runtime")).To(ContainSubstring("4 retros on 1 ticket."))
 	})
 	It("lets a worker ask the lead, which answers and wakes it, and lets them exchange messages through AWF", func() {
 		leadWorkflow(true)

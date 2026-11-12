@@ -24,6 +24,7 @@ import type { LaunchDispatchRequest } from '../models/LaunchDispatchRequest.ts';
 import type { LeadReceipt } from '../models/LeadReceipt.ts';
 import type { LeadSession } from '../models/LeadSession.ts';
 import type { LeadState } from '../models/LeadState.ts';
+import type { ProjectRetro } from '../models/ProjectRetro.ts';
 import type { PullRequest } from '../models/PullRequest.ts';
 import type { PullRequestList } from '../models/PullRequestList.ts';
 import type { PullRequestSummary } from '../models/PullRequestSummary.ts';
@@ -992,6 +993,37 @@ export class DefaultService {
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Retros of every ticket of the project, including archived tickets, oldest first. Admins and the project's lead only.
+     * @returns ProjectRetro Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public listProjectRetros({
+        project,
+        since,
+    }: {
+        project: string,
+        /**
+         * Only retros recorded at or after this time.
+         */
+        since?: string,
+    }): CancelablePromise<Array<ProjectRetro> | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/projects/{project}/retros',
+            path: {
+                'project': project,
+            },
+            query: {
+                'since': since,
+            },
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
             },
         });
     }

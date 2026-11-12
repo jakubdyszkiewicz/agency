@@ -77,6 +77,7 @@ Initial API mapping, to be reflected in the OpenAPI contract before implementati
 | `decideFinding` | Admin + `guards:approve`. Agents are denied. |
 | `submitRetro` | Admin + `tickets:manage`, or the active named agent + `ticket:transition`. Also a released stage agent session that AWF asked for a retro, with `ticket:transition`, until the ticket is archived (the only operation a released session may call). Leads and agents of other tickets or sessions that were not asked are denied. |
 | `requestRetros` | Admin + `tickets:manage` only; leads and agents are denied. |
+| `listProjectRetros` | Admin + `tickets:read`, or the project lead + `tickets:read` for its own project (other projects are not found). Ticket agents are denied. |
 | `listRetros` | Admin + `tickets:read`, or the project lead + `tickets:read` for its own project (other projects are not found). Ticket agents are denied. |
 | `listAttachments`, `getAttachment` | Admin (or, once implemented, lead) with project ticket read access, or assigned agent + `attachments:read`. |
 | `uploadAttachment`, `deleteAttachment` | Admin (or, once implemented, lead) with project ticket management access, or assigned agent + `attachments:write` and ownership checks. |

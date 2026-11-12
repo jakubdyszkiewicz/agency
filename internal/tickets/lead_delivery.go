@@ -17,6 +17,9 @@ type LeadNotifier func(ctx context.Context, lead LeadSession, id, message string
 
 type leadJob struct {
 	id, kind    string
+	project     string
+	retroFrom   int64
+	retroTo     int64
 	questionID  int64
 	messageID   int64
 	attempts    int
@@ -109,6 +112,9 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 	backoff := time.Duration(1<<min(attempts, 6)) * time.Second
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
+	if job.kind == "retro" && status == "failed" {
+		return s.retroSendFailed(finishCtx, job, lease, detail, time.Now().UTC().Add(backoff))
+	}
 	res, err := s.db.ExecContext(finishCtx, `UPDATE lead_notifications SET status = ?, last_error = ?, next_attempt_at = ?, lease_until = '' WHERE id = ? AND status = 'sending' AND lease_until = ?`, status, strings.TrimSpace(detail), time.Now().UTC().Add(backoff).Format(time.RFC3339Nano), job.id, lease)
 	if err != nil {
 		return err
@@ -117,6 +123,34 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 		_, err = s.db.ExecContext(finishCtx, `UPDATE ticket_messages SET status = 'delivered', delivered_at = ? WHERE id = ? AND status = 'pending'`, time.Now().UTC().Format(time.RFC3339Nano), job.messageID)
 	}
 	return err
+}
+
+// retroSendFailed returns a failed retro notice to the open batches. If the
+// project started a newer batch while this one was sending, the two are merged.
+func (s *Store) retroSendFailed(ctx context.Context, job *leadJob, lease, detail string, due time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var open int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM lead_notifications WHERE id = ? AND status = 'sending' AND lease_until = ?`, job.id, lease).Scan(&open); err != nil || open == 0 {
+		return err
+	}
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM lead_notifications WHERE kind = 'retro' AND project = ? AND status IN ('pending','failed')`, job.project).Scan(&others); err != nil {
+		return err
+	}
+	if others > 0 {
+		if err := requeueRetroNotice(ctx, tx, job.id, "Merged into a newer notice after a failed send", due); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'failed', last_error = ?, next_attempt_at = ?, lease_until = '' WHERE id = ?`, strings.TrimSpace(detail), due.Format(time.RFC3339Nano), job.id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // prepareLeadJob loads one notification. It returns a cancel reason when the
@@ -128,6 +162,9 @@ func (s *Store) prepareLeadJob(ctx context.Context, tx *sql.Tx, id string) (*lea
 		return nil, "", "", err
 	}
 	j.questionID, j.messageID = question.Int64, message.Int64
+	if j.kind == "retro" {
+		return s.prepareRetroJob(ctx, tx, j)
+	}
 	var ticketID int64
 	var err error
 	if j.questionID != 0 {
@@ -187,6 +224,33 @@ func (s *Store) prepareLeadJob(ctx context.Context, tx *sql.Tx, id string) (*lea
 		text = leadWorkerMessage(j.message, t)
 	}
 	return j, text, "", nil
+}
+
+// prepareRetroJob loads a retro notice: a batch of the project's retros.
+func (s *Store) prepareRetroJob(ctx context.Context, tx *sql.Tx, j *leadJob) (*leadJob, string, string, error) {
+	if err := tx.QueryRowContext(ctx, `SELECT project, retro_from, retro_to FROM lead_notifications WHERE id = ?`, j.id).Scan(&j.project, &j.retroFrom, &j.retroTo); err != nil {
+		return nil, "", "", err
+	}
+	config, err := projectConfig(ctx, tx, j.project)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !leadConfigured(config) {
+		return j, "", "The project has no lead", nil
+	}
+	retros, err := noticeRetros(ctx, tx, j.project, j.retroFrom, j.retroTo)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(retros) == 0 {
+		return j, "", "The retros no longer exist", nil
+	}
+	lead, err := activeLead(ctx, tx, j.project)
+	if err != nil || lead == nil || s.recipientBusy(lead.AgentID) {
+		return nil, "", "", err
+	}
+	j.leadSession = *lead
+	return j, leadRetroMessage(j.project, retros), "", nil
 }
 
 func leadQuestionMessage(q Question, t Ticket) string {

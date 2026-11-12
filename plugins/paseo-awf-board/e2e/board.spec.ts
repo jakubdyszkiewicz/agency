@@ -584,3 +584,43 @@ test("starts and stops a project lead, shows its conversation with a worker, and
   expect(stopped.body.session).toBeUndefined();
   expect(stopped.body.recent[0].status).toBe("ended");
 });
+
+test("shows a ticket's retros oldest first with author and stage, and hides the section without any", async ({ page, harness }) => {
+  const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "retro-e2e";
+  config.spec.agents = [{ name: "developer", provider: mock, prompt: "Developer standing instructions." }];
+  config.spec.workflows = { feature: { stages: [{ name: "design", agent: "developer", prompt: "Design it." }] } };
+  const configFile = path.posix.join(harness.root, "retro-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const create = async (title: string) => JSON.parse((await harness.command("ticket", "create", "--project", "retro-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
+  const ticket = await create("Ticket with retros");
+  const quiet = await create("Ticket without retros");
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+  const worker = harness.agentToken(ticket.id, "retro-e2e", "developer", receipt.dispatch_id);
+  await harness.exec("env", `AWF_TOKEN=${worker}`, "awf", "ticket", "retro", "submit", String(ticket.id), "-m", "The design prompt hides where docs live.");
+  await harness.command("ticket", "retro", "submit", String(ticket.id), "-m", "Operator view: the stage was fine.");
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "retro-e2e");
+  await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
+  const retros = details.getByLabel("Retros", { exact: true });
+  await expect(retros.getByText("the developer agent", { exact: true })).toBeVisible();
+  await expect(retros.getByText("admin board-e2e", { exact: true })).toBeVisible();
+  await expect(retros.getByText("The design prompt hides where docs live.", { exact: true })).toBeVisible();
+  await expect(retros.getByText("Operator view: the stage was fine.", { exact: true })).toBeVisible();
+  await expect(retros.getByText("stage backlog", { exact: true })).toHaveCount(2);
+  const text = await retros.innerText();
+  expect(text.indexOf("R1")).toBeGreaterThanOrEqual(0);
+  expect(text.indexOf("R1")).toBeLessThan(text.indexOf("R2"));
+  expect(text.indexOf("The design prompt")).toBeLessThan(text.indexOf("Operator view"));
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: `Open ticket ${quiet.id}: ${quiet.title}`, exact: true }).click();
+  const quietDetails = page.getByRole("dialog", { name: `#${quiet.id} ${quiet.title}`, exact: true });
+  await expect(quietDetails.getByText("Ticket without retros").first()).toBeVisible();
+  await expect(quietDetails.getByLabel("Retros", { exact: true })).toHaveCount(0);
+});

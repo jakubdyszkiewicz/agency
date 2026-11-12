@@ -56,6 +56,8 @@ const usage = `Usage:
   awf ticket question escalate -m MESSAGE [--server URL] ID Q1
   awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
   awf ticket message list [--server URL] ID
+  awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
+  awf ticket retro list [--server URL] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
@@ -277,7 +279,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, review, pr or attachment; run awf --help")
+		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, retro, review, pr or attachment; run awf --help")
 	}
 	action := args[0]
 	switch action {
@@ -289,6 +291,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return questionCommand(ctx, args[1:], out, stderr)
 	case "message":
 		return messageCommand(ctx, args[1:], out, stderr)
+	case "retro":
+		return retroCommand(ctx, args[1:], out, stderr)
 	}
 	if action == "attachment" {
 		return attachmentCommand(ctx, args[1:], out, stderr)

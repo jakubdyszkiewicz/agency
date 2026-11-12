@@ -137,9 +137,9 @@ Workers cannot use `--interrupt`. The conversation view combines `Q1` questions 
 | Identity | Authority |
 | --- | --- |
 | Admin | Starts/stops/replaces leads, answers escalated questions, and retains approval/configuration authority. |
-| Project lead | Reads its project, creates/edits/archives/deletes tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
-| Ticket worker | Reads its ticket, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead. |
+| Project lead | Reads its project and the retros of its tickets, creates/edits/archives/deletes tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
+| Ticket worker | Reads its ticket, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead, and records retros (it cannot read them). |
 
-A lead cannot apply project configuration, transition tickets, approve gates, decide review findings, or resume escalated PR watches. It can delete tickets of its own project in any stage; its instructions tell it to archive a dispatched ticket first, because deletion does not stop agents. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
+A lead can list retros of its own project's tickets but cannot record them. It cannot apply project configuration, transition tickets, approve gates, decide review findings, or resume escalated PR watches. It can delete tickets of its own project in any stage; its instructions tell it to archive a dispatched ticket first, because deletion does not stop agents. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
 
 If a lead stops, is replaced, or loses its configuration, unanswered questions fall back to the admin or are delivered to the new lead. Inspect `project lead show` and the ticket conversation for delivery errors. Already delivered messages remain in the recorded history for a replacement lead to read. Archiving a ticket cancels its outstanding collaboration deliveries along with other queued work.

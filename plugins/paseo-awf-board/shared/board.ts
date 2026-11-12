@@ -108,6 +108,12 @@ export const messageSchema = z.object({
   status: z.enum(["pending", "delivered", "canceled", "unrouted"]), cancel_reason: z.string().optional(),
   created_at: z.string(), delivered_at: z.string().optional(),
 });
+/** A free-text retrospective an agent or admin recorded on a ticket. */
+export const retroSchema = z.object({
+  ticket_id: z.number().int().positive(), number: z.number().int(), label: z.string(), stage: z.string(), author: z.string(),
+  agent_name: z.string().optional(), agent_id: z.string().optional(), body: z.string(), created_at: z.string(),
+});
+export type Retro = z.infer<typeof retroSchema>;
 export const leadSessionSchema = z.object({
   id: z.string(), project: z.string(), agent_name: z.string(), status: z.enum(["preparing", "launching", "active", "failed", "ended"]),
   host_id: z.string(), workspace_id: z.string(), agent_id: z.string(), error: z.string().optional(), started_by: z.string(),
@@ -237,6 +243,11 @@ export const deleteTicket = defineRpc({
 export const getConversation = defineRpc({
   name: "ticket.conversation", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.object({ questions: z.array(questionSchema), messages: z.array(messageSchema) }),
+});
+/** The retros of a ticket, oldest first. */
+export const getRetros = defineRpc({
+  name: "ticket.retros", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  output: z.array(retroSchema),
 });
 /** An admin answers a question, overriding the lead when it is still open. */
 export const answerTicketQuestion = defineRpc({
@@ -557,6 +568,13 @@ export function senderLabel(message: Message): string {
   if (/^project\/[^/]+\/lead\//.test(message.sender)) return "the project lead";
   if (message.direction === "to_lead") return `the ${message.agent_name ?? "worker"} agent`;
   return message.sender.replace(/^admin\//, "") ? `admin ${message.sender.replace(/^admin\//, "")}` : "an admin";
+}
+
+/** Who wrote a retro, from the authenticated subject AWF recorded. */
+export function retroAuthor(retro: Retro): string {
+  if (retro.agent_name) return `the ${retro.agent_name} agent`;
+  const name = retro.author.replace(/^admin\//, "");
+  return name ? `admin ${name}` : "an admin";
 }
 
 /** The lead's state for a project header. */

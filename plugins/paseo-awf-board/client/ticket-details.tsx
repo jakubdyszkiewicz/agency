@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { Attachments, type Attachment } from "./attachments";
 import { listAttachments, listReviews, listVerifications, stageReviews } from "../shared/board";
 import { Conversation, type ConversationActions } from "./conversation";
+import { Retros } from "./retros";
 import { MoveOnPanel, PullRequestPanel, type PullRequestActions } from "./pull-request";
 import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
 import { Chip, IconAction, type Colors } from "./ui";
@@ -284,6 +285,7 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
       <ReviewCard c={c} review={review} actions={actions.review} />
     </View>}
     <Conversation c={c} serverUrl={serverUrl} ticket={ticket} stage={stage} isCurrent={isCurrent} actions={actions.conversation} />
+    <Retros c={c} serverUrl={serverUrl} ticket={ticket} />
     <ReviewHistory c={c} reviews={earlier} actions={actions.review} title="Earlier reviews of this stage" />
     {!review && <ReviewHistory c={c} reviews={otherStages} actions={actions.review} title="Review history" />}
     {checkCount > 0 && <Collapsible c={c} title="Checks" count={checkCount} defaultOpen>

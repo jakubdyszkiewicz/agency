@@ -1,6 +1,6 @@
 # Ticket retro design
 
-Status: proposed. This document describes how agents record a free-text
+Status: implemented. This document describes how agents record a free-text
 retrospective ("retro") on a ticket: what went wrong, where they were blocked or
 confused, what wasted effort, and what would help next time. The feedback can
 be about anything: prompts, AGENTS.md, the repository, tooling, the environment
@@ -442,3 +442,9 @@ suite is not run: this change does not alter what agents are told.
 - Structured fields or categories once enough free-text retros show what is
   worth structuring.
 - Mentioning retros in the default agent instructions.
+
+## Implementation notes
+
+- `docs/api.md` and `docs/operations.md` do not list operations individually, so only `docs/auth-design.md` gained the mapping rows.
+- The board's Retros section polls every 15 seconds and refreshes when the ticket's `updated_at` changes. Because a retro does not touch `updated_at`, a new retro appears on the next poll.
+- The CLI reads at most four times the limit from standard input before the local size check, so an endless stream cannot exhaust memory.

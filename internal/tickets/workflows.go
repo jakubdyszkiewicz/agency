@@ -235,6 +235,11 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 	if err != nil {
 		return Ticket{}, err
 	}
+	if !workerView(ctx) {
+		if err := countRetros(ctx, tx, &t); err != nil {
+			return Ticket{}, err
+		}
+	}
 	return t, nil
 }
 

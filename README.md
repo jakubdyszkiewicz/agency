@@ -793,6 +793,12 @@ project's lead read them with `awf ticket retro list 42`, in `awf ticket show`
 and in the board's ticket details; workers cannot. Archiving keeps them and
 deleting the ticket removes them. See [docs/workflows.md](docs/workflows.md#record-a-retro).
 
+With `spec.retro.enabled: true` in the Project YAML, AWF asks each stage agent
+that worked on a ticket for a retro, once, when the ticket reaches `done`:
+reviewers are not asked, a failed delivery leaves the ticket in `done` and an
+admin asks again with `awf ticket retro request 42`. See
+[docs/workflows.md](docs/workflows.md#collect-retros-automatically).
+
 ## Ticket status
 
 Every ticket response includes a `status`, separate from its workflow stage:

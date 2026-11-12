@@ -3,6 +3,7 @@ package tickets
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -65,6 +66,10 @@ func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body 
 	switch c.Role {
 	case RoleWorker:
 		row, err := workerOf(ctx, tx, t, c)
+		if errors.Is(err, ErrAgentConflict) {
+			// A released session that AWF asked for a retro may submit it.
+			row, err = retroRecipientOf(ctx, tx, t, c)
+		}
 		if err != nil {
 			return Retro{}, err
 		}

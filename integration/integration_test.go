@@ -979,7 +979,16 @@ spec:
 		repoName, branch, origin string
 		gh                       *fakeGitHub
 	}
+	// setupPRFor applies the pull request workflow. tail replaces the stage after
+	// the pull request stage and retro adds a spec.retro block ("" for none).
+	var setupPRFor func(maxRounds int, tail, retro string) *prTicket
 	setupPR := func(maxRounds int) *prTicket {
+		return setupPRFor(maxRounds, `        - name: testing
+          agent: tester
+          prompt: DESTINATION-TESTER-PROMPT inspect the merged change.
+`, "")
+	}
+	setupPRFor = func(maxRounds int, tail, retro string) *prTicket {
 		suffix := strings.TrimPrefix(runtimeName, "runtime-")
 		repoName := "pr-" + suffix
 		workflow := fmt.Sprintf(`apiVersion: awf/v1
@@ -989,7 +998,7 @@ metadata:
 spec:
   repository: github.com/example/%s
   agentRuntime: {type: paseo, paseo: {projectKey: %s}}
-  agents:
+%s  agents:
     - name: developer
       provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
       prompt: Developer standing instructions.
@@ -1006,10 +1015,7 @@ spec:
           agent: developer
           prompt: PR-STAGE-PROMPT open the pull request.
           pullRequest: {maxRounds: %d}
-        - name: testing
-          agent: tester
-          prompt: DESTINATION-TESTER-PROMPT inspect the merged change.
-`, repoName, projectKey, maxRounds)
+%s`, repoName, projectKey, retro, maxRounds, tail)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
@@ -1873,6 +1879,268 @@ spec:
 		code, output = asLead(lead, "ticket", "edit", id, "--title", "Too late")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
+	})
+	// The retro specs run a ticket through a reviewed design, an implementation
+	// and a tester's stage to done, acting as the agents with their own
+	// credentials, and look at what each Paseo session was sent.
+	type retroTicket struct {
+		id                                string
+		developer, tester, reviewer       string
+		developerID, testerID, reviewerID string
+	}
+	retroBlock := func(enabled bool) string {
+		return fmt.Sprintf("  retro: {enabled: %t, prompt: PROJECT-RETRO-PROMPT}\n", enabled)
+	}
+	// reachRetroDone moves a new ticket to its last stage and returns it. The
+	// final transition to done is left to the caller.
+	reachRetroStage := func(retro string) retroTicket {
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/project
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+%s  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+    - name: tester
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Independent tester standing instructions.
+    - name: reviewer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Reviewer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write the design.
+          verification:
+            execution: worker-workspace
+            review:
+              maxRounds: 2
+              reviewers:
+                - name: design-review
+                  agent: reviewer
+                  prompt: REVIEW-INSTRUCTIONS check the design.
+        - name: implement
+          agent: developer
+          prompt: Implement the design.
+        - name: testing
+          agent: tester
+          prompt: Test the change.
+`, projectKey, retro)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Retro ticket", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		rt := reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)}
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		turn := waitForTurn(id, "reviewer", "review_request")
+		reviewer := agentEnv(id, "reviewer", turn.Handoff.Id)
+		agentCommand(reviewer, "ticket", "review", "submit", id)
+		waitForTurn(id, "developer", "review_result")
+		agentCommand(rt.developer, "ticket", "transition", id)
+		agentCommand(rt.developer, "ticket", "transition", id)
+		var assigned api.Ticket
+		Eventually(func() bool {
+			assigned = getTicket(id)
+			return assigned.Handoff != nil && assigned.Handoff.Status == "sent" && assigned.Agent != nil && assigned.Agent.Name != nil && *assigned.Agent.Name == "tester"
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		out := retroTicket{id: id, developer: rt.developer, reviewer: reviewer, tester: agentEnv(id, "tester", assigned.Handoff.Id)}
+		for _, a := range *assigned.Agents {
+			switch *a.Name {
+			case "developer":
+				out.developerID = a.AgentId
+			case "tester":
+				out.testerID = a.AgentId
+			case "reviewer":
+				out.reviewerID = a.AgentId
+			}
+		}
+		Expect(out.developerID).NotTo(BeEmpty())
+		Expect(out.testerID).NotTo(BeEmpty())
+		return out
+	}
+	// retroAsks counts the retro requests in a session's conversation.
+	retroAsks := func(sessionID string) int {
+		return strings.Count(agentTimeline(sessionID), "AWF retro request ")
+	}
+	eventuallySentRetroRequests := func(id string, n int) []api.RetroRequest {
+		var requests []api.RetroRequest
+		Eventually(func() bool {
+			requests = nil
+			if t := getTicket(id); t.RetroRequests != nil {
+				requests = *t.RetroRequests
+			}
+			if len(requests) != n {
+				return false
+			}
+			for _, r := range requests {
+				if r.Status != api.RetroRequestStatusSent {
+					return false
+				}
+			}
+			return true
+		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue(), "retro requests: %+v", requests)
+		return requests
+	}
+	It("asks each stage agent of a finished ticket once for a retro, never a reviewer, and accepts it from the released session", func() {
+		rt := reachRetroStage(retroBlock(true))
+		agentCommand(rt.tester, "ticket", "transition", rt.id)
+		Expect(getTicket(rt.id).Stage).To(HaveValue(Equal("done")))
+		requests := eventuallySentRetroRequests(rt.id, 2)
+		names := []string{requests[0].AgentName, requests[1].AgentName}
+		Expect(names).To(ConsistOf("developer", "tester"))
+		Eventually(func() string { return agentTimeline(rt.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		Eventually(func() string { return agentTimeline(rt.testerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		for _, session := range []string{rt.developerID, rt.testerID} {
+			timeline := agentTimeline(session)
+			Expect(timeline).To(And(ContainSubstring("PROJECT-RETRO-PROMPT"), ContainSubstring("Facts AWF recorded for this ticket:"), ContainSubstring("Stages: design"),
+				ContainSubstring("Review of design: 1 round of 2"), ContainSubstring("awf ticket retro submit "+rt.id)))
+		}
+		Expect(retroAsks(rt.developerID)).To(Equal(1))
+		Expect(retroAsks(rt.testerID)).To(Equal(1))
+		Expect(rt.reviewerID).NotTo(BeEmpty(), "the reviewer had a session on the ticket")
+		Expect(retroAsks(rt.reviewerID)).To(Equal(0))
+		done := getTicket(rt.id)
+		Expect(done.Status).To(Equal(api.TicketStatusDone))
+		Expect(done.StatusReason).To(BeNil())
+		Expect(command("ticket", "show", rt.id)).To(ContainSubstring("AWF asked 2 agents for a retro:"))
+
+		// The released developer submits with its own credential; nobody else can.
+		Expect(json.Unmarshal([]byte(agentCommand(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "The design stage did not say where docs live.", "-o", "json")), &api.TicketRetro{})).To(Succeed())
+		retros := getTicket(rt.id)
+		for _, r := range *retros.RetroRequests {
+			if r.AgentName == "developer" {
+				Expect(r.Retros).To(Equal([]string{"R1"}))
+			} else {
+				Expect(r.Retros).To(BeEmpty())
+			}
+		}
+		var list []api.TicketRetro
+		Expect(json.Unmarshal([]byte(command("ticket", "retro", "list", rt.id, "-o", "json")), &list)).To(Succeed())
+		Expect(list).To(HaveLen(1))
+		Expect(list[0].Stage).To(Equal("done"))
+		Expect(list[0].AgentName).To(HaveValue(Equal("developer")))
+		code, output := asAgent(rt.reviewer, "ticket", "retro", "submit", rt.id, "-m", "I was never asked.")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = asAgent(rt.developer, "ticket", "show", rt.id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		// Asking again leaves the sessions alone.
+		Expect(command("ticket", "retro", "request", rt.id)).To(ContainSubstring("retro_request_list"))
+		Consistently(func() int { return retroAsks(rt.developerID) + retroAsks(rt.testerID) }, 4*time.Second, 500*time.Millisecond).Should(Equal(2))
+
+		// Archiving stops it for good.
+		command("ticket", "archive", rt.id)
+		code, output = asAgent(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Too late.")
+		Expect(code).NotTo(Equal(0))
+		code, output = run("ticket", "retro", "request", rt.id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+	})
+	It("asks no one when spec.retro is absent or disabled", func() {
+		for _, retro := range []string{"", retroBlock(false)} {
+			rt := reachRetroStage(retro)
+			agentCommand(rt.tester, "ticket", "transition", rt.id)
+			Expect(getTicket(rt.id).Stage).To(HaveValue(Equal("done")))
+			Consistently(func() int {
+				done := getTicket(rt.id)
+				Expect(done.RetroRequests).To(BeNil())
+				Expect(done.Status).To(Equal(api.TicketStatusDone))
+				return retroAsks(rt.developerID) + retroAsks(rt.testerID) + retroAsks(rt.reviewerID)
+			}, 4*time.Second, 500*time.Millisecond).Should(Equal(0))
+			Expect(command("ticket", "show", rt.id)).NotTo(ContainSubstring("Retros"))
+			code, output := asAgent(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Nobody asked.")
+			Expect(code).NotTo(Equal(0))
+			Expect(output).To(ContainSubstring("403"))
+			command("ticket", "archive", rt.id)
+		}
+	})
+	mergeIntoDone := func(retro string) {
+		pt := setupPRFor(5, "", retro)
+		pr := startWatch(pt)
+		pr.State, pr.Merged, pr.MergedBy, pr.MergeCommit = "MERGED", true, "alice", strings.Repeat("e", 40)
+		pt.gh.publish()
+		done := eventuallyTicket(pt.id, "done", func(t api.Ticket) bool { return t.Stage != nil && *t.Stage == "done" })
+		session := done.Agent.AgentId
+		if retro == "" {
+			Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("The ticket is done; no further work is required"))
+			Consistently(func() string { return agentTimeline(session) }, 4*time.Second, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retro request"))
+			Expect(getTicket(pt.id).RetroRequests).To(BeNil())
+			return
+		}
+		eventuallySentRetroRequests(pt.id, 1)
+		Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		timeline := agentTimeline(session)
+		Expect(timeline).To(And(ContainSubstring("was MERGED. Stop working on it"), ContainSubstring("PROJECT-RETRO-PROMPT"), ContainSubstring("Pull request #7: ")))
+		Expect(timeline).NotTo(ContainSubstring("The ticket is done; no further work is required"))
+		Expect(retroAsks(session)).To(Equal(1))
+		Expect(strings.Count(timeline, "was MERGED")).To(Equal(1))
+	}
+	It("sends the stage agent one message when a merged pull request finishes the ticket and retros are enabled", func() {
+		mergeIntoDone("  retro: {enabled: true, prompt: PROJECT-RETRO-PROMPT}\n")
+	})
+	It("keeps the merge notice unchanged when a merged pull request finishes the ticket and retros are off", func() {
+		mergeIntoDone("")
+	})
+	It("delivers retro requests once across server restarts", Label("restart"), func() {
+		first := reachRetroStage(retroBlock(true))
+		second := reachRetroStage(retroBlock(true))
+		agentCommand(first.tester, "ticket", "transition", first.id)
+		// Stop the server right after the transition response: the requests are
+		// durable and go out after the restart.
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		eventuallySentRetroRequests(first.id, 2)
+		agentCommand(second.tester, "ticket", "transition", second.id)
+		eventuallySentRetroRequests(second.id, 2)
+		Eventually(func() string { return agentTimeline(second.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		for _, rt := range []retroTicket{first, second} {
+			Eventually(func() int { return retroAsks(rt.developerID) }, 30*time.Second, 500*time.Millisecond).Should(Equal(1))
+			Eventually(func() int { return retroAsks(rt.testerID) }, 30*time.Second, 500*time.Millisecond).Should(Equal(1))
+		}
+		Consistently(func() int {
+			total := 0
+			for _, rt := range []retroTicket{first, second} {
+				total += retroAsks(rt.developerID) + retroAsks(rt.testerID) + retroAsks(rt.reviewerID)
+			}
+			return total
+		}, 5*time.Second, 500*time.Millisecond).Should(Equal(4))
+		for _, rt := range []retroTicket{first, second} {
+			eventuallySentRetroRequests(rt.id, 2)
+			Expect(agentCommand(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Written after a restart.")).To(ContainSubstring("recorded"))
+		}
+	})
+	It("keeps a ticket done when a retro request cannot be delivered, shows it and lets an admin ask again", func() {
+		rt := reachRetroStage(retroBlock(true))
+		// The tester's session disappears before the ticket is done.
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			return c.ArchiveAgent(ctx, rt.testerID)
+		})).To(Succeed())
+		agentCommand(rt.tester, "ticket", "transition", rt.id)
+		Eventually(func() string {
+			done := getTicket(rt.id)
+			Expect(done.Stage).To(HaveValue(Equal("done")))
+			if done.StatusReason == nil {
+				return ""
+			}
+			return *done.StatusReason
+		}, 90*time.Second, 500*time.Millisecond).Should(HavePrefix("Retro request to the tester agent failed"))
+		Expect(command("ticket", "show", rt.id)).To(And(ContainSubstring("failed after 3 attempts"), ContainSubstring("awf ticket retro request "+rt.id)))
+		Expect(getTicket(rt.id).Status).To(Equal(api.TicketStatusDone))
+		Expect(retroAsks(rt.developerID)).To(Equal(1))
 	})
 	It("lets the ticket's agent record retros that the admin and lead read, and denies everyone else", func() {
 		leadWorkflow(true)

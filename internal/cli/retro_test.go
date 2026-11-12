@@ -123,3 +123,34 @@ func TestRetroList(t *testing.T) {
 		t.Fatal("missing ID accepted")
 	}
 }
+
+func TestRetroRequestPrintsTheRequests(t *testing.T) {
+	var method, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":"A","agent_name":"developer","agent_id":"s1","status":"sent","attempts":1,"retros":["R1"],"created_at":"2026-11-12T18:40:00Z"},{"id":"B","agent_name":"tester","agent_id":"s2","status":"failed","attempts":3,"error":"paseo: agent not found","retros":[],"created_at":"2026-11-12T18:40:00Z"}]`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AWF_TOKEN", "token")
+	out, err := runRetro("request", "7")
+	if err != nil || method != "POST" || path != "/api/v1/tickets/7/retros/requests" {
+		t.Fatalf("%s %s %v", method, path, err)
+	}
+	for _, want := range []string{"kind: retro_request_list", "count: 2", "# Ticket 7: retro requests", "the developer agent: sent, answered with R1", "the tester agent: failed after 3 attempts: paseo: agent not found", "awf ticket retro request 7"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+	js, err := runRetro("request", "-o", "json", "7")
+	var list []map[string]any
+	if err != nil || json.Unmarshal([]byte(js), &list) != nil || len(list) != 2 {
+		t.Fatalf("json: %s %v", js, err)
+	}
+	for _, args := range [][]string{{"request"}, {"request", "abc"}, {"request", "-m", "x", "7"}} {
+		if _, err := runRetro(args...); err == nil {
+			t.Fatalf("%v: expected an error", args)
+		}
+	}
+}

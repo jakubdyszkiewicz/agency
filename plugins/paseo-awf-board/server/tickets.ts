@@ -1,5 +1,5 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
+import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getRetroRequests, getRetros, requestRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
@@ -101,6 +101,22 @@ export async function readRetros({ serverUrl, ticketId }: RpcInput<typeof getRet
   const retros = await client(serverUrl, token).listRetros({ id: String(ticketId) });
   const parsed = getRetros.output.safeParse(retros);
   if (!parsed.success) throw new Error("AWF returned incompatible retros. Update the AWF server to one with ticket retros.");
+  return parsed.data;
+}
+
+/** The retro requests of a ticket, from its full record (snapshots omit them). */
+export async function readRetroRequests({ serverUrl, ticketId }: RpcInput<typeof getRetroRequests>, token = "") {
+  const ticket = await client(serverUrl, token).getTicket({ id: String(ticketId) });
+  const parsed = getRetroRequests.output.safeParse((ticket as { retro_requests?: unknown }).retro_requests ?? []);
+  if (!parsed.success) throw new Error("AWF returned incompatible retro requests. Update the AWF server to one with automatic retros.");
+  return parsed.data;
+}
+
+/** Asks the stage agents of a done ticket for a retro again; AWF never asks one session twice. */
+export async function requestBoardRetros({ serverUrl, ticketId }: RpcInput<typeof requestRetros>, token = "") {
+  const response = await client(serverUrl, token).requestRetros({ id: String(ticketId) });
+  const parsed = requestRetros.output.safeParse(response);
+  if (!parsed.success) throw new Error("AWF returned incompatible retro requests. Refresh the ticket to see whether they were sent.");
   return parsed.data;
 }
 

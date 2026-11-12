@@ -30,6 +30,7 @@ import type { PullRequestSummary } from '../models/PullRequestSummary.ts';
 import type { QuestionText } from '../models/QuestionText.ts';
 import type { ReplyToFinding } from '../models/ReplyToFinding.ts';
 import type { ResumePullRequest } from '../models/ResumePullRequest.ts';
+import type { RetroRequest } from '../models/RetroRequest.ts';
 import type { RetroText } from '../models/RetroText.ts';
 import type { Review } from '../models/Review.ts';
 import type { ReviewList } from '../models/ReviewList.ts';
@@ -1251,7 +1252,7 @@ export class DefaultService {
         });
     }
     /**
-     * Records a free-text retrospective on the ticket. The ticket's current agent or an admin; the author and stage come from the caller and the ticket.
+     * Records a free-text retrospective on the ticket. The ticket's current agent, a stage agent session AWF asked for a retro, or an admin; the author and stage come from the caller and the ticket.
      * @returns Error Error
      * @returns TicketRetro Success
      * @throws ApiError
@@ -1271,6 +1272,29 @@ export class DefaultService {
             },
             body: requestBody,
             mediaType: 'application/json',
+            errors: {
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+            },
+        });
+    }
+    /**
+     * Asks the ticket's stage agents for a retro: creates missing requests and retries failed ones. Sessions already asked are not asked again. Admins only; the ticket must be done and not archived (409 otherwise).
+     * @returns RetroRequest Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public requestRetros({
+        id,
+    }: {
+        id: string,
+    }): CancelablePromise<Array<RetroRequest> | Error> {
+        return this.httpRequest.request({
+            method: 'POST',
+            url: '/api/v1/tickets/{id}/retros/requests',
+            path: {
+                'id': id,
+            },
             errors: {
                 401: `Missing, invalid, expired, or revoked access token.`,
                 403: `Authenticated principal is not authorized for this operation or resource.`,

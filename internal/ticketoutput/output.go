@@ -97,12 +97,24 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	if q := t.Question; q != nil {
 		writeQuestion(&text, t, *q, lead)
 	}
-	if t.RetroCount != nil && *t.RetroCount > 0 {
+	retros := 0
+	if t.RetroCount != nil {
+		retros = *t.RetroCount
+	}
+	requests := t.RetroRequests
+	if retros > 0 || len(requests) > 0 {
 		noun := "retros"
-		if *t.RetroCount == 1 {
+		if retros == 1 {
 			noun = "retro"
 		}
-		fmt.Fprintf(&text, "\n## Retros\n\n%d %s recorded. Read them with `awf ticket retro list %d`.\n", *t.RetroCount, noun, t.ID)
+		fmt.Fprintf(&text, "\n## Retros\n\n%d %s recorded.", retros, noun)
+		if retros > 0 {
+			fmt.Fprintf(&text, " Read them with `awf ticket retro list %d`.", t.ID)
+		}
+		text.WriteString("\n")
+		if len(requests) > 0 {
+			text.WriteString("\n" + RetroRequestLines(t.ID, requests))
+		}
 	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
@@ -192,6 +204,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.RetroCount != nil && *t.RetroCount > 0 {
 		metadata["retros"] = *t.RetroCount
+	}
+	if len(t.RetroRequests) > 0 {
+		metadata["retro_requests"] = len(t.RetroRequests)
 	}
 	if t.CreatedBy != "" {
 		metadata["created_by"] = t.CreatedBy
@@ -379,4 +394,43 @@ func quoteBlock(body string) string {
 		lines[i] = "> " + l
 	}
 	return strings.Join(lines, "\n")
+}
+
+// RetroRequestLines describes the retro requests of a ticket, one line each,
+// with how to ask again when one failed.
+func RetroRequestLines(id int64, requests []tickets.RetroRequest) string {
+	var b strings.Builder
+	noun := "agents"
+	if len(requests) == 1 {
+		noun = "agent"
+	}
+	fmt.Fprintf(&b, "AWF asked %d %s for a retro:\n", len(requests), noun)
+	failed := false
+	for _, r := range requests {
+		fmt.Fprintf(&b, "- the %s agent: ", r.AgentName)
+		answered := "no retro yet"
+		if len(r.Retros) > 0 {
+			answered = "answered with " + strings.Join(r.Retros, ", ")
+		}
+		switch r.Status {
+		case "sent":
+			b.WriteString("sent, " + answered)
+		case "failed":
+			failed = true
+			fmt.Fprintf(&b, "failed after %d attempts", r.Attempts)
+			if r.Error != "" {
+				b.WriteString(": " + strings.TrimSuffix(r.Error, "."))
+			}
+			b.WriteString(". " + answered)
+		case "canceled":
+			b.WriteString("canceled, " + answered)
+		default:
+			b.WriteString("asking, " + answered)
+		}
+		b.WriteString("\n")
+	}
+	if failed {
+		fmt.Fprintf(&b, "Ask again with `awf ticket retro request %d`.\n", id)
+	}
+	return b.String()
 }

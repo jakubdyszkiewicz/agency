@@ -124,7 +124,7 @@ END
 
 Pass exactly one of `-m` and `--file` (`--file -` reads standard input). The text is trimmed; an empty retro is rejected, and a retro is limited to 16384 bytes (16 KiB) of UTF-8. Retros can be recorded in any stage, including `done`, but not on an archived ticket. They are append-only: submit another retro to correct one. Recording a retro does not end the agent's turn or move the ticket.
 
-To ask for retros, say so in a stage prompt, for example: "Before you finish, record a retro with `awf ticket retro submit ID -m TEXT`: what went wrong, where you were blocked or confused, what wasted effort, and what would help next time."
+AWF can ask for retros itself when a ticket reaches `done`; see [Collect retros automatically](#collect-retros-automatically). Otherwise, say so in a stage prompt, for example: "Before you finish, record a retro with `awf ticket retro submit ID -m TEXT`: what went wrong, where you were blocked or confused, what wasted effort, and what would help next time."
 
 The admin and the project's lead (for its own project) read them:
 
@@ -134,6 +134,79 @@ awf ticket retro list 42 -o json
 ```
 
 `list` shows the retros oldest first with label, author, stage and time. `awf ticket show` adds a **Retros** pointer with the count, and the board's ticket details show a **Retros** section. Workers cannot read retros, and leads cannot record them; an admin can do both. Retros stay when a ticket is archived and are removed when it is deleted.
+
+## Collect retros automatically
+
+Enable retro collection in the Project YAML (see [`spec.retro`](project-yaml.md#retros)):
+
+```yaml
+spec:
+  retro:
+    enabled: true
+    prompt: Also say whether the design document template fit this ticket.
+```
+
+When a ticket reaches `done`, AWF sends each distinct stage agent session that worked on it, once, this message. It is not a new assignment: the agent must not change files, branches, pull requests or the ticket, and ends its turn after submitting. Reviewers are never asked.
+
+```text
+AWF retro request ID: ticket 42 "Add CSV export" is done.
+You worked on it as the developer agent (stages design and implement).
+AWF asks every stage agent of a ticket once for a retro. This is not a new
+assignment: do not change files, branches, pull requests or the ticket.
+If you have already answered this request ID, end your turn now. If you
+submitted a retro earlier, add only what is new.
+
+Write an honest retrospective of your work on this ticket, for the people who
+maintain this project and AWF. Its purpose is to make the next ticket go
+better, not to grade you. Cover, briefly and concretely:
+- where you were blocked, confused, or missing information, and what you
+  needed;
+- what wasted time or effort, including repeated attempts, dead ends and
+  waiting;
+- what would have helped: changes to the prompts and instructions, AGENTS.md,
+  the repository and its documentation, tooling and environment, or AWF
+  itself (its CLI, workflow, messages and guidance).
+Name specific files, commands, messages or steps. Say so if something worked
+well and should stay. Do not repeat the facts below; explain them.
+
+Project instructions for this retro:
+<spec.retro.prompt, when set>
+
+Facts AWF recorded for this ticket:
+- Stages: design 1h12m (developer), implement 3h40m (developer), test 25m (tester). Total 5h17m from start to done.
+- Failed transition attempts: implement → test 2 (check go-test failed 2 times).
+- Review of design: 3 rounds of 3; 4 findings: 1 dismissed, 2 fixed, 1 upheld.
+- Human gates: design-approval waited 2h5m.
+- Questions: Q1 in design, answered after 4m; Q2 in implement, escalated to an admin, answered after 1h10m.
+- Messages: 1 to the agent from the lead or an admin, 2 from agents.
+- Pull request #123: 4 rounds; items: 1 check, 3 thread; merged by alice 6h after it was opened.
+- Not recorded by AWF: tool permission prompts and idle time.
+
+Submit the retro with:
+awf ticket retro submit 42 --file - <<'EOF'
+YOUR RETRO
+EOF
+Submit once, at most 16384 bytes. Then end your turn without further work.
+Other awf ticket commands may be denied to you now; you do not need them.
+```
+
+The facts are built when the request is sent, from what AWF already stores. Kinds with nothing to report are left out, each list is capped at ten entries, and permission prompts and idle time are listed as not recorded. The message does not ask the agent to run `awf ticket show`: a released session cannot read the ticket.
+
+Details:
+
+- **Normal transition or merged PR.** Requests are queued in the transaction that moves the ticket to `done`. A pull request merge into `done` sends the PR stage agent one message that starts with the merge notice ("PR #7 … was MERGED. Stop working on it") and continues with the retro request, in place of the separate "ticket is done" notification. Other agents get the normal request. With retros disabled, the merge notice is unchanged.
+- **Waiting.** A request is queued behind a recipient's running turn, so the agent that finished the ticket is asked once its turn ends. Released sessions are idle and are asked at once.
+- **Submitting.** The asked sessions submit with `awf ticket retro submit` as described above, using the credential they already have, even though they were released from the ticket. They may submit more than one retro. They cannot read the ticket or do anything else, and they lose this permission when the ticket is archived.
+- **Failure and retry.** If a send fails, AWF retries twice more, then marks the request failed. The ticket stays in `done` and its status reason reads `Retro request to the tester agent failed: …`. `awf ticket show` lists each request and whether it was answered, and the board's Retros section shows them with an **Ask again** button. An admin can also run:
+
+  ```sh
+  awf ticket retro request 42
+  ```
+
+  It creates the requests that are missing (for example when the ticket reached `done` before `spec.retro` was enabled) and retries the failed ones. It never asks a session that was already asked, works without `spec.retro.enabled`, and is refused on archived or unfinished tickets (`409`).
+- **Archive after the retros arrive.** Archiving cancels outstanding requests and archives the ticket's Paseo workspace and its sessions, so archive once the retros have arrived. Archived tickets are never asked.
+
+Read the retros as described in [Record a retro](#record-a-retro).
 
 ## Keep a pull request moving
 

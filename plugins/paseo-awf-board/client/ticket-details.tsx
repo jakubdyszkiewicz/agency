@@ -123,6 +123,8 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
       text={sentence(ticket.status_reason ?? "Waiting for something outside AWF")} />;
     if (status === "failed" && ticket.pull_request?.poll_error) return <Banner c={c} tone="danger" icon="TriangleAlert" title="AWF cannot watch the pull request"
       text={`${sentence(ticket.pull_request.poll_error)} Polling continues and recovers by itself once GitHub answers.`} />;
+    if (ticket.stage === "done" && ticket.status_reason?.startsWith("Retro request")) return <Banner c={c} tone="warning" icon="TriangleAlert" title="A retro request could not be delivered"
+      text={`${sentence(ticket.status_reason)} Ask again in the Retros section below.`} />;
     if (status === "failed") return <Banner c={c} tone="danger" icon="TriangleAlert" title="The agent stopped"
       text={`${sentence(ticket.status_reason ?? "The agent session is no longer running")} Open the agent thread to investigate.`} />;
     return null;

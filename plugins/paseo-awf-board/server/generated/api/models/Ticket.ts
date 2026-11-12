@@ -7,6 +7,7 @@ import type { AgentHandoff } from './AgentHandoff.ts';
 import type { AgentState } from './AgentState.ts';
 import type { HumanGate } from './HumanGate.ts';
 import type { PullRequestSummary } from './PullRequestSummary.ts';
+import type { RetroRequest } from './RetroRequest.ts';
 import type { ReviewSummary } from './ReviewSummary.ts';
 import type { TicketQuestion } from './TicketQuestion.ts';
 import type { TicketStatus } from './TicketStatus.ts';
@@ -60,6 +61,10 @@ export type Ticket = {
      * Number of retros on the ticket. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
      */
     retro_count?: number;
+    /**
+     * Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+     */
+    retro_requests?: Array<RetroRequest>;
 };
 export namespace Ticket {
     /**

@@ -102,7 +102,7 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 		return s.authorizeLead(ctx, r, operation, p)
 	}
 	if p.claims.Role == "admin" {
-		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "ListVerifications": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage", "ListReviews": "tickets:read", "GetReview": "tickets:read", "DecideFinding": "guards:approve", "ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ResumePullRequest": "guards:approve", "EditTicket": "tickets:manage", "GetLead": "projects:read", "StartLead": "workers:manage", "StopLead": "workers:manage", "ListQuestions": "tickets:read", "ListTicketQuestions": "tickets:read", "ListTicketMessages": "tickets:read", "AnswerQuestion": "workers:manage", "SendMessage": "workers:manage", "SubmitRetro": "tickets:manage", "ListRetros": "tickets:read"}[operation]
+		scope := map[string]string{"GetBoard": "tickets:read", "ApplyProject": "projects:manage", "GetProject": "projects:read", "CreateTicket": "tickets:manage", "DeleteTicket": "tickets:manage", "ArchiveTicket": "tickets:manage", "GetTicket": "tickets:read", "ListVerifications": "tickets:read", "AcceptTicket": "guards:approve", "ClaimTicket": "workers:manage", "LaunchDispatch": "workers:manage", "BeginDispatch": "workers:manage", "UpdateDispatch": "workers:manage", "TransitionTicket": "tickets:manage", "ListAttachments": "tickets:read", "GetAttachment": "tickets:read", "UploadAttachment": "tickets:manage", "DeleteAttachment": "tickets:manage", "ListReviews": "tickets:read", "GetReview": "tickets:read", "DecideFinding": "guards:approve", "ListPullRequests": "tickets:read", "GetPullRequest": "tickets:read", "ResumePullRequest": "guards:approve", "EditTicket": "tickets:manage", "GetLead": "projects:read", "StartLead": "workers:manage", "StopLead": "workers:manage", "ListQuestions": "tickets:read", "ListTicketQuestions": "tickets:read", "ListTicketMessages": "tickets:read", "AnswerQuestion": "workers:manage", "SendMessage": "workers:manage", "SubmitRetro": "tickets:manage", "ListRetros": "tickets:read", "RequestRetros": "tickets:manage"}[operation]
 		if operation == "GetBoard" && !hasScope(p.claims.Scope, "projects:read") {
 			return ctx, false
 		}
@@ -122,6 +122,10 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 		return ctx, false
 	}
 	actor, err := s.store.AuthAgent(ctx, id, p.parts[1], p.parts[5], p.claims.SessionID)
+	if err != nil && operation == "SubmitRetro" {
+		// A released stage agent session that AWF asked for a retro may submit it.
+		actor, err = s.store.AuthRetroAgent(ctx, id, p.parts[1], p.parts[5], p.claims.SessionID)
+	}
 	if err != nil {
 		return ctx, false
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -73,6 +74,35 @@ var _ = Describe("AWF with real agents", func() {
 		s.awfCLI("ticket", "question", "answer", id, asked.Question.Label, "-m", "The codename is bluefin.")
 		s.await(id, "the agent to finish with the answer", done)
 		Expect(s.file(receipt.Workspace.Branch, "CODENAME")).To(MatchRegexp(`^\s*bluefin\s*$`))
+	})
+
+	It("asks each stage agent once for a retro after the ticket is done", Label("retro"), func() {
+		s.apply("retro.yaml")
+		id := s.createTicket("feature", "Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
+		s.dispatch(id)
+		s.await(id, "the tester to finish", done)
+		// The stage prompts never mention retros: the agents act on AWF's request.
+		var retros []api.TicketRetro
+		Eventually(func() int {
+			Expect(json.Unmarshal([]byte(s.awfCLI("ticket", "retro", "list", id, "-o", "json")), &retros)).To(Succeed())
+			return len(retros)
+		}, cfg.Timeout, 5*time.Second).Should(BeNumerically(">=", 2))
+		names := map[string]int{}
+		for _, r := range retros {
+			Expect(r.Stage).To(Equal("done"))
+			Expect(r.AgentName).NotTo(BeNil())
+			names[*r.AgentName]++
+		}
+		Expect(names).To(And(HaveKey("developer"), HaveKey("tester")))
+		// Each stage agent session submits exactly one retro.
+		Expect(names["developer"]).To(Equal(1))
+		Expect(names["tester"]).To(Equal(1))
+		requests := s.ticket(id).RetroRequests
+		Expect(requests).NotTo(BeNil())
+		Expect(*requests).To(HaveLen(2))
+		for _, r := range *requests {
+			Expect(r.Status).To(Equal(api.RetroRequestStatusSent))
+		}
 	})
 
 	It("passes an agent review before advancing", Label("review"), func() {

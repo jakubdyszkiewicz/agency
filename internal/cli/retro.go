@@ -9,10 +9,12 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"awf/internal/api"
+	"awf/internal/ticketoutput"
 	"awf/internal/tickets"
 )
 
@@ -55,8 +57,8 @@ func retroAuthor(r api.TicketRetro) string {
 }
 
 func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
-	if len(args) == 0 || (args[0] != "submit" && args[0] != "list") {
-		return errors.New("expected ticket retro submit or list; run awf --help")
+	if len(args) == 0 || (args[0] != "submit" && args[0] != "list" && args[0] != "request") {
+		return errors.New("expected ticket retro submit, list or request; run awf --help")
 	}
 	action := args[0]
 	fs := flags("ticket retro "+action, stderr)
@@ -73,7 +75,7 @@ func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) err
 		if action == "submit" {
 			return errors.New(retroUsage)
 		}
-		return errors.New("usage: awf ticket retro list [--server URL] ID")
+		return errors.New("usage: awf ticket retro " + action + " [--server URL] ID")
 	}
 	id, err := ticketArg(fs.Arg(0))
 	if err != nil {
@@ -102,6 +104,34 @@ func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) err
 		}
 		return printMarkdown(out, map[string]any{"kind": "retro", "action": "submit", "ticket_id": r.TicketId, "retro": r.Label, "stage": r.Stage},
 			fmt.Sprintf("# Ticket %d: retro %s recorded\n\nStage %s, by %s. Thank you; the admin and project lead can read it.\n", r.TicketId, r.Label, r.Stage, retroAuthor(r)))
+	}
+	if action == "request" {
+		var requests []api.RetroRequest
+		resp, err := c.RequestRetros(ctx, id)
+		if err := finishCall(resp, err, http.StatusOK, &requests); err != nil {
+			return err
+		}
+		if requests == nil {
+			requests = []api.RetroRequest{}
+		}
+		if *format == "json" {
+			return json.NewEncoder(out).Encode(requests)
+		}
+		text := fmt.Sprintf("# Ticket %s: retro requests\n\n", id)
+		if len(requests) == 0 {
+			text += "No stage agent session worked on this ticket, so there is nobody to ask.\n"
+		} else {
+			mapped := make([]tickets.RetroRequest, len(requests))
+			for i, r := range requests {
+				mapped[i] = tickets.RetroRequest{AgentName: r.AgentName, Status: string(r.Status), Attempts: r.Attempts, Retros: r.Retros}
+				if r.Error != nil {
+					mapped[i].Error = *r.Error
+				}
+			}
+			n, _ := strconv.ParseInt(id, 10, 64)
+			text += ticketoutput.RetroRequestLines(n, mapped)
+		}
+		return printMarkdown(out, map[string]any{"kind": "retro_request_list", "ticket_id": id, "count": len(requests)}, text)
 	}
 	var list []api.TicketRetro
 	resp, err := c.ListRetros(ctx, id)

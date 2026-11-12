@@ -135,7 +135,7 @@ func backfillAgentNames(tx *sql.Tx) error {
 
 func pendingHandoff(ctx context.Context, db querier, id int64) error {
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message')`, id).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes, id).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -145,7 +145,7 @@ func pendingHandoff(ctx context.Context, db querier, id int64) error {
 }
 
 func retryHandoff(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='pending',attempts=0,last_error='',next_attempt_at=? WHERE ticket_id=? AND status='failed'`, time.Now().UTC().Format(time.RFC3339Nano), id)
+	_, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='pending',attempts=0,last_error='',next_attempt_at=? WHERE ticket_id=? AND status='failed' AND `+stageHandoffPurposes+``, time.Now().UTC().Format(time.RFC3339Nano), id)
 	return err
 }
 
@@ -219,7 +219,7 @@ func loadExecution(ctx context.Context, tx *sql.Tx, t *Ticket) error {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	h, err := scanHandoff(tx.QueryRowContext(ctx, `SELECT `+handoffColumns+` FROM agent_handoffs WHERE ticket_id=? AND purpose NOT IN ('question','message') ORDER BY created_at DESC,rowid DESC LIMIT 1`, t.ID))
+	h, err := scanHandoff(tx.QueryRowContext(ctx, `SELECT `+handoffColumns+` FROM agent_handoffs WHERE ticket_id=? AND `+stageHandoffPurposes+` ORDER BY created_at DESC,rowid DESC LIMIT 1`, t.ID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -328,7 +328,14 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 	if err != nil {
 		return nil, false, err
 	}
-	if j.collaboration() {
+	if j.Purpose == purposeRetro {
+		if !retroRequestCurrent(t, c) {
+			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='The ticket was archived or moved before the retro request was delivered' WHERE id=?`, j.ID); err != nil {
+				return nil, false, err
+			}
+			return nil, true, tx.Commit()
+		}
+	} else if j.collaboration() {
 		current, err := collaborationCurrent(ctx, tx, j, t)
 		if err != nil {
 			return nil, false, err
@@ -527,6 +534,23 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	c, err := projectConfig(ctx, tx, t.Project)
 	if err != nil {
 		return err
+	}
+	if j.Purpose == purposeRetro {
+		if !retroRequestCurrent(t, c) {
+			return errors.New("the ticket was archived or moved during delivery; the retro request will not be sent")
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		message, err := s.retroMessage(ctx, *j, t, c)
+		if err != nil {
+			return err
+		}
+		// The retro goes to the asked session itself; the ticket's current agent
+		// and assignments stay as they are.
+		recipient := j.Source
+		recipient.AgentID = j.AgentID
+		return executor.Send(ctx, *j, recipient, message)
 	}
 	if j.collaboration() {
 		current, err := collaborationCurrent(ctx, tx, *j, t)

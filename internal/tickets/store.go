@@ -51,6 +51,10 @@ type Ticket struct {
 	Question *Question `json:"question,omitempty"`
 	// RetroCount is set by Get for admins and leads, never for workers.
 	RetroCount *int `json:"retro_count,omitempty"`
+	// RetroRequests is set by Get for admins and leads, never for workers.
+	RetroRequests []RetroRequest `json:"retro_requests,omitempty"`
+	// retro is the state of outstanding retro requests, for the status reason.
+	retro *retroState
 
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
@@ -265,7 +269,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 14 {
+	if version > 15 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -494,6 +498,17 @@ PRAGMA user_version = 13;`); err != nil {
   body TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (ticket_id, number)
 );
 PRAGMA user_version = 14;`); err != nil {
+			return err
+		}
+		version = 14
+	}
+	if version == 14 {
+		// Retro requests are agent_handoffs rows with purpose 'retro': not stage
+		// handoffs, and at most one per session on a ticket.
+		if _, err := tx.Exec(`DROP INDEX agent_handoffs_active;
+CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message','retro');
+CREATE UNIQUE INDEX agent_handoffs_retro ON agent_handoffs(ticket_id, agent_id) WHERE purpose = 'retro';
+PRAGMA user_version = 15;`); err != nil {
 			return err
 		}
 	}

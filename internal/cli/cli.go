@@ -58,6 +58,7 @@ const usage = `Usage:
   awf ticket message list [--server URL] ID
   awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
   awf ticket retro list [--server URL] ID
+  awf ticket retro request [--server URL] [-o json] ID
   awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
   awf ticket attachment list ID [--server URL]
   awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]

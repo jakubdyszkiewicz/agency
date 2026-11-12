@@ -87,7 +87,7 @@ Merge the base branch into the ticket branch when needed. Do not rebase or force
 | `awaiting_input` | PR closed without merging. |
 | `failed` | Repeated observation failures, or a runtime/delivery failure. |
 
-When the PR is ready, a human merges it on GitHub. AWF observes the merge and moves the ticket to its next stage, or to `done` if this was the last stage. A green check or an approval alone does not move the ticket. `ticket accept` is for AWF human gates; it does not merge PRs or resume an escalated watch.
+When the PR is ready, a human merges it on GitHub. AWF observes the merge and moves the ticket to its next stage, or to `done` if this was the last stage. When the merge finishes the ticket and [`spec.retro.enabled`](project-yaml.md#retros) is set, the stage agent gets one message that carries both the merge notice and the retro request, instead of the "stop working" notification followed by a second message. A green check or an approval alone does not move the ticket. `ticket accept` is for AWF human gates; it does not merge PRs or resume an escalated watch.
 
 The board and `ticket show` expose PR state, round budget, checks, feedback, readiness, and observation errors. The [API reference](api.md) includes list/detail, escalation, and resume endpoints for watches.
 

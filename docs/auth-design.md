@@ -75,7 +75,8 @@ Initial API mapping, to be reflected in the OpenAPI contract before implementati
 | `createFinding`, `updateFinding`, `deleteFinding`, `submitReview` | Assigned agent + `ticket:review` and the reviewer role. Admins are denied. |
 | `replyToFinding` | Assigned agent + `ticket:review`; the stage agent may reply fixed, disputed or comment, the reviewer resolved, reopened or comment. Admins are denied. |
 | `decideFinding` | Admin + `guards:approve`. Agents are denied. |
-| `submitRetro` | Admin + `tickets:manage`, or the active named agent + `ticket:transition`. Leads and agents of other tickets or released sessions are denied. |
+| `submitRetro` | Admin + `tickets:manage`, or the active named agent + `ticket:transition`. Also a released stage agent session that AWF asked for a retro, with `ticket:transition`, until the ticket is archived (the only operation a released session may call). Leads and agents of other tickets or sessions that were not asked are denied. |
+| `requestRetros` | Admin + `tickets:manage` only; leads and agents are denied. |
 | `listRetros` | Admin + `tickets:read`, or the project lead + `tickets:read` for its own project (other projects are not found). Ticket agents are denied. |
 | `listAttachments`, `getAttachment` | Admin (or, once implemented, lead) with project ticket read access, or assigned agent + `attachments:read`. |
 | `uploadAttachment`, `deleteAttachment` | Admin (or, once implemented, lead) with project ticket management access, or assigned agent + `attachments:write` and ownership checks. |

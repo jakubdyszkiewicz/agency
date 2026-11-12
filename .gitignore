@@ -12,3 +12,4 @@ test-results/
 /.e2e/
 /internal/docsite/dist/*
 !/internal/docsite/dist/.gitkeep
+*.test

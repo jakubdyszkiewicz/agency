@@ -329,7 +329,7 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 		return nil, false, err
 	}
 	if j.Purpose == purposeRetro {
-		if !retroRequestCurrent(t) {
+		if !retroRequestCurrent(t, c) {
 			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='The ticket was archived or moved before the retro request was delivered' WHERE id=?`, j.ID); err != nil {
 				return nil, false, err
 			}
@@ -536,7 +536,7 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		return err
 	}
 	if j.Purpose == purposeRetro {
-		if !retroRequestCurrent(t) {
+		if !retroRequestCurrent(t, c) {
 			return errors.New("the ticket was archived or moved during delivery; the retro request will not be sent")
 		}
 		if err := tx.Commit(); err != nil {

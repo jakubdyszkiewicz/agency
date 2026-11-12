@@ -288,10 +288,11 @@ func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool) erro
 }
 
 // retroRequestCurrent reports whether a retro request still makes sense: the
-// ticket is not archived and is still done. Configuration changes do not
-// cancel it, and turning spec.retro off does not cancel queued requests.
-func retroRequestCurrent(t Ticket) bool {
-	return t.ArchivedAt == nil && t.Stage == "done"
+// ticket is not archived and is still done (or in its terminal stage).
+// Configuration changes do not cancel it, and turning spec.retro off does not
+// cancel queued requests.
+func retroRequestCurrent(t Ticket, c workflow.Config) bool {
+	return t.ArchivedAt == nil && terminalStage(c, t)
 }
 
 // AuthRetroAgent resolves a released stage agent session that AWF asked for a

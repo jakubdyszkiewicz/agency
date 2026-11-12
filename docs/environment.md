@@ -78,4 +78,4 @@ Use an advertised URL reachable from the actual worker environment; Compose serv
 
 ## Documentation preview
 
-`mise run docs:serve` serves the static documentation on `0.0.0.0:4321`. Set `PORT` and `HOST` to change the preview listener. These are documentation tooling settings and do not configure AWF.
+A running server publishes the documentation at `/docs/` on `AWF_SERVER_ADDR`; it needs no extra settings. `mise run docs:serve` serves the static documentation on `0.0.0.0:4321`. Set `PORT` and `HOST` to change the preview listener. These are documentation tooling settings and do not configure AWF.

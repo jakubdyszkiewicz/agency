@@ -19,6 +19,11 @@ Important tasks (run from the repository root):
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
 
+The repository has no CI. Before committing, run the checks and tests for the
+change locally, including `mise run generate` with a clean `git diff` for API,
+CLI or docs changes, `mise run integration` for server/CLI changes, and
+`mise run board:test:e2e` for board changes.
+
 Extend `integration/` for server/CLI contracts and runtime lifecycle coverage.
 Specs use a disposable Compose stack with AWF, Paseo's mock provider and the real
 CLI; each spec has isolated project and repository data. Restart tests use
@@ -28,7 +33,7 @@ Real-model E2E tests are not part of this suite.
 
 `mise run e2e` runs on-demand E2E tests in `e2e/` with real OpenCode agents
 (see `e2e/README.md`). They are not deterministic and call a paid model, so
-they are not run in CI. Run them only when asked or when changing what agents
+run them only when asked or when changing what agents
 are told or how they drive AWF.
 
 ## Feature documentation

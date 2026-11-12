@@ -1,8 +1,21 @@
+FROM node:24-bookworm-slim AS docs
+WORKDIR /src
+COPY docs/package.json docs/package-lock.json docs/
+RUN cd docs && npm ci
+COPY docs docs
+COPY openapi openapi
+COPY examples examples
+COPY dev/README.md dev/
+COPY e2e/README.md e2e/
+COPY plugins/paseo-awf-board/e2e/README.md plugins/paseo-awf-board/e2e/
+RUN node docs/site/build.mjs && node docs/site/check.mjs
+
 FROM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=docs /src/internal/docsite/dist internal/docsite/dist
 RUN CGO_ENABLED=0 go build -o /awf ./cmd/awf
 
 FROM node:24-bookworm-slim

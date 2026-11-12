@@ -4,7 +4,7 @@ The checked-in [OpenAPI contract](../openapi/openapi.yaml) is the source of trut
 
 ## Contract and explorer
 
-Run `mise run docs:serve` and choose **HTTP API / OpenAPI** to browse the full reference. On the site, [open the API explorer](api-reference.html) for all parameters, request bodies, response codes, and component schemas. Download [OpenAPI YAML](../openapi/openapi.yaml) or [OpenAPI JSON](openapi.json) from the built site.
+Every operation lives under `/api/v1/`. Open `/docs/` on a running server, or run `mise run docs:serve`, and choose **HTTP API / OpenAPI** to browse the full reference. On the site, [open the API explorer](api-reference.html) for all parameters, request bodies, response codes, and component schemas. Download [OpenAPI YAML](../openapi/openapi.yaml) or [OpenAPI JSON](openapi.json) from the built site.
 
 The explorer is read only: request execution is disabled. It does not connect to a live AWF server or retain credentials. Use the CLI or your own HTTP client to make requests against your server.
 

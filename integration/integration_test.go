@@ -270,6 +270,21 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 	})
+	It("publishes the embedded documentation without authentication next to the API", func() {
+		script := `const base = process.env.AWF_SERVER;
+const page = await fetch(base + "/docs/");
+const body = await page.text();
+if (page.status !== 200 || !body.includes("AWF docs")) { console.error(page.status, body); process.exit(1); }
+const spec = await fetch(base + "/docs/openapi.json");
+if (spec.status !== 200 || !(await spec.json()).paths["/api/v1/board"]) { console.error("openapi.json", spec.status); process.exit(1); }
+const root = await fetch(base + "/", {redirect: "manual"});
+if (root.status !== 302 || root.headers.get("location") !== "/docs/") { console.error("root", root.status, root.headers.get("location")); process.exit(1); }
+const api = await fetch(base + "/api/v1/board");
+if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
+		code, output, err := execInContainer(ctx, container, "node", "--input-type=module", "-e", script)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+	})
 	It("enforces ticket agent access across handoffs", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())

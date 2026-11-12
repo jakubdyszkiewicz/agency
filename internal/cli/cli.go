@@ -162,7 +162,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	store.SetAgentObserver(agents.Get)
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
-	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL) }()
+	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL, nil) }()
 	go func() { defer close(leadsDone); store.RunLeadNotifications(notificationsCtx) }()
 	go func() {
 		defer close(agentsDone)

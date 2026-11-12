@@ -113,4 +113,4 @@ To restore, stop AWF, restore the database files at `AWF_SERVER_DB_PATH`, restor
 | PR polling failed | Fix GitHub connectivity/token access; polling retries with backoff and recovers automatically. |
 | Agent state unknown after restart | Allow one monitor poll; inspect Paseo connectivity if it persists. |
 
-Handoffs and gate wake-ups survive AWF restarts. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.
+Handoffs and gate wake-ups survive AWF restarts. AWF delivers up to eight handoffs at once (one at a time per ticket, which keeps each ticket's deliveries in order) and picks up a new one within a fraction of a second. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.

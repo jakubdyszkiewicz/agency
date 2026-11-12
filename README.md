@@ -330,7 +330,9 @@ current ticket and stop on a stale stage assignment. Handoffs and approval wakeu
 path, with the server URL and session identity explicit in each command; resumed
 sessions do not need to retain their original shell environment.
 
-Handoffs survive server restarts. Delivery retries are bounded to three attempts;
+Handoffs survive server restarts. AWF delivers up to eight handoffs at once, one
+at a time per ticket, so a ticket's handoffs, answers and messages arrive in
+order. Delivery retries are bounded to three attempts;
 the ticket and board expose status, attempts, and errors. Named-session history
 is available as `agents` on ticket responses, and ticket details link to each
 session. Existing sessions keep their runtime model/settings when resumed.

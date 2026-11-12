@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"awf/internal/agentstate"
@@ -79,6 +80,12 @@ type Store struct {
 	host         github.PullRequestHost
 	pollWake     chan struct{}
 	pollInterval time.Duration
+
+	// handoffMu serializes handoff claims; handoffTickets holds the tickets
+	// whose handoff is being delivered, so that concurrent deliveries keep each
+	// ticket's handoffs, answers and messages in order.
+	handoffMu      sync.Mutex
+	handoffTickets sync.Map
 }
 
 func Open(path string) (*Store, error) {
@@ -255,7 +262,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 12 {
+	if version > 13 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -464,6 +471,15 @@ func migrate(db *sql.DB) error {
 		// The server URL a lead was started with; its dispatches use it.
 		if _, err := tx.Exec(`ALTER TABLE lead_sessions ADD COLUMN server_url TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 12;`); err != nil {
+			return err
+		}
+		version = 12
+	}
+	if version == 12 {
+		// The handoff loop looks for due work several times a second; this keeps
+		// the lookup to the few undelivered rows however long the history grows.
+		if _, err := tx.Exec(`CREATE INDEX agent_handoffs_due ON agent_handoffs(created_at) WHERE status IN ('pending','delivering');
+PRAGMA user_version = 13;`); err != nil {
 			return err
 		}
 	}

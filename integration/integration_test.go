@@ -263,7 +263,14 @@ var _ = Describe("the CLI against a running server", func() {
 		if strings.HasSuffix(path, ".yaml") {
 			data = []byte(strings.ReplaceAll(strings.ReplaceAll(string(data), "project: integration\n", "project: "+projectName+"\n"), "project: runtime\n", "project: "+runtimeName+"\n"))
 		}
-		return container.CopyToContainer(ctx, data, sandboxPath(path), mode)
+		// Specs run in parallel against one shared runtime container. A file
+		// outside the spec's own directory can be overwritten by another spec
+		// between writing and using it, so a spec writes only to its own.
+		target := sandboxPath(path)
+		if !strings.HasPrefix(target, testDir+"/") {
+			return fmt.Errorf("%s is shared by parallel specs; write spec files under /tmp/, which maps to the spec's own directory %s", path, testDir)
+		}
+		return container.CopyToContainer(ctx, data, target, mode)
 	}
 	copyFile := func(hostPath, path string, mode int64) error {
 		data, err := os.ReadFile(hostPath)
@@ -740,8 +747,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(err).NotTo(HaveOccurred())
 		data := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
 		data = strings.Replace(data, "          verification:\n            gates:\n              - name: acceptance", "        - name: rework\n          agent: developer\n        - name: retesting\n          agent: tester\n          verification:\n            gates:\n              - name: acceptance", 1)
-		Expect(copyData([]byte(data), "/test/ordered-handoff.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/test/ordered-handoff.yaml")
+		Expect(copyData([]byte(data), "/tmp/ordered-handoff.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/ordered-handoff.yaml")
 		initial := getTicket(id)
 		Expect(initial.Agent).NotTo(BeNil())
 		developer := initial.Agent.AgentId
@@ -808,8 +815,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(err).NotTo(HaveOccurred())
 		data := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
 		data = strings.Replace(data, "          verification:\n            gates:\n              - name: acceptance", "        - name: rework\n          agent: developer\n        - name: retesting\n          agent: tester\n          verification:\n            gates:\n              - name: acceptance", 1)
-		Expect(copyData([]byte(data), "/test/ordered-handoff.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/test/ordered-handoff.yaml")
+		Expect(copyData([]byte(data), "/tmp/ordered-handoff.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/tmp/ordered-handoff.yaml")
 		initial := getTicket(id)
 		Expect(initial.Agent).NotTo(BeNil())
 		Expect(initial.Agent.Name).To(HaveValue(Equal("developer")))
@@ -2813,8 +2820,8 @@ spec:
 		_, lead := startLead(false)
 		id, worker, _ := leadTicket(lead)
 		_, otherWorker, _ := leadTicket(lead)
-		Expect(copyData([]byte("  \n\n"), "/test/blank.txt", 0644)).To(Succeed())
-		Expect(copyData([]byte("Second retro from a file.\nIt has two lines.\n"), "/test/retro.md", 0644)).To(Succeed())
+		Expect(copyData([]byte("  \n\n"), "/tmp/blank.txt", 0644)).To(Succeed())
+		Expect(copyData([]byte("Second retro from a file.\nIt has two lines.\n"), "/tmp/retro.md", 0644)).To(Succeed())
 
 		// The worker submits with -m, --file and --file -; an empty file is refused.
 		var first api.TicketRetro
@@ -2822,13 +2829,13 @@ spec:
 		Expect(first.Label).To(Equal("R1"))
 		Expect(first.Stage).To(Equal("design"))
 		Expect(first.AgentName).To(HaveValue(Equal("developer")))
-		Expect(agentCommand(worker, "ticket", "retro", "submit", id, "--file", "/test/retro.md")).To(And(ContainSubstring("retro R2 recorded"), ContainSubstring("kind: retro")))
+		Expect(agentCommand(worker, "ticket", "retro", "submit", id, "--file", testDir+"/retro.md")).To(And(ContainSubstring("retro R2 recorded"), ContainSubstring("kind: retro")))
 		code, output, err := execInContainer(ctx, container, "sh", "-c", `printf 'From stdin.' | env "$1" awf ticket retro submit "$2" --file -`, "sh", worker, id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output = asAgent(worker, "ticket", "retro", "submit", id, "--file", "/test/blank.txt")
+		code, output = asAgent(worker, "ticket", "retro", "submit", id, "--file", testDir+"/blank.txt")
 		Expect(code).NotTo(Equal(0))
-		code, output = asAgent(worker, "ticket", "retro", "submit", id, "-m", "a", "--file", "/test/retro.md")
+		code, output = asAgent(worker, "ticket", "retro", "submit", id, "-m", "a", "--file", testDir+"/retro.md")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("exactly one"))
 

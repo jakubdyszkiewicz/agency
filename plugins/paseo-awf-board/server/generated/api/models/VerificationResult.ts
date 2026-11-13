@@ -36,5 +36,9 @@ export type VerificationResult = {
     workflow_digest: string;
     workspace?: string;
     gates?: Array<HumanGate>;
+    /**
+     * Attempt whose passed command checks this attempt relied on. Set when AWF did not rerun the checks because they had passed on the same commit the review approved.
+     */
+    checks_from?: string;
 };
 

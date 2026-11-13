@@ -43,7 +43,7 @@ Preparation failures release the reservation. An unconfirmed launch retains it a
 awf ticket transition 1
 ```
 
-The next stage comes from the ordered YAML stage list. For a regular stage, AWF runs the outgoing stage's checks, review, and gates. For a PR stage, transition starts the watch or submits the current round; observing a merge advances the ticket. See [Pull request stages](pull-requests.md). Read the response for instructions, verification output, and `next_action`. An agent receiving `next_action: yield` must finish its turn so the destination agent can take over.
+The next stage comes from the ordered YAML stage list. For a regular stage, AWF runs the outgoing stage's checks, review, and gates. For a PR stage, transition starts the watch or submits the current round; observing a merge advances the ticket. See [Pull request stages](pull-requests.md). Before transitioning, `ticket show` lists what leaving the stage verifies. Read the response for instructions, verification output, and `next_action`. An agent receiving `next_action: yield` must finish its turn so the destination agent can take over.
 
 A transition that runs checks blocks until they finish, which can take several minutes, often longer than an agent's shell tool waits. AWF's instructions to stage agents (`ticket show`, `ticket instructions`, handoff and review wake-up messages) therefore tell them to:
 
@@ -55,7 +55,26 @@ When the destination has another named agent, AWF records a durable handoff, the
 
 ## Check failures
 
-Commands run in the assigned worker workspace through Paseo. A nonzero exit or timeout blocks advancement. Inspect results in `ticket show`, the board, or `GET /api/v1/tickets/{id}/verifications`. Fix the problem, then retry the transition. The verification endpoint retains all attempts, oldest first.
+Commands run in the assigned worker workspace through Paseo. A nonzero exit or timeout blocks advancement. Fix the problem, then retry the transition.
+
+`awf ticket show` summarizes the checks of the last verification attempt in one line, without their output:
+
+```text
+Checks: check passed 5.9s · test failed (exit 2) 3.4s · integration not run
+```
+
+Checks stop at the first failure, so later ones read `not run`. A timeout shows the configured limit, as in `integration timed_out (30m0s)`. The full result of a failed transition, including each check's output, is in the transition response. To read the history later, including older attempts, use:
+
+```sh
+awf ticket verification list 1
+awf ticket verification list 1 -o json
+```
+
+The list shows every attempt, oldest first: each check's status, exit code, duration, command and error, the review and the gates. For checks that did not pass it prints the last 20 lines (at most 2 KiB) of stdout and stderr and points to `-o json`, which has the complete output (up to 32 KiB per stream). The same history is served by `GET /api/v1/tickets/{id}/verifications`, the board. Admins, the project's lead and the ticket's own worker may read it; a worker never needs read access to the project.
+
+A stage with a review runs its checks when it hands the work to the reviewer. After the reviewer approves the same commit, the next transition does not repeat them: `ticket show` then says `not rerun` and names the attempt that ran them (`checks_from` in the API). Run `awf ticket verification list` to see that attempt's results.
+
+Before leaving a stage, the worker sees what the transition will verify in `ticket show`, under *Verification when leaving STAGE*: the checks with their commands, working directories and timeouts, the reviewer and the gates (`stage_verification` in the ticket response). Because AWF runs these checks itself when the worker transitions and reports every result, the worker does not need to repeat checks that already passed; it still runs whatever it needs while working.
 
 ## Agent review
 

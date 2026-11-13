@@ -415,7 +415,8 @@ the transition without moving the ticket.
 
 The HTTP API remains JSON, as does CLI output with `-o json`. Ticket responses
 include `prompt` when defined, `next_stages` when there are next-stage choices,
-and `terminal: true` for terminal stages. Transition responses also include
+`terminal: true` for terminal stages, and `stage_verification` when leaving the
+current stage runs checks, a review or gates. Transition responses also include
 `previous_stage`. Creation returns backlog guidance and a dispatch command. JSON delete
 output is `{"id":2,"deleted":true}`; the HTTP DELETE endpoint still returns `204`.
 
@@ -457,6 +458,15 @@ Paseo host. AWF creates a fresh terminal for each check, runs checks in order,
 and stops at the first failure. A failed check, timeout, or unavailable terminal
 blocks the transition and records the result. Human gates open only after checks
 pass. The working directory must resolve inside the workspace.
+
+`awf ticket show` summarizes the last attempt's checks in one line and lists, under
+*Verification when leaving STAGE*, the checks, review and gates the current stage
+will run (`stage_verification` in the ticket response; workers read it without
+project access). `awf ticket verification list ID [-o json]` shows every attempt
+with tails of failed output; `-o json` has the full output. When a review approved
+a commit whose checks already passed, the final attempt reruns nothing and names the
+attempt that ran them (`checks_from`). Stage agents are told that AWF runs these
+checks when they transition, so they need not repeat checks that already passed.
 
 Terminal output combines stdout and stderr in the result's `stdout` field. Paseo
 retains a bounded terminal scrollback; output may be truncated. Commands require

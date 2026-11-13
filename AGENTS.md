@@ -16,6 +16,7 @@ Important tasks (run from the repository root):
 - `mise run board:check` / `mise run board:test` — run board checks or unit tests separately.
 - `mise run board:test:e2e:deps` — install Chromium and, only when it cannot start, its system libraries (needs root and apt). `board:test:e2e` runs it automatically; call it directly only to prepare ahead.
 - `mise run board:test:e2e` — run the board browser integration tests. Pass Playwright arguments after `--`.
+- `mise run board:test:e2e:if-changed` — run `board:test:e2e` only when the branch changes something the board or its e2e stack depends on (the board, `openapi/`, server Go code, docs, compose and build files); otherwise print `skipped: no board changes` and exit 0. It compares committed changes with the merge base of `origin/main` (override with `AWF_BASE_BRANCH`), never fetches, and runs the tests if no merge base exists. Intended as a stage verification check.
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
 
@@ -45,3 +46,17 @@ Regenerate the CLI reference with `mise run docs:generate` for command or flag c
 ## API changes
 
 Treat `openapi/openapi.yaml` as the source of truth for the server API. Start every API contract change by updating the OpenAPI spec, then run `mise run generate` to regenerate the Go server and client code and the board's TypeScript client. Include the generated changes alongside the spec and update the implementation and consumers to match. Do not edit generated files by hand.
+
+## Pitfalls for agents
+
+- **Long commands:** `mise run integration` (about 10 minutes), `board:test:e2e` (a few minutes) and `awf ticket transition` (several minutes, it runs the stage checks) take long. Run each as a single foreground command with a shell timeout long enough for it (up to 40 minutes), not chained with other commands. If the shell tool stops `awf ticket transition`, run it again: it waits for the running attempt.
+- **Generated files:** resolve merge conflicts in `internal/api/api.gen.go`, the board's generated client and `docs/cli.md` by taking either side and running `mise run generate`, never by hand. `mise run generate` regenerates the API code before it compiles anything, so it succeeds even when Go code already uses a new spec field.
+
+## Pull requests
+
+Follow recent merged PRs (for example #26–#29; `gh pr view N`):
+
+- Title: one imperative sentence describing the behavior change, without a ticket prefix.
+- Body: a short paragraph on the problem and cause, then bullets by area (behavior, API, database, docs, tests), and a "Known gap" paragraph if something was left out.
+- `Ticket: awf #N` on its own line after the description, where N is the ticket ID.
+- Attribution line (`🤖 Generated with [Claude Code](https://claude.com/claude-code)`) last.

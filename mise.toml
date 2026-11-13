@@ -48,8 +48,12 @@ description = "Generate the CLI reference from command help"
 run = "go run ./cmd/awf-docs"
 
 [tasks.generate]
-description = "Generate API code and CLI reference docs"
-depends = ["api:generate", "board:generate", "docs:generate"]
+description = "Generate API code, the board client and CLI reference docs"
+# docs:generate compiles the repository, so it must run after api:generate has
+# rewritten internal/api/api.gen.go (a stale file can fail to compile and block
+# the regeneration). It therefore runs as this task's body, not as a parallel dependency.
+depends = ["api:generate", "board:generate"]
+run = "mise run docs:generate"
 
 [tasks.fmt]
 description = "Format Go source files"
@@ -106,6 +110,15 @@ run = "cd plugins/paseo-awf-board && npm run test:e2e --"
 description = "Open a Playwright trace"
 depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npx playwright show-trace"
+
+[tasks.'board:test:e2e:if-changed']
+description = "Run board:test:e2e only when the branch changes something the board depends on (stage verification check)"
+# The e2e stack builds the AWF server image from the whole repository and runs it
+# against the board, so the board (plugins/paseo-awf-board/), the API contract
+# (openapi/), all server Go code and its modules, the embedded docs, the compose
+# stack and build files all count. Other files (e.g. e2e/, IDEAS.md, README.md) do not.
+# BASE (default origin/main) is compared by merge base, without fetching.
+run = "./scripts/board-e2e-if-changed.sh"
 
 [tasks.check]
 description = "Check Go and board code"

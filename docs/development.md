@@ -19,6 +19,10 @@ The repository has no CI. Run the relevant checks locally before committing: `mi
 
 `mise run board:test:e2e` first runs `board:test:e2e:deps` (`scripts/prepare-board-e2e.sh`), so no manual step is needed. It installs the Chromium build pinned by `@playwright/test` into Playwright's browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), which does nothing when it is present. It then launches headless Chromium once (about a second, no apt commands); only when that fails does it run `npx playwright install-deps chromium` to install the system libraries, which needs root and apt, so the first run in a new container takes longer. Without root or apt it fails at once with instructions to install the libraries yourself.
 
+`mise run board:test:e2e:if-changed` runs those tests only when the branch changes something the board or its e2e stack depends on (the board plugin, `openapi/`, server Go code and modules, docs, and the compose and build files); otherwise it prints `skipped: no board changes` and exits 0. It compares committed changes with the merge base of `origin/main` (set `AWF_BASE_BRANCH` to use another base), never fetches, and runs the tests when no merge base is found. It is meant as a stage verification check.
+
+Run long commands (`integration`, `board:test:e2e`, `awf ticket transition`) as a single foreground command with a shell timeout long enough for them.
+
 ## Architecture
 
 The Go server owns SQLite and applies workflow and authorization rules. The CLI performs data operations over HTTP. The Paseo board consumes the same generated API client. Paseo manages projects, worktrees, agent sessions, and command execution; AWF tracks their association to tickets.

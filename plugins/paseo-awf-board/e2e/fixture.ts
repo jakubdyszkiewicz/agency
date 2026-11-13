@@ -51,6 +51,11 @@ export type Harness = {
   writeFile: (filename: string, content: string) => Promise<void>;
   /** Runs a command in the Paseo container, where the agents and their worktrees live. */
   exec: (...args: string[]) => Promise<{ stdout: string; stderr: string }>;
+  /**
+   * Publishes the fake GitHub state the AWF container's gh answers from
+   * (/tmp/fake-gh/OWNER__NAME.json: {"pullRequests": {"7": NODE}}).
+   */
+  publishGitHub: (owner: string, name: string, state: { pullRequests: Record<string, unknown> }) => Promise<void>;
   /** Signs the credential AWF gives a named agent session, so tests can act as that agent. */
   agentToken: (ticketId: number, project: string, name: string, session: string) => string;
   /** Signs the credential AWF gives a project lead session, so tests can act as the lead. */
@@ -158,6 +163,12 @@ export const test = base.extend<{}, { harness: Harness }>({
           return response.json();
         };
         const exec = (...args: string[]) => docker("exec", container, ...args);
+        const publishGitHub = async (owner: string, name: string, state: { pullRequests: Record<string, unknown> }) => {
+          if (!/^[\w-]+$/.test(owner) || !/^[\w-]+$/.test(name)) throw new Error("Refusing a repository name outside the fake gh state directory");
+          const file = `/tmp/fake-gh/${owner}__${name}.json`;
+          // Written atomically, so that a poll never reads half of it.
+          await docker("exec", awfContainer, "sh", "-c", 'mkdir -p /tmp/fake-gh && printf %s "$0" > "$1.tmp" && mv "$1.tmp" "$1"', JSON.stringify(state), file);
+        };
         const signingKey = env.AWF_INTEGRATION_SIGNING_KEY!;
         const sign = (subject: string[], role: string, scope: string, session: string) => {
           const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -173,7 +184,7 @@ export const test = base.extend<{}, { harness: Harness }>({
         const leadToken = (projectName: string, name: string, session: string) =>
           sign(["project", projectName, "lead", name], "project_lead", "projects:read tickets:read tickets:manage workers:manage", session);
         console.log(`Docker Paseo ${version} ${url}; AWF ${apiUrl}; Compose project ${project}`);
-        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, upload, writeFile: writeContainerFile, exec, agentToken, leadToken });
+        await use({ root: runtime.root, url, awfUrl, awf, projectId: runtime.projectId, token, paseo, command, api, upload, writeFile: writeContainerFile, exec, publishGitHub, agentToken, leadToken });
       } catch (error) {
         if (error && typeof error === "object") {
           if ("stdout" in error) logs.push(String(error.stdout));

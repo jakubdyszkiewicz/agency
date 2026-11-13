@@ -1,7 +1,7 @@
 import type { RpcInput } from "@getpaseo/plugin";
-import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getProjectRetros, getRetroRequests, getRetros, requestRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
+import { acceptStage, answerTicketQuestion, archiveTicket, createTicket, getConversation, getProjectRetros, getRetroRequests, getRetros, requestRetros, leadReceiptSchema, leadSessionSchema, messageSchema, questionSchema, sendTicketMessage, startLead, stopLead, decideFinding, deleteTicket, dispatchTicket, dispatchReceiptSchema, getPullRequestDetail, getTicketTrace, listReviews, listVerifications, moveOnTicket, pullRequestSchema, pullRequestSummarySchema, resumePullRequest, ticketSchema } from "../shared/board.ts";
 import { normalizeServerUrl } from "./board.ts";
-import { client } from "./api-client.ts";
+import { AwfHttpError, client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
 
 export async function archiveBoardTicket({ serverUrl, ticketId, force }: RpcInput<typeof archiveTicket>, token = "") {
@@ -32,6 +32,22 @@ export async function listTicketVerifications({ serverUrl, ticketId }: RpcInput<
   const response = await client(serverUrl, token).listVerifications({ id: String(ticketId) });
   const parsed = listVerifications.output.safeParse(response);
   if (!parsed.success) throw new Error("AWF returned an incompatible verification history. Update the AWF server to one with GET /api/v1/tickets/{id}/verifications.");
+  return parsed.data;
+}
+
+/** One page of the ticket's trace. AWF answers 503 while tracing is disabled, which is a state, not an error. */
+export async function readTicketTrace({ serverUrl, ticketId, since, traceId, pageToken }: RpcInput<typeof getTicketTrace>, token = "") {
+  let response: unknown;
+  try {
+    response = await client(serverUrl, token).getTicketTrace({ id: String(ticketId), since, traceId, pageToken, limit: 1000 });
+  } catch (error) {
+    if (error instanceof AwfHttpError && error.status === 503) return { disabled: true, spans: [] };
+    if (error instanceof AwfHttpError && error.status === 404) throw new Error("AWF has no trace for this ticket: it was deleted, or the server predates ticket traces (GET /api/v1/tickets/{id}/trace).");
+    throw error;
+  }
+  const page = response as { spans?: unknown; next_page_token?: unknown } | null;
+  const parsed = getTicketTrace.output.safeParse({ disabled: false, spans: page?.spans, next_page_token: page?.next_page_token || undefined });
+  if (!parsed.success) throw new Error("AWF returned an incompatible trace. Update the AWF server to one with GET /api/v1/tickets/{id}/trace.");
   return parsed.data;
 }
 

@@ -77,7 +77,8 @@ A lot is not recorded at all:
   to the admin, the project's lead and the ticket's worker.
 - Deleting a ticket deletes its trace. Archiving keeps it.
 
-Out of scope (separate tickets): showing the trace on the board, fetching an
+Out of scope (the board view is described in
+[board-ticket-trace-design.md](board-ticket-trace-design.md); the rest are separate tickets): fetching an
 agent's Paseo timeline (tool calls), an OTLP exporter, retention and
 pruning, and operations not tied to a ticket (project apply, lead sessions,
 retro notices to the lead, which are batched per project). The trace starts
@@ -225,7 +226,8 @@ AWF-specific attributes use the `awf.` prefix:
 
 Never recorded: tokens, signing material, message, question, answer, retro
 and finding bodies, prompts, check output, attachment content. A check span
-refers to its verification record (`awf.attempt.id`, `awf.check.index`)
+refers to its verification record (the attempt ID is on the parent
+`transition.attempt` span; the check carries `awf.check.index`)
 instead of copying output; `awf ticket verification list` shows that output.
 
 ### Links

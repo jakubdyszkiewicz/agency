@@ -474,7 +474,8 @@ actor, Paseo calls, each check, handoff deliveries and retries, reviews, questio
 messages, GitHub polls, agent state changes) as OpenTelemetry-compatible spans in a
 separate SQLite file, `AWF_SERVER_TRACE_DB_PATH`. `awf ticket trace ID [--errors]
 [--since 2h] [-o json]` prints it as a tree; the admin, the project lead and the
-ticket's own worker can read it. See [docs/ticket-traces.md](docs/ticket-traces.md).
+ticket's own worker can read it. The board's ticket details show it as a Trace
+section with a nested timeline, folded polls and an errors-only filter. See [docs/ticket-traces.md](docs/ticket-traces.md).
 
 Terminal output combines stdout and stderr in the result's `stdout` field. Paseo
 retains a bounded terminal scrollback; output may be truncated. Commands require

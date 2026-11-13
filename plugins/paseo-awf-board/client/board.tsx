@@ -662,7 +662,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
     </Modal>
     <TicketDialog title={selected ? `#${selected.id} ${selected.title}` : "Ticket"} open={!!selected && !previewAttachment} theme={theme} onClose={() => setSelectedId(null)}
       header={selected && data ? <TicketHeader c={c} ticket={selected} projects={data.projects} link={params ? currentScreenLink() : null} viewStage={viewStage ?? selected.stage ?? ""} onViewStage={setViewStage} /> : undefined}>
-      {selected && <TicketDetails theme={theme} serverUrl={serverUrl} ticket={selected} projects={data?.projects ?? []} viewStage={viewStage ?? selected.stage ?? ""} onPreview={setPreviewAttachment}
+      {selected && <TicketDetails theme={theme} serverUrl={serverUrl} ticket={selected} projects={data?.projects ?? []} viewStage={viewStage ?? selected.stage ?? ""} onViewStage={setViewStage} onPreview={setPreviewAttachment}
         feedback={agentError || archiveError || dispatchError || (acceptError?.id === selected.id && acceptError.message)
           ? { tone: "danger", text: agentError ?? archiveError ?? dispatchError ?? acceptError?.message ?? "" }
           : notice ? { tone: "success", text: notice } : null}

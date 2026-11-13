@@ -411,7 +411,13 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 // addGuidance sets the stage guidance of a ticket in a project: the stage and
 // agent prompts, the next stage and how to ask questions and send messages.
 func addGuidance(t *Ticket, c workflow.Config) {
-	addStageGuidance(t, c.Spec.Workflows[t.Workflow], c.Spec.Agents...)
+	w := c.Spec.Workflows[t.Workflow]
+	addStageGuidance(t, w, c.Spec.Agents...)
+	t.StageVerification = nil
+	if stage := w.StageDefinition(t.Stage); t.Project != "" && t.ArchivedAt == nil && t.Stage != "backlog" && !stage.Terminal && stage.PullRequest == nil && stage.Verification.Required() {
+		v := stage.Verification
+		t.StageVerification = &v
+	}
 	if t.Project == "" || t.ArchivedAt != nil || t.Terminal || t.NextAction == "yield" {
 		return
 	}

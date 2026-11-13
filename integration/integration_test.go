@@ -481,63 +481,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(remaining).To(BeEmpty())
 		otherID = ""
 	})
-	It("runs command checks on the Paseo workspace and blocks failures", func() {
-		fixture, err := os.ReadFile("testdata/runtime.yaml")
-		Expect(err).NotTo(HaveOccurred())
-		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
-		workflow = strings.Replace(workflow, "          prompt: Implement the change.\n", "          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: 'test -f check-pass', timeout: 20s}\n", 1)
-		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/test/runtime.yaml")
-		var ticket api.Ticket
-		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Remote checks", "-o", "json")), &ticket)).To(Succeed())
-		id := strconv.FormatInt(ticket.Id, 10)
-		command("ticket", "dispatch", id, "-o", "json")
-		command("ticket", "transition", id)
-		command("ticket", "transition", id)
-		code, output := run("ticket", "transition", id, "-o", "json")
-		Expect(code).NotTo(Equal(0))
-		var failure api.VerificationError
-		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
-		Expect(failure.Verification.Status).To(Equal("failed"))
-		Expect(*failure.Verification.Checks).To(HaveLen(1))
-		Expect((*failure.Verification.Checks)[0].ExitCode).To(HaveValue(Equal(int64(1))))
-		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
-		timedWorkflow := strings.Replace(workflow, "run: 'test -f check-pass', timeout: 20s", "run: 'sleep 30', timeout: 1s", 1)
-		Expect(copyData([]byte(timedWorkflow), "/test/runtime.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/test/runtime.yaml")
-		code, output = run("ticket", "transition", id, "-o", "json")
-		Expect(code).NotTo(Equal(0))
-		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
-		Expect((*failure.Verification.Checks)[0].Status).To(Equal("timed_out"))
-		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
-		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
-		command("apply", "-f", "/test/runtime.yaml")
-		workspace := getTicket(id).Agent.WorkspaceId
-		Expect(workspace).NotTo(BeNil())
-		var cwd string
-		for _, w := range activeWorkspaces(false) {
-			if w.ID == *workspace {
-				cwd = w.Cwd
-			}
-		}
-		Expect(cwd).NotTo(BeEmpty())
-		runtimeCommand("touch", cwd+"/check-pass")
-		command("ticket", "transition", id)
-		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
-		// Every attempt stays readable after the ticket moves on: failed, timed out, then passed.
-		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
-		var history api.VerificationList
-		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
-		Expect(history).To(HaveLen(3))
-		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
-		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
-		Expect((*history[2].Checks)[0].Status).To(Equal("passed"))
-		for _, attempt := range history {
-			Expect(attempt.From).To(Equal("implement"))
-			Expect(attempt.To).To(Equal("testing"))
-		}
-		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-	})
 	It("finishes a verification and advances the ticket after the transition client disconnects", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
@@ -924,6 +867,118 @@ spec:
 		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
 		return history
 	}
+	verificationHistory := func(env, id string) api.VerificationList {
+		var history api.VerificationList
+		Expect(json.Unmarshal([]byte(agentCommand(env, "ticket", "verification", "list", id, "-o", "json")), &history)).To(Succeed())
+		return history
+	}
+	// reusedFrom finds the attempt a final attempt reused, checking that the
+	// final attempt itself ran no checks.
+	reusedFrom := func(history api.VerificationList) (final api.VerificationResult, from string) {
+		final = history[len(history)-1]
+		Expect(final.Status).To(Equal("passed"))
+		if final.Checks != nil {
+			Expect(*final.Checks).To(BeEmpty())
+		}
+		Expect(final.ChecksFrom).NotTo(BeNil())
+		return final, *final.ChecksFrom
+	}
+	It("runs command checks on the Paseo workspace and blocks failures", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		workflow = strings.Replace(workflow, "          prompt: Implement the change.\n", "          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: 'test -f check-pass', timeout: 20s}\n", 1)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Remote checks", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		// The worker sees what leaving the stage verifies without reading the project.
+		Expect(agentCommand(worker, "ticket", "show", id)).To(And(
+			ContainSubstring("## Verification when leaving implement"),
+			ContainSubstring("- tests: `test -f check-pass` (timeout 20s)"),
+			ContainSubstring("you do not need to repeat checks that already passed")))
+		var seen api.Ticket
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "show", id, "-o", "json")), &seen)).To(Succeed())
+		Expect(seen.StageVerification).NotTo(BeNil())
+		Expect(*seen.StageVerification.Checks).To(HaveLen(1))
+		Expect((*seen.StageVerification.Checks)[0].Name).To(Equal("tests"))
+		code, output := asAgent(worker, "project", "show", "runtime")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = run("ticket", "transition", id, "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		var failure api.VerificationError
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(*failure.Verification.Checks).To(HaveLen(1))
+		Expect((*failure.Verification.Checks)[0].ExitCode).To(HaveValue(Equal(int64(1))))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		Expect(agentCommand(worker, "ticket", "show", id)).To(And(
+			ContainSubstring("Checks: tests failed (exit 1)"),
+			ContainSubstring("awf ticket verification list "+id)))
+		timedWorkflow := strings.Replace(workflow, "run: 'test -f check-pass', timeout: 20s", "run: 'sleep 30', timeout: 1s", 1)
+		Expect(copyData([]byte(timedWorkflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		code, output = run("ticket", "transition", id, "-o", "json")
+		Expect(code).NotTo(Equal(0))
+		Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+		Expect((*failure.Verification.Checks)[0].Status).To(Equal("timed_out"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		Expect(agentCommand(worker, "ticket", "show", id)).To(ContainSubstring("Checks: tests timed_out (1s)"))
+		// The worker reads its history while it still owns the ticket: once the
+		// ticket moves to testing, the handoff to the tester releases its session.
+		history := verificationHistory(worker, id)
+		Expect(history).To(HaveLen(2))
+		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
+		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
+		Expect(agentCommand(worker, "ticket", "verification", "list", id)).To(MatchRegexp(
+			`(?s)Attempt 1 · implement → testing · failed.*tests: \*\*failed\*\* · exit 1 · .* · ` + "`test -f check-pass`" + `.*Attempt 2 · implement → testing · failed.*tests: \*\*timed_out\*\*`))
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		workspace := getTicket(id).Agent.WorkspaceId
+		Expect(workspace).NotTo(BeNil())
+		var cwd string
+		for _, w := range activeWorkspaces(false) {
+			if w.ID == *workspace {
+				cwd = w.Cwd
+			}
+		}
+		Expect(cwd).NotTo(BeEmpty())
+		runtimeCommand("touch", cwd+"/check-pass")
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
+		// Every attempt stays readable after the ticket moves on: failed, timed out, then passed.
+		Expect(json.Unmarshal([]byte(command("ticket", "verification", "list", id, "-o", "json")), &history)).To(Succeed())
+		Expect(history).To(HaveLen(3))
+		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
+		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
+		Expect((*history[2].Checks)[0].Status).To(Equal("passed"))
+		for _, attempt := range history {
+			Expect(attempt.From).To(Equal("implement"))
+			Expect(attempt.To).To(Equal("testing"))
+		}
+		Expect(command("ticket", "verification", "list", id)).To(MatchRegexp(
+			`(?s)Attempt 1 · implement → testing · failed.*Attempt 2 · implement → testing · failed.*tests: \*\*timed_out\*\*.*Attempt 3 · implement → testing · passed.*tests: \*\*passed\*\* · exit 0`))
+		// A worker of another ticket reads neither the ticket nor its history.
+		var other api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Someone else", "-o", "json")), &other)).To(Succeed())
+		otherID := strconv.FormatInt(other.Id, 10)
+		var otherReceipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", otherID, "-o", "json")), &otherReceipt)).To(Succeed())
+		stranger := agentEnv(otherID, "developer", otherReceipt.DispatchId)
+		for _, args := range [][]string{{"ticket", "verification", "list", id}, {"ticket", "show", id}} {
+			code, output := asAgent(stranger, args...)
+			Expect(code).NotTo(Equal(0), output)
+			Expect(output).To(ContainSubstring("403"))
+		}
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+	})
 	It("runs a review loop to approval, enforces its rules and then advances the stage", func() {
 		rt := setupReview(3)
 		id := rt.id
@@ -1020,6 +1075,40 @@ spec:
 		Expect(history[0].Findings).To(HaveLen(2))
 		Expect(history[0].Findings[0].Status).To(Equal(api.FindingStatusResolved))
 		Expect(history[0].Findings[0].Comments).NotTo(BeEmpty())
+		// The final attempt names the round-2 attempt that ran the checks.
+		attempts := verificationHistory(rt.developer, id)
+		_, from := reusedFrom(attempts)
+		var ranChecks []api.VerificationResult
+		for _, a := range attempts {
+			if a.Status == "waiting_for_review" && a.Checks != nil && len(*a.Checks) > 0 {
+				ranChecks = append(ranChecks, a)
+			}
+		}
+		Expect(ranChecks).To(HaveLen(2))
+		Expect(ranChecks[1].Commit).To(HaveValue(Equal(second)))
+		Expect(from).To(Equal(ranChecks[1].Id))
+		Expect(from).NotTo(Equal(ranChecks[0].Id))
+		Expect(agentCommand(rt.developer, "ticket", "show", id)).To(ContainSubstring("not rerun; count passed in attempt " + from))
+	})
+	It("records which attempt's checks a round-1 approval reused", func() {
+		rt := setupReview(3)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		Expect(requestTransition(rt.developer, id).Verification.Status).To(Equal("waiting_for_review"))
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		var approved api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-m", "Looks good", "-o", "json")), &approved)).To(Succeed())
+		Expect(approved.Status).To(Equal(api.ReviewStatusApproved))
+		waitForTurn(id, "developer", "review_result")
+		Expect(agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"implement"`))
+		Expect(checkRuns(rt)).To(Equal(1))
+		attempts := verificationHistory(rt.developer, id)
+		Expect(attempts).To(HaveLen(2))
+		_, from := reusedFrom(attempts)
+		Expect(from).To(Equal(attempts[0].Id))
+		Expect(attempts[0].Checks).NotTo(BeNil())
+		Expect(*attempts[0].Checks).To(HaveLen(1))
+		Expect(agentCommand(rt.developer, "ticket", "show", id)).To(ContainSubstring("not rerun; count passed in attempt " + attempts[0].Id))
 	})
 	It("requires a decision on every suggestion of an approved review", func() {
 		rt := setupReview(3)

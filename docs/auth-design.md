@@ -67,10 +67,11 @@ Initial API mapping, to be reflected in the OpenAPI contract before implementati
 | `applyProject` | Admin + `projects:manage`. |
 | `getProject` | Admin (or, once implemented, lead) + `projects:read` for that project. |
 | `createTicket`, `deleteTicket`, `archiveTicket` | Admin or project lead + `tickets:manage` for the target project. Resolve the ticket's project server-side for existing tickets. |
-| `getTicket` | Admin (or, once implemented, lead) + `tickets:read` for the project, or assigned agent + `ticket:read`. |
+| `getTicket` | Admin (or, once implemented, lead) + `tickets:read` for the project, or assigned agent + `ticket:read`. The ticket carries `stage_verification`, the verification of its current stage only: a worker never reads the project configuration (`getProject`) or other stages. |
 | `acceptTicket` | Admin + `guards:approve`, subject to gate policy. The admin credential is sufficient authority for the existing human gate. |
 | `launchDispatch`, `beginDispatch`, `updateDispatch`, `claimTicket` | Admin (or, once implemented, lead) + `workers:manage`, subject to ticket and dispatch state. Runtime bootstrap and internal server calls must use a separately designed trusted mechanism; do not give ticket agents a general worker-management grant. |
 | `transitionTicket` | Admin (or, once implemented, lead) + `tickets:manage`, or the active named agent + `ticket:transition`; workflow and guard checks still apply. |
+| `listVerifications` | Admin + `tickets:read`, or the project lead + `tickets:read` for its own project (other projects are not found), or assigned agent + `ticket:read`. |
 | `listReviews`, `getReview` | Admin + `tickets:read`, or assigned agent + `ticket:read`. |
 | `createFinding`, `updateFinding`, `deleteFinding`, `submitReview` | Assigned agent + `ticket:review` and the reviewer role. Admins are denied. |
 | `replyToFinding` | Assigned agent + `ticket:review`; the stage agent may reply fixed, disputed or comment, the reviewer resolved, reopened or comment. Admins are denied. |

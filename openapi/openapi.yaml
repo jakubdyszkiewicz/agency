@@ -2360,6 +2360,14 @@ components:
           items:
             $ref: '#/components/schemas/RetroRequest'
           description: Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+        stage_verification:
+          $ref: '#/components/schemas/Verification'
+          description: >-
+            What AWF verifies when the ticket leaves its current stage: command
+            checks in order, the agent review, then human gates. From the latest
+            applied project configuration. Absent when leaving the stage needs no
+            verification, and for backlog, terminal and pull request stages,
+            unassigned and archived tickets.
       required:
       - id
       - title
@@ -2820,6 +2828,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HumanGate'
+        checks_from:
+          type: string
+          description: >-
+            Attempt whose passed command checks this attempt relied on. Set when
+            AWF did not rerun the checks because they had passed on the same
+            commit the review approved.
       required:
       - id
       - ticket_id

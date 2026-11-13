@@ -65,5 +65,6 @@ if [ -z "$procs" ]; then
   if [ "$procs" -lt 2 ]; then procs=2; fi
 fi
 # GINKGO_FLAGS is intentionally split into arguments, as in the original task.
+# Arguments of the script (Ginkgo flags such as --focus) go before the package.
 # shellcheck disable=SC2086
-ginkgo -p --procs="$procs" --tags=integration ${GINKGO_FLAGS:-} ./integration "$@"
+ginkgo -p --procs="$procs" --tags=integration ${GINKGO_FLAGS:-} "$@" ./integration

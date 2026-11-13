@@ -15,7 +15,7 @@ fs.appendFileSync(`${dir}/calls.log`, JSON.stringify({
   awfEnv: Object.keys(process.env).filter(k => k.startsWith("AWF_")),
   token: process.env.GH_TOKEN || "",
   // Whether the query asked for a comparison of the base with the head branch.
-  compare: args.some(a => /compare\(headRef:/.test(a)),
+  compareRepos: [...args.join("\n").matchAll(/repository\(owner: "[^"]*", name: "([^"]*)"\) \{ pullRequest\(number: \d+\) \{ \.\.\.Watch baseRef/g)].map(m => m[1]),
 }) + "\n");
 const fail = (message, code = 1) => { process.stderr.write(`gh: ${message}\n`); process.exit(code); };
 if (process.env.GH_TOKEN !== "integration-token") fail("HTTP 401: Bad credentials");

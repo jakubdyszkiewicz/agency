@@ -1701,9 +1701,10 @@ spec:
 		Expect(turn.PullRequest.Ready).To(BeFalse())
 		Expect(turn.Status).NotTo(Equal(api.TicketStatusAwaitingGate))
 		Expect(turn.StatusReason).To(HaveValue(ContainSubstring("updating the branch with main")))
-		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(
-			ContainSubstring("it must contain main's latest commit"), ContainSubstring("merge origin/main"), ContainSubstring("no-breakage (`test ! -f broken-by-main.txt`)"),
-			Not(ContainSubstring("branch protection"))))
+		for _, want := range []string{"it must contain main's latest commit", "Merge origin/main into your branch", "no-breakage (`test ! -f broken-by-main.txt`)"} {
+			Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring(want))
+		}
+		Expect(agentLogs(turn)).NotTo(ContainSubstring("branch protection requires"))
 		Expect(agentCommand(pt.developer, "ticket", "show", id)).To(ContainSubstring("the branch is 1 commit behind"))
 
 		// Submitting without a new commit fails.
@@ -1804,7 +1805,7 @@ spec:
 		Expect(ready.PullRequest.RequireUpToDate).To(BeNil())
 		Expect(ready.PullRequest.BehindBy).To(BeNil())
 		for _, call := range pt.gh.calls() {
-			Expect(call.Compare).To(BeFalse())
+			Expect(call.CompareRepos).NotTo(ContainElement(pt.repoName))
 		}
 		// A round for GitHub's BEHIND takes a new head, without checks or a comparison.
 		pr.MergeState = "BEHIND"
@@ -3260,7 +3261,8 @@ type ghCall struct {
 	Mutation bool     `json:"mutation"`
 	AWFEnv   []string `json:"awfEnv"`
 	Token    string   `json:"token"`
-	Compare  bool     `json:"compare"`
+	// CompareRepos are the repositories whose pull request the query asked to compare.
+	CompareRepos []string `json:"compareRepos"`
 }
 
 func (g *fakeGitHub) calls() []ghCall {

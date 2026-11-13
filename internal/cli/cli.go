@@ -178,12 +178,13 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	store.SetRetroArchiveTimeout(retroArchiveTimeout)
 	warnPullRequestSetup(ctx, store, stderr)
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
-	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone, dispatchesDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	store.SetAgentObserver(agents.Get)
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL, nil) }()
 	go func() { defer close(leadsDone); store.RunLeadNotifications(notificationsCtx) }()
+	go func() { defer close(dispatchesDone); server.RunDispatchReconciler(notificationsCtx, store) }()
 	go func() {
 		defer close(agentsDone)
 		agents.Run(notificationsCtx, agentStateInterval, store.ObservedAgents)
@@ -194,6 +195,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		<-agentsDone
 		<-handoffsDone
 		<-leadsDone
+		<-dispatchesDone
 		<-notificationsDone
 		<-pullRequestsDone
 	}()

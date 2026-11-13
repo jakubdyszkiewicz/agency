@@ -216,6 +216,9 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}
+	if err := s.attachDispatch(ctx, tx, &t); err != nil {
+		return Ticket{}, err
+	}
 	if t.Project != "" {
 		config, err := projectConfig(ctx, tx, t.Project)
 		if err != nil {

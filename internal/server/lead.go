@@ -121,6 +121,8 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 		return nil, err
 	}
 	session := reservation.Session
+	// Once reserved, the session finishes or fails whether or not the client stays.
+	ctx = context.WithoutCancel(ctx)
 	if reservation.Replaced != nil {
 		stopLeadAgent(*reservation.Replaced)
 	}
@@ -154,7 +156,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 	if err != nil {
 		return nil, dispatchFailure("lead launch outcome could not be confirmed: %v; lead session %s remains reserved to prevent duplicates; inspect Paseo workspace %s, then start again with --replace", err, session.ID, workspace.ID)
 	}
-	activateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	activateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := s.store.ActivateLead(activateCtx, session.ID, workspace.HostID, workspace.ID, agent.ID); err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -162,7 +164,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 		stopErr := runtime.Stop(stopCtx, agent.ID)
 		return nil, dispatchFailure("agent %s launched but the lead session was not activated: %v; stop result: %v", agent.ID, err, stopErr)
 	}
-	notifyCtx, notifyCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	notifyCtx, notifyCancel := context.WithTimeout(ctx, 60*time.Second)
 	defer notifyCancel()
 	if err := runtime.Notify(notifyCtx, workspace.HostID, agent.ID, instructions); err != nil {
 		return nil, dispatchFailure("lead agent %s is active but its instructions could not be delivered: %v; start again with --replace", agent.ID, err)

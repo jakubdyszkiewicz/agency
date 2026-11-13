@@ -83,7 +83,7 @@ approvals still apply in the agent thread.
 Creation and dispatch are never automatically retried. If a connection is lost,
 refresh the board before trying again: the action may already have succeeded.
 The AWF server's dispatch reservation prevents duplicate agent launches across
-clients. Unconfirmed launch outcomes remain reserved for manual inspection.
+clients. Unconfirmed launch outcomes remain reserved while AWF reconciles them with Paseo; the ticket shows them and can be archived.
 
 The board refreshes every five seconds and supports manual refresh. It displays
 empty stages and unassigned tickets. Connection errors are shown explicitly;

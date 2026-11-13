@@ -26,6 +26,9 @@ func TestTicketStatus(t *testing.T) {
 	observed := func(state agentstate.State, idleFor time.Duration, permissions ...string) *agentstate.Observation {
 		return &agentstate.Observation{AgentID: "dev", State: state, Since: now.Add(-idleFor), ObservedAt: now, PendingPermissions: permissions, Detail: "on another host"}
 	}
+	verifying := func(status string) *tickets.VerificationResult {
+		return &tickets.VerificationResult{From: "build", To: "done", Status: status}
+	}
 	with := func(change func(*tickets.Ticket)) tickets.Ticket {
 		t := active
 		change(&t)
@@ -59,6 +62,19 @@ func TestTicketStatus(t *testing.T) {
 		{"closed sessions are unloaded but resumable", active, observed(agentstate.Closed, 0), tickets.StatusAwaitingInput, "The developer agent stopped without moving the ticket and is waiting for input"},
 		{"missing", with(func(t *tickets.Ticket) { t.Agent = &tickets.Agent{AgentID: "dev"} }), observed(agentstate.Missing, 0), tickets.StatusFailed, "The agent session no longer exists in Paseo"},
 		{"unknown keeps working", active, observed(agentstate.Unknown, 0), tickets.StatusWorking, "Agent state is unknown: on another host"},
+		// AWF runs the stage's verification after the agent's turn ended: the
+		// admin has nothing to do until it finishes.
+		{"running verification beats an idle agent", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), observed(agentstate.Idle, time.Hour), tickets.StatusWorking, "AWF is verifying build → done"},
+		{"running verification beats an unloaded session", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), observed(agentstate.Closed, 0), tickets.StatusWorking, "AWF is verifying build → done"},
+		{"running verification while the agent works", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), observed(agentstate.Running, 0), tickets.StatusWorking, "AWF is verifying build → done"},
+		{"running verification before the agent is observed", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), nil, tickets.StatusWorking, "AWF is verifying build → done"},
+		{"permission request beats running verification", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), observed(agentstate.Running, 0, "Bash"), tickets.StatusAwaitingInput, "The developer agent is waiting for permission to use Bash"},
+		{"errored agent beats running verification", with(func(t *tickets.Ticket) { t.Verification = verifying("running") }), observed(agentstate.Error, 0), tickets.StatusFailed, "The developer agent stopped with an error"},
+		{"pending gate beats running verification", with(func(t *tickets.Ticket) {
+			t.Verification = verifying("running")
+			t.HumanGates = []tickets.HumanGate{gate}
+		}), observed(agentstate.Idle, time.Hour), tickets.StatusAwaitingGate, "Waiting for acceptance of acceptance (build → done)"},
+		{"finished verification is history", with(func(t *tickets.Ticket) { t.Verification = verifying("failed") }), observed(agentstate.Idle, time.Hour), tickets.StatusAwaitingInput, "The developer agent stopped without moving the ticket and is waiting for input"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

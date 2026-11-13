@@ -37,6 +37,33 @@ Real-model E2E tests are not part of this suite.
 run them only when asked or when changing what agents
 are told or how they drive AWF.
 
+## Pitfalls for agents
+
+- **Schema migrations** (`migrate()` in `internal/tickets/store.go`): a new
+  schema version needs the `version > N` guard raised
+  (`unsupported database version`), the previous `version == N-1` branch to set
+  the new version, and the migration tests that drop and re-add columns
+  updated. Missing the guard fails many tests with "unsupported database
+  version".
+- **Board browser tests**: run one spec with
+  `mise run board:test:e2e -- -g "title"` (or `-- e2e/board.spec.ts:LINE`; both
+  were verified to select a single spec). react-native-web does not render
+  `aria-expanded="false"`, so assert whether content is visible, as existing
+  specs do.
+- **Long commands**: `mise run integration` takes about a minute and
+  `mise run board:test:e2e` a few minutes, so either can exceed an agent shell
+  timeout. Run them in the background and check the result. If
+  `mise run integration` fails during a Docker image build with a truncated
+  log, retry it once before investigating.
+- **Agent environment**: agent containers (isodev) have no `paseo` CLI or
+  daemon even though agents run under Paseo. Tests involving Paseo must use
+  fakes or the integration suite's mock provider.
+- **Host script tests**: scripts in `scripts/` are tested with Go tests in
+  `scripts/` (see `scripts/install_board_test.go`) against a sandboxed mise:
+  separate `HOME`, `MISE_DATA_DIR` and `MISE_CONFIG_DIR`,
+  `MISE_TRUSTED_CONFIG_PATHS` set to the test repository, and auto-install
+  turned off (`MISE_AUTO_INSTALL=false`).
+
 ## Feature documentation
 
 Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and features/concepts documentation under `docs/`, along with affected Project YAML fields, environment variables, examples, and diagrams. Keep `README.md` and site navigation current when adding or changing entry points.

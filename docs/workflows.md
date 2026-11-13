@@ -57,6 +57,7 @@ A transition that runs checks blocks until they finish, which can take several m
 
 - run `awf ticket transition ID` as a single command, not chained with other commands, as a foreground command with a shell timeout long enough for the checks, and leave repository files alone while it runs;
 - if the shell tool stops the CLI, run the same transition again: the verification keeps running on the server, and the repeated request from the same agent session waits for that attempt and returns its result;
+- read the whole response of `awf ticket transition` and not truncate it (for example with `| head`), because it contains the next step and the next stage's instructions;
 - treat `409 transition verification is already running` (a verification started by another request or session is still running) as a signal to wait a few minutes, then read the result under **Last transition verification** in `awf ticket show ID` and follow it. The 409 message says the same.
 
 When the destination has another named agent, AWF records a durable handoff, then launches or resumes that ticket's session in the same worktree. The current assignment protects against stale-session transitions. A failed handoff can be retried by an operator with the same transition command; this retries delivery without repeating stage checks.

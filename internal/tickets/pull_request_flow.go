@@ -335,6 +335,9 @@ func (s *Store) startWatch(ctx context.Context, tx *sql.Tx, t Ticket, config wor
  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'watching', 0, ?, ?)`, w.ID, w.TicketID, w.Stage, w.StageVersion, w.StageAgent, w.Repository, w.Number, w.URL, w.AgentLogin, w.HeadBranch, w.BaseBranch, w.SubmittedHead, timeText(w.CreatedAt)); err != nil {
 			return nil, err
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'canceled', last_error = 'The pull request was opened' WHERE ticket_id = ? AND purpose = ? AND status IN ('pending', 'failed')`, t.ID, purposePullRequestOpen); err != nil {
+			return nil, err
+		}
 		return watchSummary(ctx, tx, t, config, w)
 	})
 	var failure *VerificationFailure

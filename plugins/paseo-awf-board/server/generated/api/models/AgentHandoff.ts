@@ -18,7 +18,7 @@ export type AgentHandoff = {
      */
     agent_id?: string;
     /**
-     * stage, review_request, review_response, review_result, pull_request, pull_request_merged, question or message.
+     * stage, review_request, review_response, review_result, pull_request, pull_request_open (reminds the stage agent to open the PR), pull_request_merged, question or message.
      */
     purpose?: string;
     review_id?: string;

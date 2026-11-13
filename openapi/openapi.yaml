@@ -3226,7 +3226,7 @@ components:
           description: Destination Paseo session, once provisioned.
         purpose:
           type: string
-          description: stage, review_request, review_response, review_result, pull_request, pull_request_merged, question or message.
+          description: stage, review_request, review_response, review_result, pull_request, pull_request_open (reminds the stage agent to open the PR), pull_request_merged, question or message.
         review_id:
           type: string
         pull_request_id:

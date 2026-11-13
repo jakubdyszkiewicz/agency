@@ -39,7 +39,11 @@ the CLI to dispatch a ticket, ask and escalate a question, then answers it and
 messages the worker in the browser, and stops the lead. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
 attachment review, connection recovery, settings, search, isolation guards,
 navigation between named agents after a handoff, and a list row with several
-chips at board widths just above and below the wide-layout breakpoint. Go integration tests cover the
+chips at board widths just above and below the wide-layout breakpoint. A trace scenario drives a ticket through dispatch and a failing, then running and
+passing, transition check and asserts nesting, the error and its link to the
+check output, Errors only and the refresh of a running span; another watches a
+fake GitHub pull request and asserts that the unchanged polls fold into one row
+that expands. Go integration tests cover the
 runtime lifecycle independently of the browser.
 
 The mock provider emits scripted conversation events; it does not execute shell

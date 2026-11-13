@@ -1,7 +1,7 @@
 import { Icon, Markdown, TextInput } from "@getpaseo/plugin/client/ui";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Chip, type Colors } from "./ui";
+import { Chip, useScrollInto, type Colors } from "./ui";
 import { escalatedFindings, findingStatusLabel, relativeTime, reviewTurnLabel, suggestionDecision, type Finding, type Review } from "../shared/board";
 
 export type ReviewActions = {
@@ -143,8 +143,14 @@ function DecisionPanel({ c, review, findings, actions }: { c: Colors; review: Re
 }
 
 /** Earlier and canceled reviews of the same stage, collapsed by default. */
-export function ReviewHistory({ c, reviews, actions, title, children }: { c: Colors; reviews: Review[]; actions: ReviewActions; title: string; children?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function ReviewHistory({ c, reviews, actions, title, children, focus }: {
+  c: Colors; reviews: Review[]; actions: ReviewActions; title: string; children?: ReactNode;
+  /** A review to open and scroll to, from a trace link; `seq` repeats the scroll. */
+  focus?: { reviewId: string; seq: number };
+}) {
+  const focused = reviews.some(r => r.id === focus?.reviewId);
+  const [open, setOpen] = useState(focused);
+  useEffect(() => { if (focused) setOpen(true); }, [focused, focus?.seq]);
   if (!reviews.length) return null;
   return <View style={{ gap: 10 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={[s.row, { gap: 6, alignSelf: "flex-start" }]}>
@@ -152,10 +158,15 @@ export function ReviewHistory({ c, reviews, actions, title, children }: { c: Col
       <Text style={[s.heading, { color: c.foregroundMuted }]}>{title.toUpperCase()}</Text>
       <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{reviews.length}</Text>
     </Pressable>
-    {open && <View style={{ gap: 12 }}>{reviews.map(review => <View key={review.id} style={{ gap: 4 }}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Stage {review.stage}</Text>
-      <ReviewCard c={c} review={review} actions={actions} history />
-    </View>)}{children}</View>}
+    {open && <View style={{ gap: 12 }}>{reviews.map(review => <HistoryEntry key={review.id} c={c} review={review} actions={actions} seq={focus?.reviewId === review.id ? focus.seq : undefined} />)}{children}</View>}
+  </View>;
+}
+
+function HistoryEntry({ c, review, actions, seq }: { c: Colors; review: Review; actions: ReviewActions; seq?: number }) {
+  const ref = useScrollInto(seq !== undefined, seq ?? 0);
+  return <View ref={ref} style={{ gap: 4 }}>
+    <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Stage {review.stage}</Text>
+    <ReviewCard c={c} review={review} actions={actions} history />
   </View>;
 }
 

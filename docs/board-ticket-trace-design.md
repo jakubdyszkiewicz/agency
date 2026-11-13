@@ -1,6 +1,10 @@
 # Board ticket trace design
 
-Status: proposed. This document describes how the board's ticket details show
+Status: implemented. Differences from the proposal: the section reuses the
+stage panel's verification and review queries through `client/queries.ts`; the
+folded-polls browser spec asserts that the expanded rows match the folded
+count (at least 2) instead of at least 3, because the poll outcomes of the first
+cycles vary. This document describes how the board's ticket details show
 the trace AWF records for a ticket ([ticket traces](ticket-traces.md),
 [design](ticket-trace-design.md)), so the admin can follow every operation AWF
 performed for a ticket without the CLI.

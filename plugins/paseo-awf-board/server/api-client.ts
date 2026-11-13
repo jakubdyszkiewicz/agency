@@ -6,6 +6,11 @@ import { normalizeServerUrl } from "./board.ts";
 
 const maxAttachmentSize = 10 * 1024 * 1024;
 
+/** An HTTP error answer from AWF; the message is the one the board shows. */
+export class AwfHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); this.name = "AwfHttpError"; }
+}
+
 // Preserve AWF's timeout, error messages and binary attachment handling while
 // letting generated services own endpoint paths and request parameters.
 class AwfHttpRequest extends BaseHttpRequest {
@@ -33,7 +38,7 @@ class AwfHttpRequest extends BaseHttpRequest {
         if (!response.ok) {
           if (response.status === 404 && options.url === "/api/v1/board") throw new Error("This server has no board endpoint. Rebuild and restart AWF with GET /api/v1/board support.");
           const error = await response.json().catch(() => null) as { error?: unknown } | null;
-          throw new Error(`AWF server returned HTTP ${response.status}${typeof error?.error === "string" ? `: ${error.error}` : "."}`);
+          throw new AwfHttpError(response.status, `AWF server returned HTTP ${response.status}${typeof error?.error === "string" ? `: ${error.error}` : "."}`);
         }
         if (response.status === 204) { resolve(undefined as T); return; }
         if (binary) {

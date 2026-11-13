@@ -5,6 +5,8 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { answerBoardQuestion, readConversation, readProjectRetros, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, acceptBoardStage, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./tickets.ts";
 import { createTicket } from "../shared/board.ts";
+import { AwfHttpError } from "./api-client.ts";
+import { readTicketTrace } from "./tickets.ts";
 
 const receipt = { ticket_id: 9, dispatch_id: "dispatch", agent_runtime: "paseo", status: "launched", agent_id: "agent", workspace: { workspace_id: "workspace", directory: "/worktree", branch: "awf/test-9", host_id: "host" } };
 
@@ -285,4 +287,50 @@ test("reads a project's retros with the admin token and rejects an incompatible 
   assert.deepEqual(requests, [{ path: "/awf/api/v1/projects/example%20project/retros", auth: "Bearer admin-token" }]);
   body = [{ ticket_id: 9, label: "R1" }];
   await assert.rejects(readProjectRetros({ serverUrl, project: "p" }), /incompatible project retros/);
+});
+
+test("reads one page of a ticket's trace, maps 503 to disabled and explains the other failures", async t => {
+  const requests: { path: string; auth?: string }[] = [];
+  let status = 200;
+  let body: unknown = { ticket_id: 9, spans: [{ trace_id: "a".repeat(32), span_id: "b".repeat(16), name: "POST /x", kind: "server", start_time: "2026-11-13T21:06:56.045123456Z", status: "ok", attributes: [{ key: "awf.operation", type: "string", value: "createTicket" }] }], next_page_token: "next" };
+  const server = createServer((req, res) => {
+    requests.push({ path: req.url!, auth: req.headers.authorization });
+    res.statusCode = status;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(body));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const traceId = "c".repeat(32);
+  const page = await readTicketTrace({ serverUrl, ticketId: 9, since: "2026-11-13T21:00:00Z", traceId, pageToken: "tok" }, "admin-token");
+  assert.equal(page.disabled, false);
+  assert.equal(page.spans.length, 1);
+  assert.equal(page.next_page_token, "next");
+  const url = new URL(requests[0].path, "http://x");
+  assert.equal(url.pathname, "/awf/api/v1/tickets/9/trace");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { since: "2026-11-13T21:00:00Z", trace_id: traceId, page_token: "tok", limit: "1000" });
+  assert.equal(requests[0].auth, "Bearer admin-token");
+
+  status = 503; body = { error: "ticket trace disabled" };
+  assert.deepEqual(await readTicketTrace({ serverUrl, ticketId: 9 }), { disabled: true, spans: [] });
+  status = 404; body = { error: "not found" };
+  await assert.rejects(readTicketTrace({ serverUrl, ticketId: 9 }), /server predates ticket traces/);
+  status = 400; body = { error: "invalid since" };
+  await assert.rejects(readTicketTrace({ serverUrl, ticketId: 9 }), /HTTP 400: invalid since/);
+  status = 200; body = { ticket_id: 9 };
+  await assert.rejects(readTicketTrace({ serverUrl, ticketId: 9 }), /incompatible trace/);
+  body = { ticket_id: 9, spans: [{ trace_id: "a", name: "x" }] };
+  await assert.rejects(readTicketTrace({ serverUrl, ticketId: 9 }), /incompatible trace/);
+});
+
+test("HTTP errors carry the status and keep their message", async t => {
+  const server = createServer((_req, res) => { res.statusCode = 409; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ error: "busy" })); });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/awf/`;
+  const error = await listTicketVerifications({ serverUrl, ticketId: 9 }).catch(e => e);
+  assert.ok(error instanceof AwfHttpError);
+  assert.equal(error.status, 409);
+  assert.equal(error.message, "AWF server returned HTTP 409: busy");
 });

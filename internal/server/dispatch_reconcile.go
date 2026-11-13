@@ -88,7 +88,7 @@ func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.Unco
 	case err != nil:
 		return unconfirmed("Paseo could not be asked for the dispatch's agent: %v", err)
 	case len(agents) > 1:
-		return unconfirmed("%d active agents carry the dispatch's label; archive all but one", len(agents))
+		return unconfirmed("%d active agents carry the dispatch's label; archive all but one in Paseo, or archive the ticket to abandon the dispatch and stop them all", len(agents))
 	case len(agents) == 0:
 		if time.Since(d.CreatedAt) < DispatchLaunchBudget {
 			return unconfirmed("Paseo has no agent for the dispatch yet; waiting for its launch to finish")

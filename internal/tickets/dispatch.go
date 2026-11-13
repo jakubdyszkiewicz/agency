@@ -73,10 +73,13 @@ func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref, dispatched_by) VALUES (?, ?, 'preparing', ?, ?, ?, ?)`, dispatch.ID, id, now, now, base, actorSubject(ctx)); err != nil {
 		return Dispatch{}, err
 	}
+	// Own the dispatch before it is visible, so that reconciliation never sees it
+	// without an owner.
+	s.inflight.Store(dispatch.ID, struct{}{})
 	if err := tx.Commit(); err != nil {
+		s.inflight.Delete(dispatch.ID)
 		return Dispatch{}, err
 	}
-	s.inflight.Store(dispatch.ID, struct{}{})
 	return dispatch, nil
 }
 

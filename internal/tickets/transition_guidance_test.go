@@ -22,6 +22,9 @@ func wantTransitionGuidance(t *testing.T, text string, id string) {
 		"the checks keep running: run `awf ticket transition " + id + "` again to wait for the same attempt",
 		"409 \"transition verification is already running\"",
 		"wait a few minutes, then read its result under Last transition verification in `awf ticket show " + id + "`",
+		// Ticket 33: an agent that cut the response off missed the next stage's instructions.
+		"Read the whole response and do not truncate it",
+		"the next stage's instructions",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("transition guidance is missing %q:\n%s", want, text)

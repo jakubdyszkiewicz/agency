@@ -45,6 +45,9 @@ type ReviewSummary struct {
 	Reviewer             string     `json:"reviewer" yaml:"reviewer"`
 	ReviewerAgent        string     `json:"reviewer_agent" yaml:"reviewer_agent"`
 	OpenBlockingFindings int        `json:"open_blocking_findings" yaml:"open_blocking_findings"`
+	UndecidedSuggestions int        `json:"undecided_suggestions" yaml:"undecided_suggestions"`
+	AppliedSuggestions   int        `json:"applied_suggestions" yaml:"applied_suggestions"`
+	DeclinedSuggestions  int        `json:"declined_suggestions" yaml:"declined_suggestions"`
 	BaseCommit           string     `json:"base_commit" yaml:"base_commit"`
 	HeadCommit           string     `json:"head_commit" yaml:"head_commit"`
 	ApprovedCommit       string     `json:"approved_commit,omitempty" yaml:"approved_commit,omitempty"`
@@ -134,7 +137,10 @@ func (r ReviewSummary) active() bool {
 const reviewColumns = `r.id, r.ticket_id, r.stage, r.stage_version, r.workflow_digest, r.stage_agent, r.status, r.round, r.max_rounds,
 r.base_commit, COALESCE(r.approved_commit, ''), r.checked_commit, r.created_at, r.finished_at,
 COALESCE(rr.prev_commit, ''), COALESCE(rr.head_commit, ''), COALESCE(v.reviewer, ''), COALESCE(v.agent, ''),
-(SELECT count(*) FROM review_findings f WHERE f.review_id = r.id AND f.severity = 'blocking' AND f.status IN ('open', 'reopened', 'fixed', 'disputed', 'escalated', 'upheld'))`
+(SELECT count(*) FROM review_findings f WHERE f.review_id = r.id AND f.severity = 'blocking' AND f.status IN ('open', 'reopened', 'fixed', 'disputed', 'escalated', 'upheld')),
+(SELECT count(*) FROM review_findings f WHERE f.review_id = r.id AND f.severity = 'suggestion' AND f.status = 'open'),
+(SELECT count(*) FROM review_findings f WHERE f.review_id = r.id AND f.severity = 'suggestion' AND f.status = 'applied'),
+(SELECT count(*) FROM review_findings f WHERE f.review_id = r.id AND f.severity = 'suggestion' AND f.status = 'declined')`
 const reviewTables = `reviews r LEFT JOIN review_rounds rr ON rr.review_id = r.id AND rr.number = r.round
 LEFT JOIN review_verdicts v ON v.review_id = r.id AND v.round = r.round`
 
@@ -143,7 +149,7 @@ func scanReviewSummary(row interface{ Scan(...any) error }) (ReviewSummary, erro
 	var created string
 	var finished sql.NullString
 	err := row.Scan(&s.ID, &s.TicketID, &s.Stage, &s.stageVersion, &s.workflowDigest, &s.StageAgent, &s.Status, &s.Round, &s.MaxRounds,
-		&s.BaseCommit, &s.ApprovedCommit, &s.checkedCommit, &created, &finished, &s.prevCommit, &s.HeadCommit, &s.Reviewer, &s.ReviewerAgent, &s.OpenBlockingFindings)
+		&s.BaseCommit, &s.ApprovedCommit, &s.checkedCommit, &created, &finished, &s.prevCommit, &s.HeadCommit, &s.Reviewer, &s.ReviewerAgent, &s.OpenBlockingFindings, &s.UndecidedSuggestions, &s.AppliedSuggestions, &s.DeclinedSuggestions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -482,8 +488,14 @@ func reviewReason(s ReviewSummary) string {
 	case ReviewReviewing:
 		return fmt.Sprintf("Review %s round %d/%d: the %s agent is reviewing", s.Reviewer, s.Round, s.MaxRounds, s.ReviewerAgent)
 	case ReviewChangesRequested:
+		if s.UndecidedSuggestions > 0 {
+			return fmt.Sprintf("Review %s round %d/%d: the %s agent is addressing %d findings and %d suggestions", s.Reviewer, s.Round, s.MaxRounds, s.StageAgent, s.OpenBlockingFindings, s.UndecidedSuggestions)
+		}
 		return fmt.Sprintf("Review %s round %d/%d: the %s agent is addressing %d findings", s.Reviewer, s.Round, s.MaxRounds, s.StageAgent, s.OpenBlockingFindings)
 	case ReviewApproved:
+		if s.UndecidedSuggestions > 0 {
+			return fmt.Sprintf("Review %s approved: waiting for the %s agent to decide %d suggestions and request the transition", s.Reviewer, s.StageAgent, s.UndecidedSuggestions)
+		}
 		return fmt.Sprintf("Review %s approved: waiting for the %s agent to request the transition", s.Reviewer, s.StageAgent)
 	case ReviewEscalated:
 		return fmt.Sprintf("Review %s escalated: %d findings need a decision", s.Reviewer, s.OpenBlockingFindings)

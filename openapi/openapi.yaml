@@ -918,7 +918,7 @@ paths:
   /api/v1/tickets/{id}/reviews/{review}/findings/{finding}/replies:
     post:
       operationId: replyToFinding
-      description: The stage agent answers a finding with fixed, disputed or comment. The reviewer answers with resolved, reopened or comment.
+      description: The stage agent answers a blocking finding with fixed or disputed, a suggestion with applied or declined (a message with the reason is required to decline), or comments, while the review is changes_requested; applied, declined and comment are also accepted while the review is approved, and do not reopen it. The reviewer answers with resolved, reopened or comment.
       responses:
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -3258,7 +3258,7 @@ components:
     ReviewSummary:
       type: object
       additionalProperties: false
-      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, base_commit, head_commit, created_at]
+      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, undecided_suggestions, applied_suggestions, declined_suggestions, base_commit, head_commit, created_at]
       properties:
         id: {type: string}
         ticket_id: {type: integer, format: int64}
@@ -3276,6 +3276,9 @@ components:
         reviewer: {type: string, description: Reviewer requirement name.}
         reviewer_agent: {type: string}
         open_blocking_findings: {type: integer, description: Blocking findings that are not resolved or dismissed.}
+        undecided_suggestions: {type: integer, description: Submitted suggestions the stage agent has not applied or declined yet.}
+        applied_suggestions: {type: integer, description: Suggestions the stage agent applied.}
+        declined_suggestions: {type: integer, description: Suggestions the stage agent declined with a reason.}
         base_commit: {type: string, description: Merge base of the dispatch base and the first reviewed head.}
         head_commit: {type: string, description: Head commit of the current round.}
         diff_range: {type: string, description: The exact git diff range for the current round.}
@@ -3322,7 +3325,7 @@ components:
         round: {type: integer}
         actor: {type: string, description: Authenticated subject that wrote the comment.}
         role: {type: string, enum: [stage_agent, reviewer, admin]}
-        action: {type: string, enum: [open, fixed, disputed, resolved, reopened, upheld, dismissed, comment]}
+        action: {type: string, enum: [open, fixed, disputed, applied, declined, resolved, reopened, upheld, dismissed, comment]}
         commit: {type: string}
         message: {type: string}
         created_at: {type: string, format: date-time}
@@ -3337,7 +3340,7 @@ components:
         severity: {type: string, enum: [blocking, suggestion]}
         status:
           type: string
-          enum: [pending, open, fixed, disputed, resolved, reopened, escalated, upheld, dismissed]
+          enum: [pending, open, fixed, disputed, applied, declined, resolved, reopened, escalated, upheld, dismissed]
         file: {type: string}
         line: {type: integer}
         title: {type: string}
@@ -3350,7 +3353,7 @@ components:
     Review:
       type: object
       additionalProperties: false
-      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, base_commit, head_commit, created_at, rounds, findings]
+      required: [id, ticket_id, stage, status, round, max_rounds, stage_agent, reviewer, reviewer_agent, open_blocking_findings, undecided_suggestions, applied_suggestions, declined_suggestions, base_commit, head_commit, created_at, rounds, findings]
       properties:
         id: {type: string}
         ticket_id: {type: integer, format: int64}
@@ -3367,6 +3370,9 @@ components:
         reviewer: {type: string}
         reviewer_agent: {type: string}
         open_blocking_findings: {type: integer}
+        undecided_suggestions: {type: integer}
+        applied_suggestions: {type: integer}
+        declined_suggestions: {type: integer}
         base_commit: {type: string}
         head_commit: {type: string}
         approved_commit: {type: string}
@@ -3411,8 +3417,8 @@ components:
       properties:
         action:
           type: string
-          description: The stage agent may reply fixed, disputed or comment. The reviewer may reply resolved, reopened or comment.
-          enum: [fixed, disputed, resolved, reopened, comment]
+          description: The stage agent may reply fixed or disputed to a blocking finding, applied or declined (message required) to a suggestion, or comment. The reviewer may reply resolved, reopened or comment.
+          enum: [fixed, disputed, applied, declined, resolved, reopened, comment]
         message: {type: string, maxLength: 20000}
     DecideFinding:
       type: object

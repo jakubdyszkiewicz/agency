@@ -503,6 +503,62 @@ test("shows a review, its findings and threads, and lets an admin decide escalat
   expect((await harness.api(`/api/v1/tickets/${second.id}`)).body.review.status).toBe("approved");
 });
 
+test("shows the stage agent's decisions on the suggestions of an approved review", async ({ page, harness }) => {
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "decision-e2e";
+  config.spec.agents = [
+    { name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Developer standing instructions." },
+    { name: "reviewer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Reviewer standing instructions." },
+  ];
+  config.spec.workflows = {
+    feature: {
+      stages: [
+        { name: "design", agent: "developer", prompt: "Design the reviewed change.", verification: { execution: "worker-workspace", review: { maxRounds: 3, reviewers: [{ name: "design-review", agent: "reviewer", prompt: "Check the design." }] } } },
+        { name: "implement", agent: "developer", prompt: "Implement it." },
+      ],
+    },
+  };
+  const configFile = path.posix.join(harness.root, "decision-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const asAgent = async (env: string, ...args: string[]) => {
+    try { return (await harness.exec("env", `AWF_TOKEN=${env}`, "awf", ...args)).stdout; }
+    catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
+  };
+  const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "decision-e2e", "--workflow", "feature", "--title", "Decided suggestions", "-o", "json")).stdout);
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
+  const developer = harness.agentToken(ticket.id, "decision-e2e", "developer", receipt.dispatch_id);
+  expect(await asAgent(developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
+  const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
+  const reviewer = harness.agentToken(ticket.id, "decision-e2e", "reviewer", turn.body.handoff.id);
+  for (const name of ["Add a diagram", "Name the limit", "Link the glossary"]) {
+    await asAgent(reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "suggestion", "--title", name, "-m", `Consider: ${name}.`);
+  }
+  expect(await asAgent(reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Fine.", "-o", "json")).toContain('"status":"approved"');
+  const id = String(ticket.id);
+  expect(await asAgent(developer, "ticket", "review", "reply", id, "F1", "--declined")).toContain("needs a reason");
+  await asAgent(developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope for this ticket.");
+  await asAgent(developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the limit.");
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
+  await expect(details.getByText("1 declined", { exact: true })).toBeVisible();
+  await expect(details.getByText("1 undecided", { exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F1: Add a diagram \(Declined\)/ })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F2: Name the limit \(Applied\)/ })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^Finding F3: Link the glossary \(Undecided\)/ })).toBeVisible();
+  await expect(details.getByText("Declined: Out of scope for this ticket.", { exact: true })).toBeVisible();
+  await details.getByRole("button", { name: /^Finding F1:/ }).click();
+  await expect(details.getByText(/Stage agent.*declined.*round 1/)).toBeVisible();
+  const stored = (await harness.api(`/api/v1/tickets/${ticket.id}/reviews`)).body[0];
+  expect(stored.status).toBe("approved");
+  expect([stored.declined_suggestions, stored.applied_suggestions, stored.undecided_suggestions]).toEqual([1, 1, 1]);
+});
+
 test("starts and stops a project lead, shows its conversation with a worker, and lets an admin answer and message", async ({ page, harness }) => {
   const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
   const config = (await harness.api("/api/v1/projects/board-e2e")).body;

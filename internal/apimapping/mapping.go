@@ -177,7 +177,7 @@ func toHandoff(h tickets.AgentHandoff) api.AgentHandoff {
 
 func ToReviewSummary(r tickets.ReviewSummary) api.ReviewSummary {
 	return api.ReviewSummary{Id: r.ID, TicketId: r.TicketID, Stage: r.Stage, Status: api.ReviewSummaryStatus(r.Status), Round: r.Round, MaxRounds: r.MaxRounds,
-		Turn: (*api.ReviewSummaryTurn)(Opt(r.Turn)), StageAgent: r.StageAgent, Reviewer: r.Reviewer, ReviewerAgent: r.ReviewerAgent, OpenBlockingFindings: r.OpenBlockingFindings,
+		Turn: (*api.ReviewSummaryTurn)(Opt(r.Turn)), StageAgent: r.StageAgent, Reviewer: r.Reviewer, ReviewerAgent: r.ReviewerAgent, OpenBlockingFindings: r.OpenBlockingFindings, UndecidedSuggestions: r.UndecidedSuggestions, AppliedSuggestions: r.AppliedSuggestions, DeclinedSuggestions: r.DeclinedSuggestions,
 		BaseCommit: r.BaseCommit, HeadCommit: r.HeadCommit, ApprovedCommit: Opt(r.ApprovedCommit), DiffRange: Opt(r.DiffRange), CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt}
 }
 
@@ -191,7 +191,7 @@ func ToFinding(f tickets.Finding) api.Finding {
 
 func ToReview(r tickets.Review) api.Review {
 	return api.Review{Id: r.ID, TicketId: r.TicketID, Stage: r.Stage, Status: api.ReviewStatus(r.Status), Round: r.Round, MaxRounds: r.MaxRounds,
-		Turn: (*api.ReviewTurn)(Opt(r.Turn)), StageAgent: r.StageAgent, Reviewer: r.Reviewer, ReviewerAgent: r.ReviewerAgent, OpenBlockingFindings: r.OpenBlockingFindings,
+		Turn: (*api.ReviewTurn)(Opt(r.Turn)), StageAgent: r.StageAgent, Reviewer: r.Reviewer, ReviewerAgent: r.ReviewerAgent, OpenBlockingFindings: r.OpenBlockingFindings, UndecidedSuggestions: r.UndecidedSuggestions, AppliedSuggestions: r.AppliedSuggestions, DeclinedSuggestions: r.DeclinedSuggestions,
 		BaseCommit: r.BaseCommit, HeadCommit: r.HeadCommit, ApprovedCommit: Opt(r.ApprovedCommit), DiffRange: Opt(r.DiffRange), CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt,
 		Rounds: MapSlice(r.Rounds, func(x tickets.ReviewRound) api.ReviewRound {
 			return api.ReviewRound{Number: x.Number, Scope: api.ReviewRoundScope(x.Scope), PrevCommit: x.PrevCommit, HeadCommit: x.HeadCommit, DiffRange: Opt(x.DiffRange), ChangedFiles: x.ChangedFiles, GrantedBy: Opt(x.GrantedBy), SubmittedAt: x.SubmittedAt,

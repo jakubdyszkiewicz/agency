@@ -78,15 +78,22 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	reviewTurn := t.Review != nil && t.Review.Status == "reviewing" && t.NextAction != "yield" && t.Agent != nil && t.Agent.Name == t.Review.ReviewerAgent
 	if r := t.Review; r != nil {
-		fmt.Fprintf(&text, "\n## Review\n\n%s: **%s**, round %d of %d, next: %s. Stage agent %s, reviewer %s (%s). %d unresolved blocking findings.\n", r.Reviewer, r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.StageAgent, r.Reviewer, r.ReviewerAgent, r.OpenBlockingFindings)
+		fmt.Fprintf(&text, "\n## Review\n\n%s: **%s**, round %d of %d, next: %s. Stage agent %s, reviewer %s (%s). %d unresolved blocking findings%s.\n", r.Reviewer, r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.StageAgent, r.Reviewer, r.ReviewerAgent, r.OpenBlockingFindings, suggestionCounts(r))
 		if r.DiffRange != "" {
 			fmt.Fprintf(&text, "\nGit range of the current round: `git diff %s`\n", r.DiffRange)
 		}
 		switch r.Status {
 		case "changes_requested":
 			fmt.Fprintf(&text, "\nStage agent: read the findings with `awf ticket review show %d`, fix and commit or dispute each open blocking finding (`awf ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`), then run `awf ticket transition %d`.\n", t.ID, t.ID, t.ID)
+			if r.UndecidedSuggestions > 0 {
+				fmt.Fprintf(&text, "Decide every suggestion too: `awf ticket review reply %d F2 --applied [-m MESSAGE]` after committing the change, or `--declined -m REASON`.\n", t.ID)
+			}
 		case "approved":
-			fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: run `awf ticket transition %d` again.\n", r.ApprovedCommit, t.ID)
+			if r.UndecidedSuggestions > 0 {
+				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: decide the %d undecided suggestions (read them with `awf ticket review show %d`): decline with `awf ticket review reply %d F1 --declined -m REASON`, or commit the change and run `awf ticket review reply %d F1 --applied [-m MESSAGE]`, which needs another review round. Then run `awf ticket transition %d`.\n", r.ApprovedCommit, r.UndecidedSuggestions, t.ID, t.ID, t.ID, t.ID)
+			} else {
+				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: run `awf ticket transition %d` again.\n", r.ApprovedCommit, t.ID)
+			}
 		case "escalated":
 			fmt.Fprintf(&text, "\nUnresolved findings were escalated. An admin decides them with `awf ticket review decide %d`; wait for AWF to wake you.\n", t.ID)
 		}
@@ -397,4 +404,18 @@ func RetroRequestLines(id int64, requests []tickets.RetroRequest) string {
 		fmt.Fprintf(&b, "Ask again with `awf ticket retro request %d`.\n", id)
 	}
 	return b.String()
+}
+
+func suggestionCounts(r *tickets.ReviewSummary) string {
+	var parts []string
+	if r.UndecidedSuggestions > 0 {
+		parts = append(parts, fmt.Sprintf("%d suggestions need a decision", r.UndecidedSuggestions))
+	}
+	if r.DeclinedSuggestions > 0 {
+		parts = append(parts, fmt.Sprintf("%d declined", r.DeclinedSuggestions))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return ", " + strings.Join(parts, ", ")
 }

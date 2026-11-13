@@ -27,6 +27,18 @@ export type ReviewSummary = {
      */
     open_blocking_findings: number;
     /**
+     * Submitted suggestions the stage agent has not applied or declined yet.
+     */
+    undecided_suggestions: number;
+    /**
+     * Suggestions the stage agent applied.
+     */
+    applied_suggestions: number;
+    /**
+     * Suggestions the stage agent declined with a reason.
+     */
+    declined_suggestions: number;
+    /**
      * Merge base of the dispatch base and the first reviewed head.
      */
     base_commit: string;

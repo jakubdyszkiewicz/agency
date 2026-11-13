@@ -38,7 +38,7 @@ export function LinkText({ c, url, children, size = 13 }: { c: Colors; url?: str
 
 /** PR number, CI progress, open items and readiness on a card of a ticket in a pull request stage. */
 export function PullRequestChips({ c, card }: { c: Colors; card: { number: number; url: string; checks: { label: string; tone: "danger" | "success" | "muted" } | null; items: string | null; ready: boolean } }) {
-  return <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
+  return <View style={[s.row, { gap: 6, flexWrap: "wrap", flexShrink: 1, minWidth: 0 }]}>
     <Pressable accessibilityRole="link" accessibilityLabel={`Open pull request ${card.number}`} onPress={event => { event.stopPropagation(); open(card.url); }}>
       <Chip c={c} label={`PR #${card.number}`} tone="accent" icon="GitPullRequest" />
     </Pressable>

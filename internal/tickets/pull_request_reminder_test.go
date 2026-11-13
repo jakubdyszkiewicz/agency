@@ -110,3 +110,35 @@ func TestAgentThatOpenedThePullRequestIsNotReminded(t *testing.T) {
 		t.Fatalf("no wake-up while the watch has nothing to do: %q", f.rt.messages)
 	}
 }
+
+// A reminder canceled before any delivery attempt does not count toward the
+// once-per-entry limit: its recipient never saw it. In a PR stage this happens
+// when another session takes over the ticket while the reminder is queued.
+func TestReminderCanceledBeforeDeliveryDoesNotCountForTheEntry(t *testing.T) {
+	f := newPRFixture(t, 5)
+	idle := func(id string) (agentstate.Observation, bool) {
+		return agentstate.Observation{AgentID: id, State: agentstate.Idle, Since: time.Now().Add(-time.Hour), ObservedAt: time.Now()}, true
+	}
+	f.store.SetAgentObserver(idle)
+	f.poll()
+	if h := f.statusWith(idle).Handoff; h == nil || h.Status != "pending" {
+		t.Fatalf("a reminder is queued for the idle developer: %+v", h)
+	}
+	if _, err := f.store.Claim(f.ctx, f.id, tickets.ClaimInput{Runtime: "paseo", HostID: "host", WorkspaceID: "workspace", AgentID: "developer-2", AuthSessionID: "developer-2-binding", Handoff: true}); err != nil {
+		t.Fatalf("another session takes over while the reminder is queued: %v", err)
+	}
+	f.deliver()
+	if len(f.rt.messages) != 0 {
+		t.Fatalf("the reminder for the replaced session is canceled, not sent: %q", f.rt.messages)
+	}
+	f.poll()
+	f.deliver()
+	if len(f.rt.messages) != 1 || len(f.rt.jobs) != 1 || f.rt.jobs[0].AgentID != "developer-2" {
+		t.Fatalf("the new session, idle without a PR, is reminded once: %q %+v", f.rt.messages, f.rt.jobs)
+	}
+	f.poll()
+	f.deliver()
+	if len(f.rt.messages) != 1 {
+		t.Fatalf("a delivered reminder counts for the entry: %q", f.rt.messages)
+	}
+}

@@ -6,10 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strconv"
 	"strings"
 	"time"
 
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -94,16 +97,27 @@ func queueCollaboration(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 	if h.messageID != 0 {
 		message = h.messageID
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
+	id := rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id,ticket_id,from_agent,to_agent,stage,stage_version,workflow_digest,source_agent,agent_id,next_attempt_at,created_at,purpose,question_id,message_id,behavior)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, rand.Text(), t.ID, h.from, h.to, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, now, now, h.purpose, question, message, h.behavior)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, t.ID, h.from, h.to, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, now, now, h.purpose, question, message, h.behavior)
+	if err == nil {
+		stampHandoffQueue(ctx, tx, res, id, h.purpose, h.from, h.to, t.Stage)
+	}
 	return err
 }
 
 // SendMessage records a message and queues its delivery. The recipient follows
 // from the sender: the lead and admins write to the ticket's current agent, a
 // worker writes to the project's lead.
-func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body string, interrupt bool) (Message, error) {
+func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body string, interrupt bool) (traceRes Message, retErr error) {
+	ctx, span := tracing.Start(ctx, "message.send", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject), attribute.Bool("awf.message.interrupt", interrupt)))
+	defer func() {
+		if retErr == nil {
+			span.SetAttributes(attribute.Int("awf.message.number", traceRes.Number), attribute.String("awf.message.direction", traceRes.Direction), attribute.String("awf.message.status", string(traceRes.Status)))
+		}
+		tracing.End(span, retErr)
+	}()
 	body, err := checkText(body)
 	if err != nil {
 		return Message{}, err
@@ -188,9 +202,12 @@ func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body 
 			return Message{}, err
 		}
 	case m.Status == MessagePending:
-		if _, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, message_id, status, next_attempt_at) VALUES (?, 'message', ?, 'pending', ?)`, rand.Text(), id, m.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+		notice := rand.Text()
+		res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, message_id, status, next_attempt_at) VALUES (?, 'message', ?, 'pending', ?)`, notice, id, m.CreatedAt.Format(time.RFC3339Nano))
+		if err != nil {
 			return Message{}, err
 		}
+		stampLeadQueue(ctx, tx, res, notice, "message")
 	}
 	return m, tx.Commit()
 }

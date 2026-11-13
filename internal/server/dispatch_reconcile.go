@@ -2,11 +2,18 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
 	"awf/internal/tickets"
+	"awf/internal/tracing"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // DispatchLaunchBudget is how long a dispatch may take to launch. Prepare and
@@ -68,19 +75,36 @@ func RunDispatchReconciler(ctx context.Context, store *tickets.Store) {
 
 // reconcileDispatch makes one attempt to resolve the dispatch. It reports false
 // when it could not decide and should be retried with backoff.
-func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.UnconfirmedDispatch) bool {
+func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.UnconfirmedDispatch) (resolved bool) {
+	ctx, span := store.Tracer().Continue(ctx, d.Ref.TicketID, d.TraceParent, "dispatch.reconcile",
+		trace.WithAttributes(attribute.String("awf.dispatch.id", d.Ref.DispatchID), attribute.String("awf.dispatch.status", d.Status)))
+	outcome, lastErr := "unconfirmed", ""
+	defer func() {
+		span.SetAttributes(attribute.String("awf.dispatch.outcome", outcome))
+		if lastErr != "" {
+			tracing.End(span, errors.New(lastErr))
+			return
+		}
+		tracing.End(span, nil)
+	}()
 	runtime := agentruntime.Paseo{}
 	step, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	unconfirmed := func(format string, args ...any) bool {
-		_, _ = store.ResolveDispatch(step, d.Ref, "unconfirmed", fmt.Sprintf(format, args...))
+		message := fmt.Sprintf(format, args...)
+		_, _ = store.ResolveDispatch(step, d.Ref, "unconfirmed", message)
+		if !strings.Contains(message, "waiting for its launch to finish") {
+			lastErr = message
+		}
 		return false
 	}
 	if d.Status == "abandoned" {
 		if _, err := runtime.AbandonDispatch(step, d.Ref); err != nil {
+			lastErr = err.Error()
 			return false
 		}
 		_, err := store.ResolveDispatch(step, d.Ref, "failed", "Abandoned")
+		outcome = "abandoned"
 		return err == nil
 	}
 	host, agents, err := runtime.FindDispatchAgents(step, d.Ref.DispatchID)
@@ -96,6 +120,7 @@ func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.Unco
 		// Nothing was created in the launch budget. The workspace is archived so
 		// that an agent that surfaces late is stopped.
 		_, err = store.ResolveDispatch(step, d.Ref, "abandoned", "Paseo has no agent for the dispatch; no agent was launched")
+		outcome = "abandoned"
 		return err == nil
 	}
 	agent := agents[0]
@@ -119,6 +144,10 @@ func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.Unco
 	// The dispatch is launched. Delivery gets its own budget, as in a request.
 	notify, notifyCancel := context.WithTimeout(ctx, 60*time.Second)
 	defer notifyCancel()
-	_ = runtime.Notify(notify, host, agent.ID, instructions)
+	outcome = "adopted"
+	if err := runtime.Notify(notify, host, agent.ID, instructions); err != nil {
+		lastErr = "deliver the agent's instructions: " + err.Error()
+		slog.Error("dispatch reconciliation: deliver instructions", "dispatch", d.Ref.DispatchID, "error", err)
+	}
 	return true
 }

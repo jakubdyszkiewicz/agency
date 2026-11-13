@@ -1,11 +1,14 @@
 package tickets
 
 import (
+	"awf/internal/tracing"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"log/slog"
 	"strings"
 	"time"
@@ -143,14 +146,19 @@ func (s *Store) remindPullRequests(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.remindPullRequest(ctx, id); err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("ticket %d: %w", id, err)
+		if err := s.remindPullRequest(ctx, id); err != nil {
+			// Failed reminders are otherwise only in slog, and only the first.
+			_, span := s.trace.Root(ctx, id, "pull_request.remind")
+			tracing.End(span, err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("ticket %d: %w", id, err)
+			}
 		}
 	}
 	return firstErr
 }
 
-func (s *Store) remindPullRequest(ctx context.Context, id int64) error {
+func (s *Store) remindPullRequest(ctx context.Context, id int64) (retErr error) {
 	s.handoffMu.Lock()
 	defer s.handoffMu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -215,11 +223,17 @@ func (s *Store) remindPullRequest(ctx context.Context, id int64) error {
 		return err
 	}
 	now := timeText(time.Now().UTC())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
+	handoffID := rand.Text()
+	// The pass records a span only for a ticket it reminds.
+	ctx, remind := s.trace.Root(ctx, id, "pull_request.remind", trace.WithAttributes(attribute.String(tracing.KeyStage, t.Stage), attribute.String(tracing.KeyAgentName, stageAgent)))
+	defer func() { tracing.End(remind, retErr) }()
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, agent_id, purpose, pull_request_id, next_attempt_at, created_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`, rand.Text(), id, stageAgent, stageAgent, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, purposePullRequestOpen, now, now); err != nil {
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`, handoffID, id, stageAgent, stageAgent, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, purposePullRequestOpen, now, now)
+	if err != nil {
 		return err
 	}
+	stampHandoffQueue(ctx, tx, res, handoffID, purposePullRequestOpen, stageAgent, stageAgent, t.Stage)
 	slog.Info("reminding the agent to open the pull request", "ticket", id, "stage", t.Stage)
 	return tx.Commit()
 }

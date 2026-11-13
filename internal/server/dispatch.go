@@ -5,11 +5,13 @@ import (
 	"awf/internal/api"
 	"awf/internal/ticketoutput"
 	"awf/internal/tickets"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
 	"strings"
 	"time"
 )
@@ -120,11 +122,19 @@ func dispatchInstructions(dispatch tickets.Dispatch) (string, error) {
 	return prompt, nil
 }
 
-func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (api.LaunchDispatchResponseObject, error) {
+func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (resp api.LaunchDispatchResponseObject, retErr error) {
 	id, err := ticketID(r.Id)
 	if err != nil {
 		return nil, err
 	}
+	// The dispatch span outlives nothing: it covers the launch. Its context is
+	// stored on the dispatch row for the reconciler.
+	ctx, dspan := tracing.Start(ctx, "dispatch")
+	dispatchStatus := "failed"
+	defer func() {
+		dspan.SetAttributes(attribute.String("awf.dispatch.status", dispatchStatus))
+		tracing.End(dspan, retErr)
+	}()
 	options := *r.Body
 	if _, ok := leadProject(ctx); ok {
 		// A lead dispatches with the configured agent only: it cannot start a
@@ -154,6 +164,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, err
 	}
+	dspan.SetAttributes(attribute.String("awf.dispatch.id", dispatch.ID))
 	// From here AWF finishes or fails the dispatch whether or not the client
 	// stays: paseoTimeout bounds each Paseo operation. A dispatch left
 	// unconfirmed is resolved by reconciliation.
@@ -195,6 +206,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		// Paseo may have created the agent. The dispatch stays reserved so that a
 		// retry cannot launch a duplicate; AWF looks for the agent by its label.
 		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", err.Error())
+		dispatchStatus = "unconfirmed"
 		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; AWF reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
 	}
 	claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -205,6 +217,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		defer stopCancel()
 		stopErr := runtime.Stop(stopCtx, agent.ID)
 		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", "agent association was not confirmed: "+err.Error())
+		dispatchStatus = "unconfirmed"
 		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
 	}
 	// Delivery runs several Paseo CLI commands and is not retried, so it gets its
@@ -214,6 +227,9 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err := (agentruntime.Paseo{}).Notify(notifyCtx, workspace.HostID, agent.ID, instructionsForAgent); err != nil {
 		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
 	}
+	dispatchStatus = "launched"
+	dspan.SetAttributes(tracing.PaseoAgent(workspace.HostID, workspace.ID, agent.ID)...)
+	dspan.SetAttributes(attribute.String(tracing.KeyAgentName, in.AgentName))
 	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
 	receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID
 	return api.LaunchDispatch200JSONResponse(receipt), nil

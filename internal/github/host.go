@@ -155,6 +155,17 @@ type Observation struct {
 type Result struct {
 	Observation *Observation
 	Err         error
+	// Requests is how many gh invocations the batch this result came from
+	// needed, and RateLimit the limit GitHub reported after the batch; they
+	// describe the cost of a poll and are zero when unknown.
+	Requests  int
+	RateLimit *RateLimit
+}
+
+// RateLimit is GitHub's GraphQL rate limit after a batch.
+type RateLimit struct {
+	Limit, Remaining, Cost int
+	ResetAt                time.Time
 }
 
 // RateLimitError means GitHub asked AWF to wait until Reset.

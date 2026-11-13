@@ -55,7 +55,7 @@ func (s *Store) snapshot(ctx context.Context, t Ticket, rev *Review) (agentrunti
 	if req.Base == "" && rev == nil {
 		return agentruntime.GitSnapshot{}, errors.New("review needs the dispatch base of this ticket, which was not recorded; dispatch the ticket again with awf ticket dispatch --base")
 	}
-	snap, err := s.git.Snapshot(ctx, *t.Agent, req)
+	snap, err := s.tracedSnapshot(ctx, t, req)
 	if err != nil {
 		return snap, fmt.Errorf("could not inspect the worktree for review: %w", err)
 	}

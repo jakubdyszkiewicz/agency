@@ -6,11 +6,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -195,7 +198,14 @@ func terminalStage(c workflow.Config, t Ticket) bool {
 
 // AskQuestion records a worker's question. With an active lead it is delivered
 // to the lead; otherwise it is escalated to the admin.
-func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body string) (Question, error) {
+func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body string) (traceRes Question, retErr error) {
+	ctx, span := tracing.Start(ctx, "question.ask", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
+	defer func() {
+		if retErr == nil {
+			span.SetAttributes(attribute.Int("awf.question.number", traceRes.Number), attribute.String("awf.question.routed", string(traceRes.Status)))
+		}
+		tracing.End(span, retErr)
+	}()
 	body, err := checkText(body)
 	if err != nil {
 		return Question{}, err
@@ -256,9 +266,12 @@ func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body 
 		return Question{}, err
 	}
 	if status == QuestionOpen {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'question', ?, 'pending', ?)`, rand.Text(), id, now); err != nil {
+		notice := rand.Text()
+		res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'question', ?, 'pending', ?)`, notice, id, now)
+		if err != nil {
 			return Question{}, err
 		}
+		stampLeadQueue(ctx, tx, res, notice, "question")
 	}
 	q, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM `+questionTables+` WHERE q.id = ?`, id))
 	if err != nil {
@@ -369,7 +382,11 @@ func (o *questionTx) finish(ctx context.Context) (Question, error) {
 
 // AnswerQuestion records the answer and queues its delivery to the worker. The
 // project lead answers open questions; an admin answers open and escalated ones.
-func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (Question, error) {
+func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
+	ctx, span := tracing.Start(ctx, "question.answer", trace.WithAttributes(attribute.Int("awf.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	body, err := checkText(body)
 	if err != nil {
 		return Question{}, err
@@ -403,16 +420,23 @@ func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, 
 			return Question{}, err
 		}
 		if lead != nil {
-			if _, err := o.tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'admin_answer', ?, 'pending', ?)`, rand.Text(), o.q.id, now); err != nil {
+			notice := rand.Text()
+			res, err := o.tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'admin_answer', ?, 'pending', ?)`, notice, o.q.id, now)
+			if err != nil {
 				return Question{}, err
 			}
+			stampLeadQueue(ctx, o.tx, res, notice, "admin_answer")
 		}
 	}
 	return o.finish(ctx)
 }
 
 // EscalateQuestion hands an open question to the admin with the lead's note.
-func (s *Store) EscalateQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (Question, error) {
+func (s *Store) EscalateQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
+	ctx, span := tracing.Start(ctx, "question.escalate", trace.WithAttributes(attribute.Int("awf.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	body, err := checkText(body)
 	if err != nil {
 		return Question{}, err

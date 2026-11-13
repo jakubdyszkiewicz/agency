@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"awf/internal/agentruntime"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -203,7 +206,14 @@ func (rt *reviewTx) commit(ctx context.Context) (Review, error) {
 	return r, rt.tx.Commit()
 }
 
-func (s *Store) CreateFinding(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, in FindingInput) (Finding, error) {
+func (s *Store) CreateFinding(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, in FindingInput) (traceRes Finding, retErr error) {
+	ctx, span := tracing.Start(ctx, "review.finding.create", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		if retErr == nil {
+			span.SetAttributes(attribute.Int64("awf.finding.number", int64(traceRes.Number)))
+		}
+		tracing.End(span, retErr)
+	}()
 	if err := validateFinding(in.Severity, in.File, in.Line, in.Title, in.Body); err != nil {
 		return Finding{}, err
 	}
@@ -248,7 +258,11 @@ func (rt *reviewTx) commitFinding(ctx context.Context, number int64) (Finding, e
 	return *f, rt.tx.Commit()
 }
 
-func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, patch FindingPatch) (Finding, error) {
+func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, patch FindingPatch) (traceRes Finding, retErr error) {
+	ctx, span := tracing.Start(ctx, "review.finding.update", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	rt, err := s.beginReview(ctx, ticketID, reviewID, a)
 	if err != nil {
 		return Finding{}, err
@@ -305,7 +319,11 @@ func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID stri
 	return rt.commitFinding(ctx, number)
 }
 
-func (s *Store) DeleteFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor) error {
+func (s *Store) DeleteFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor) (retErr error) {
+	ctx, span := tracing.Start(ctx, "review.finding.delete", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	rt, err := s.beginReview(ctx, ticketID, reviewID, a)
 	if err != nil {
 		return err
@@ -333,7 +351,11 @@ func (s *Store) DeleteFinding(ctx context.Context, ticketID int64, reviewID stri
 type ReplyInput struct{ Action, Message string }
 
 // ReplyToFinding records a reply and moves the finding along its state machine.
-func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, in ReplyInput) (Finding, error) {
+func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, in ReplyInput) (traceRes Finding, retErr error) {
+	ctx, span := tracing.Start(ctx, "review.finding.reply", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	if len(in.Message) > 20000 {
 		return Finding{}, invalid("message must be at most 20000 characters")
 	}
@@ -449,7 +471,14 @@ func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID str
 }
 
 // SubmitReview ends the reviewer's round. AWF derives the verdict.
-func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, summary string) (Review, error) {
+func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, summary string) (traceRes Review, retErr error) {
+	ctx, span := tracing.Start(ctx, "review.submit", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		if retErr == nil {
+			span.SetAttributes(attribute.String("awf.review.status", traceRes.Status))
+		}
+		tracing.End(span, retErr)
+	}()
 	if len(summary) > 20000 {
 		return Review{}, invalid("summary must be at most 20000 characters")
 	}
@@ -562,7 +591,11 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 
 // DecideFinding records an admin decision on an escalated finding. The last
 // decision approves the review or grants one more round.
-func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, decision, message string) (Review, error) {
+func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, decision, message string) (traceRes Review, retErr error) {
+	ctx, span := tracing.Start(ctx, "review.finding.decide", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String("awf.finding.decision", decision), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	if decision != "dismiss" && decision != "uphold" {
 		return Review{}, invalid("decision must be dismiss or uphold")
 	}
@@ -637,9 +670,13 @@ func queueReviewHandoff(ctx context.Context, db dbq, t *Ticket, c workflow.Confi
 		return nil
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := db.ExecContext(ctx, `INSERT INTO agent_handoffs
+	id := rand.Text()
+	res, err := db.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, purpose, review_id, next_attempt_at, created_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, rand.Text(), t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), purpose, reviewID, now, now)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), purpose, reviewID, now, now)
+	if err == nil {
+		stampHandoffQueue(ctx, db, res, id, purpose, from, to, t.Stage)
+	}
 	return err
 }
 

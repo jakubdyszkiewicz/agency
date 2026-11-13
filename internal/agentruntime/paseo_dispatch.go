@@ -8,6 +8,10 @@ import (
 	"strings"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
+
+	"awf/internal/tracing"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // DispatchAgent is an active agent that carries a dispatch's label.
@@ -37,7 +41,7 @@ func dispatchBranch(project string, ticketID int64, dispatchID string) string {
 func (Paseo) FindDispatchAgents(ctx context.Context, dispatchID string) (string, []DispatchAgent, error) {
 	var host string
 	var found []DispatchAgent
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.agent.list", nil, func(ctx context.Context, c *paseo.Client) error {
 		host = c.ServerID()
 		agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"awf-dispatch": dispatchID}, IncludeBackground: true})
 		for _, a := range agents {
@@ -55,7 +59,7 @@ func (Paseo) FindDispatchAgents(ctx context.Context, dispatchID string) (string,
 // dispatch's deterministic branch. It returns "" when there is none.
 func (Paseo) DispatchWorkspace(ctx context.Context, d DispatchRef, directory string) (string, error) {
 	id := ""
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.workspace.list", tracing.PaseoAgent(d.HostID, d.WorkspaceID, ""), func(ctx context.Context, c *paseo.Client) error {
 		var err error
 		id, err = dispatchWorkspace(ctx, c, d, directory)
 		return err
@@ -92,7 +96,7 @@ func dispatchWorkspace(ctx context.Context, c *paseo.Client, d DispatchRef, dire
 // stopped with the workspace. It reports whether anything was archived.
 func (Paseo) AbandonDispatch(ctx context.Context, d DispatchRef) (bool, error) {
 	archived := false
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.dispatch.abandon", tracing.PaseoAgent(d.HostID, d.WorkspaceID, ""), func(ctx context.Context, c *paseo.Client) error {
 		if d.HostID != "" && c.ServerID() != d.HostID {
 			return errors.New("the dispatch's workspace is not on the local Paseo host")
 		}
@@ -105,20 +109,29 @@ func (Paseo) AbandonDispatch(ctx context.Context, d DispatchRef) (bool, error) {
 			if a.ArchivedAt != nil {
 				continue
 			}
-			if err := c.ArchiveAgent(ctx, a.Id); err != nil && !errors.Is(err, paseo.ErrNotFound) {
-				return err
+			_, aspan := tracing.Start(ctx, "paseo.agent.archive", trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(tracing.PaseoAgent(c.ServerID(), d.WorkspaceID, a.Id)...))
+			aerr := c.ArchiveAgent(ctx, a.Id)
+			if errors.Is(aerr, paseo.ErrNotFound) {
+				aerr = nil
+			}
+			tracing.End(aspan, aerr)
+			if aerr != nil {
+				return aerr
 			}
 			archived, directory = true, a.Cwd
 		}
 		if workspace, err = dispatchWorkspace(ctx, c, d, directory); err != nil || workspace == "" {
 			return err
 		}
-		if err := c.ArchiveWorkspace(ctx, workspace); err != nil {
+		_, wspan := tracing.Start(ctx, "paseo.workspace.archive", trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(tracing.PaseoAgent(c.ServerID(), workspace, "")...))
+		werr := c.ArchiveWorkspace(ctx, workspace)
+		tracing.End(wspan, werr)
+		if werr != nil {
 			var rpc *paseo.RPCError
-			if errors.As(err, &rpc) && strings.HasPrefix(rpc.Message, "Workspace not found:") {
+			if errors.As(werr, &rpc) && strings.HasPrefix(rpc.Message, "Workspace not found:") {
 				return nil
 			}
-			return err
+			return werr
 		}
 		archived = true
 		return nil

@@ -9,7 +9,11 @@ import (
 	"fmt"
 	"time"
 
+	"awf/internal/tracing"
 	"awf/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Wakeup struct {
@@ -104,6 +108,16 @@ func currentGates(ctx context.Context, tx *sql.Tx, t Ticket, c workflow.Config) 
 }
 
 func (s *Store) humanGate(ctx context.Context, t Ticket, result VerificationResult, name string) (HumanGate, error) {
+	ctx, span := tracing.Start(ctx, "transition.gate", trace.WithAttributes(attribute.String("awf.gate.name", name)))
+	g, err := s.evaluateGate(ctx, t, result, name)
+	if err == nil {
+		span.SetAttributes(attribute.String("awf.approval.id", g.ID), attribute.String("awf.gate.status", g.Status))
+	}
+	tracing.End(span, err)
+	return g, err
+}
+
+func (s *Store) evaluateGate(ctx context.Context, t Ticket, result VerificationResult, name string) (HumanGate, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return HumanGate{}, err
@@ -124,7 +138,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, rand.Text(), t.ID, t.Stage, stageVersion
 
 // Accept saves the operator decision and delivery intent in one transaction.
 // It never changes the stage or asks a runtime to send before the commit.
-func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (Acceptance, error) {
+func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (traceRes Acceptance, retErr error) {
+	ctx, span := tracing.Start(ctx, "gate.accept", trace.WithAttributes(attribute.String("awf.approval.id", approvalID), attribute.String(tracing.KeyActor, actorSubject(ctx))))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	if approvalID == "" {
 		return Acceptance{}, invalid("approval_id is required; refresh the ticket to get its pending human gate")
 	}
@@ -169,9 +187,11 @@ func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (
 	g.AcceptedAt, g.Status = &now, "accepted"
 	g.Wakeup = &Wakeup{Status: "not_applicable"}
 	if g.agent != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO approval_notifications (approval_id, status, next_attempt_at) VALUES (?, 'pending', ?)`, g.ID, now.Format(time.RFC3339Nano)); err != nil {
+		res, err := tx.ExecContext(ctx, `INSERT INTO approval_notifications (approval_id, status, next_attempt_at) VALUES (?, 'pending', ?)`, g.ID, now.Format(time.RFC3339Nano))
+		if err != nil {
 			return Acceptance{}, err
 		}
+		stampTraceParent(ctx, tx, "approval_notifications", res)
 		g.Wakeup.Status = "pending"
 	}
 	return Acceptance{Approval: g, Changed: true}, tx.Commit()

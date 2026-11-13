@@ -12,10 +12,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"awf/internal/tracing"
 	"awf/internal/verification"
 	"awf/internal/workflow"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // RunChecks executes each check in a fresh terminal on the registered daemon.
@@ -39,8 +42,32 @@ func (Paseo) RunChecks(ctx context.Context, hostID, workspaceID, agentID string,
 		return "", nil, err
 	}
 	var results []verification.CheckResult
-	for _, check := range checks {
-		r := runTerminalCheck(ctx, c, workspaceID, root, check)
+	for i, check := range checks {
+		checkCtx, span := tracing.Start(ctx, "transition.check", trace.WithAttributes(
+			attribute.String(tracing.KeyCheckName, check.Name), attribute.Int(tracing.KeyCheckIndex, i),
+			attribute.String(tracing.KeyCommandLine, check.Command.Run), attribute.String(tracing.KeyWorkingDirectory, filepath.Join(root, check.Command.WorkingDirectory))))
+		span.SetAttributes(tracing.PaseoAgent(hostID, workspaceID, agentID)...)
+		if d, err := check.Command.Duration(); err == nil {
+			span.SetAttributes(attribute.Int64(tracing.KeyCheckTimeoutMS, d.Milliseconds()))
+		}
+		r := runTerminalCheck(checkCtx, c, workspaceID, root, check)
+		span.SetAttributes(attribute.String(tracing.KeyCheckStatus, r.Status))
+		if r.ExitCode != nil {
+			span.SetAttributes(attribute.Int(tracing.KeyExitCode, *r.ExitCode))
+		}
+		var spanErr error
+		if r.Status != "passed" {
+			msg := r.Error
+			if r.ExitCode != nil && r.Status == "failed" {
+				msg = fmt.Sprintf("check %q failed: exit code %d", r.Name, *r.ExitCode)
+			}
+			class := map[string]string{"failed": "exit_code", "timed_out": "timeout", "canceled": "canceled"}[r.Status]
+			if class == "" {
+				class = "error"
+			}
+			spanErr = tracing.ErrorType(errors.New(msg), class)
+		}
+		tracing.End(span, spanErr)
 		results = append(results, r)
 		if r.Status != "passed" {
 			return root, results, fmt.Errorf("check %q %s: %s", r.Name, r.Status, r.Error)

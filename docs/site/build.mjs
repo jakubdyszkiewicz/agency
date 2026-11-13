@@ -13,7 +13,7 @@ await writeFile(path.join(out, '.gitkeep'), '');
 const pages = [
   ['index', 'Overview', 'Start'], ['quickstart', 'Quickstart', 'Start'],
   ['features', 'Features & concepts', 'Start'], ['workflows', 'Workflow guide', 'Guides'],
-  ['project-leads', 'Project leads', 'Guides'], ['pull-requests', 'Pull request stages', 'Guides'], ['operations', 'Operations', 'Guides'], ['examples', 'Examples', 'Guides'],
+  ['project-leads', 'Project leads', 'Guides'], ['pull-requests', 'Pull request stages', 'Guides'], ['ticket-traces', 'Ticket traces', 'Guides'], ['operations', 'Operations', 'Guides'], ['examples', 'Examples', 'Guides'],
   ['project-yaml', 'Project YAML', 'Reference'], ['cli', 'CLI commands', 'Reference'],
   ['environment', 'Environment variables', 'Reference'], ['api', 'HTTP API / OpenAPI', 'Reference'],
   ['development', 'Development', 'Contribute'],

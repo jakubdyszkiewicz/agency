@@ -144,20 +144,36 @@ up before evaluating gates:
 
 ```go
 // reusedChecksAttempt finds the attempt that ran the checks this attempt skips:
-// the latest attempt of the ticket since the review was created, from the same
-// stage, with status waiting_for_review, commit equal to head, and at least one
-// check, all passed.
-func reusedChecksAttempt(ctx context.Context, db querier, ticketID int64, from, head string, since time.Time) (string, error)
+// the latest attempt of the ticket in the current stage visit (started at or
+// after visitStart), from the same stage, with status waiting_for_review,
+// commit equal to head, and at least one check, all passed.
+func reusedChecksAttempt(ctx context.Context, db querier, ticketID int64, from, head string, visitStart time.Time) (string, error)
 ```
 
-It reads `SELECT result FROM transition_attempts WHERE ticket_id = ? AND status
-= 'waiting_for_review' ORDER BY created_at DESC, rowid DESC` and decodes rows in
-Go until one matches, stopping at the first attempt that started before the
-review's `created_at` (times are compared as `time.Time`, not as stored text,
-because RFC 3339 strings with trimmed nanoseconds do not sort correctly; no
-JSON functions in SQL). The review belongs to the current stage visit and
-workflow digest (`currentReview`), so the bound keeps the match inside the same
-visit. Tickets have few attempts; the scan stops at the first match.
+`head` is the snapshot head, which `skipChecks` already requires to equal the
+review's `checked_commit`. `visitStart` is the ticket's `updated_at`, the same
+value as the review's `stage_version` (`stageVersion` in `approvals.go`): it is
+set when the ticket entered the stage and does not change while the review is
+current, because any change to it makes `currentReview` ignore the review and
+`skipChecks` false.
+
+The bound is deliberately the stage visit and not the review's `created_at`.
+The attempt that runs the checks and opens the review is inserted at the start
+of its transition (`created_at` = `started_at`), and the review row is written
+later, in that attempt's finishing transaction. In the common flow (checks
+pass, round 1 opens, the reviewer approves, the worker transitions again) the
+attempt that ran the checks is therefore older than the review; a bound at the
+review's creation would exclude the only matching attempt. In later rounds
+`checked_commit` moves to the round's head, and the commit match selects the
+attempt of that round.
+
+The function reads `SELECT result FROM transition_attempts WHERE ticket_id = ?
+AND status = 'waiting_for_review' ORDER BY created_at DESC, rowid DESC` and
+decodes rows in Go until one matches, stopping at the first attempt whose
+`started_at` is before `visitStart` (times are compared as `time.Time`, not as
+stored text, because RFC 3339 strings with trimmed nanoseconds do not sort
+correctly; no JSON functions in SQL). Tickets have few attempts; the scan stops
+at the first match or at the visit boundary.
 
 ### Failure, retry and concurrency
 
@@ -179,8 +195,9 @@ visit. Tickets have few attempts; the scan stops at the first match.
   checks.
 - Deleting a ticket deletes all its attempts, so the reference never dangles.
   A review only counts for its stage visit and workflow digest
-  (`currentReview`), and the lookup is bounded by the review's creation time,
-  so a reused attempt always belongs to the review that approved the commit.
+  (`currentReview`), and the lookup is bounded by the start of that visit and
+  matched on the review's `checked_commit`, so a reused attempt always belongs
+  to the stage visit whose review approved the commit.
 
 `stage_verification` is derived on every read from the latest applied project
 configuration and is not stored.
@@ -503,13 +520,17 @@ other CLI tests):
   review or gates, and omits it for backlog, `done`, a stage without
   verification, a pull request stage, unassigned and archived tickets
   (`workflows_test.go`);
-- after a review approval, the skipping attempt records `checks_from` equal to
-  the attempt that ran the checks, a later gate retry records the same ID, and
-  an attempt that ran its checks has no `checks_from`
-  (`verification_history_test.go`, using the existing fake Paseo and review
-  fixtures);
+- round-1 approval: checks pass and open the review, the reviewer approves
+  without findings, and the next transition skips the checks and records
+  `checks_from` equal to the attempt that opened the review, which was created
+  before the review row (the case a review-time bound would miss);
+- round-2 approval: after changes are requested and fixed, `checks_from` names
+  the attempt that ran the checks on the round-2 head, not the round-1 attempt;
+- a later gate retry records the same ID, and an attempt that ran its checks
+  has no `checks_from` (`verification_history_test.go`, using the existing fake
+  Paseo and review fixtures);
 - `reusedChecksAttempt` ignores attempts of another stage, another commit,
-  failed checks or no checks.
+  failed checks, no checks, and attempts that started before the stage visit.
 
 `internal/server/verification_auth_test.go` (table driven, like
 `retro_auth_test.go`):
@@ -542,11 +563,18 @@ or a signed `project_agent` token as in the handoff spec):
    `ticket verification list` and `ticket show` for the first ticket.
 
 Extend "runs a review loop to approval, enforces its rules and then advances the
-stage": after approval and the advancing transition, the developer's `ticket
-verification list -o json` has a last attempt with empty `checks` and
-`checks_from` equal to the ID of the attempt that ran the `count` check, and the
-developer's `ticket show` in the next stage says the checks were not rerun and
-names that attempt.
+stage", which approves in round 2: after the advancing transition, the
+developer's `ticket verification list -o json` has a last attempt with empty
+`checks` and `checks_from` equal to the ID of the round-2 attempt that ran the
+`count` check (not the round-1 attempt), and the developer's `ticket show` in
+the next stage says the checks were not rerun and names that attempt.
+
+Add a spec for the round-1 flow, "records which attempt's checks a round-1
+approval reused", with the same review fixture: the developer commits and
+transitions (checks run, review opens), the reviewer submits with no findings,
+the developer transitions again. The last attempt has empty `checks` and
+`checks_from` equal to the first attempt's ID, the `count` file shows the check
+ran once, and the developer's `ticket show` names the first attempt.
 
 ### Board and E2E
 

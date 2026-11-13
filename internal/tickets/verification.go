@@ -91,6 +91,29 @@ func latestVerification(ctx context.Context, db querier, id int64) (*Verificatio
 	return &result, nil
 }
 
+// runningVerifications maps ticket IDs to their running transition attempt.
+func runningVerifications(ctx context.Context, db *sql.Tx) (map[int64]*VerificationResult, error) {
+	rows, err := db.QueryContext(ctx, `SELECT ticket_id, result FROM transition_attempts WHERE status = 'running'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	running := map[int64]*VerificationResult{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		var result VerificationResult
+		if err := json.Unmarshal([]byte(raw), &result); err != nil {
+			return nil, err
+		}
+		running[id] = &result
+	}
+	return running, rows.Err()
+}
+
 // Verifications returns every recorded transition attempt for a ticket, oldest first.
 func (s *Store) Verifications(ctx context.Context, id int64) ([]VerificationResult, error) {
 	var exists int

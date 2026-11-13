@@ -47,7 +47,7 @@ func mapPtr[A, B any](v *A, f func(A) B) *B {
 }
 func ToConfig(c workflow.Config) api.Config {
 	return api.Config{ApiVersion: c.APIVersion, Kind: c.Kind, Metadata: api.Metadata{Project: c.Metadata.Project}, Spec: api.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, toRuntime), Agents: optSlice(MapSlice(c.Spec.Agents, toAgentDefinition)), Lead: mapPtr(c.Spec.Lead, func(l workflow.Lead) api.LeadConfig { return api.LeadConfig{Agent: l.Agent, Prompt: Opt(l.Prompt)} }), Retro: mapPtr(c.Spec.Retro, func(r workflow.Retro) api.RetroConfig {
-		return api.RetroConfig{Enabled: Opt(r.Enabled), Prompt: Opt(r.Prompt)}
+		return api.RetroConfig{Enabled: Opt(r.Enabled), Prompt: Opt(r.Prompt), NotifyLead: Opt(r.NotifyLead)}
 	}), Workflows: mapWorkflows(c.Spec.Workflows)}}
 }
 func mapWorkflows(m map[string]workflow.Workflow) map[string]api.Workflow {
@@ -112,7 +112,7 @@ func FromConfig(c api.Config) workflow.Config {
 		}
 	}
 	return workflow.Config{APIVersion: c.ApiVersion, Kind: c.Kind, Metadata: workflow.Metadata{Project: c.Metadata.Project}, Spec: workflow.Spec{Repository: c.Spec.Repository, AgentRuntime: mapPtr(c.Spec.AgentRuntime, fromRuntime), Agents: MapSlice(value(c.Spec.Agents), fromAgentDefinition), Lead: mapPtr(c.Spec.Lead, func(l api.LeadConfig) workflow.Lead { return workflow.Lead{Agent: l.Agent, Prompt: value(l.Prompt)} }), Retro: mapPtr(c.Spec.Retro, func(r api.RetroConfig) workflow.Retro {
-		return workflow.Retro{Enabled: value(r.Enabled), Prompt: value(r.Prompt)}
+		return workflow.Retro{Enabled: value(r.Enabled), Prompt: value(r.Prompt), NotifyLead: value(r.NotifyLead)}
 	}), Workflows: workflows}}
 }
 func value[T any](v *T) T {

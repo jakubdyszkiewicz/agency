@@ -374,6 +374,31 @@ func TestLeadValidation(t *testing.T) {
 	}
 }
 
+func TestRetroNotifyLead(t *testing.T) {
+	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := func(block string) string { return strings.Replace(string(data), "spec:\n", "spec:\n"+block, 1) }
+	parse := func(block string) (workflow.Config, error) { return workflow.Parse(strings.NewReader(with(block))) }
+	if c, err := parse("  retro:\n    notifyLead: true\n"); err != nil || !c.RetroNotifyLead() {
+		t.Fatalf("notifyLead true: %v", err)
+	}
+	// notifyLead does not need retro collection: submitted retros count too.
+	for name, block := range map[string]string{"absent": "", "unset": "  retro:\n    enabled: true\n", "false": "  retro:\n    notifyLead: false\n"} {
+		if c, err := parse(block); err != nil || c.RetroNotifyLead() {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := parse("  retro:\n    notifyLead: sometimes\n"); err == nil {
+		t.Fatal("notifyLead must be a boolean")
+	}
+	noLead := strings.Replace(with("  retro:\n    notifyLead: true\n"), "  lead:", "  unusedLead:", 1)
+	if _, err := workflow.Parse(strings.NewReader(noLead)); err == nil {
+		t.Fatal("notifyLead without spec.lead must be rejected")
+	}
+}
+
 func TestRetroConfiguration(t *testing.T) {
 	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
 	if err != nil {

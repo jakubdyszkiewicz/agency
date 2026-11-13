@@ -12,12 +12,35 @@ import (
 
 	"awf/internal/agentstate"
 	"awf/internal/tickets"
+	"awf/internal/workflow"
 )
 
 type noticeRow struct {
 	status, lastError string
 	from, to          int64
 	due               string
+}
+
+// setNotifyLead re-applies the project with spec.retro.notifyLead set.
+func (f *leadFixture) setNotifyLead(on bool) {
+	f.t.Helper()
+	if f.config.Spec.Retro == nil {
+		f.config.Spec.Retro = &workflow.Retro{}
+	}
+	f.config.Spec.Retro.NotifyLead = on
+	if _, err := f.store.Apply(f.ctx, f.config); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// newNoticeFixture is a lead fixture whose project notifies the lead of retros.
+func newNoticeFixture(t *testing.T, withLead, startLead bool) *leadFixture {
+	t.Helper()
+	f := newLeadFixture(t, withLead, startLead)
+	if withLead {
+		f.setNotifyLead(true)
+	}
+	return f
 }
 
 func (f *leadFixture) notices() []noticeRow {
@@ -55,7 +78,7 @@ func (f *leadFixture) deliver(sink *leadSink) {
 }
 
 func TestRetrosQueueNothingWithoutALead(t *testing.T) {
-	for name, f := range map[string]*leadFixture{"no spec.lead": newLeadFixture(t, false, false), "no running lead": newLeadFixture(t, true, false)} {
+	for name, f := range map[string]*leadFixture{"no spec.lead": newNoticeFixture(t, false, false), "no running lead": newNoticeFixture(t, true, false)} {
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "x"); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -65,8 +88,48 @@ func TestRetrosQueueNothingWithoutALead(t *testing.T) {
 	}
 }
 
+func TestRetrosQueueNothingUnlessNotifyLead(t *testing.T) {
+	for name, retro := range map[string]*workflow.Retro{"absent": nil, "unset": {Enabled: true}, "false": {NotifyLead: false}} {
+		f := newLeadFixture(t, true, true)
+		f.config.Spec.Retro = retro
+		if _, err := f.store.Apply(f.ctx, f.config); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "x"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if n := f.notices(); len(n) != 0 {
+			t.Fatalf("%s: %+v", name, n)
+		}
+	}
+}
+
+func TestTurningNotifyLeadOffCancelsOpenNotices(t *testing.T) {
+	f := newNoticeFixture(t, true, true)
+	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.notices(); len(n) != 1 || n[0].status != "pending" {
+		t.Fatalf("notices: %+v", n)
+	}
+	f.setNotifyLead(false)
+	f.dueNow()
+	sink := &leadSink{}
+	f.deliver(sink)
+	if n := f.notices(); len(sink.messages) != 0 || len(n) != 1 || n[0].status != "canceled" {
+		t.Fatalf("messages %v, notices %+v", sink.messages, n)
+	}
+	// Retros recorded afterwards queue nothing.
+	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "y"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.notices(); len(n) != 1 {
+		t.Fatalf("notices: %+v", n)
+	}
+}
+
 func TestRetroNoticesJoinOneOpenBatch(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	second := f.second("Second")
 	before := time.Now()
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "First."); err != nil {
@@ -108,7 +171,7 @@ func TestRetroNoticesJoinOneOpenBatch(t *testing.T) {
 }
 
 func TestConcurrentRetrosShareOneOpenNotice(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	second := f.second("Second")
 	var wg sync.WaitGroup
 	errs := make(chan error, 12)
@@ -144,7 +207,7 @@ func TestConcurrentRetrosShareOneOpenNotice(t *testing.T) {
 }
 
 func TestRetroNoticeListsGroupedExcerpts(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	second := f.second("Fix flaky board test")
 	long := strings.Repeat("é", 200)
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "\n\nThe design prompt does not say where documents live.\nSecond line stays out."); err != nil {
@@ -187,7 +250,7 @@ func TestRetroNoticeListsGroupedExcerpts(t *testing.T) {
 }
 
 func TestRetroNoticeCapsTheListedRetros(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	for i := 1; i <= 25; i++ {
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), fmt.Sprintf("retro number %d", i)); err != nil {
 			t.Fatal(err)
@@ -203,7 +266,7 @@ func TestRetroNoticeCapsTheListedRetros(t *testing.T) {
 }
 
 func TestRetroNoticeWaitsForABusyLead(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	state := agentstate.Running
 	f.store.SetAgentObserver(func(id string) (agentstate.Observation, bool) {
 		return agentstate.Observation{AgentID: id, State: state}, true
@@ -228,7 +291,7 @@ func TestRetroNoticeWaitsForABusyLead(t *testing.T) {
 }
 
 func TestFailedRetroNoticeStaysJoinable(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "first"); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +316,7 @@ func TestFailedRetroNoticeStaysJoinable(t *testing.T) {
 }
 
 func TestRetroSentWhileANewBatchOpensIsMerged(t *testing.T) {
-	f := newLeadFixture(t, true, true)
+	f := newNoticeFixture(t, true, true)
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "first"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +347,7 @@ func TestRetroSentWhileANewBatchOpensIsMerged(t *testing.T) {
 
 func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 	t.Run("stopping cancels", func(t *testing.T) {
-		f := newLeadFixture(t, true, true)
+		f := newNoticeFixture(t, true, true)
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
 		}
@@ -303,7 +366,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("replacing delivers to the new session", func(t *testing.T) {
-		f := newLeadFixture(t, true, true)
+		f := newNoticeFixture(t, true, true)
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
 		}
@@ -316,7 +379,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("replacing during a send redelivers", func(t *testing.T) {
-		f := newLeadFixture(t, true, true)
+		f := newNoticeFixture(t, true, true)
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
 		}
@@ -342,13 +405,13 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("removing spec.lead cancels", func(t *testing.T) {
-		f := newLeadFixture(t, true, true)
+		f := newNoticeFixture(t, true, true)
 		if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
 		}
 		f.dueNow()
 		cfg := f.config
-		cfg.Spec.Lead = nil
+		cfg.Spec.Lead, cfg.Spec.Retro = nil, nil
 		if _, err := f.store.Apply(f.ctx, cfg); err != nil {
 			t.Fatal(err)
 		}
@@ -359,7 +422,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("deleting the only ticket cancels, archiving does not", func(t *testing.T) {
-		f := newLeadFixture(t, true, true)
+		f := newNoticeFixture(t, true, true)
 		second := f.second("Second")
 		if _, err := f.store.SubmitRetro(f.ctx, second.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
@@ -389,7 +452,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 }
 
 func TestMigrationFrom15AddsRetroNotices(t *testing.T) {
-	f := newLeadFixture(t, true, false)
+	f := newNoticeFixture(t, true, false)
 	f.store.Close()
 	f.exec(`DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 15`)
 	s, err := tickets.Open(f.path)

@@ -248,7 +248,8 @@ Options considered:
   stage verifies such claims itself.
 - **AWF runs the previous stage's command checks at round submission
   (chosen).** The agent merges the base, pushes, and requests the transition
-  as it does for every round. AWF checks the round as today. If the round
+  as it does for every round. AWF checks the round as today, and confirms on
+  GitHub that the pushed head contains the base. If the round
   merged the base, AWF then runs the checks in the worker workspace with the
   existing `agentruntime.Paseo.RunChecks`, the same runner and terminal path
   as stage verification. The round ends only when they pass, and the PR can be
@@ -267,8 +268,18 @@ commands adds three things:
    attaches to it (`attachAttempt`), and other requests get the existing 409
    "transition verification is already running". The goroutine and attempt
    bookkeeping of `verifiedTransition` move into a shared helper used by both.
-   All round submissions run detached, with or without checks, so there is one
-   code path. Starting a watch stays synchronous; it runs no commands.
+   Only submissions that will run checks are detached. Whether checks apply
+   (point 3 below) is known before the attempt is reserved, from the round
+   record and the applied configuration. Every other submission keeps today's
+   synchronous path unchanged: it is quick (one GraphQL read and one Git
+   snapshot), and with the setting off no submission is detached. A repeated
+   request during it still gets 409, a disconnect still fails it, and nothing
+   changes for projects that do not enable the setting. A single detached path
+   for all submissions was considered. It would also change those three
+   behaviors for projects that never enable the setting, which contradicts
+   "with the setting off, behavior is unchanged", and it buys nothing for an
+   operation that takes a second. Starting a watch stays synchronous; it runs
+   no commands.
 2. **Which checks.** The checks are the `verification.checks` of the stage
    immediately before the PR stage, the one whose transition leads into it.
    For `implement → pull-request`, that is `implement`'s checks. They are
@@ -286,18 +297,41 @@ commands adds three things:
 
 The submission order is:
 
-1. Read the PR on GitHub and snapshot the worktree; run `evaluateRound` as
-   today. If anything is missing (unpushed commit, unanswered thread, no new
-   head for `behind`), fail fast without running checks; the round stays open.
-2. If checks apply, run them in the worker workspace. The attempt's
+1. Read the PR on GitHub, with the comparison when the setting is on, and
+   snapshot the worktree; run `evaluateRound` as today. If anything is missing
+   (unpushed commit, unanswered thread, no new head for `behind`), fail fast
+   without running checks; the round stays open.
+2. With the setting on and a round whose conditions include `behind` or
+   `conflict`, `evaluateRound` also requires that the head contains the base,
+   because a new head alone does not prove that the base was merged. The fresh
+   observation's comparison must belong to the PR head
+   (`headTarget.oid == headRefOid`) and show `behindBy == 0`. Otherwise the
+   submission fails fast, before any check runs:
+   - behind: "PR #123: the branch is still 2 commits behind main (head
+     abc1234, main e2b3e2a). Merge origin/main into your branch (git fetch
+     origin, then git merge origin/main), commit and push; do not rebase or
+     force-push. If main moved after your merge, merge it again.";
+   - unknown (no comparison, a comparison for another head, or no base ref):
+     "PR #123: GitHub has not compared abc1234 with main yet, so AWF cannot
+     confirm that the branch contains main. Request the transition again in a
+     minute." The agent resubmits. GitHub normally has the comparison by
+     then, because the comparison is computed when the query runs.
+
+   With the setting off, the `behind` and `conflict` rules are today's (a new
+   head). Without this rule, an agent that pushed an unrelated commit would
+   pass, AWF would run minutes of checks on a head that is still behind and
+   close the round, and the next poll would open another `behind` round:
+   one wasted round and one wasted check run per mistake, and the checks would
+   not have run on the merged result.
+3. If checks apply, run them in the worker workspace. The attempt's
    `definition` is the previous stage's verification restricted to its checks,
    and `checks` holds the results, so `awf ticket show` ("Last transition
    verification") and `awf ticket verification list` show them like any
    verification.
-3. Snapshot the worktree again. HEAD must be unchanged and the worktree clean;
+4. Snapshot the worktree again. HEAD must be unchanged and the worktree clean;
    otherwise the attempt fails with "HEAD changed while AWF ran the checks;
    request the transition again".
-4. Finish as today: in one transaction, if the ticket and round are unchanged,
+5. Finish as today: in one transaction, if the ticket and round are unchanged,
    close the round with `submitted_head` set to the checked HEAD and apply the
    observation.
 
@@ -357,11 +391,11 @@ for both causes, and say what AWF checks.
 | `internal/github` | `Ref.CompareHead`; per-alias comparison in `observeBatch`; `Observation.Comparison`; the same comparison on the single-PR observation at submission. |
 | `internal/tickets/pull_request.go` | `liveConditions` and `ready` split as above; `waitingReason` and `roundReason` texts; summary fields. |
 | `internal/tickets/pull_request_observe.go` | `PollPullRequests` sets `CompareHead` for watches whose stage has the setting on; `maybeOpenRound` passes items to the condition derivation. |
-| `internal/tickets/pull_request_flow.go` | Detached submission, previous-stage checks, second snapshot, texts. |
+| `internal/tickets/pull_request_flow.go` | Comparison rule for `behind`/`conflict` rounds, detached submission when checks run, previous-stage checks, second snapshot, texts. |
 | `internal/tickets/verification.go` | The detached-attempt goroutine of `verifiedTransition` moves into a helper shared with PR submission. |
 | `internal/apimapping` | Map the new summary fields. |
 | `internal/ticketoutput` | One line in the PR section (see CLI). |
-| `integration/testdata/fake-gh` | Log whether a query asks for a comparison. |
+| `integration/testdata/fake-gh` | Log whether a query asks for a comparison; report a `NOT_FOUND` error for a stored node whose `baseRef.compare` is null, as GitHub does. |
 | Board | No code change (the summary schema is non-strict; the `behind` chip exists). |
 
 ## Project YAML
@@ -430,11 +464,13 @@ No table, column or migration changes.
   as today: backoff, rate-limit reset, `failed` after five failures.
 - **Submission attempt states.** Unchanged:
   `running → waiting_for_pull_request` (round accepted) or
-  `running → failed` (something missing, checks failed, HEAD changed, the
-  ticket or round changed). The round row stays open on every failure, and the
+  `running → failed` (something missing, the head still behind or not yet
+  compared, checks failed, HEAD changed, the ticket or round changed). The round row stays open on every failure, and the
   agent retries with `awf ticket transition`.
-- **Client disconnects.** The attempt continues detached; the same session's
-  repeated request waits for it. Others get 409.
+- **Client disconnects.** A submission that runs checks continues detached;
+  the same session's repeated request waits for it, and others get 409. A
+  submission without checks behaves as today: it is synchronous, a
+  disconnect fails it, and the agent requests the transition again.
 - **Server restart during the checks.** `interruptedAttempts` marks the
   attempt `failed` ("AWF restarted before verification finished; request the
   transition again"), as for any verification. The round is still open and
@@ -549,7 +585,14 @@ The status reasons in "Ticket status" appear in the usual status line.
   `behind`; with no rounds left it escalates; a pending handoff defers it and
   the reason says the PR is waiting for the agent to update the branch.
 - Submission (fake host, fake Git snapshot, fake check runner):
-  - setting on, round with `behind`: checks of the previous stage run after
+  - setting on, round with `behind` or `conflict`, a new head whose
+    comparison still shows `behindBy > 0`: fails with "still … behind main"
+    and the check runner is never called; the round stays open;
+  - the same with an unknown comparison (absent, `headTarget` ≠ PR head, no
+    base ref): fails with "has not compared … yet", no check runs;
+  - setting off, round with `behind` and a new head that is still compared
+    behind (or not compared): accepted as today;
+  - setting on, round with `behind`, comparison `behindBy == 0`: checks of the previous stage run after
     `evaluateRound` passes, are recorded in the attempt (`definition`,
     `checks`, `commit`), and the round closes on success;
   - a failing check leaves the round open with an error naming the check;
@@ -557,8 +600,13 @@ The status reasons in "Ticket status" appear in the usual status line.
   - HEAD changing between the two snapshots fails the attempt;
   - no checks for rounds without `behind`/`conflict`, with the setting off, or
     when the previous stage has none;
-  - the detached attempt survives a canceled request context, a repeated
-    request by the same session attaches, and another request gets 409.
+  - a submission with checks is detached: it survives a canceled request
+    context, a repeated request by the same session attaches, and another
+    request gets 409;
+  - a submission without checks (setting off, a round without
+    `behind`/`conflict`, or a previous stage without command checks) takes
+    today's synchronous path: it registers no attempt in `s.attempts`, and a
+    canceled request context fails it as today.
 - `pullRequestHandoffMessage` and `evaluateRound` texts for `behind` with and
   without checks; `pullRequestGuidance` with the setting on.
 - `ticketoutput`: the base line for behind, up to date and unknown.
@@ -566,7 +614,12 @@ The status reasons in "Ticket status" appear in the usual status line.
 ### Integration tests (`integration/`)
 
 The fake `gh` returns the stored node as is, so the tests add `baseRef` to the
-`ghPR` fixture (`BaseHead`, `BehindBy`; `headTarget.oid` is the PR head). The
+`ghPR` fixture (`BaseHead`, `BehindBy`; `headTarget.oid` is the PR head). A
+per-PR `Compare` switch selects what the fixture publishes: `known` (the
+default, as above), `stale` (`headTarget.oid` is an older commit), `none`
+(`compare: null`, with a `NOT_FOUND` error on the alias's
+`pullRequest.baseRef.compare` path, as GitHub does for an unresolvable head
+ref) and `noBase` (`baseRef: null`). Specs flip it at runtime and publish. The
 fake logs whether each query asked for a comparison. The PR workflow of
 `setupPRFor` gets a variant with `requireUpToDate: true`. Its `implement`
 stage has a fast command check that fails while a marker file
@@ -579,7 +632,10 @@ stage has a fast command check that fails while a marker file
    The ticket leaves "ready to merge", and round 1 opens with exactly the
    `behind` condition. The wake-up says to merge origin/main and names the
    implement check. Submitting without a new commit fails with "needs a new
-   commit". The agent merges `main`, which brings in `broken-by-main.txt`, and
+   commit". The agent then commits and pushes an unrelated change without
+   merging `main`, and the fixture reports the new head still `behindBy: 1`.
+   Submission fails with "still 1 commit behind main", and `ticket
+   verification list` shows that the attempt ran no checks. The agent merges `main`, which brings in `broken-by-main.txt`, and
    pushes. Submission runs the check, fails with the check's name, and the
    round stays open (`ticket verification list` shows the failed check). The
    agent removes the file, commits and pushes; the fixture reports the new
@@ -592,13 +648,25 @@ stage has a fast command check that fails while a marker file
    reporting both `mergeStateStatus: BEHIND` and `behindBy: 2`, one round
    opens with one `behind` condition and one wake-up (`pull_request` handoff
    count).
-4. **Setting off is unchanged.** The existing PR specs keep passing unchanged.
+4. **Comparison unknown.** With the setting on and a PR otherwise ready and
+   up to date (ready to merge), the fixture switches to `none`: the ticket
+   leaves "ready to merge" and shows `awaiting_external` with "waiting for
+   GitHub to compare the branch with main", the PR summary has no conditions,
+   and no round opens over several polls (the round number stays the same and
+   no `pull_request` handoff is queued). The same holds for `stale` and
+   `noBase`. Switching back to `known` with `behindBy: 0` makes the PR ready
+   again. During a `behind` round, a submission while the fixture reports
+   `none` fails with "has not compared" and runs no checks; after switching to
+   `known`, resubmitting succeeds.
+5. **Setting off is unchanged.** The existing PR specs keep passing unchanged.
    Additionally, a PR behind by 1 with `CLEAN` is reported ready, and the fake
-   `gh` log shows no query asked for a comparison.
+   `gh` log shows no query asked for a comparison. A `behind` round
+   (GitHub `BEHIND`) is submitted with a new head as today, without checks and
+   without a comparison.
 
-The restart spec already covers a round across a restart. The detached
-attempt across a restart is covered by the unit tests of `interruptedAttempts`
-and by the shared helper.
+The restart spec already covers a round across a restart, on the unchanged
+synchronous path. The detached attempt across a restart is covered by the
+unit tests of `interruptedAttempts` and by the shared helper.
 
 ### Board and E2E
 

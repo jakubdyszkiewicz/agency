@@ -18,7 +18,7 @@ func wantTransitionGuidance(t *testing.T, text string, id string) {
 	for _, want := range []string{
 		"can take several minutes",
 		"as a single command, not chained with other commands",
-		"in the background or with a shell timeout long enough for the checks",
+		"as a foreground command with a shell timeout long enough for the checks",
 		"the checks keep running: run `awf ticket transition " + id + "` again to wait for the same attempt",
 		"409 \"transition verification is already running\"",
 		"wait a few minutes, then read its result under Last transition verification in `awf ticket show " + id + "`",

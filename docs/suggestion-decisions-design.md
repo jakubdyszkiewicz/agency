@@ -111,9 +111,17 @@ stage agent submits:
   (decision reply in the current round with no commit recorded yet), requires
   HEAD to differ from the round's head commit. In the approved phase that head
   is the approved commit.
-- Otherwise the submission is rejected: `F2 was answered as applied, but HEAD is
-  still the approved commit 1a2b3c4d5e6f. Commit the change (this opens review
-  round 3 of 3), or decline it with a reason instead.`
+- Otherwise the submission is rejected. The message depends on the phase, and
+  unit tests pin each variant:
+  - `changes_requested`: `F2 was answered as applied, but HEAD is still the
+    reviewed commit 1a2b3c4d5e6f. Commit the change, or decline it with a
+    reason instead.` The round opens on the next submission anyway, so the
+    message says nothing about rounds. This mirrors today's message for `fixed`.
+  - `approved` with rounds left: `F2 was answered as applied, but HEAD is still
+    the approved commit 1a2b3c4d5e6f. Commit the change (the next transition
+    then opens review round 2 of 3), or decline it with a reason instead.`
+  - `approved` with no rounds left: as above, with `(the next transition then
+    starts a new review at round 1)`.
 - When the submission opens a round, AWF stamps the round's head commit on the
   `applied` replies of the phase, as it does for `fixed` replies today. The same
   happens before an approved review is replaced by a new review.
@@ -136,7 +144,7 @@ follows. AWF enforces them in the reply's write transaction.
 | `fixed`, `disputed` | stage agent | `changes_requested` | blocking, `open`/`reopened`/`upheld` (unchanged) |
 | `applied` | stage agent | `changes_requested` or `approved` | suggestion, `open`; or `declined` decided in this phase |
 | `declined` (message required) | stage agent | `changes_requested` or `approved` | suggestion, `open`; or `applied` decided in this phase |
-| `comment` | stage agent | `changes_requested` (unchanged) | not pending |
+| `comment` (message required) | stage agent | `changes_requested` or `approved` | not pending |
 | `resolved`, `reopened`, `comment` | reviewer | `reviewing` (unchanged) | unchanged; suggestions cannot be resolved or reopened |
 
 Rejections:
@@ -149,6 +157,7 @@ Rejections:
 | Decision already final | 409: `F2 was declined in round 1 and is final` |
 | Review `reviewing`, `escalated` or `canceled` | 409, as today |
 | Caller is the reviewer, an admin, the lead or another agent | 403: `only the stage agent can apply or decline suggestions` (admins and leads are already denied by the scope map) |
+| Stage-agent `comment` without a message | 400, as today |
 | A transition attempt of the ticket is running | 409 `ErrVerificationBusy`, see Concurrency |
 
 ### Replies on an approved review
@@ -159,6 +168,13 @@ A decision on an approved review writes only the finding's status and one
 the review's `status`, `round`, `approved_commit`, `finished_at` or the
 verdicts, and it queues no handoff. The review stays approved and the stage
 agent keeps the turn.
+
+A stage-agent `comment` on an approved review is recorded the same way (action
+`comment`, no status change). Today every stage-agent reply on an approved review
+is rejected with 409; after this change a comment is accepted, so an agent can
+annotate a suggestion or a resolved finding (for example "will be covered in
+the implement stage") alongside its decision. A comment is not a decision and
+does not satisfy the gate.
 
 The approval stays bound to the approved commit. If the agent declines every
 suggestion and commits nothing, its next transition passes the review and goes
@@ -172,9 +188,21 @@ branch.
 ### The decision gate
 
 Every submission requires a decision on every submitted suggestion of the
-review, from all rounds. Concretely, `decideReview` rejects the request, and
-`verifiedTransition` checks it before running command checks so the agent does
-not wait for checks it will have to repeat:
+review, from all rounds. Concretely, `decideReview` rejects the request. The
+gate has two parts with different inputs, so they run at different points of
+`verifiedTransition`:
+
+- **Undecided suggestions and unanswered blocking findings** depend only on the
+  stored review, not on HEAD: any `open` suggestion rejects every kind of
+  submission. `verifiedTransition` evaluates this part right after loading the
+  review, before the Git snapshot and before command checks, so the agent never
+  waits for a snapshot or checks it will have to repeat.
+- **`applied` without a commit** needs HEAD, so it runs in `decideReview` after
+  the snapshot. In the approved phase AWF already takes the snapshot before
+  command checks (to decide whether checks can be skipped), so this part also
+  fails before checks run. In `changes_requested` the snapshot follows the
+  command checks, as it does today for `fixed` without a commit; this design
+  does not move it.
 
 | Review status and HEAD | Today | With this design |
 | --- | --- | --- |
@@ -339,13 +367,13 @@ decide 2 suggestions and request the transition`.
 | `openapi/openapi.yaml` | Enums and counts below; regenerate. |
 | `internal/tickets/review_ops.go` | `ReplyToFinding`: `applied`/`declined` rules, phase rules, idle check, re-decision rule; error texts for wrong severity. |
 | `internal/tickets/review_flow.go` | `replyGate` (blocking replies and suggestion decisions), `decideReview` uses it and checks `applied` without a commit; stamping of `applied` replies on round open and replace; handoff texts. |
-| `internal/tickets/verification.go` | Evaluate `replyGate` right after loading the review, before snapshot and checks. |
+| `internal/tickets/verification.go` | Evaluate the HEAD-independent part of `replyGate` right after loading the review, before the snapshot and checks; the `applied`-without-a-commit part stays in `decideReview` after the snapshot. |
 | `internal/tickets/reviews.go` | `ReviewSummary` counts; `reviewReason` for approved reviews. |
 | `internal/server` | No new handlers; the reply handler passes the new actions through. |
 | `internal/cli/review.go` | `--applied` and `--declined` flags; decisions and counts in `review show`; next steps. |
 | `internal/ticketoutput/output.go` | Counts and commands in the Review section of `ticket show`. |
 | `plugins/paseo-awf-board` | Zod schemas, labels, decision display and counts in `client/review.tsx`. |
-| `dev/seed.mjs` | The seeded reviews decide their suggestions (the approved-then-advanced ticket would otherwise fail its admin transition). |
+| Existing fixtures | `dev/seed.mjs` (the approved-then-advanced ticket would otherwise fail its admin transition), the review specs in `integration/`, the board e2e specs and Go tests that approve a review with suggestions and then transition: each decides its suggestions. See step 6 of the implementation plan. |
 
 ## Data model
 
@@ -461,6 +489,9 @@ Phase rules (`review_test.go`):
 - A decision can be changed in the same phase and is final after the next round
   opens.
 - Replies are rejected while a transition attempt is running.
+- A stage-agent comment on an approved review is recorded without changing the
+  review and does not count as a decision; a comment without a message is
+  rejected.
 - Blocking-finding rules are unchanged (existing tests keep passing).
 
 Gate (`decideReview` and transition tests):
@@ -472,6 +503,9 @@ Gate (`decideReview` and transition tests):
   without repeating checks.
 - An `applied` decision with HEAD at the approved commit is rejected; after a
   commit the transition opens round N+1 and stamps the commit on the reply.
+- The `applied`-without-a-commit message has the `changes_requested`, approved
+  with rounds left and approved with no rounds left variants.
+- An undecided suggestion fails the transition without a Git snapshot.
 - With no rounds left, an applied suggestion replaces the review, and the
   applied reply on the old review carries the commit.
 - In `changes_requested`, a resubmission is rejected while a suggestion is
@@ -552,5 +586,10 @@ CLI and output: `review show` prints decisions, reasons and counts;
 3. Handoff texts and `ticket show` output.
 4. CLI flags and `review show` output; `mise run docs:generate`.
 5. Board schemas, helpers and review card.
-6. `dev/seed.mjs`: decide the seeded suggestions.
+6. Audit every existing fixture that approves a review with suggestions and
+   then transitions, and make it decide them: `dev/seed.mjs`, the specs in
+   `integration/integration_test.go` (and `integration/testdata`), the board's
+   `e2e/board.spec.ts` and `e2e/fixture.ts`, and Go tests in
+   `internal/tickets` and `internal/server` that drive a review to approval.
+   Search for `suggestion` and for transitions after `review_result`.
 7. Tests as above; documentation updates.

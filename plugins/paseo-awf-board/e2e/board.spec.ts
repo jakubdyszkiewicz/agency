@@ -1,4 +1,4 @@
-import { test, expect, poll, isolatedEndpoint, connectionField, openProject } from "./fixture";
+import { test, expect, poll, isolatedEndpoint, connectionField, openProject, type Harness } from "./fixture";
 import path from "node:path";
 
 test("create, dispatch, open thread, approve and archive a real Paseo workspace", async ({
@@ -419,9 +419,10 @@ test("automatically creates a second agent and resumes both named sessions", asy
   expect(sessions).toHaveLength(2);
 });
 
-test("shows a review, its findings and threads, and lets an admin decide escalated findings", async ({ page, harness }) => {
+// Applies a project whose design stage a reviewer agent reviews in one round.
+async function applyReviewProject(harness: Harness, project: string) {
   const config = (await harness.api("/api/v1/projects/board-e2e")).body;
-  config.metadata.project = "review-e2e";
+  config.metadata.project = project;
   config.spec.agents = [
     { name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Developer standing instructions." },
     { name: "reviewer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Reviewer standing instructions." },
@@ -434,32 +435,38 @@ test("shows a review, its findings and threads, and lets an admin decide escalat
       ],
     },
   };
-  const configFile = path.posix.join(harness.root, "review-workflow.json");
+  const configFile = path.posix.join(harness.root, `${project}-workflow.json`);
   await harness.writeFile(configFile, JSON.stringify(config));
   await harness.command("apply", "-f", configFile);
+}
 
-  // Acts as the named agents through the real CLI, with the credentials AWF issues them.
-  const asAgent = async (env: string, ...args: string[]) => {
-    try { return (await harness.exec("env", `AWF_TOKEN=${env}`, "awf", ...args)).stdout; }
-    catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
-  };
-  async function escalatedTicket(title: string, findings: string[]) {
-    const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "review-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
-    const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
-    await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
-    await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
-    const developer = harness.agentToken(ticket.id, "review-e2e", "developer", receipt.dispatch_id);
-    expect(await asAgent(developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
-    const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
-    const reviewer = harness.agentToken(ticket.id, "review-e2e", "reviewer", turn.body.handoff.id);
-    for (const [i, name] of findings.entries()) {
-      await asAgent(reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "blocking", "--file", "design.md", "--line", String(i + 1), "--title", name, "-m", `**${name}** needs work.`);
-    }
-    expect(await asAgent(reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Not convinced.", "-o", "json")).toContain('"status":"escalated"');
-    return ticket;
+// Acts as a named agent through the real CLI, with the credentials AWF issues it.
+async function asAgent(harness: Harness, token: string, ...args: string[]) {
+  try { return (await harness.exec("env", `AWF_TOKEN=${token}`, "awf", ...args)).stdout; }
+  catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
+}
+
+// Creates a ticket in a project from applyReviewProject and drives its design review to escalation.
+async function escalatedTicket(harness: Harness, project: string, title: string, findings: string[]) {
+  const ticket = JSON.parse((await harness.command("ticket", "create", "--project", project, "--workflow", "feature", "--title", title, "-o", "json")).stdout);
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
+  const developer = harness.agentToken(ticket.id, project, "developer", receipt.dispatch_id);
+  expect(await asAgent(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
+  const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
+  const reviewer = harness.agentToken(ticket.id, project, "reviewer", turn.body.handoff.id);
+  for (const [i, name] of findings.entries()) {
+    await asAgent(harness, reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "blocking", "--file", "design.md", "--line", String(i + 1), "--title", name, "-m", `**${name}** needs work.`);
   }
-  const first = await escalatedTicket("Escalated review", ["No rollback plan", "No metrics", "No limits"]);
-  const second = await escalatedTicket("Approved by dismissal", ["Too vague"]);
+  expect(await asAgent(harness, reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Not convinced.", "-o", "json")).toContain('"status":"escalated"');
+  return ticket;
+}
+
+test("shows a review, its findings and threads, and lets an admin decide escalated findings", async ({ page, harness }) => {
+  await applyReviewProject(harness, "review-e2e");
+  const first = await escalatedTicket(harness, "review-e2e", "Escalated review", ["No rollback plan", "No metrics", "No limits"]);
+  const second = await escalatedTicket(harness, "review-e2e", "Approved by dismissal", ["Too vague"]);
 
   await page.goto(harness.url);
   await page.getByText("AWF Board", { exact: true }).first().click();
@@ -501,6 +508,58 @@ test("shows a review, its findings and threads, and lets an admin decide escalat
   await expect(other.getByText("Approved", { exact: true }).first()).toBeVisible();
   await expect(other.getByRole("button", { name: /^Finding F1: Too vague \(Dismissed\)/ })).toBeVisible();
   expect((await harness.api(`/api/v1/tickets/${second.id}`)).body.review.status).toBe("approved");
+});
+
+test("keeps a row's title readable and its chips clear of the other columns at any list width", async ({ page, harness }) => {
+  await applyReviewProject(harness, "layout-e2e");
+  // An escalated review shows two chips beside the title: "Review 1/1" and "Review needs your decision".
+  const ticket = await escalatedTicket(harness, "layout-e2e", "A ticket title long enough to need truncation beside its chips in the list", ["Unclear"]);
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  const card = page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true });
+  const title = card.getByText(ticket.title, { exact: true });
+  // A chip is the bordered box around its label.
+  const chips = ["Review 1/1", "Review needs your decision"].map(label => card.getByText(label, { exact: true }).locator(".."));
+  const firstSegment = card.getByLabel("design", { exact: true });
+  await expect(chips[1]).toBeVisible();
+
+  type Box = { x: number; y: number; width: number; height: number };
+  const box = async (locator: typeof card) => (await locator.boundingBox())!;
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  // The board's own width selects its layout, and Paseo's sidebar takes part of the window. Size
+  // the window so the board gets the given width; the list pads by 28px when wide and 16px when narrow.
+  const pad = (width: number) => width >= 820 ? 28 : 16;
+  const window0 = page.viewportSize()!, sidebar = window0.width - (await box(card)).width - 2 * pad(window0.width);
+  const showBoard = async (width: number) => {
+    await page.setViewportSize({ width: Math.round(sidebar + width), height: window0.height });
+    await expect.poll(async () => Math.round((await box(card)).width)).toBe(Math.round(width - 2 * pad(width)));
+  };
+
+  // Just above the wide breakpoint (820px) the title and chips share a narrow middle column.
+  for (const width of [830, 900, 1000, 1100]) {
+    await showBoard(width);
+    const row = await box(card), pipeline = await box(firstSegment), name = await box(title);
+    expect(pipeline.x, `wide layout at ${width}px: the pipeline sits right of the title`).toBeGreaterThan(name.x);
+    expect(name.width, `title width at ${width}px`).toBeGreaterThanOrEqual(120);
+    expect(name.x + name.width, `title clear of the pipeline at ${width}px`).toBeLessThanOrEqual(pipeline.x);
+    for (const chip of chips) {
+      const b = await box(chip);
+      expect(b.width, `chip visible at ${width}px`).toBeGreaterThan(0);
+      expect(b.x + b.width, `chip clear of the pipeline at ${width}px`).toBeLessThanOrEqual(pipeline.x);
+      expect(overlap(b, name), `chip clear of the title at ${width}px`).toBe(false);
+      expect(b.y >= row.y && b.y + b.height <= row.y + row.height, `chip inside its row at ${width}px`).toBe(true);
+    }
+  }
+
+  // The narrow layout stacks the title, the chips and the pipeline.
+  await showBoard(700);
+  const name = await box(title), pipeline = await box(firstSegment);
+  expect(name.width).toBeGreaterThanOrEqual(120);
+  for (const chip of chips) {
+    const b = await box(chip);
+    expect(b.y).toBeGreaterThanOrEqual(name.y + name.height);
+    expect(b.y + b.height).toBeLessThanOrEqual(pipeline.y);
+  }
 });
 
 test("shows the stage agent's decisions on the suggestions of an approved review", async ({ page, harness }) => {

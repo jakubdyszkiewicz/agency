@@ -59,3 +59,31 @@ func TestShowListsRetroRequests(t *testing.T) {
 		t.Fatalf("requests only:\n%s %v", out.String(), err)
 	}
 }
+
+// Agents' shell tools time out and may kill a long transition, so the
+// instructions say how to run it and what a 409 for a running check means.
+func TestInstructionsExplainLongTransitions(t *testing.T) {
+	var out bytes.Buffer
+	tk := tickets.Ticket{ID: 25, Title: "t", Project: "awf", Stage: "implement", NextStages: []string{"testing"}, Prompt: "Implement it."}
+	if err := ticketoutput.PrintTicket(&out, "", "instructions", "", tk); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	working, next, ok := strings.Cut(text, "## Next steps")
+	if !ok {
+		t.Fatalf("no next steps:\n%s", text)
+	}
+	for _, part := range []struct{ name, text string }{{"Working with awf", working}, {"Next steps", next}} {
+		for _, want := range []string{
+			"take several minutes",
+			"as a single command, not chained with other commands, in the background or with a shell timeout long enough for the checks",
+			"the checks keep running",
+			"409 \"transition verification is already running\"",
+			"wait a few minutes, then read its result under Last transition verification in `awf ticket show",
+		} {
+			if !strings.Contains(part.text, want) {
+				t.Fatalf("%s is missing %q:\n%s", part.name, want, text)
+			}
+		}
+	}
+}

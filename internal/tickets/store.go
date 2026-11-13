@@ -95,6 +95,14 @@ type Store struct {
 	// ticket's handoffs, answers and messages in order.
 	handoffMu      sync.Mutex
 	handoffTickets sync.Map
+
+	// Verification attempts outlive the requests that start them. lifetime ends
+	// when the server stops; attemptWG lets Close wait for them to record a result.
+	lifetime   context.Context
+	stop       context.CancelFunc
+	attemptWG  sync.WaitGroup
+	attemptsMu sync.Mutex
+	attempts   map[int64]*attempt
 }
 
 func Open(path string) (*Store, error) {
@@ -127,12 +135,34 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
 	}
+	if err := interruptedAttempts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("finish interrupted verifications: %w", err)
+	}
 	gh := github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN"))
 	gh.TokenFile = os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE")
-	return &Store{db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay}, nil
+	lifetime, stop := context.WithCancel(context.Background())
+	return &Store{lifetime: lifetime, stop: stop, db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay}, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+// StopOnDone stops running verifications once ctx ends (server shutdown).
+func (s *Store) StopOnDone(ctx context.Context) {
+	go func() {
+		select {
+		case <-ctx.Done():
+			s.stop()
+		case <-s.lifetime.Done():
+		}
+	}()
+}
+
+// Close stops running verifications, waits for them to record their result and
+// closes the database.
+func (s *Store) Close() error {
+	s.stop()
+	s.attemptWG.Wait()
+	return s.db.Close()
+}
 
 func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	if err := in.Validate(); err != nil {

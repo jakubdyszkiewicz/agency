@@ -254,10 +254,11 @@ Stage instructions:
 %s
 
 When the stage work is complete, request an appropriate transition with awf ticket transition %d.
+%s
 Follow the transition response. If next_action is yield, end your turn; AWF will activate the next named agent.
 If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.
 No next transition is required from a terminal stage.
-`, j.ID, j.ToAgent, t.ID, t.Stage, t.ID, j.AgentID, t.Stage, j.ID, t.Title, t.Description, t.Prompt, t.ID)
+`, j.ID, j.ToAgent, t.ID, t.Stage, t.ID, j.AgentID, t.Stage, j.ID, t.Title, t.Description, t.Prompt, t.ID, TransitionGuidance(t.ID))
 }
 
 func jobCurrent(j HandoffJob, t Ticket, c workflow.Config) bool {

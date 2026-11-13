@@ -117,6 +117,9 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 		if err := loadExecution(ctx, tx, t); err != nil {
 			return board, err
 		}
+		if err := s.attachDispatch(ctx, tx, t); err != nil {
+			return board, err
+		}
 		t.HumanGates, err = currentGates(ctx, tx, *t, byProject[t.Project])
 		if err != nil {
 			return board, err

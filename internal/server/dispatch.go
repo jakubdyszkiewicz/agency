@@ -106,6 +106,20 @@ func (s *handler) dispatchServerURL(ctx context.Context, requested string) (stri
 	return url, nil
 }
 
+// dispatchInstructions is what the dispatched agent is told to do.
+func dispatchInstructions(dispatch tickets.Dispatch) (string, error) {
+	var instructions bytes.Buffer
+	if err := ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", dispatch.Ticket); err != nil {
+		return "", err
+	}
+	prompt := instructions.String()
+	w := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow]
+	if a, ok := dispatch.Project.Agent(w.StageDefinition(w.StartStage).Agent); ok && a.Prompt != "" {
+		prompt = a.Prompt + "\n\n" + prompt
+	}
+	return prompt, nil
+}
+
 func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (api.LaunchDispatchResponseObject, error) {
 	id, err := ticketID(r.Id)
 	if err != nil {
@@ -140,6 +154,11 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, err
 	}
+	// From here AWF finishes or fails the dispatch whether or not the client
+	// stays: paseoTimeout bounds each Paseo operation. A dispatch left
+	// unconfirmed is resolved by reconciliation.
+	ctx = context.WithoutCancel(ctx)
+	defer s.store.ReleaseDispatch(dispatch.ID)
 	preparing := true
 	defer func() {
 		if preparing {
@@ -157,21 +176,15 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, dispatchFailure("issue agent credential: %v", err)
 	}
-	var instructions bytes.Buffer
-	if err = ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", dispatch.Ticket); err != nil {
+	in.Prompt, err = dispatchInstructions(dispatch)
+	if err != nil {
 		return nil, err
-	}
-	in.Prompt = instructions.String()
-	start := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StartStage
-	worker := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow].StageDefinition(start)
-	if a, ok := dispatch.Project.Agent(worker.Agent); ok && a.Prompt != "" {
-		in.Prompt = a.Prompt + "\n\n" + in.Prompt
 	}
 	workspace, err := runtime.Prepare(ctx, in)
 	if err != nil {
 		return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
 	}
-	if err = s.store.UpdateDispatch(ctx, id, dispatch.ID, "launching", ""); err != nil {
+	if err = s.store.DispatchLaunching(ctx, id, dispatch.ID, workspace.HostID, workspace.ID); err != nil {
 		return nil, err
 	}
 	preparing = false
@@ -179,20 +192,24 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	in.Prompt = "AWF is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for AWF to send your assignment."
 	agent, err := runtime.Launch(ctx, in, workspace)
 	if err != nil {
-		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; inspect Paseo workspace %s before retrying", err, dispatch.ID, workspace.ID)
+		// Paseo may have created the agent. The dispatch stays reserved so that a
+		// retry cannot launch a duplicate; AWF looks for the agent by its label.
+		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", err.Error())
+		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; AWF reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
 	}
-	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	_, err = s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
 	if err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stopCancel()
 		stopErr := runtime.Stop(stopCtx, agent.ID)
+		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", "agent association was not confirmed: "+err.Error())
 		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
 	}
 	// Delivery runs several Paseo CLI commands and is not retried, so it gets its
 	// own budget instead of what is left of the claim's.
-	notifyCtx, notifyCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	notifyCtx, notifyCancel := context.WithTimeout(ctx, 60*time.Second)
 	defer notifyCancel()
 	if err := (agentruntime.Paseo{}).Notify(notifyCtx, workspace.HostID, agent.ID, instructionsForAgent); err != nil {
 		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)

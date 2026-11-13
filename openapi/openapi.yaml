@@ -2870,6 +2870,9 @@ components:
         prompt:
           type: string
           description: Extra instructions appended to AWF's built-in retro prompt.
+        notifyLead:
+          type: boolean
+          description: Send the project lead a notice when retros are recorded. Requires spec.lead. Default false.
     RetroRequest:
       type: object
       additionalProperties: false

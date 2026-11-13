@@ -10,11 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
+	"awf/internal/tracing"
 	"awf/internal/verification"
 	"awf/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var ErrVerificationBusy = errors.New("transition verification is already running")
@@ -171,17 +176,51 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		return Ticket{}, err
 	}
 
-	return s.detachAttempt(ctx, ticket.ID, target, actor, session, func(detached context.Context) (Ticket, error) {
-		return s.runVerification(detached, ticket, target, config, spec, result)
+	// The attempt outlives the request: its span is a child of the request's
+	// transition span and ends when the verification does.
+	ctx, span := tracing.Start(ctx, "transition.attempt", trace.WithAttributes(
+		attribute.String(tracing.KeyAttemptID, result.ID), attribute.String(tracing.KeyTransitionFrom, ticket.Stage), attribute.String(tracing.KeyTransitionTo, target)))
+	if ticket.Agent != nil {
+		span.SetAttributes(tracing.PaseoAgent(ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID)...)
+	}
+	return s.detachAttempt(ctx, ticket.ID, target, actor, session, span.SpanContext(), func(detached context.Context) (Ticket, error) {
+		t, err := s.runVerification(detached, ticket, target, config, spec, result)
+		endAttemptSpan(span, err)
+		return t, err
 	})
+}
+
+// verificationStatus is the outcome of a transition request: the attempt's
+// status when verification refused it, passed otherwise.
+func verificationStatus(err error) string {
+	var failure *VerificationFailure
+	if errors.As(err, &failure) {
+		return failure.Result.Status
+	}
+	if err == nil {
+		return "passed"
+	}
+	return "failed"
+}
+
+// endAttemptSpan ends error only for a failed attempt; waiting for a review,
+// a human or a pull request is a normal outcome.
+func endAttemptSpan(span trace.Span, err error) {
+	status := verificationStatus(err)
+	span.SetAttributes(attribute.String("awf.attempt.status", status))
+	if status == "passed" || strings.HasPrefix(status, "waiting_for_") {
+		tracing.End(span, nil)
+		return
+	}
+	tracing.End(span, err)
 }
 
 // detachAttempt runs a reserved attempt in a goroutine of the store. From here
 // the attempt belongs to the store, not to the request: a client that
 // disconnects (an agent's shell tool timing out) must not abort it. Only server
 // shutdown or the verification budget stop it.
-func (s *Store) detachAttempt(ctx context.Context, ticketID int64, target, actor, session string, run func(ctx context.Context) (Ticket, error)) (Ticket, error) {
-	att := &attempt{target: target, actor: actor, session: session, done: make(chan struct{})}
+func (s *Store) detachAttempt(ctx context.Context, ticketID int64, target, actor, session string, sc trace.SpanContext, run func(ctx context.Context) (Ticket, error)) (Ticket, error) {
+	att := &attempt{target: target, actor: actor, session: session, done: make(chan struct{}), span: sc}
 	s.attemptsMu.Lock()
 	if s.attempts == nil {
 		s.attempts = map[int64]*attempt{}
@@ -218,6 +257,7 @@ func (s *Store) runChecks(ctx context.Context, hostID, workspaceID, agentID stri
 type attempt struct {
 	target, actor, session string
 	done                   chan struct{}
+	span                   trace.SpanContext
 	ticket                 Ticket
 	err                    error
 }
@@ -239,6 +279,9 @@ func (s *Store) attachAttempt(ctx context.Context, id int64, target, actor, sess
 	s.attemptsMu.Unlock()
 	if att == nil || actor == "" || att.actor != actor || att.session != session || (target != "" && target != att.target) {
 		return Ticket{}, false, nil
+	}
+	if att.span.IsValid() {
+		trace.SpanFromContext(ctx).AddLink(trace.Link{SpanContext: att.span, Attributes: []attribute.KeyValue{attribute.String(tracing.KeyLinkReason, "attached_to_attempt")}})
 	}
 	t, err := att.wait(ctx)
 	return t, true, err
@@ -396,7 +439,13 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 		if _, err := finish.ExecContext(finishCtx, `SAVEPOINT review_plan`); err != nil {
 			return Ticket{}, err
 		}
-		summary, reason, err := applyReviewPlan(finishCtx, finish, ticket, config, *spec.Review, plan, plan.snap.Head)
+		planCtx, planSpan := tracing.Start(finishCtx, "review.plan", trace.WithAttributes(attribute.String("awf.review.plan", plan.kind)))
+		summary, reason, err := applyReviewPlan(planCtx, finish, ticket, config, *spec.Review, plan, plan.snap.Head)
+		planErr := err
+		if planErr == nil && reason != "" {
+			planErr = errors.New(reason)
+		}
+		tracing.End(planSpan, planErr)
 		if err != nil {
 			if _, rollbackErr := finish.ExecContext(finishCtx, `ROLLBACK TO review_plan`); rollbackErr != nil {
 				return Ticket{}, rollbackErr

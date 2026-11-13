@@ -11,6 +11,7 @@ A Go server owns the SQLite database. The CLI and Paseo board use the same HTTP 
 - [Workflow guide](workflows.md): operate tickets from backlog through completion.
 - [Project leads](project-leads.md): groom work, dispatch tickets, and answer workers.
 - [Pull request stages](pull-requests.md): keep CI and reviews moving until human merge.
+- [Ticket traces](ticket-traces.md): see every operation AWF performed for a ticket, who asked for it, how long it took and what failed.
 - [Operations](operations.md): configure services, credentials, storage, and recovery.
 
 ## References

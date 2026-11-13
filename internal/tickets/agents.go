@@ -1,9 +1,12 @@
 package tickets
 
 import (
+	"awf/internal/tracing"
 	"context"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strings"
 	"time"
 )
@@ -44,7 +47,11 @@ func (in ClaimInput) Validate() error {
 	return nil
 }
 
-func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, error) {
+func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (traceRes Ticket, retErr error) {
+	ctx, span := tracing.Start(ctx, "ticket.claim", trace.WithAttributes(attribute.String(tracing.KeyAgentName, in.Runtime)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	if err := in.Validate(); err != nil {
 		return Ticket{}, err
 	}

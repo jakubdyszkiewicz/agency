@@ -42,6 +42,7 @@ import type { Ticket } from '../models/Ticket.ts';
 import type { TicketMessage } from '../models/TicketMessage.ts';
 import type { TicketQuestion } from '../models/TicketQuestion.ts';
 import type { TicketRetro } from '../models/TicketRetro.ts';
+import type { TicketTrace } from '../models/TicketTrace.ts';
 import type { TransitionTicket } from '../models/TransitionTicket.ts';
 import type { UpdateDispatch } from '../models/UpdateDispatch.ts';
 import type { UpdateFinding } from '../models/UpdateFinding.ts';
@@ -411,6 +412,56 @@ export class DefaultService {
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
                 500: `Internal server error`,
+            },
+        });
+    }
+    /**
+     * Spans of everything AWF did for the ticket, ordered by start time, oldest first, as a flat list with parent span IDs. Running spans have no end_time. Archived tickets keep their trace.
+     * @returns TicketTrace Success
+     * @returns Error Error
+     * @throws ApiError
+     */
+    public getTicketTrace({
+        id,
+        since,
+        limit = 1000,
+        traceId,
+        pageToken,
+    }: {
+        id: string,
+        /**
+         * Only spans that were running at or after this time (running now, or ended at or after it).
+         */
+        since?: string,
+        limit?: number,
+        /**
+         * Only spans of this trace of the ticket.
+         */
+        traceId?: string,
+        /**
+         * next_page_token of the previous page; repeat the other parameters.
+         */
+        pageToken?: string,
+    }): CancelablePromise<TicketTrace | Error> {
+        return this.httpRequest.request({
+            method: 'GET',
+            url: '/api/v1/tickets/{id}/trace',
+            path: {
+                'id': id,
+            },
+            query: {
+                'since': since,
+                'limit': limit,
+                'trace_id': traceId,
+                'page_token': pageToken,
+            },
+            errors: {
+                400: `Invalid since, limit, trace ID or page token`,
+                401: `Missing, invalid, expired, or revoked access token.`,
+                403: `Authenticated principal is not authorized for this operation or resource.`,
+                404: `Resource not found`,
+                500: `Internal server error`,
+                503: `The trace database is unavailable; ticket operations are unaffected`,
             },
         });
     }

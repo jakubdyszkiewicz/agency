@@ -70,9 +70,11 @@ func (s *Store) BeginDispatchWithBase(ctx context.Context, id int64, base string
 	dispatch := Dispatch{ID: rand.Text(), Ticket: t, Project: config}
 	addGuidance(&dispatch.Ticket, config)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref, dispatched_by) VALUES (?, ?, 'preparing', ?, ?, ?, ?)`, dispatch.ID, id, now, now, base, actorSubject(ctx)); err != nil {
+	dres, err := tx.ExecContext(ctx, `INSERT INTO ticket_dispatches (id, ticket_id, status, created_at, updated_at, base_ref, dispatched_by) VALUES (?, ?, 'preparing', ?, ?, ?, ?)`, dispatch.ID, id, now, now, base, actorSubject(ctx))
+	if err != nil {
 		return Dispatch{}, err
 	}
+	stampTraceParent(ctx, tx, "ticket_dispatches", dres)
 	// Own the dispatch before it is visible, so that reconciliation never sees it
 	// without an owner.
 	s.inflight.Store(dispatch.ID, struct{}{})
@@ -93,6 +95,7 @@ type activeDispatch struct {
 	TicketID                               int64
 	Project                                string
 	CreatedAt                              time.Time
+	TraceParent                            string
 	// InFlight is set while a live request owns the dispatch.
 	InFlight bool
 }
@@ -113,7 +116,7 @@ func (s *Store) activeDispatches(ctx context.Context, db dbq, ticketID int64) ([
 }
 
 func (s *Store) queryDispatches(ctx context.Context, db dbq, where string, args ...any) ([]activeDispatch, error) {
-	rows, err := db.QueryContext(ctx, `SELECT d.id, d.status, d.error, d.host_id, d.workspace_id, d.ticket_id, t.project, d.created_at FROM ticket_dispatches d JOIN tickets t ON t.id = d.ticket_id WHERE `+where+` ORDER BY d.created_at, d.rowid`, args...)
+	rows, err := db.QueryContext(ctx, `SELECT d.id, d.status, d.error, d.host_id, d.workspace_id, d.ticket_id, t.project, d.created_at, d.trace_parent FROM ticket_dispatches d JOIN tickets t ON t.id = d.ticket_id WHERE `+where+` ORDER BY d.created_at, d.rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +125,7 @@ func (s *Store) queryDispatches(ctx context.Context, db dbq, where string, args 
 	for rows.Next() {
 		var d activeDispatch
 		var created string
-		if err := rows.Scan(&d.ID, &d.Status, &d.Error, &d.HostID, &d.WorkspaceID, &d.TicketID, &d.Project, &created); err != nil {
+		if err := rows.Scan(&d.ID, &d.Status, &d.Error, &d.HostID, &d.WorkspaceID, &d.TicketID, &d.Project, &created, &d.TraceParent); err != nil {
 			return nil, err
 		}
 		if d.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
@@ -205,6 +208,8 @@ type UnconfirmedDispatch struct {
 	Status    string
 	Error     string
 	CreatedAt time.Time
+	// TraceParent is the traceparent of the dispatch span, for its reconciliation.
+	TraceParent string
 }
 
 // UnconfirmedDispatches lists the dispatches that reconciliation resolves.
@@ -216,7 +221,7 @@ func (s *Store) UnconfirmedDispatches(ctx context.Context) ([]UnconfirmedDispatc
 	var out []UnconfirmedDispatch
 	for _, d := range list {
 		if !d.InFlight {
-			out = append(out, UnconfirmedDispatch{Ref: d.ref(), Status: d.Status, Error: d.Error, CreatedAt: d.CreatedAt})
+			out = append(out, UnconfirmedDispatch{Ref: d.ref(), Status: d.Status, Error: d.Error, CreatedAt: d.CreatedAt, TraceParent: d.TraceParent})
 		}
 	}
 	return out, nil

@@ -44,6 +44,7 @@ Usage:
   awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
   awf ticket message list [--server URL] ID
   awf ticket verification list [--server URL] [-o json] ID
+  awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
   awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
   awf ticket retro list [--server URL] ID
   awf ticket retro request [--server URL] [-o json] ID
@@ -56,6 +57,8 @@ AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Verification list shows every verification attempt of a ticket: each check's result, command and the tail of the output of failed checks; -o json has the complete output. Ticket show summarizes the last attempt's checks and what leaving the stage verifies.
+Ticket trace prints every operation AWF performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
+AWF_SERVER_TRACE_DB_PATH sets the SQLite file awf serve records ticket traces in (default: the database path with -trace.db).
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
@@ -76,6 +79,7 @@ Options may appear before or after positional arguments.
 | --- | --- |
 | `AWF_SERVER_ADDR` | Server listen address. Defaults to `127.0.0.1:8080`. |
 | `AWF_SERVER_DB_PATH` | Server database path. Defaults to `awf.db`. |
+| `AWF_SERVER_TRACE_DB_PATH` | SQLite file for ticket traces. Defaults to the database path with `.db` replaced by `-trace.db`. |
 | `AWF_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
 | `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
 | `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
@@ -132,6 +136,7 @@ Options may appear before or after positional arguments.
 - [awf ticket message send](#awf-ticket-message-send)
 - [awf ticket message list](#awf-ticket-message-list)
 - [awf ticket verification list](#awf-ticket-verification-list)
+- [awf ticket trace](#awf-ticket-trace)
 - [awf ticket retro submit](#awf-ticket-retro-submit)
 - [awf ticket retro list](#awf-ticket-retro-list)
 - [awf ticket retro request](#awf-ticket-retro-request)
@@ -910,6 +915,30 @@ Usage of ticket verification list:
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
         awf server URL (default "http://127.0.0.1:8080")
+```
+
+### awf ticket trace
+
+```text
+awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of ticket trace:
+  -all
+        print every repetitive GitHub poll instead of folding them
+  -errors
+        show only spans with status error and their ancestors
+  -o value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -output value
+        output format: markdown or json (text is an alias for markdown) (default markdown)
+  -server string
+        awf server URL (default "http://127.0.0.1:8080")
+  -since string
+        only spans running at or after this RFC 3339 time or duration such as 2h or 7d
 ```
 
 ### awf ticket retro submit

@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"awf/internal/tracing"
 	"awf/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 var ErrInvalid = errors.New("invalid input")
@@ -265,6 +268,32 @@ func (s *Store) TransitionAsBound(ctx context.Context, id int64, target, actor, 
 }
 
 func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {
+	ctx, span := tracing.Start(ctx, "ticket.transition")
+	if name != "" {
+		span.SetAttributes(attribute.String(tracing.KeyAgentName, name))
+	}
+	t, err := s.transitionTicket(ctx, id, target, actor, project, name, session)
+	var failure *VerificationFailure
+	switch {
+	case err == nil:
+		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, t.PreviousStage), attribute.String(tracing.KeyTransitionTo, t.Stage))
+	case errors.As(err, &failure):
+		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, failure.Result.From), attribute.String(tracing.KeyTransitionTo, failure.Result.To), attribute.String("awf.attempt.status", failure.Result.Status))
+		if strings.HasPrefix(failure.Result.Status, "waiting_for_") {
+			err = nil
+		}
+	case errors.Is(err, ErrVerificationBusy):
+		err = tracing.ErrorType(err, "conflict")
+	}
+	if err == nil && failure != nil {
+		tracing.End(span, nil)
+		return t, &VerificationFailure{Result: failure.Result}
+	}
+	tracing.End(span, err)
+	return t, err
+}
+
+func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {
 	if t, ok, err := s.attachAttempt(ctx, id, target, actor, session); ok {
 		return t, err
 	}

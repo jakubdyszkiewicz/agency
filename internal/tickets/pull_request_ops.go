@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strings"
 	"time"
 
 	"awf/internal/github"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -157,7 +160,11 @@ func (s *Store) beginPullRequestOp(ctx context.Context, ticketID int64, id strin
 
 // EscalatePullRequest stops the loop during a round and asks an admin to act.
 // Only the stage agent may do it.
-func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, message string) (PullRequestSummary, error) {
+func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, message string) (traceRes PullRequestSummary, retErr error) {
+	ctx, span := tracing.Start(ctx, "pull_request.escalate", trace.WithAttributes(attribute.String("awf.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	message = strings.TrimSpace(message)
 	if message == "" || len(message) > 20000 {
 		return PullRequestSummary{}, invalid("a message of at most 20000 characters is required: say what blocks you")
@@ -198,7 +205,11 @@ func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id stri
 // ResumePullRequest lets an admin continue an escalated watch, optionally
 // granting rounds, or end the watch of a closed PR so that the stage agent
 // opens a new one.
-func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, rounds int, message string) (PullRequestSummary, error) {
+func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, rounds int, message string) (traceRes PullRequestSummary, retErr error) {
+	ctx, span := tracing.Start(ctx, "pull_request.resume", trace.WithAttributes(attribute.String("awf.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	message = strings.TrimSpace(message)
 	if rounds < 0 || rounds > workflow.MaxPullRequestRounds || len(message) > 20000 {
 		return PullRequestSummary{}, invalid("rounds must be between 1 and %d and the message at most 20000 characters", workflow.MaxPullRequestRounds)

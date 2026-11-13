@@ -131,3 +131,32 @@ func TestRestartFinishesInterruptedAttempt(t *testing.T) {
 		t.Fatalf("the interrupted attempt still blocks the ticket: %v", err)
 	}
 }
+
+// The agent whose CLI was killed repeats the transition and gets the running
+// attempt's result instead of a conflict; other actors still get a conflict.
+func TestRepeatedTransitionAttachesToRunningAttempt(t *testing.T) {
+	f := newReviewFixture(t, 3, false)
+	f.submit(f.open(head1))
+	if r := f.review(); r.Status != tickets.ReviewApproved {
+		t.Fatalf("not approved: %+v", r)
+	}
+	g := &blockingGit{inner: f.git, started: make(chan struct{}), release: make(chan struct{})}
+	f.store.UseGitInspector(g)
+	request, disconnect := context.WithCancel(f.ctx)
+	defer disconnect()
+	go func() { _, _ = f.store.TransitionAs(request, f.ticket.ID, "", "developer-session") }()
+	select {
+	case <-g.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("verification did not start")
+	}
+	disconnect()
+	if _, err := f.store.TransitionAs(f.ctx, f.ticket.ID, "", "other-session"); !errors.Is(err, tickets.ErrVerificationBusy) {
+		t.Fatalf("another actor must get a conflict: %v", err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { close(g.release) })
+	ticket, err := f.store.TransitionAs(f.ctx, f.ticket.ID, "", "developer-session")
+	if err != nil || ticket.Stage != "implement" {
+		t.Fatalf("the repeated request must return the attempt's result: %+v %v", ticket, err)
+	}
+}

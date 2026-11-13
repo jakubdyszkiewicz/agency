@@ -262,6 +262,9 @@ func (s *Store) TransitionAsBound(ctx context.Context, id int64, target, actor, 
 }
 
 func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {
+	if t, ok, err := s.attachAttempt(ctx, id, target, actor, session); ok {
+		return t, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -375,7 +378,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 		return Ticket{}, invalid("transition from %s to %s is not the next stage", t.Stage, target)
 	}
 	if selected != nil {
-		return s.verifiedTransition(ctx, tx, t, target, config, *selected)
+		return s.verifiedTransition(ctx, tx, t, target, actor, session, config, *selected)
 	}
 	now := time.Now().UTC()
 	_, err = tx.ExecContext(ctx, `UPDATE tickets SET stage = ?, updated_at = ? WHERE id = ?`, target, now.Format(time.RFC3339Nano), id)

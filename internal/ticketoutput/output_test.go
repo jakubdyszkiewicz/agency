@@ -76,7 +76,7 @@ func TestInstructionsExplainLongTransitions(t *testing.T) {
 	for _, part := range []struct{ name, text string }{{"Working with awf", working}, {"Next steps", next}} {
 		for _, want := range []string{
 			"take several minutes",
-			"as a single command, not chained with other commands, in the background or with a shell timeout long enough for the checks",
+			"as a single command, not chained with other commands, as a foreground command with a shell timeout long enough for the checks",
 			"the checks keep running",
 			"409 \"transition verification is already running\"",
 			"wait a few minutes, then read its result under Last transition verification in `awf ticket show",

@@ -181,6 +181,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone, dispatchesDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	store.SetAgentObserver(agents.Get)
+	store.SetIdleGrace(idleGrace)
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL, nil) }()
 	go func() { defer close(leadsDone); store.RunLeadNotifications(notificationsCtx) }()

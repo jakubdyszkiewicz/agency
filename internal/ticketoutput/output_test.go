@@ -80,6 +80,9 @@ func TestInstructionsExplainLongTransitions(t *testing.T) {
 			"the checks keep running",
 			"409 \"transition verification is already running\"",
 			"wait a few minutes, then read its result under Last transition verification in `awf ticket show",
+			// Ticket 33: an agent that cut the response off missed the next stage's instructions.
+			"Read the whole response and do not truncate it",
+			"the next stage's instructions",
 		} {
 			if !strings.Contains(part.text, want) {
 				t.Fatalf("%s is missing %q:\n%s", part.name, want, text)

@@ -60,6 +60,8 @@ type Ticket struct {
 	RetroPending *int `json:"retro_pending,omitempty"`
 	// retro is the state of outstanding retro requests, for the status reason.
 	retro *retroState
+	// reminded: the latest stage handoff is this visit's round-0 reminder.
+	reminded bool
 
 	// dispatch is the dispatch that holds the ticket, for its status.
 	dispatch *dispatchState
@@ -89,6 +91,7 @@ func (in CreateInput) Validate() error {
 
 type Store struct {
 	observe      AgentObserver
+	idleGrace    time.Duration
 	db           *sql.DB
 	git          GitInspector
 	checkRunner  CheckRunner

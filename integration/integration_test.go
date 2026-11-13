@@ -1558,6 +1558,32 @@ spec:
 		Expect(failure.Verification.PullRequest.AgentLogin).To(Equal("awf-bot"))
 		return pr
 	}
+	It("reminds a developer that stopped in the pull-request stage without opening the PR, once", func() {
+		pt := setupPR(5)
+		id := pt.id
+		// The same agent ran implement, so entering the stage sent no handoff.
+		// Idle without a PR, the agent gets one round-0 wake-up.
+		reminded := eventuallyTicket(id, "the reminder was sent", func(t api.Ticket) bool {
+			return t.Handoff != nil && t.Handoff.Status == "sent" && t.Handoff.Purpose != nil && *t.Handoff.Purpose == "pull_request_open"
+		})
+		Expect(reminded.Handoff.Stage).To(Equal("pull-request"))
+		Eventually(func() string { return agentLogs(reminded) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("no pull request has been opened yet"), ContainSubstring("gh pr create"), ContainSubstring("awf ticket transition "+id)))
+		// Idle again, still without a PR: a real stop with a specific reason.
+		stopped := eventuallyTicket(id, "awaiting input with the specific reason", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingInput && t.StatusReason != nil && strings.Contains(*t.StatusReason, "no PR has been opened yet")
+		})
+		Expect(*stopped.StatusReason).To(ContainSubstring("stopped after being reminded"))
+		// Exactly one reminder per entry into the stage.
+		sent := strings.Count(agentLogs(stopped), "no pull request has been opened yet")
+		Expect(sent).To(BeNumerically(">=", 1))
+		Consistently(func() bool {
+			current := getTicket(id)
+			return current.Handoff != nil && current.Handoff.Id == reminded.Handoff.Id && strings.Count(agentLogs(current), "no pull request has been opened yet") == sent
+		}, 6*time.Second, 500*time.Millisecond).Should(BeTrue())
+		// Opening the PR afterwards starts the watch normally.
+		startWatch(pt)
+		Expect(getTicket(id).PullRequest).NotTo(BeNil())
+	})
 	It("looks after a pull request through failed CI, a disputed review thread and approval until it is merged", func() {
 		pt := setupPR(5)
 		id := pt.id

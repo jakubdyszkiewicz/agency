@@ -55,7 +55,21 @@ type Monitor struct {
 	now       func() time.Time
 	mu        sync.RWMutex
 	byAgent   map[string]Observation
+	onChange  func(context.Context, []Change)
 }
+
+// Change is an observed state change of an agent: its first observation, or a
+// different state or a permission request starting or ending. Previous is nil
+// for the first observation since the agent became a target.
+type Change struct {
+	Observation Observation
+	HostID      string
+	Previous    *Observation
+}
+
+// OnChange sets a callback that receives the changes of each Refresh, after
+// the monitor released its lock. Ticks that see no change do not call it.
+func (m *Monitor) OnChange(f func(context.Context, []Change)) { m.onChange = f }
 
 func NewMonitor(inspector Inspector) *Monitor {
 	return &Monitor{inspector: inspector, now: time.Now, byAgent: map[string]Observation{}}
@@ -103,17 +117,29 @@ func (m *Monitor) Refresh(ctx context.Context, targets []Target) {
 		return
 	}
 	now := m.now().UTC()
+	var changes []Change
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	next := make(map[string]Observation, len(observed))
-	for _, o := range observed {
+	for i, o := range observed {
 		o.ObservedAt, o.Since = now, now
-		if previous, ok := m.byAgent[o.AgentID]; ok && sameState(previous, o) {
+		previous, had := m.byAgent[o.AgentID]
+		if had && sameState(previous, o) {
 			o.Since = previous.Since
+		} else {
+			change := Change{Observation: o, HostID: targets[i].HostID}
+			if had {
+				p := previous
+				change.Previous = &p
+			}
+			changes = append(changes, change)
 		}
 		next[o.AgentID] = o
 	}
 	m.byAgent = next
+	m.mu.Unlock()
+	if len(changes) > 0 && m.onChange != nil {
+		m.onChange(ctx, changes)
+	}
 }
 
 func observation(agentID string, snapshot agentruntime.AgentSnapshot, err error) Observation {

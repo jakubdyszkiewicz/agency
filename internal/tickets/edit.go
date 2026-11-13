@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"awf/internal/tracing"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // EditInput changes the title and description of a backlog ticket.
@@ -16,6 +20,21 @@ type EditInput struct {
 // Edit changes an unclaimed backlog ticket. Once dispatched the worker has read
 // the ticket; corrections go to the worker as messages.
 func (s *Store) Edit(ctx context.Context, id int64, in EditInput) (Ticket, error) {
+	ctx, span := tracing.Start(ctx, "ticket.edit")
+	var changed []string
+	if in.Title != nil {
+		changed = append(changed, "title")
+	}
+	if in.Description != nil {
+		changed = append(changed, "description")
+	}
+	span.SetAttributes(attribute.StringSlice("awf.ticket.changed", changed))
+	t, err := s.edit(ctx, id, in)
+	tracing.End(span, err)
+	return t, err
+}
+
+func (s *Store) edit(ctx context.Context, id int64, in EditInput) (Ticket, error) {
 	if in.Title == nil && in.Description == nil {
 		return Ticket{}, invalid("supply a title or a description")
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"awf/internal/agentruntime"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -29,6 +30,16 @@ const WorkspaceArchiveTimeout = 60 * time.Second
 // Unless force is set, archiving a done ticket fails with ErrConflict while
 // its retro requests are outstanding, so that the retros are not lost.
 func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResult, error) {
+	ctx, span := tracing.Start(ctx, "ticket.archive", attrs(tracing.Bool("awf.archive.forced", force)))
+	res, err := s.archive(ctx, id, force)
+	if err == nil {
+		span.SetAttributes(tracing.String("awf.workspace_archive.status", res.WorkspaceArchive.Status))
+	}
+	tracing.End(span, err)
+	return res, err
+}
+
+func (s *Store) archive(ctx context.Context, id int64, force bool) (ArchiveResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ArchiveResult{}, err

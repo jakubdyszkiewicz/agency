@@ -12,6 +12,7 @@ import (
 
 	"awf/internal/agentstate"
 	"awf/internal/github"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 
 	_ "modernc.org/sqlite"
@@ -91,6 +92,7 @@ func (in CreateInput) Validate() error {
 
 type Store struct {
 	observe      AgentObserver
+	trace        *tracing.Recorder
 	idleGrace    time.Duration
 	db           *sql.DB
 	git          GitInspector
@@ -185,6 +187,17 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
+	ctx, span := tracing.Start(ctx, "ticket.create", attrs(tracing.String(tracing.KeyProject, in.Project), tracing.String(tracing.KeyWorkflow, in.Workflow)))
+	t, err := s.create(ctx, in)
+	if err == nil {
+		tracing.SetTicket(ctx, t.ID)
+		span.SetAttributes(tracing.String(tracing.KeyStage, t.Stage))
+	}
+	tracing.End(span, err)
+	return t, err
+}
+
+func (s *Store) create(ctx context.Context, in CreateInput) (Ticket, error) {
 	if err := in.Validate(); err != nil {
 		return Ticket{}, err
 	}
@@ -229,6 +242,16 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, id int64) error {
+	ctx, span := tracing.Start(ctx, "ticket.delete")
+	err := s.deleteTicket(ctx, id)
+	tracing.End(span, err)
+	if err == nil {
+		s.trace.DeleteTicket(id)
+	}
+	return err
+}
+
+func (s *Store) deleteTicket(ctx context.Context, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -329,7 +352,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 17 {
+	if version > 18 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -592,6 +615,18 @@ ALTER TABLE ticket_dispatches ADD COLUMN workspace_id TEXT NOT NULL DEFAULT '';
 DROP INDEX ticket_dispatches_active;
 CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching', 'unconfirmed');
 PRAGMA user_version = 17;`); err != nil {
+			return err
+		}
+		version = 17
+	}
+	if version == 17 {
+		// Queued rows carry the W3C traceparent of the span that queued them, so
+		// their later deliveries continue that trace.
+		if _, err := tx.Exec(`ALTER TABLE agent_handoffs ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
+ALTER TABLE approval_notifications ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
+ALTER TABLE lead_notifications ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
+ALTER TABLE ticket_dispatches ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 18;`); err != nil {
 			return err
 		}
 	}

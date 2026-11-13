@@ -267,6 +267,10 @@ Read the retros as described in [Record a retro](#record-a-retro).
 
 Use a stage with `pullRequest` to open a PR and wait for human merge. AWF polls GitHub and wakes the agent for actionable feedback, while the idle ticket reports `awaiting_external` during CI and review. The [pull request guide](pull-requests.md) explains credentials, round submission, escalation, resume, and closed PRs.
 
+## Inspect what AWF did
+
+`awf ticket trace ID` prints every operation AWF performed for a ticket as a tree, with who asked for it, durations and failures: transition attempts and each check, handoff deliveries and their retries, Paseo calls, pull request polls and agent state changes. Use `--errors` to see only what failed. See [Ticket traces](ticket-traces.md).
+
 ## Archive and delete
 
 ```sh

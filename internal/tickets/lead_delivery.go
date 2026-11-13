@@ -10,6 +10,10 @@ import (
 	"time"
 
 	"awf/internal/agentruntime"
+	"awf/internal/tracing"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // LeadNotifier sends one message to the lead agent.
@@ -98,7 +102,19 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 			return (agentruntime.Paseo{}).Notify(ctx, lead.HostID, lead.AgentID, message)
 		}
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	var spanCtx context.Context = ctx
+	var span trace.Span
+	if job.kind != "retro" {
+		var ticketID int64
+		var traceParent string
+		_ = s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT ticket_id FROM ticket_questions WHERE id = n.question_id), (SELECT ticket_id FROM ticket_messages WHERE id = n.message_id), 0), n.trace_parent FROM lead_notifications n WHERE n.id = ?`, job.id).Scan(&ticketID, &traceParent)
+		if ticketID != 0 {
+			spanCtx, span = s.deliverySpan(ctx, ticketID, traceParent, "lead_notification.deliver", job.attempts+1,
+				attribute.String("awf.lead_notification.id", job.id), attribute.String("awf.lead_notification.kind", job.kind), attribute.String("awf.lead.session.id", job.leadSession.ID))
+			span.SetAttributes(tracing.PaseoAgent(job.leadSession.HostID, "", job.leadSession.AgentID)...)
+		}
+	}
+	sendCtx, cancel := context.WithTimeout(spanCtx, 60*time.Second)
 	sendErr := notify(sendCtx, job.leadSession, job.id, message)
 	cancel()
 	status, detail := "sent", ""
@@ -116,6 +132,13 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 		return s.retroSendFailed(finishCtx, job, lease, detail, time.Now().UTC().Add(backoff))
 	}
 	res, err := s.db.ExecContext(finishCtx, `UPDATE lead_notifications SET status = ?, last_error = ?, next_attempt_at = ?, lease_until = '' WHERE id = ? AND status = 'sending' AND lease_until = ?`, status, strings.TrimSpace(detail), time.Now().UTC().Add(backoff).Format(time.RFC3339Nano), job.id, lease)
+	if span != nil {
+		outcome := "sent"
+		if sendErr != nil {
+			outcome = "retry"
+		}
+		endDelivery(span, outcome, sendErr, backoff, err)
+	}
 	if err != nil {
 		return err
 	}

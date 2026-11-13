@@ -11,7 +11,11 @@ import (
 	"time"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
+
+	"awf/internal/tracing"
+
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/protocol"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // Paseo runs agents on a Paseo daemon, which it reaches over the daemon's
@@ -38,9 +42,11 @@ func withPaseo(ctx context.Context, fn func(context.Context, *paseo.Client) erro
 	defer cancel()
 	c, err := dialPaseo(ctx)
 	if err != nil {
+		traceConnectFailure(ctx, err)
 		return err
 	}
 	defer c.Close()
+	tracePaseoIDs(ctx, c.ServerID(), "", "")
 	return fn(ctx, c)
 }
 
@@ -107,7 +113,7 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 		return "not_linked", nil
 	}
 	status := ""
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.workspace.archive", tracing.PaseoAgent(hostID, workspaceID, ""), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New("the linked workspace is not on the local Paseo host")
 		}
@@ -138,7 +144,7 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 // environment, which Paseo 0.15+ re-applies when it resumes the agent, and
 // Paseo itself sets PASEO_AGENT_ID.
 func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error {
-	return withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	return withPaseoSpan(ctx, "paseo.agent.message", append(tracing.PaseoAgent(hostID, "", agentID), attribute.String("awf.paseo.message.behavior", "steer")), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New("the assigned agent is not on the local Paseo host")
 		}
@@ -159,7 +165,7 @@ func (Paseo) ResolveWorkspace(ctx context.Context, hostID, workspaceID, agentID 
 		return "", errors.New("verification requires a claimed ticket with a registered worker workspace")
 	}
 	var root string
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.workspace.resolve", tracing.PaseoAgent(hostID, workspaceID, agentID), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New("worker workspace is on another Paseo host; local verification cannot run it")
 		}
@@ -200,7 +206,7 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 		return Workspace{}, errors.New("dispatch ID is missing or invalid")
 	}
 	var w Workspace
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.workspace.create", nil, func(ctx context.Context, c *paseo.Client) error {
 		project, err := findProject(ctx, c, in.ProjectKey)
 		if err != nil {
 			return err
@@ -215,6 +221,7 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 			return err
 		}
 		w = Workspace{ID: created.Id, Directory: paseo.Value(created.WorkspaceDirectory), Branch: branch, HostID: c.ServerID()}
+		tracePaseoIDs(ctx, w.HostID, w.ID, "")
 		if w.ID == "" || !filepath.IsAbs(w.Directory) {
 			return errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")
 		}
@@ -257,7 +264,7 @@ type launchSpec struct {
 // workspace's directory, looked up when the caller does not know it.
 func launch(ctx context.Context, s launchSpec) (Agent, error) {
 	var a Agent
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.agent.create", tracing.PaseoAgent(s.workspace.HostID, s.workspace.ID, ""), func(ctx context.Context, c *paseo.Client) error {
 		if s.workspace.HostID != "" && c.ServerID() != s.workspace.HostID {
 			return errors.New("the workspace is on another Paseo host")
 		}
@@ -292,6 +299,7 @@ func launch(ctx context.Context, s launchSpec) (Agent, error) {
 			return err
 		}
 		a.ID = agent.Id
+		tracePaseoIDs(ctx, c.ServerID(), s.workspace.ID, a.ID)
 		return nil
 	})
 	if err == nil && a.ID == "" {
@@ -302,14 +310,14 @@ func launch(ctx context.Context, s launchSpec) (Agent, error) {
 
 // Stop cancels the agent's running turn.
 func (Paseo) Stop(ctx context.Context, id string) error {
-	return withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error { return c.CancelAgent(ctx, id) })
+	return withPaseoSpan(ctx, "paseo.agent.cancel", tracing.PaseoAgent("", "", id), func(ctx context.Context, c *paseo.Client) error { return c.CancelAgent(ctx, id) })
 }
 
 // findLabeled returns the one active agent with the label, or "" when none
 // has it.
 func findLabeled(ctx context.Context, hostID, key, value, otherHost, duplicate string) (string, error) {
 	var id string
-	err := withPaseo(ctx, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpan(ctx, "paseo.agent.list", tracing.PaseoAgent(hostID, "", ""), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New(otherHost)
 		}

@@ -1,9 +1,29 @@
 # Ticket trace design
 
-Status: proposed. This document describes how AWF records a trace of
+Status: implemented. This document describes how AWF records a trace of
 everything it does for a ticket, in an OpenTelemetry-compatible span model
 stored in SQLite. The admin, the ticket's project lead and the ticket's own
 worker read it as one ordered tree with `awf ticket trace ID`.
+
+## Implementation notes
+
+Differences between this design and what shipped:
+
+- **Ticket propagation.** `tracing.Start` copies `awf.ticket.id` from the parent
+  span's attributes instead of a context value; the processor reads it from
+  the span's attributes. Behavior is as described.
+- **Span names.** Dispatch cleanup uses `paseo.dispatch.abandon` (children
+  `paseo.agent.archive` and `paseo.workspace.archive`) and the reconciler's
+  workspace lookup is `paseo.workspace.list`, not a separate `dispatch.abandon`.
+- **Not traced yet.** The per-ticket `pull_request.remind` pass, the
+  `pull_request.watch.start`, `pull_request.round.*`, `pull_request.merged`
+  and `retro.*` children beyond `retro.request`/`retro.submit`, `review.cancel`,
+  `handoff.retry`, `ticket.move` and `attachment.*` spans, and errors of the
+  background loops that occur before a row identifies a ticket (those still go
+  to `slog`). The poll span's `awf.pull_request.outcome` shows what a poll did
+  (`merged`, `round_opened`, a new watch status or `unchanged`).
+- **Canceled deliveries.** A handoff, lead notification or approval wake-up that
+  is canceled as stale records a span only for the approval wake-up.
 
 ## Problem
 

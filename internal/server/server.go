@@ -13,6 +13,7 @@ import (
 	"awf/internal/api"
 	"awf/internal/apimapping"
 	"awf/internal/tickets"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -21,6 +22,7 @@ type handler struct {
 	agentServerURL string
 	agents         tickets.AgentObserver
 	idleGrace      time.Duration
+	trace          *tracing.Recorder
 }
 
 // Option configures NewAuthenticated.
@@ -53,10 +55,15 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 			if p, ok := ctx.Value(principalKey{}).(principal); ok && p.claims.Role == "admin" {
 				ctx = tickets.WithActor(ctx, p.claims.Subject)
 			}
+			pr, _ := ctx.Value(principalKey{}).(principal)
+			ctx, traced := h.startRequestSpan(ctx, r, operation, pr, true)
 			if budget := writeBudget(operation); budget > 0 {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget))
 			}
 			response, err := next(ctx, w, r, request)
+			if traced != nil {
+				traced.err = err
+			}
 			if p, ok := ctx.Value(principalKey{}).(principal); ok && r.Method != http.MethodGet && r.Method != http.MethodHead {
 				slog.Info("authorized API mutation", "subject", p.claims.Subject, "role", p.claims.Role, "operation", operation, "path", r.URL.Path, "failed", err != nil)
 			}
@@ -72,7 +79,7 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 	router := api.HandlerWithOptions(strict, api.StdHTTPServerOptions{Middlewares: []api.MiddlewareFunc{requestValidation()}, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	}})
-	return authenticate(key, store, router)
+	return traceRequests(authenticate(key, store, router))
 }
 
 // ticket maps a ticket to the API with its derived status.
@@ -134,6 +141,7 @@ func (s *handler) CreateTicket(ctx context.Context, r api.CreateTicketRequestObj
 	if e != nil {
 		return nil, e
 	}
+	tracing.SetTicket(ctx, v.ID)
 	return api.CreateTicket201JSONResponse(s.ticket(v)), nil
 }
 func (s *handler) DeleteTicket(ctx context.Context, r api.DeleteTicketRequestObject) (api.DeleteTicketResponseObject, error) {
@@ -264,6 +272,8 @@ func storeError(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, tracing.ErrUnavailable):
+		writeError(w, 503, err.Error())
 	case errors.Is(err, tickets.ErrInvalid):
 		writeError(w, 400, err.Error())
 	case errors.Is(err, tickets.ErrForbidden):

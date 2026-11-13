@@ -89,7 +89,9 @@ AWF serves HTTP directly. Use an appropriate TLS reverse proxy when providing an
 
 ## Storage and backups
 
-SQLite holds ticket data, project definitions, attachment bytes, verifications, and durable handoff/approval/review records, lead sessions, questions, and messages. Preserve the database and signing key across restarts. For a straightforward consistent backup, stop the service, copy the database and any SQLite sidecar files together, then restart. Store key backups securely alongside your recovery plan.
+SQLite holds ticket data, project definitions, attachment bytes, verifications, and durable handoff/approval/review records, lead sessions, questions, and messages. Preserve the database, the trace file and the signing key across restarts. For a straightforward consistent backup, stop the service, copy the database and any SQLite sidecar files together, then restart. Store key backups securely alongside your recovery plan.
+
+[Ticket traces](ticket-traces.md) live in a second SQLite file, `AWF_SERVER_TRACE_DB_PATH` (default: the database path with `-trace.db`). Back it up with the same procedure if you want to keep the history of what AWF did. It is not needed to run AWF: stop AWF and delete the file (with its `-wal` and `-shm` files) to discard every trace. It grows by a few hundred spans per ticket (0.2–0.5 MB) plus about 1 MB for each day a pull request stays open, and nothing is pruned yet.
 
 To restore, stop AWF, restore the database files at `AWF_SERVER_DB_PATH`, restore the signing key, and start the service. Paseo workspaces and Git repositories have their own storage and need their own backups. AWF database backups do not contain those worktrees or agent sessions.
 

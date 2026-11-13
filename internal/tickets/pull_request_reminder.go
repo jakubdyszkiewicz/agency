@@ -215,11 +215,14 @@ func (s *Store) remindPullRequest(ctx context.Context, id int64) error {
 		return err
 	}
 	now := timeText(time.Now().UTC())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
+	handoffID := rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, agent_id, purpose, pull_request_id, next_attempt_at, created_at)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`, rand.Text(), id, stageAgent, stageAgent, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, purposePullRequestOpen, now, now); err != nil {
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`, handoffID, id, stageAgent, stageAgent, t.Stage, stageVersion(t), configDigest(c), agentJSON(t.Agent), t.Agent.AgentID, purposePullRequestOpen, now, now)
+	if err != nil {
 		return err
 	}
+	stampHandoffQueue(ctx, tx, res, handoffID, purposePullRequestOpen, stageAgent, stageAgent, t.Stage)
 	slog.Info("reminding the agent to open the pull request", "ticket", id, "stage", t.Stage)
 	return tx.Commit()
 }

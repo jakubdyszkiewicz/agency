@@ -21,8 +21,8 @@ Install the host CLI and the Paseo board with `mise install`, `mise run
 board:install`, `mise run local:install`, and `mise run local:board:install`.
 Run the server with Docker Compose and persist its database and signing key;
 see [Operations](docs/operations.md) for a host-network setup and GitHub token
-rotation. Set `PASEO_BIN_DIR` for the board task if Paseo or Node is outside the
-task's PATH.
+rotation. The board task uses the `paseo` you run outside the repository; set
+`PASEO_BIN_DIR` to override it.
 
 ## Run
 

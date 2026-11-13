@@ -45,6 +45,12 @@ awf ticket transition 1
 
 The next stage comes from the ordered YAML stage list. For a regular stage, AWF runs the outgoing stage's checks, review, and gates. For a PR stage, transition starts the watch or submits the current round; observing a merge advances the ticket. See [Pull request stages](pull-requests.md). Before transitioning, `ticket show` lists what leaving the stage verifies. Read the response for instructions, verification output, and `next_action`. An agent receiving `next_action: yield` must finish its turn so the destination agent can take over.
 
+A transition that runs checks blocks until they finish, which can take several minutes, often longer than an agent's shell tool waits. AWF's instructions to stage agents (`ticket show`, `ticket instructions`, handoff and review wake-up messages) therefore tell them to:
+
+- run `awf ticket transition ID` as a single command, not chained with other commands, in the background or with a shell timeout long enough for the checks, and leave repository files alone while it runs;
+- if the shell tool stops the CLI, run the same transition again: the verification keeps running on the server, and the repeated request from the same agent session waits for that attempt and returns its result;
+- treat `409 transition verification is already running` (a verification started by another request or session is still running) as a signal to wait a few minutes, then read the result under **Last transition verification** in `awf ticket show ID` and follow it. The 409 message says the same.
+
 When the destination has another named agent, AWF records a durable handoff, then launches or resumes that ticket's session in the same worktree. The current assignment protects against stale-session transitions. A failed handoff can be retried by an operator with the same transition command; this retries delivery without repeating stage checks.
 
 ## Check failures

@@ -140,6 +140,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
+	store.StopOnDone(ctx)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err

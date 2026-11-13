@@ -124,7 +124,7 @@ func TestStageVerificationSection(t *testing.T) {
 		"Then code-review (the reviewer agent) reviews your committed work, at most 3 rounds.",
 		"Then a human must accept: acceptance.",
 		"you do not need to repeat checks that already passed. Run whatever you need while working. Past attempts: `awf ticket verification list 20`.",
-		"A transition may run server-side checks, listed under Verification when leaving the stage.",
+		"A transition may run server-side checks, listed under Verification when leaving the stage, and take several minutes.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)

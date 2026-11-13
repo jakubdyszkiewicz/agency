@@ -615,3 +615,7 @@ check`, `mise run test`, `mise run docs:check`, `mise run integration`,
 - Unit tests of the store cover `addGuidance` and `reusedChecksAttempt`; the
   `checks_from` decision itself needs real command checks and is covered by the
   integration specs.
+- Step 5 of "Working with awf" also gained, from #19, guidance on long-running
+  and detached verifications. The merged wording is "A transition may run
+  server-side checks, listed under Verification when leaving the stage, and
+  take several minutes."

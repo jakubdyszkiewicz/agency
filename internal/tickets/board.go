@@ -104,11 +104,16 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 	if err != nil {
 		return board, err
 	}
+	running, err := runningVerifications(ctx, tx)
+	if err != nil {
+		return board, err
+	}
 	for i := range board.Tickets {
 		t := &board.Tickets[i]
 		if t.Project == "" {
 			continue
 		}
+		t.Verification = running[t.ID]
 		if err := loadExecution(ctx, tx, t); err != nil {
 			return board, err
 		}

@@ -46,7 +46,7 @@ The operator's acceptance and the worker's transition are separate steps. AWF sa
 
 ## Pull requests through human merge
 
-A stage with `pullRequest` asks its agent to open a GitHub PR and maintain it until a human merges. AWF observes GitHub with read-only credentials and wakes the agent in bounded rounds for failed CI, unanswered review activity, conflicts, a branch behind its base, or another person's push. Between rounds the worker yields while AWF waits on CI and reviewers.
+A stage with `pullRequest` asks its agent to open a GitHub PR and maintain it until a human merges. AWF observes GitHub with read-only credentials and wakes the agent in bounded rounds for failed CI, unanswered review activity, conflicts, a branch behind its base, or another person's push. With `pullRequest.requireUpToDate` AWF itself requires the branch to contain its base before the PR counts as ready, even without branch protection, and re-runs the previous stage's checks after the update. Between rounds the worker yields while AWF waits on CI and reviewers.
 
 ![Pull request lifecycle: agent opens and maintains the PR, AWF observes GitHub and wakes it for actionable changes, an admin handles escalation, and a human merge advances the ticket.](diagrams/pull-request.svg)
 

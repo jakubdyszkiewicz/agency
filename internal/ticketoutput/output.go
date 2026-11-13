@@ -302,6 +302,16 @@ func writePullRequest(text *strings.Builder, t tickets.Ticket, p tickets.PullReq
 		text.WriteString(" The PR is ready to merge.")
 	}
 	text.WriteByte('\n')
+	if p.RequireUpToDate {
+		switch {
+		case p.BehindBy == nil:
+			fmt.Fprintf(text, "\nBase %s: not compared yet.\n", p.BaseBranch)
+		case *p.BehindBy > 0:
+			fmt.Fprintf(text, "\nBase %s at %s: the branch is %d %s behind; AWF wakes the agent to merge it once the PR is otherwise ready.\n", p.BaseBranch, shortCommit(p.BaseHead), *p.BehindBy, map[bool]string{true: "commit", false: "commits"}[*p.BehindBy == 1])
+		default:
+			fmt.Fprintf(text, "\nBase %s at %s: the branch is up to date.\n", p.BaseBranch, shortCommit(p.BaseHead))
+		}
+	}
 	if p.Escalation != "" {
 		fmt.Fprintf(text, "\n%s\n", p.Escalation)
 	}

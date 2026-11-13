@@ -142,6 +142,9 @@ type Stage struct {
 // PullRequest configures a pull request stage.
 type PullRequest struct {
 	MaxRounds int `json:"maxRounds,omitempty" yaml:"maxRounds,omitempty"`
+	// RequireUpToDate makes AWF itself require the branch to contain the base
+	// branch's current head before the PR counts as ready to merge.
+	RequireUpToDate bool `json:"requireUpToDate,omitempty" yaml:"requireUpToDate,omitempty"`
 }
 
 const DefaultPullRequestRounds, MaxPullRequestRounds = 20, 100
@@ -261,6 +264,18 @@ func (w Workflow) Stage(name string) (Stage, bool) {
 	}
 	return Stage{}, false
 }
+
+// PreviousStage is the stage whose transition leads into the named stage. The
+// backlog is not a stage of the workflow, so the first stage has none.
+func (w Workflow) PreviousStage(name string) (Stage, bool) {
+	for _, e := range w.Transitions {
+		if e.To == name && e.From != "backlog" {
+			return w.Stage(e.From)
+		}
+	}
+	return Stage{}, false
+}
+
 func (w Workflow) StageDefinition(name string) Stage { s, _ := w.Stage(name); return s }
 func (v Verification) empty() bool {
 	return len(v.Checks) == 0 && len(v.Gates) == 0 && v.Review == nil && v.Execution == ""

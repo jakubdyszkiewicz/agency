@@ -171,27 +171,47 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		return Ticket{}, err
 	}
 
-	// From here the attempt belongs to the store, not to the request: a client
-	// that disconnects (an agent's shell tool timing out) must not abort it.
-	// Only server shutdown or the verification budget stop it.
+	return s.detachAttempt(ctx, ticket.ID, target, actor, session, func(detached context.Context) (Ticket, error) {
+		return s.runVerification(detached, ticket, target, config, spec, result)
+	})
+}
+
+// detachAttempt runs a reserved attempt in a goroutine of the store. From here
+// the attempt belongs to the store, not to the request: a client that
+// disconnects (an agent's shell tool timing out) must not abort it. Only server
+// shutdown or the verification budget stop it.
+func (s *Store) detachAttempt(ctx context.Context, ticketID int64, target, actor, session string, run func(ctx context.Context) (Ticket, error)) (Ticket, error) {
 	att := &attempt{target: target, actor: actor, session: session, done: make(chan struct{})}
 	s.attemptsMu.Lock()
 	if s.attempts == nil {
 		s.attempts = map[int64]*attempt{}
 	}
-	s.attempts[ticket.ID] = att
+	s.attempts[ticketID] = att
 	s.attemptsMu.Unlock()
 	s.attemptWG.Add(1)
 	detached := context.WithoutCancel(ctx)
 	go func() {
 		defer s.attemptWG.Done()
-		att.ticket, att.err = s.runVerification(detached, ticket, target, config, spec, result)
+		att.ticket, att.err = run(detached)
 		s.attemptsMu.Lock()
-		delete(s.attempts, ticket.ID)
+		delete(s.attempts, ticketID)
 		s.attemptsMu.Unlock()
 		close(att.done)
 	}()
 	return att.wait(ctx)
+}
+
+// CheckRunner runs command checks in a worker workspace.
+type CheckRunner func(ctx context.Context, hostID, workspaceID, agentID string, checks []workflow.Check) (string, []verification.CheckResult, error)
+
+// UseCheckRunner replaces how AWF runs command checks; tests use it.
+func (s *Store) UseCheckRunner(r CheckRunner) { s.checkRunner = r }
+
+func (s *Store) runChecks(ctx context.Context, hostID, workspaceID, agentID string, checks []workflow.Check) (string, []verification.CheckResult, error) {
+	if s.checkRunner != nil {
+		return s.checkRunner(ctx, hostID, workspaceID, agentID, checks)
+	}
+	return (agentruntime.Paseo{}).RunChecks(ctx, hostID, workspaceID, agentID, checks)
 }
 
 // attempt is a running verification. Requests wait on it; none owns it.
@@ -304,7 +324,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
 			err = errors.New("command verification requires a claimed Paseo workspace")
 		} else {
-			result.Workspace, result.Checks, err = (agentruntime.Paseo{}).RunChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, spec.Checks)
+			result.Workspace, result.Checks, err = s.runChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, spec.Checks)
 		}
 		haveSnap = false
 	}

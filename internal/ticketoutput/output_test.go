@@ -87,3 +87,39 @@ func TestInstructionsExplainLongTransitions(t *testing.T) {
 		}
 	}
 }
+
+func TestShowReportsTheBaseComparison(t *testing.T) {
+	show := func(p tickets.PullRequestSummary) string {
+		var out bytes.Buffer
+		tk := tickets.Ticket{ID: 10, Title: "t", Stage: "pull-request", Status: tickets.StatusWorking, PullRequest: &p}
+		if err := ticketoutput.PrintTicket(&out, "", "show", "http://awf", tk); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	base := tickets.PullRequestSummary{Number: 7, Status: tickets.PRWatching, Stage: "pull-request", BaseBranch: "main", HeadBranch: "f", RequireUpToDate: true}
+	three, zero, one := 3, 0, 1
+	unknown := show(base)
+	base.BaseHead = "e2b3e2a1234567890"
+	base.BehindBy = &three
+	behind := show(base)
+	base.BehindBy = &one
+	single := show(base)
+	base.BehindBy = &zero
+	current := show(base)
+	off := base
+	off.RequireUpToDate = false
+	for out, want := range map[string]string{
+		unknown: "Base main: not compared yet.",
+		behind:  "Base main at e2b3e2a: the branch is 3 commits behind; AWF wakes the agent to merge it once the PR is otherwise ready.",
+		single:  "the branch is 1 commit behind",
+		current: "Base main at e2b3e2a: the branch is up to date.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("want %q in:\n%s", want, out)
+		}
+	}
+	if out := show(off); strings.Contains(out, "Base main") {
+		t.Fatalf("nothing is said when the setting is off:\n%s", out)
+	}
+}

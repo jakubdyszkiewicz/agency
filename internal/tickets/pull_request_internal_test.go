@@ -42,10 +42,10 @@ func TestPollBackoffDoublesUpToFifteenMinutes(t *testing.T) {
 }
 
 func TestGuidanceNamesTheBase(t *testing.T) {
-	if g := pullRequestGuidance("release/1.2"); !strings.Contains(g, "gh pr create --base release/1.2") {
+	if g := pullRequestGuidance("release/1.2", ""); !strings.Contains(g, "gh pr create --base release/1.2") {
 		t.Fatal(g)
 	}
-	if g := pullRequestGuidance(""); !strings.Contains(g, "default branch") || strings.Contains(g, "--base") {
+	if g := pullRequestGuidance("", ""); !strings.Contains(g, "default branch") || strings.Contains(g, "--base") {
 		t.Fatal(g)
 	}
 }

@@ -68,7 +68,7 @@ func toRuntime(v workflow.AgentRuntime) api.AgentRuntime {
 func toWorkflow(v workflow.Workflow) api.Workflow {
 	return api.Workflow{Stages: MapSlice(v.Stages, func(s workflow.Stage) api.Stage {
 		return api.Stage{Name: s.Name, Agent: Opt(s.Agent), Prompt: Opt(s.Prompt), Verification: mapPtr(&s.Verification, toVerification), PullRequest: mapPtr(s.PullRequest, func(p workflow.PullRequest) api.PullRequestConfig {
-			return api.PullRequestConfig{MaxRounds: Opt(p.MaxRounds)}
+			return api.PullRequestConfig{MaxRounds: Opt(p.MaxRounds), RequireUpToDate: Opt(p.RequireUpToDate)}
 		})}
 	})}
 }
@@ -130,7 +130,7 @@ func fromRuntime(v api.AgentRuntime) workflow.AgentRuntime {
 func fromWorkflow(v api.Workflow) workflow.Workflow {
 	return workflow.Workflow{Stages: MapSlice(v.Stages, func(s api.Stage) workflow.Stage {
 		return workflow.Stage{Name: s.Name, Agent: value(s.Agent), Prompt: value(s.Prompt), Verification: fromVerification(value(s.Verification)), PullRequest: mapPtr(s.PullRequest, func(p api.PullRequestConfig) workflow.PullRequest {
-			return workflow.PullRequest{MaxRounds: value(p.MaxRounds)}
+			return workflow.PullRequest{MaxRounds: value(p.MaxRounds), RequireUpToDate: value(p.RequireUpToDate)}
 		})}
 	})}
 }
@@ -214,7 +214,7 @@ func ToPullRequestSummary(p tickets.PullRequestSummary) api.PullRequestSummary {
 		Checks:     api.PullRequestChecks{Total: p.Checks.Total, Passed: p.Checks.Passed, Failed: p.Checks.Failed, Pending: p.Checks.Pending},
 		Conditions: MapSlice(p.Conditions, func(c string) api.PullRequestSummaryConditions { return api.PullRequestSummaryConditions(c) }),
 		Items:      MapSlice(p.Items, ToPullRequestItem), OpenItems: Opt(p.OpenItems), ReviewDecision: Opt(p.ReviewDecision), Escalation: Opt(p.Escalation), PollError: Opt(p.PollError),
-		ObservedAt: p.ObservedAt, MergeCommit: Opt(p.MergeCommit), MergedAt: p.MergedAt, MergedBy: Opt(p.MergedBy), Warning: Opt(p.Warning), CreatedAt: p.CreatedAt, FinishedAt: p.FinishedAt}
+		ObservedAt: p.ObservedAt, MergeCommit: Opt(p.MergeCommit), MergedAt: p.MergedAt, MergedBy: Opt(p.MergedBy), Warning: Opt(p.Warning), RequireUpToDate: Opt(p.RequireUpToDate), BaseHead: Opt(p.BaseHead), BehindBy: p.BehindBy, CreatedAt: p.CreatedAt, FinishedAt: p.FinishedAt}
 }
 
 func ToPullRequest(p tickets.PullRequest) api.PullRequest {

@@ -131,7 +131,7 @@ func TestObserveReportsFailuresPerPullRequestAndPerBatch(t *testing.T) {
 		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, "") + `},"pr1":null},"errors":[{"type":"NOT_FOUND","path":["pr1","pullRequest"],"message":"Could not resolve to a PullRequest with the number of 2."}]}`, "gh: Could not resolve", errors.New("exit status 1")
 	}}
 	g := &GH{Token: "t", Run: f.run}
-	results := g.Observe(context.Background(), []Ref{{Repo{"o", "r"}, 1}, {Repo{"o", "r"}, 2}})
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{"o", "r"}, Number: 1}, {Repo: Repo{"o", "r"}, Number: 2}})
 	if results[0].Err != nil || results[0].Observation == nil {
 		t.Fatalf("first: %+v", results[0])
 	}
@@ -142,7 +142,7 @@ func TestObserveReportsFailuresPerPullRequestAndPerBatch(t *testing.T) {
 	f.handle = func(string) (string, string, error) {
 		return `{"message":"Bad credentials"}`, "gh: HTTP 401: Bad credentials\nextra", errors.New("exit status 1")
 	}
-	results = g.Observe(context.Background(), []Ref{{Repo{"o", "r"}, 1}, {Repo{"o", "r"}, 2}})
+	results = g.Observe(context.Background(), []Ref{{Repo: Repo{"o", "r"}, Number: 1}, {Repo: Repo{"o", "r"}, Number: 2}})
 	for _, r := range results {
 		if r.Err == nil || r.Err.Error() != "gh: HTTP 401: Bad credentials" {
 			t.Fatalf("batch failure: %+v", r)
@@ -165,7 +165,7 @@ func TestRateLimitCarriesReset(t *testing.T) {
 		}
 		return f.run(ctx, args, env)
 	}
-	results := g.Observe(context.Background(), []Ref{{Repo{"o", "r"}, 1}})
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{"o", "r"}, Number: 1}})
 	var limit *RateLimitError
 	if !errors.As(results[0].Err, &limit) || limit.Reset.Unix() != 1800000000 {
 		t.Fatalf("expected rate limit error with reset: %v", results[0].Err)
@@ -174,7 +174,7 @@ func TestRateLimitCarriesReset(t *testing.T) {
 
 func TestMissingTokenIsExplained(t *testing.T) {
 	g := &GH{}
-	results := g.Observe(context.Background(), []Ref{{Repo{"o", "r"}, 1}})
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{"o", "r"}, Number: 1}})
 	if results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "AWF_SERVER_GITHUB_TOKEN") {
 		t.Fatalf("got %v", results[0].Err)
 	}
@@ -252,5 +252,70 @@ func TestTokenFileIsReadForEachCommand(t *testing.T) {
 	}
 	if _, _, err := g.run(context.Background(), "api", "user"); err == nil {
 		t.Fatal("empty token file must fail")
+	}
+}
+
+func compareJSON(base, head, headTarget string, behind int) string {
+	return fmt.Sprintf(`,"baseRef":{"target":{"oid":%q},"compare":{"status":"DIVERGED","aheadBy":2,"behindBy":%d,"headTarget":{"oid":%q}}}`, base, behind, headTarget)
+}
+
+func TestObserveComparesTheBaseOnlyWhenAsked(t *testing.T) {
+	f := &fakeRunner{handle: func(q string) (string, string, error) {
+		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, compareJSON("base1", "abc", "abc", 3)) + `},"pr1":{"pullRequest":` + prJSON(2, "") + `}}}`, "", nil
+	}}
+	g := &GH{Token: "t", Run: f.run}
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1, CompareHead: "awf/ticket-1"}, {Repo: Repo{Owner: "o", Name: "r"}, Number: 2}})
+	q := f.queries[0]
+	if strings.Count(q, "compare(headRef:") != 1 || !strings.Contains(q, `pullRequest(number: 1) { ...Watch baseRef { target { oid } compare(headRef: "refs/heads/awf/ticket-1") { status aheadBy behindBy headTarget { oid } } } }`) {
+		t.Fatalf("query: %s", q)
+	}
+	if !strings.Contains(q, "pullRequest(number: 2) { ...Watch } }") {
+		t.Fatalf("a PR without CompareHead keeps today's query: %s", q)
+	}
+	c := results[0].Observation.Comparison
+	if c == nil || c.BaseOID != "base1" || c.HeadOID != "abc" || c.BehindBy != 3 || c.AheadBy != 2 || c.Status != "DIVERGED" {
+		t.Fatalf("comparison: %+v", c)
+	}
+	if results[1].Err != nil || results[1].Observation.Comparison != nil {
+		t.Fatalf("no comparison without CompareHead: %+v", results[1])
+	}
+}
+
+func TestObserveWithoutCompareHeadSendsTodaysQuery(t *testing.T) {
+	f := &fakeRunner{handle: func(q string) (string, string, error) {
+		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, "") + `}}}`, "", nil
+	}}
+	g := &GH{Token: "t", Run: f.run}
+	g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1}})
+	want := "query {\n  pr0: repository(owner: \"o\", name: \"r\") { pullRequest(number: 1) { ...Watch } }\n}\n" + watchFragment
+	if f.queries[0] != want {
+		t.Fatalf("query:\n%s", f.queries[0])
+	}
+}
+
+func TestObserveIgnoresComparisonsGitHubCannotAnswer(t *testing.T) {
+	cases := map[string]string{
+		"no base ref":       `,"baseRef":null`,
+		"unresolvable head": `,"baseRef":{"target":{"oid":"base1"},"compare":null}`,
+		"another head":      compareJSON("base1", "abc", "older", 2),
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			response := `{"data":{"pr0":{"pullRequest":` + prJSON(1, extra) + `}}}`
+			if name == "unresolvable head" {
+				response = `{"data":{"pr0":{"pullRequest":` + prJSON(1, extra) + `}},"errors":[{"type":"NOT_FOUND","path":["pr0","pullRequest","baseRef","compare"],"message":"Could not resolve to a Ref"}]}`
+			}
+			f := &fakeRunner{handle: func(q string) (string, string, error) {
+				if name == "unresolvable head" {
+					return response, "gh: Could not resolve", errors.New("exit status 1")
+				}
+				return response, "", nil
+			}}
+			g := &GH{Token: "t", Run: f.run}
+			results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1, CompareHead: "gone"}})
+			if results[0].Err != nil || results[0].Observation == nil || results[0].Observation.Comparison != nil {
+				t.Fatalf("the PR is still read, without a comparison: %+v", results[0])
+			}
+		})
 	}
 }

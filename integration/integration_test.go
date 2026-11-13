@@ -1450,6 +1450,9 @@ spec:
 	// setupPRFor applies the pull request workflow. tail replaces the stage after
 	// the pull request stage and retro adds a spec.retro block ("" for none).
 	var setupPRFor func(maxRounds int, tail, retro string) *prTicket
+	// prOptions adjust the pull request workflow: the pullRequest block's extra
+	// fields and the verification of the stage before it.
+	prOptions := struct{ pullRequest, implement string }{}
 	setupPR := func(maxRounds int) *prTicket {
 		return setupPRFor(maxRounds, `        - name: testing
           agent: tester
@@ -1479,11 +1482,11 @@ spec:
         - name: implement
           agent: developer
           prompt: Implement the change.
-        - name: pull-request
+%s        - name: pull-request
           agent: developer
           prompt: PR-STAGE-PROMPT open the pull request.
-          pullRequest: {maxRounds: %d}
-%s`, repoName, projectKey, retro, maxRounds, tail)
+          pullRequest: {maxRounds: %d%s}
+%s`, repoName, projectKey, retro, prOptions.implement, maxRounds, prOptions.pullRequest, tail)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
@@ -1656,6 +1659,165 @@ spec:
 			Expect(call.Token).To(Equal("integration-token"))
 			Expect(call.AWFEnv).To(BeEmpty())
 		}
+	})
+	// The up-to-date specs use a workflow that sets requireUpToDate. Its
+	// implement stage has a fast check that fails while broken-by-main.txt exists.
+	setupUpToDatePR := func(maxRounds int) *prTicket {
+		prOptions.pullRequest = ", requireUpToDate: true"
+		prOptions.implement = "          verification:\n            execution: worker-workspace\n            checks:\n              - name: no-breakage\n                kind: command\n                command: {run: 'test ! -f broken-by-main.txt', timeout: 1m}\n"
+		DeferCleanup(func() { prOptions.pullRequest, prOptions.implement = "", "" })
+		return setupPR(maxRounds)
+	}
+	// mainMoves lands a commit on main in the project repository and reports
+	// the PR as that many commits behind, as GitHub's comparison does.
+	mainMoves := func(pr *ghPR, file string, behindBy int) {
+		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > "$1" && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm "main moves on"`, testDir, file)
+		pr.BehindBy = behindBy
+	}
+	latestAttempt := func(id string) api.VerificationResult {
+		var attempts []api.VerificationResult
+		Expect(json.Unmarshal([]byte(command("ticket", "verification", "list", id, "-o", "json")), &attempts)).To(Succeed())
+		Expect(attempts).NotTo(BeEmpty())
+		return attempts[len(attempts)-1]
+	}
+	It("keeps a pull request up to date with its base without branch protection", func() {
+		pt := setupUpToDatePR(6)
+		id := pt.id
+		Expect(getTicket(id).Prompt).To(HaveValue(ContainSubstring("requires the branch to contain the current base branch")))
+		pr := startWatch(pt)
+		pr.Decision = "APPROVED"
+		pt.gh.publish()
+		ready := eventuallyTicket(id, "ready to merge", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingGate && t.StatusReason != nil && strings.Contains(*t.StatusReason, "PR #7 is ready to merge")
+		})
+		Expect(ready.PullRequest.RequireUpToDate).To(HaveValue(BeTrue()))
+		Expect(ready.PullRequest.BehindBy).To(HaveValue(Equal(0)))
+
+		// Main moves on; GitHub still says CLEAN because nothing enforces the update.
+		mainMoves(pr, "broken-by-main.txt", 1)
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
+		Expect(turn.PullRequest.Ready).To(BeFalse())
+		Expect(turn.Status).NotTo(Equal(api.TicketStatusAwaitingGate))
+		Expect(turn.StatusReason).To(HaveValue(ContainSubstring("updating the branch with main")))
+		for _, want := range []string{"it must contain main's latest commit", "Merge origin/main into your branch", "no-breakage (`test ! -f broken-by-main.txt`)"} {
+			Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring(want))
+		}
+		Expect(agentLogs(turn)).NotTo(ContainSubstring("branch protection requires"))
+		Expect(agentCommand(pt.developer, "ticket", "show", id)).To(ContainSubstring("the branch is 1 commit behind"))
+
+		// Submitting without a new commit fails.
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("needs a new commit")))
+		// An unrelated commit does not contain main: no checks run.
+		head := pushWork(pt, "feature.txt", "unrelated")
+		pr.Head = head
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("still 1 commit behind main")))
+		Expect(latestAttempt(id).Checks).To(Or(BeNil(), HaveValue(BeEmpty())))
+		// Merging main brings the breakage in: the check fails and the round stays open.
+		gitIn(pt.dir, "merge", "-q", "--no-edit", "main")
+		gitIn(pt.dir, "push", "-q", "origin", "HEAD:refs/heads/"+pt.branch)
+		pr.Head, pr.BehindBy = gitIn(pt.dir, "rev-parse", "HEAD"), 0
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("no-breakage"), ContainSubstring("after the merge of main"))))
+		attempt := latestAttempt(id)
+		Expect(attempt.Checks).To(HaveValue(HaveLen(1)))
+		Expect((*attempt.Checks)[0].Status).To(Equal("failed"))
+		Expect(getTicket(id).PullRequest.RoundOpen).To(BeTrue())
+		// The agent fixes the breakage and the PR is ready again.
+		runtimeCommand("rm", pt.dir+"/broken-by-main.txt")
+		gitIn(pt.dir, "add", "-A")
+		gitIn(pt.dir, "commit", "-qm", "adapt to main")
+		gitIn(pt.dir, "push", "-q", "origin", "HEAD:refs/heads/"+pt.branch)
+		pr.Head = gitIn(pt.dir, "rev-parse", "HEAD")
+		pt.gh.publish()
+		failure = requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		attempt = latestAttempt(id)
+		Expect(attempt.Checks).To(HaveValue(HaveLen(1)))
+		Expect((*attempt.Checks)[0].Status).To(Equal("passed"))
+		Expect(attempt.Commit).To(HaveValue(Equal(pr.Head)))
+		eventuallyTicket(id, "ready again", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingGate && t.StatusReason != nil && strings.Contains(*t.StatusReason, "PR #7 is ready to merge")
+		})
+	})
+	It("wakes the agent for a branch that is behind only once the PR is otherwise ready", func() {
+		pt := setupUpToDatePR(6)
+		id := pt.id
+		pr := startWatch(pt)
+		pr.Checks = []ghCheck{{Name: "unit", Status: "IN_PROGRESS", Run: 107}}
+		pr.BehindBy = 2
+		pt.gh.publish()
+		eventuallyTicket(id, "waiting for CI", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingExternal && t.StatusReason != nil && strings.Contains(*t.StatusReason, "waiting for CI")
+		})
+		Consistently(func() int { return getTicket(id).PullRequest.Round }, 4*time.Second, 500*time.Millisecond).Should(Equal(0))
+		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 107}}
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
+	})
+	It("wakes the agent once when GitHub also reports the branch as behind", func() {
+		pt := setupUpToDatePR(6)
+		id := pt.id
+		pr := startWatch(pt)
+		pr.MergeState, pr.BehindBy = "BEHIND", 2
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
+		Consistently(func() int { return getTicket(id).PullRequest.Round }, 4*time.Second, 500*time.Millisecond).Should(Equal(1))
+	})
+	It("does not report a pull request ready while GitHub has not compared its branch", func() {
+		pt := setupUpToDatePR(6)
+		id := pt.id
+		pr := startWatch(pt)
+		pr.Decision = "APPROVED"
+		pt.gh.publish()
+		eventuallyTicket(id, "ready to merge", func(t api.Ticket) bool { return t.PullRequest != nil && t.PullRequest.Ready })
+		for _, mode := range []string{"none", "stale", "noBase"} {
+			pr.Compare = mode
+			pt.gh.publish()
+			unknown := eventuallyTicket(id, "waiting for the comparison ("+mode+")", func(t api.Ticket) bool {
+				return t.Status == api.TicketStatusAwaitingExternal && t.StatusReason != nil && strings.Contains(*t.StatusReason, "waiting for GitHub to compare the branch with main")
+			})
+			Expect(unknown.PullRequest.Ready).To(BeFalse())
+			Expect(unknown.PullRequest.Conditions).To(BeEmpty())
+			Consistently(func() int { return getTicket(id).PullRequest.Round }, 3*time.Second, 500*time.Millisecond).Should(Equal(0))
+			pr.Compare = ""
+			pt.gh.publish()
+			eventuallyTicket(id, "ready again", func(t api.Ticket) bool { return t.PullRequest != nil && t.PullRequest.Ready })
+		}
+	})
+	It("keeps today's behavior when requireUpToDate is off", func() {
+		pt := setupPR(5)
+		id := pt.id
+		pr := startWatch(pt)
+		pr.Decision, pr.BehindBy = "APPROVED", 1
+		pt.gh.publish()
+		ready := eventuallyTicket(id, "ready to merge", func(t api.Ticket) bool {
+			return t.Status == api.TicketStatusAwaitingGate && t.StatusReason != nil && strings.Contains(*t.StatusReason, "PR #7 is ready to merge")
+		})
+		Expect(ready.PullRequest.RequireUpToDate).To(BeNil())
+		Expect(ready.PullRequest.BehindBy).To(BeNil())
+		for _, call := range pt.gh.calls() {
+			Expect(call.CompareRepos).NotTo(ContainElement(pt.repoName))
+		}
+		// A round for GitHub's BEHIND takes a new head, without checks or a comparison.
+		pr.MergeState = "BEHIND"
+		pt.gh.publish()
+		turn := waitForRound(id, 1)
+		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
+		pr.Head = pushWork(pt, "feature.txt", "merged main")
+		pr.MergeState = "CLEAN"
+		pt.gh.publish()
+		failure := requestTransition(pt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
+		Expect(latestAttempt(id).Checks).To(Or(BeNil(), HaveValue(BeEmpty())))
 	})
 	It("wakes the agent for a merge conflict and for a push by someone else", func() {
 		pt := setupPR(5)
@@ -2971,6 +3133,14 @@ type ghPR struct {
 	Checks                                           []ghCheck
 	Threads                                          []ghThread
 	Comments                                         []ghComment
+	// BaseHead and BehindBy are what GitHub's comparison of the base with the
+	// head branch reports. Compare selects what is published: "" (known),
+	// "stale" (the comparison is for an older head), "none" (the head ref cannot
+	// be resolved: compare is null with a NOT_FOUND error) or "noBase" (the base
+	// ref is null).
+	BaseHead string
+	BehindBy int
+	Compare  string
 }
 
 type ghCheck struct {
@@ -3020,6 +3190,21 @@ func (p *ghPR) node(repo string) map[string]any {
 	for _, c := range p.Comments {
 		conversation = append(conversation, comment(c))
 	}
+	var baseRef any
+	switch p.Compare {
+	case "noBase":
+	case "none":
+		baseRef = map[string]any{"target": map[string]any{"oid": p.BaseHead}, "unresolvable": true}
+	default:
+		headTarget, status := p.Head, "AHEAD"
+		if p.Compare == "stale" {
+			headTarget = strings.Repeat("0", 40)
+		}
+		if p.BehindBy > 0 {
+			status = "DIVERGED"
+		}
+		baseRef = map[string]any{"target": map[string]any{"oid": p.BaseHead}, "compare": map[string]any{"status": status, "aheadBy": 1, "behindBy": p.BehindBy, "headTarget": map[string]any{"oid": headTarget}}}
+	}
 	var decision, mergedBy, mergeCommit, mergedAt any
 	if p.Decision != "" {
 		decision = p.Decision
@@ -3029,7 +3214,7 @@ func (p *ghPR) node(repo string) map[string]any {
 	}
 	return map[string]any{"id": fmt.Sprintf("PR_%d", p.Number), "number": p.Number, "url": fmt.Sprintf("https://github.com/%s/pull/%d", repo, p.Number),
 		"state": p.State, "merged": p.Merged, "mergedAt": mergedAt, "isDraft": p.Draft, "author": ghUser("awf-bot"), "mergedBy": mergedBy, "mergeCommit": mergeCommit,
-		"headRefName": p.Branch, "headRefOid": p.Head, "baseRefName": p.Base, "isCrossRepository": false,
+		"headRefName": p.Branch, "headRefOid": p.Head, "baseRefName": p.Base, "isCrossRepository": false, "baseRef": baseRef,
 		"mergeable": p.Mergeable, "mergeStateStatus": p.MergeState, "reviewDecision": decision, "reviewRequests": map[string]any{"nodes": []any{}},
 		"commits":       map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": p.Head, "statusCheckRollup": map[string]any{"contexts": map[string]any{"pageInfo": page, "nodes": checks}}}}}},
 		"reviewThreads": map[string]any{"pageInfo": page, "nodes": threads},
@@ -3049,7 +3234,7 @@ func (g *fakeGitHub) repository() string { return g.owner + "/" + g.name }
 
 // open registers a new open PR for a branch and publishes it.
 func (g *fakeGitHub) open(number int, branch, head string) *ghPR {
-	pr := &ghPR{Number: number, Branch: branch, Head: head, Base: "main", State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN",
+	pr := &ghPR{Number: number, Branch: branch, Head: head, Base: "main", BaseHead: strings.Repeat("b", 40), State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN",
 		Checks: []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 100 + number}}}
 	g.prs[number] = pr
 	g.publish()
@@ -3076,6 +3261,8 @@ type ghCall struct {
 	Mutation bool     `json:"mutation"`
 	AWFEnv   []string `json:"awfEnv"`
 	Token    string   `json:"token"`
+	// CompareRepos are the repositories whose pull request the query asked to compare.
+	CompareRepos []string `json:"compareRepos"`
 }
 
 func (g *fakeGitHub) calls() []ghCall {

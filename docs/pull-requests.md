@@ -73,16 +73,38 @@ Replace `42` with the ticket's ID. AWF discovers the PR for the ticket branch, c
 
 AWF polls on `AWF_SERVER_GITHUB_POLL_INTERVAL` (default `60s`, at most `15m`; every poll spends GitHub rate limit), processing watches in batches of up to 20. It wakes the agent for failed checks, unanswered review threads/comments, conflicts, a branch behind its base, or a push by someone else. Between rounds, an idle agent is expected.
 
+A branch counts as behind when GitHub reports `mergeStateStatus: BEHIND` (branch protection requires up-to-date branches) or, with [`requireUpToDate`](#keep-the-branch-up-to-date), when AWF's own comparison shows the PR head lacks commits of its base branch. Both give the same `behind` condition and one wake-up.
+
 On wake-up, the agent reads `awf ticket show 42` for the current round's items and conditions. Item labels identify review threads (`T1`), conversation comments or review bodies (`C1`), and failed checks (`K1`). It handles them with `gh` and `git`, then calls `ticket transition` again to submit the round. AWF checks that the worktree is clean, the head is pushed, history was not rewritten, and every item has an answer or a new commit.
 
 Merge the base branch into the ticket branch when needed. Do not rebase or force-push. Review threads count regardless of author; conversation comments and review bodies from GitHub App `Bot` authors are ignored. GitHub review activity is separate from AWF's configured agent-review verification.
+
+## Keep the branch up to date
+
+GitHub reports a branch as `BEHIND` only when branch protection or a ruleset requires branches to be up to date before merging. Private repositories of personal GitHub Free accounts cannot enforce either. There, a PR that is behind its base but merges cleanly shows as ready, and with several tickets in flight and no CI it can be merged after being verified only against an older base. Set `requireUpToDate` to make AWF enforce it itself:
+
+```yaml
+pullRequest:
+  maxRounds: 40
+  requireUpToDate: true
+```
+
+With the setting on (default `false`, which changes nothing):
+
+- **Detection.** Every poll also asks GitHub, in the same GraphQL request and with the same read-only token, to compare the base branch with the PR's head branch. It does not rely on `mergeStateStatus`, so it works with and without branch protection. Where GitHub also reports `BEHIND`, the agent is still woken once.
+- **Readiness.** A PR is ready only when that comparison is known, belongs to the PR's current head, and shows the branch contains the base. A behind PR never shows "ready to merge". If GitHub has not compared the branch yet, the ticket is `awaiting_external` with `PR #7: waiting for GitHub to compare the branch with main`; the next poll normally resolves it.
+- **Wake-up.** The agent is woken with the `behind` condition only once the PR is otherwise ready (checks green, reviews done, no open items, not a draft), or folded into a round that opens anyway (a failed check, a thread, a conflict). A PR that still waits for CI or reviewers is not woken just because the base moved, so a busy base branch does not wake every agent on every merge. The ticket shows `PR #7 round 2/20: the developer agent is updating the branch with main`, or `PR #7: waiting for the developer agent to update the branch with main` while the round cannot open yet.
+- **Update and checks.** The agent merges the base into its branch (never rebases or force-pushes), runs the checks the wake-up names, and pushes. When it submits the round, AWF confirms on GitHub that the pushed head contains the base. A new commit that does not merge the base is rejected. AWF then runs the command checks of the stage before the PR stage (for `implement → pull-request`, the `implement` stage's checks) in the worker workspace, on the merged result, and closes the round only when they pass. A failing check keeps the round open and names the check. Agent review and human gates of that stage are not repeated. If the previous stage has no command checks, up to date only means the branch contains the base. Rounds for review threads, comments, failed CI or someone else's push run no checks. Because the checks can take minutes, a submission that runs them continues even if the agent's shell tool gives up: run `awf ticket transition` again to wait for the same attempt.
+- **Rounds.** An update round counts against `maxRounds` like any other, and a round that opens anyway carries the update at no extra cost. A PR uses one round per base move that happens while it is otherwise ready, plus its CI and review rounds. With several PRs ready at once, each merge makes the others behind again. Projects where the base moves often while PRs wait for a human should raise `maxRounds` (up to 100); an admin can grant more with `awf ticket pr resume --rounds N`.
+
+`awf ticket show` prints the base's state (`Base main at e2b3e2a: the branch is 3 commits behind; AWF wakes the agent to merge it once the PR is otherwise ready.`).
 
 ## Read status and merge
 
 | Ticket status | PR meaning |
 | --- | --- |
 | `working` | Agent handles a round or a wake-up is pending. |
-| `awaiting_external` | Waiting on CI, reviewers, a thread response, or GitHub mergeability. |
+| `awaiting_external` | Waiting on CI, reviewers, a thread response, GitHub mergeability or comparison, or the agent to update a branch that is behind its base. |
 | `awaiting_gate` | PR is ready for human merge, or the watch is escalated. |
 | `awaiting_input` | PR closed without merging. |
 | `failed` | Repeated observation failures, or a runtime/delivery failure. |

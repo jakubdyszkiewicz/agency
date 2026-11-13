@@ -105,8 +105,13 @@ type PullRequestSummary struct {
 	MergedAt       *time.Time        `json:"merged_at,omitempty" yaml:"merged_at,omitempty"`
 	MergedBy       string            `json:"merged_by,omitempty" yaml:"merged_by,omitempty"`
 	Warning        string            `json:"warning,omitempty" yaml:"warning,omitempty"`
-	CreatedAt      time.Time         `json:"created_at" yaml:"created_at"`
-	FinishedAt     *time.Time        `json:"finished_at,omitempty" yaml:"finished_at,omitempty"`
+	// RequireUpToDate is the stage's setting. BaseHead and BehindBy come from
+	// the latest comparison of the PR head with its base and are set only with it.
+	RequireUpToDate bool       `json:"require_up_to_date,omitempty" yaml:"require_up_to_date,omitempty"`
+	BaseHead        string     `json:"base_head,omitempty" yaml:"base_head,omitempty"`
+	BehindBy        *int       `json:"behind_by,omitempty" yaml:"behind_by,omitempty"`
+	CreatedAt       time.Time  `json:"created_at" yaml:"created_at"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty" yaml:"finished_at,omitempty"`
 
 	// waiting explains why an idle watch waits; see deriveStatus.
 	waiting        string
@@ -296,8 +301,33 @@ const (
 	ConditionHeadMoved = "head_moved"
 )
 
-// liveConditions derives the conditions from the latest observation.
-func (w *prRow) liveConditions() []string {
+// requireUpToDate reports whether the watch's stage asks AWF to require the
+// branch to contain the base.
+func (w *prRow) requireUpToDate(c workflow.Config, t Ticket) bool {
+	cfg, _ := pullRequestConfig(c, t, w.Stage)
+	return cfg.RequireUpToDate
+}
+
+// comparison is the latest comparison of the PR head with its base, only when
+// it belongs to the PR's current head.
+func (w *prRow) comparison() *github.Comparison { return observedComparison(w.Observation) }
+
+func observedComparison(o *github.Observation) *github.Comparison {
+	if o == nil || o.Comparison == nil || o.Comparison.HeadOID == "" || o.Comparison.HeadOID != o.HeadOID || o.Comparison.BaseOID == "" {
+		return nil
+	}
+	return o.Comparison
+}
+
+// comparedBehind reports whether the comparison shows the head lacks commits
+// of the base.
+func (w *prRow) comparedBehind() bool {
+	cmp := w.comparison()
+	return cmp != nil && cmp.BehindBy > 0
+}
+
+// baseConditions are the conditions GitHub reports, whatever the setting.
+func (w *prRow) baseConditions() []string {
 	conditions := []string{}
 	o := w.Observation
 	if o == nil || o.State != "OPEN" {
@@ -312,6 +342,30 @@ func (w *prRow) liveConditions() []string {
 	// While a round is open the agent pushes on purpose.
 	if !w.RoundOpen && o.HeadOID != "" && w.SubmittedHead != "" && o.HeadOID != w.SubmittedHead {
 		conditions = append(conditions, ConditionHeadMoved)
+	}
+	return conditions
+}
+
+func hasCondition(conditions []string, c string) bool {
+	for _, x := range conditions {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
+// liveConditions derives the conditions from the latest observation. With
+// requireUpToDate a branch compared behind its base is also behind, but only
+// when the PR is otherwise ready or a round opens anyway, so that a base that
+// moves does not wake every agent.
+func (w *prRow) liveConditions(requireUpToDate bool, items []PullRequestItem) []string {
+	conditions := w.baseConditions()
+	if !requireUpToDate || w.Status != PRWatching || w.RoundOpen || !w.comparedBehind() || hasCondition(conditions, ConditionBehind) || hasCondition(conditions, ConditionConflict) {
+		return conditions
+	}
+	if len(conditions) > 0 || countStatus(items, "open") > 0 || w.readyExceptBase(items) {
+		conditions = append(conditions, ConditionBehind)
 	}
 	return conditions
 }
@@ -349,13 +403,14 @@ func countStatus(items []PullRequestItem, status string) int {
 	return n
 }
 
-// ready reports whether the PR can be merged, in the latest observation.
-func (w *prRow) ready(items []PullRequestItem) bool {
+// readyExceptBase reports whether the PR can be merged, in the latest
+// observation, leaving out whether the comparison shows it up to date.
+func (w *prRow) readyExceptBase(items []PullRequestItem) bool {
 	o := w.Observation
 	if w.Status != PRWatching || o == nil || o.State != "OPEN" || o.IsDraft || w.RoundOpen || o.HeadOID != w.SubmittedHead {
 		return false
 	}
-	if len(w.liveConditions()) > 0 || countStatus(items, "open") > 0 || countStatus(items, "rerun") > 0 {
+	if len(w.baseConditions()) > 0 || countStatus(items, "open") > 0 || countStatus(items, "rerun") > 0 {
 		return false
 	}
 	c := checkSummary(o)
@@ -376,6 +431,19 @@ func (w *prRow) ready(items []PullRequestItem) bool {
 	return true
 }
 
+// ready reports whether the PR can be merged. With requireUpToDate the latest
+// comparison must also show the branch contains the base.
+func (w *prRow) ready(requireUpToDate bool, items []PullRequestItem) bool {
+	if !w.readyExceptBase(items) {
+		return false
+	}
+	if !requireUpToDate {
+		return true
+	}
+	cmp := w.comparison()
+	return cmp != nil && cmp.BehindBy == 0
+}
+
 func commentAuthors(items []PullRequestItem, status string) string {
 	var names []string
 	seen := map[string]bool{}
@@ -389,7 +457,7 @@ func commentAuthors(items []PullRequestItem, status string) string {
 }
 
 // waitingReason says what an idle watch waits for.
-func (w *prRow) waitingReason(items []PullRequestItem) string {
+func (w *prRow) waitingReason(requireUpToDate bool, items []PullRequestItem) string {
 	prefix := fmt.Sprintf("PR #%d", w.Number)
 	o := w.Observation
 	if o == nil {
@@ -416,16 +484,29 @@ func (w *prRow) waitingReason(items []PullRequestItem) string {
 	case c.Total == 0 && w.NoCheckPolls < 2:
 		return prefix + ": waiting for checks to be registered"
 	}
+	if requireUpToDate {
+		switch {
+		case hasCondition(w.liveConditions(true, items), ConditionBehind):
+			return fmt.Sprintf("%s: waiting for the %s agent to update the branch with %s", prefix, w.StageAgent, w.BaseBranch)
+		case w.readyExceptBase(items) && w.comparison() == nil:
+			return fmt.Sprintf("%s: waiting for GitHub to compare the branch with %s", prefix, w.BaseBranch)
+		}
+	}
 	return prefix + ": waiting for GitHub"
 }
 
 // summary builds the ticket-facing view of a watch.
 func (w *prRow) summary(c workflow.Config, t Ticket, items []PullRequestItem, rounds []PullRequestRound) PullRequestSummary {
+	requireUTD := w.requireUpToDate(c, t)
 	s := PullRequestSummary{ID: w.ID, TicketID: w.TicketID, Stage: w.Stage, StageAgent: w.StageAgent, Repository: w.Repository, Number: w.Number, URL: w.URL,
 		Status: w.Status, stored: w.Status, AgentLogin: w.AgentLogin, HeadBranch: w.HeadBranch, BaseBranch: w.BaseBranch, Round: w.Round, MaxRounds: w.roundLimit(c, t),
-		RoundOpen: w.RoundOpen, Checks: checkSummary(w.Observation), Conditions: w.liveConditions(), Items: []PullRequestItem{}, Escalation: w.Escalation,
+		RoundOpen: w.RoundOpen, Checks: checkSummary(w.Observation), Conditions: w.liveConditions(requireUTD, items), Items: []PullRequestItem{}, Escalation: w.Escalation,
 		PollError: w.PollError, ObservedAt: w.ObservedAt, MergeCommit: w.MergeCommit, MergedAt: w.MergedAt, MergedBy: w.MergedBy, Warning: w.Warning,
-		CreatedAt: w.CreatedAt, FinishedAt: w.FinishedAt}
+		CreatedAt: w.CreatedAt, FinishedAt: w.FinishedAt, RequireUpToDate: requireUTD}
+	if cmp := w.comparison(); requireUTD && cmp != nil {
+		behind := cmp.BehindBy
+		s.BaseHead, s.BehindBy = cmp.BaseOID, &behind
+	}
 	if o := w.Observation; o != nil {
 		s.Draft, s.ReviewDecision = o.IsDraft, o.ReviewDecision
 	}
@@ -451,8 +532,8 @@ func (w *prRow) summary(c workflow.Config, t Ticket, items []PullRequestItem, ro
 	if w.PollFailures >= PullRequestPollFailureLimit && s.active() {
 		s.Status = PRFailed
 	}
-	s.Ready = w.ready(items)
-	s.waiting = w.waitingReason(items)
+	s.Ready = w.ready(requireUTD, items)
+	s.waiting = w.waitingReason(requireUTD, items)
 	for _, it := range items {
 		if it.Kind == "thread" && it.Status == "answered" {
 			s.answeredThread = true
@@ -493,12 +574,24 @@ func (p PullRequestSummary) roundReason(agent string) string {
 	if checks > 0 {
 		parts = append(parts, plural(checks, "failed check", "failed checks"))
 	}
-	if n := len(p.Conditions); n > 0 {
-		parts = append(parts, strings.Join(p.Conditions, ", "))
+	conditions := append([]string{}, p.Conditions...)
+	if p.RequireUpToDate {
+		// The branch may be behind without GitHub saying so: name what the agent does.
+		for i, c := range conditions {
+			if c == ConditionBehind {
+				conditions[i] = "updating the branch with " + p.BaseBranch
+			}
+		}
+	}
+	if len(conditions) > 0 {
+		parts = append(parts, strings.Join(conditions, ", "))
 	}
 	work := "the pull request"
 	if len(parts) > 0 {
 		work = strings.Join(parts, " and ")
+	}
+	if len(parts) == 1 && p.RequireUpToDate && len(conditions) == 1 && strings.HasPrefix(conditions[0], "updating") {
+		return fmt.Sprintf("PR #%d round %d/%d: the %s agent is %s", p.Number, p.Round, p.MaxRounds, agent, work)
 	}
 	return fmt.Sprintf("PR #%d round %d/%d: the %s agent is handling %s", p.Number, p.Round, p.MaxRounds, agent, work)
 }
@@ -542,7 +635,6 @@ func attachPullRequest(ctx context.Context, db dbq, t *Ticket, c workflow.Config
 	}
 	t.PullRequest = s
 	cfg, isStage := pullRequestConfig(c, *t, t.Stage)
-	_ = cfg
 	if !isStage || t.ArchivedAt != nil {
 		return nil
 	}
@@ -551,7 +643,7 @@ func attachPullRequest(ctx context.Context, db dbq, t *Ticket, c workflow.Config
 		return nil
 	}
 	if t.Prompt != "" && t.NextAction != "yield" {
-		t.Prompt = strings.TrimSpace(t.Prompt) + "\n\n" + pullRequestGuidance(baseBranchOf(dispatchBase(ctx, db, t.ID)))
+		t.Prompt = strings.TrimSpace(t.Prompt) + "\n\n" + pullRequestGuidance(baseBranchOf(dispatchBase(ctx, db, t.ID)), upToDateGuidance(c, *t, cfg))
 	}
 	return nil
 }
@@ -587,14 +679,30 @@ func isHex(s string) bool {
 	return true
 }
 
-func pullRequestGuidance(base string) string {
+// upToDateGuidance is the paragraph of the prompt about requireUpToDate, or "".
+func upToDateGuidance(c workflow.Config, t Ticket, cfg workflow.PullRequest) string {
+	if !cfg.RequireUpToDate {
+		return ""
+	}
+	text := "This project requires the branch to contain the current base branch before the PR is ready: when the base moves, AWF wakes you to merge it"
+	if previous, ok := c.Spec.Workflows[t.Workflow].PreviousStage(t.Stage); ok {
+		for _, check := range previous.Verification.Checks {
+			if check.Command != nil {
+				return text + fmt.Sprintf(", and runs the %s stage's checks on the result.", previous.Name)
+			}
+		}
+	}
+	return text + "."
+}
+
+func pullRequestGuidance(base, upToDate string) string {
 	create := "gh pr create"
 	target := "Target the repository's default branch."
 	if base != "" {
 		create = "gh pr create --base " + base
 		target = fmt.Sprintf("The PR must target %s, where this ticket started.", base)
 	}
-	return fmt.Sprintf(`## Pull request
+	text := fmt.Sprintf(`## Pull request
 
 This stage ends when a human merges the pull request. You do all the work on GitHub with gh and git, with the GitHub account configured in your environment; never log in to gh with another account. AWF watches the PR, wakes you when something needs you, and moves the ticket when the PR is merged.
 
@@ -603,6 +711,10 @@ Entering the stage: push the branch and open the PR yourself with %s, following 
 On every wake-up: run awf ticket show to see the round, then read the threads and comments in full with gh. Handle conditions first: pull if someone else pushed; otherwise merge the base branch into yours (never rebase, never force-push). Then fix failed checks, using gh run view RUN --log-failed. Re-run a check only if its failure is unrelated to the change, and say why in a PR comment. Then answer every item in its thread: either fix it and reply "Fixed in COMMIT" and what changed, or explain why no change is made. Disagree when a suggestion is wrong, out of scope or conflicts with the design, and say what would change your mind; never answer only to please the reviewer. Commit and push, then run awf ticket transition and end your turn.
 
 Never merge, close or re-target the PR, never resolve other people's threads, never change the PR's reviewers after opening it, and never rebase or force-push. Use awf ticket pr escalate -m MESSAGE when you cannot make progress: a failure not caused by this change, a request that contradicts the ticket, or a decision only a human can make. Never poll GitHub while waiting; AWF wakes you. After a "PR merged" notification, stop.`, create, target)
+	if upToDate != "" {
+		text += "\n\n" + upToDate
+	}
+	return text
 }
 
 func shortText(text string, n int) string {

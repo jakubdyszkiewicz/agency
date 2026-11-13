@@ -71,7 +71,16 @@ awf ticket review reply 1 F1 --fixed -m "Added validation and a regression test.
 awf ticket review submit 1 -m "Fix committed; ready for another review."
 ```
 
-A reviewer resolves or reopens findings with `review reply --resolve` or `--reopen`. The stage agent may use `--dispute` to explain disagreement. Once the round limit is exhausted, an admin decides escalated findings:
+A reviewer resolves or reopens findings with `review reply --resolve` or `--reopen`. The stage agent may use `--dispute` to explain disagreement.
+
+Suggestions never block approval, but the stage agent must decide each one before the stage can advance: apply it or decline it with a reason. AWF lists every undecided suggestion, with its body, in the handoff and in the transition error. The agent can decide while the review is `changes_requested` or already `approved`; a decision on an approved review does not reopen it.
+
+```sh
+awf ticket review reply 1 F2 --declined -m "Out of scope for this ticket."
+awf ticket review reply 1 F3 --applied -m "Added the diagram."   # after committing the change
+```
+
+Declining costs nothing: with every suggestion decided and nothing committed, the transition advances without another review round. Applying after approval needs a commit, so the transition opens another review round (or a new review when the rounds are used up). Decline when a suggestion is wrong, out of scope or not worth that round, and say why; apply it when it is worth the round. `awf ticket review show` and `awf ticket show` count applied, declined and undecided suggestions, and the board shows each decision and its reason. Once the round limit is exhausted, an admin decides escalated findings:
 
 ```sh
 awf ticket review decide 1 F1 --uphold -m "This must be fixed."

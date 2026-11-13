@@ -1,6 +1,6 @@
 # Suggestion decisions design
 
-Status: proposed. This document describes how the stage agent records a
+Status: implemented. This document describes how the stage agent records a
 decision, applied or declined with a reason, on every review suggestion before
 its stage can advance. It extends the agent review described in
 [review-design.md](review-design.md). Blocking findings, the verdict,

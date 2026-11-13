@@ -25,6 +25,8 @@ export namespace FindingComment {
         OPEN = 'open',
         FIXED = 'fixed',
         DISPUTED = 'disputed',
+        APPLIED = 'applied',
+        DECLINED = 'declined',
         RESOLVED = 'resolved',
         REOPENED = 'reopened',
         UPHELD = 'upheld',

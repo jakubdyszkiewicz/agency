@@ -72,6 +72,96 @@ func blockingLabels(findings []Finding, statuses ...string) string {
 	return findingLabels(blocking, statuses...)
 }
 
+// undecidedSuggestions are the submitted suggestions without a decision.
+func undecidedSuggestions(r *Review) []Finding {
+	var out []Finding
+	for _, f := range r.Findings {
+		if f.Severity == "suggestion" && f.Status == "open" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// costText explains what applying a suggestion costs in the review's phase.
+func costText(r *Review) string {
+	switch {
+	case r.Status == ReviewChangesRequested:
+		return "You are submitting another round anyway, so applying a suggestion now costs no extra round."
+	case r.Round < r.MaxRounds:
+		return fmt.Sprintf("Applying a suggestion moves HEAD past the approved commit %s, so the next transition opens review round %d of %d, an incremental review of your new commits.", short(r.ApprovedCommit), r.Round+1, r.MaxRounds)
+	}
+	return fmt.Sprintf("Applying a suggestion moves HEAD past the approved commit %s and every review round is used, so the next transition starts a new review at round 1 with a full review of the branch.", short(r.ApprovedCommit))
+}
+
+// replyGate checks what the stage agent must answer before it can submit, from
+// the stored review alone. It does not depend on HEAD.
+func replyGate(rev *Review) error {
+	if rev == nil || (rev.Status != ReviewChangesRequested && rev.Status != ReviewApproved) {
+		return nil
+	}
+	var parts []string
+	if rev.Status == ReviewChangesRequested {
+		if left := blockingLabels(rev.Findings, "open", "reopened", "upheld"); left != "" {
+			parts = append(parts, fmt.Sprintf("%s still need a reply. Fix and commit them or dispute them with a reason: awf ticket review reply %d F1 --fixed, or --dispute -m MESSAGE. Upheld findings cannot be disputed.", left, rev.TicketID))
+		}
+	}
+	if open := undecidedSuggestions(rev); len(open) > 0 {
+		var labels []string
+		var b strings.Builder
+		for _, f := range open {
+			labels = append(labels, fmt.Sprintf("F%d", f.Number))
+			fmt.Fprintf(&b, "\n- F%d %s\n  decline: awf ticket review reply %d F%d --declined -m REASON\n  apply:   commit the change, then awf ticket review reply %d F%d --applied [-m MESSAGE]\n", f.Number, f.Title, rev.TicketID, f.Number, rev.TicketID, f.Number)
+		}
+		parts = append(parts, fmt.Sprintf("Suggestions %s need your decision before the stage can advance. Suggestions never block approval, but each one needs a recorded decision:\n%s\n%s Read the suggestions in full with awf ticket review show %d.",
+			strings.Join(labels, ", "), b.String(), costText(rev), rev.TicketID))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(parts, "\n\n"))
+}
+
+// appliedWithoutCommit lists suggestions answered as applied in the current
+// phase, which still have no commit recorded.
+func appliedWithoutCommit(rev *Review) string {
+	var labels []string
+	for _, f := range rev.Findings {
+		if f.Severity != "suggestion" || f.Status != "applied" {
+			continue
+		}
+		for i := len(f.Comments) - 1; i >= 0; i-- {
+			c := f.Comments[i]
+			if c.Role == "stage_agent" && c.Action == "applied" {
+				if c.Commit == "" && c.Round == rev.Round {
+					labels = append(labels, fmt.Sprintf("F%d", f.Number))
+				}
+				break
+			}
+		}
+	}
+	return strings.Join(labels, ", ")
+}
+
+func appliedError(rev *Review) error {
+	left := appliedWithoutCommit(rev)
+	if left == "" {
+		return nil
+	}
+	verb := "was"
+	if strings.Contains(left, ",") {
+		verb = "were"
+	}
+	if rev.Status == ReviewChangesRequested {
+		return fmt.Errorf("%s %s answered as applied, but HEAD is still the reviewed commit %s. Commit the change, or decline it with a reason instead.", left, verb, short(rev.HeadCommit))
+	}
+	cost := fmt.Sprintf("the next transition then opens review round %d of %d", rev.Round+1, rev.MaxRounds)
+	if rev.Round >= rev.MaxRounds {
+		cost = "the next transition then starts a new review at round 1"
+	}
+	return fmt.Errorf("%s %s answered as applied, but HEAD is still the approved commit %s. Commit the change (%s), or decline it with a reason instead.", left, verb, short(rev.ApprovedCommit), cost)
+}
+
 // decideReview applies the committed-work rules to a stage agent's request.
 func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error) {
 	if !snap.Clean {
@@ -90,7 +180,13 @@ func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error
 		}
 		return reviewPlan{kind: "open", snap: snap}, nil
 	case rev.Status == ReviewApproved:
+		if err := replyGate(rev); err != nil {
+			return reviewPlan{}, err
+		}
 		if snap.Head == rev.ApprovedCommit {
+			if err := appliedError(rev); err != nil {
+				return reviewPlan{}, err
+			}
 			return reviewPlan{kind: "pass", rev: rev, snap: snap}, nil
 		}
 		if !snap.Ancestor {
@@ -107,12 +203,15 @@ func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error
 		if !snap.Ancestor {
 			return reviewPlan{}, rewritten()
 		}
-		if left := blockingLabels(rev.Findings, "open", "reopened", "upheld"); left != "" {
-			return reviewPlan{}, fmt.Errorf("%s still need a reply. Fix and commit them or dispute them with a reason: awf ticket review reply %d F1 --fixed, or --dispute -m MESSAGE. Upheld findings cannot be disputed.", left, rev.TicketID)
+		if err := replyGate(rev); err != nil {
+			return reviewPlan{}, err
 		}
 		if snap.Head == rev.HeadCommit {
 			if fixed := blockingLabels(rev.Findings, "fixed"); fixed != "" {
 				return reviewPlan{}, fmt.Errorf("%s were answered as fixed, but HEAD is still the reviewed commit %s. Commit the fixes, or dispute the findings instead.", fixed, short(rev.HeadCommit))
+			}
+			if err := appliedError(rev); err != nil {
+				return reviewPlan{}, err
 			}
 		}
 		return reviewPlan{kind: "round", rev: rev, snap: snap}, nil
@@ -136,6 +235,10 @@ func applyReviewPlan(ctx context.Context, tx *sql.Tx, ticket Ticket, config work
 	switch plan.kind {
 	case "open", "replace":
 		if plan.kind == "replace" {
+			if _, err := tx.ExecContext(ctx, `UPDATE review_comments SET commit_hash = ? WHERE commit_hash = '' AND role = 'stage_agent' AND action = 'applied' AND round = ?
+ AND finding_id IN (SELECT id FROM review_findings WHERE review_id = ?)`, plan.snap.Head, plan.rev.Round, plan.rev.ID); err != nil {
+				return ReviewSummary{}, "", err
+			}
 			if _, err := cancelReviews(ctx, tx, "Replaced by a new review", true, `id = ?`, plan.rev.ID); err != nil {
 				return ReviewSummary{}, "", err
 			}
@@ -191,7 +294,7 @@ func applyReviewPlan(ctx context.Context, tx *sql.Tx, ticket Ticket, config work
 		if _, err := tx.ExecContext(ctx, `INSERT INTO review_verdicts (review_id, round, reviewer, agent) VALUES (?, ?, ?, ?)`, id.ID, id.Round+1, reviewer.Name, reviewer.Agent); err != nil {
 			return ReviewSummary{}, "", err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE review_comments SET commit_hash = ? WHERE commit_hash = '' AND role = 'stage_agent' AND action IN ('fixed', 'disputed') AND round = ?
+		if _, err := tx.ExecContext(ctx, `UPDATE review_comments SET commit_hash = ? WHERE commit_hash = '' AND role = 'stage_agent' AND action IN ('fixed', 'disputed', 'applied') AND round = ?
  AND finding_id IN (SELECT id FROM review_findings WHERE review_id = ?)`, plan.snap.Head, id.Round, id.ID); err != nil {
 			return ReviewSummary{}, "", err
 		}
@@ -250,7 +353,7 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 		}
 		if r.Round == 1 {
 			fmt.Fprintf(&b, "Round 1 is a full review of the whole branch. Review the complete diff and the resulting files:\n\n  git diff %s\n\n", diff)
-			b.WriteString("Record every finding before you submit. Blocking findings must be resolved before approval; suggestions are informational.\n")
+			b.WriteString("Record every finding before you submit. Blocking findings must be resolved before approval. Suggestions never block approval, but the stage agent must apply or decline each one with a reason, so raise a suggestion only when it is worth a decision.\n")
 		} else {
 			fmt.Fprintf(&b, "This is an incremental review of what changed since your last round:\n\n  git diff %s\n\n", diff)
 			var changed []string
@@ -264,6 +367,20 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 			for _, f := range r.Findings {
 				if f.Status != "fixed" && f.Status != "disputed" {
 					continue
+				}
+				fmt.Fprintf(&b, "%s\n", findingLine(f))
+				if m := lastMessage(f, "stage_agent"); m != "" {
+					fmt.Fprintf(&b, "  Stage agent (%s):\n%s\n", f.Status, indent(m, "    "))
+				}
+			}
+			first := true
+			for _, f := range r.Findings {
+				if f.Severity != "suggestion" || (f.Status != "applied" && f.Status != "declined") {
+					continue
+				}
+				if first {
+					b.WriteString("\nSuggestion decisions (no action needed):\n")
+					first = false
 				}
 				fmt.Fprintf(&b, "%s\n", findingLine(f))
 				if m := lastMessage(f, "stage_agent"); m != "" {
@@ -291,13 +408,35 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 		}
 		fmt.Fprintf(&b, "Fix each finding and commit, then answer it: awf ticket review reply %d F1 --fixed [-m MESSAGE]\n", t.ID)
 		fmt.Fprintf(&b, "Or dispute it with a reason: awf ticket review reply %d F1 --dispute -m MESSAGE. Findings upheld by an admin cannot be disputed.\n", t.ID)
-		fmt.Fprintf(&b, "Suggestions are optional. When every blocking finding has an answer and your work is committed, run awf ticket transition %d.\n", t.ID)
+		if open := undecidedSuggestions(&r); len(open) > 0 {
+			b.WriteString("\nSuggestions that need your decision:\n\n")
+			for _, f := range open {
+				fmt.Fprintf(&b, "%s\n%s\n\n", findingLine(f), indent(f.Body, "    "))
+			}
+			b.WriteString("Suggestions never block approval, but every suggestion needs a decision before you can resubmit: apply it or decline it with a reason.\n")
+			fmt.Fprintf(&b, "Apply: commit the change, then awf ticket review reply %d F1 --applied [-m MESSAGE]\n", t.ID)
+			fmt.Fprintf(&b, "Decline: awf ticket review reply %d F1 --declined -m REASON\n", t.ID)
+			fmt.Fprintf(&b, "%s Decline when the suggestion is wrong, out of scope or not worth the change, and say why; never decline only to move on.\n\n", costText(&r))
+		}
+		fmt.Fprintf(&b, "When every blocking finding and every suggestion has an answer and your work is committed, run awf ticket transition %d.\n", t.ID)
 		b.WriteString("Your worktree must be clean and history must not be rewritten. A fixed answer requires a new commit.\n")
 		b.WriteString("If next_action is yield, end your turn; AWF activates the reviewer.\n")
 	case "review_result":
 		fmt.Fprintf(&b, "Review %s (%s) is APPROVED at commit %s. You are the stage agent.\n\n", r.ID, r.Reviewer, short(r.ApprovedCommit))
-		fmt.Fprintf(&b, "Request the transition again: awf ticket transition %d\n", t.ID)
-		b.WriteString("Do not commit more changes first: a new commit needs another review round. Command checks that already passed on the approved commit are not run again.\n")
+		if open := undecidedSuggestions(&r); len(open) > 0 {
+			b.WriteString("Before the stage can advance, decide every suggestion below:\n\n")
+			for _, f := range open {
+				fmt.Fprintf(&b, "%s\n%s\n\n", findingLine(f), indent(f.Body, "    "))
+			}
+			b.WriteString("Choose for each suggestion on its merits:\n")
+			fmt.Fprintf(&b, "- Decline with a reason: awf ticket review reply %d F1 --declined -m REASON. Nothing is committed and the approval stands.\n", t.ID)
+			fmt.Fprintf(&b, "- Apply: commit the change, then awf ticket review reply %d F1 --applied [-m MESSAGE]. %s\n", t.ID, costText(&r))
+			b.WriteString("Apply a suggestion when it is worth that review; decline it with a real reason when it is wrong, out of scope or not worth another round. Never decline only to move on.\n")
+			fmt.Fprintf(&b, "Then request the transition: awf ticket transition %d\n", t.ID)
+		} else {
+			fmt.Fprintf(&b, "Request the transition again: awf ticket transition %d\n", t.ID)
+			b.WriteString("A new commit now needs another review round. Command checks that already passed on the approved commit are not run again.\n")
+		}
 		b.WriteString("Follow the response. If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.\n")
 	}
 	return b.String()

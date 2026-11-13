@@ -160,7 +160,14 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 			switch rev.Status {
 			case ReviewReviewing, ReviewEscalated:
 				result.Status, err = "waiting_for_review", errors.New(waitingMessage(rev.ReviewSummary))
-			case ReviewApproved:
+			case ReviewChangesRequested, ReviewApproved:
+				// Answers come first: they need no Git snapshot or checks.
+				if err = replyGate(rev); err != nil {
+					break
+				}
+				if rev.Status == ReviewChangesRequested {
+					break
+				}
 				// Checks that passed on the approved commit are not repeated.
 				if snap, err = s.snapshot(checkCtx, ticket, rev); err == nil {
 					haveSnap = true

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabels, inProgress, projectRetroSchema, projectRetroView, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabel, findingStatusLabels, suggestionDecision, inProgress, projectRetroSchema, projectRetroView, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -316,4 +316,20 @@ test("project retros parse with their ticket, sort newest first and narrow by wo
   assert.deepEqual(projectRetroView(retros, "", "five times").map(r => r.ticket_id), [43]);
   assert.deepEqual(projectRetroView(retros, "bug", "csv"), []);
   assert.equal(projectRetroSchema.safeParse({ ...base, ticket_id: 1, author: "a", body: "b" }).success, false);
+});
+
+test("suggestion decisions parse, are labelled and read from the thread", () => {
+  const reply = (action: string, round: number, message?: string) => ({ id: round, round, actor: "a", role: "stage_agent", action, message, created_at: "now" });
+  const review = reviewSchema.parse({ ...reviewSummary, status: "approved", rounds: [], findings: [
+    { ...finding(1, "declined", "suggestion"), comments: [reply("declined", 1, "Out of scope")] },
+    { ...finding(2, "applied", "suggestion"), comments: [reply("declined", 1, "No"), reply("applied", 1)] },
+    finding(3, "open", "suggestion"), finding(4, "open"),
+  ] });
+  assert.deepEqual([review.undecided_suggestions, review.applied_suggestions, review.declined_suggestions], [0, 0, 0], "an older server sends no counts");
+  assert.deepEqual(suggestionDecision(review.findings[0]), { decision: "declined", round: 1, reason: "Out of scope" });
+  assert.deepEqual(suggestionDecision(review.findings[1]), { decision: "applied", round: 1, reason: "" });
+  assert.equal(suggestionDecision(review.findings[2]), undefined);
+  assert.deepEqual(review.findings.map(findingStatusLabel), ["Declined", "Applied", "Undecided", "Open"]);
+  assert.equal(reviewTurnLabel({ ...review, undecided_suggestions: 2 }), "developer decides 2 suggestions and requests the transition");
+  assert.equal(findingStatusLabels.declined, "Declined");
 });

@@ -527,6 +527,11 @@ How a review runs:
    transition again. The approval is bound to the approved commit: command
    checks that passed on it are not run again, and a later commit opens a new
    round. Gates then apply as usual.
+7. Suggestions never block approval, but the stage agent must decide each one
+   before it can advance: `awf ticket review reply ID F1 --applied [-m MESSAGE]`
+   after committing the change, or `--declined -m REASON`. This works while the
+   review is `changes_requested` or `approved`; applying after approval needs a
+   commit and therefore another review round, declining does not.
 
 A review belongs to one stage visit and workflow digest, like a gate: applying a
 different workflow cancels the active review and the next transition request

@@ -2,7 +2,7 @@ import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Chip, type Colors } from "./ui";
 import { reviewsQuery, verificationsQuery } from "./queries";
@@ -141,15 +141,18 @@ export function Trace({ c, serverUrl, ticket, actions }: { c: Colors; serverUrl:
   const { query, state, loadMore, loadTrace, busy, actionError } = useTicketTrace(serverUrl, ticket.id, window, open);
   const verificationsRpc = useRpc(listVerifications), reviewsRpc = useRpc(listReviews);
   const verifications = useQuery({ ...verificationsQuery(verificationsRpc, serverUrl, ticket), enabled: open }).data ?? [];
-  const spans = state?.spans ?? [];
+  const spans = useMemo(() => state?.spans ?? [], [state?.spans]);
   const reviews = useQuery({ ...reviewsQuery(reviewsRpc, serverUrl, ticket), enabled: open && spans.some(sp => attrValue(sp, "awf.review.id") !== undefined) }).data ?? [];
-  const all = buildTree(spans);
-  const totals = countSpans(all);
-  const roots = errorsOnly ? keepErrors(all) : all;
-  for (const k of autoExpanded(all)) auto.current.add(k);
-  const rows = visibleRows(roots, {
-    isExpanded: k => errorsOnly || isExpanded(k, auto.current, user), foldShown, fold: !errorsOnly,
-  });
+  // The tree and rows only change with the spans and the reader's choices; the 1 Hz clock re-renders just the rows.
+  const { all, totals, roots, rows } = useMemo(() => {
+    const tree = buildTree(spans), kept = errorsOnly ? keepErrors(tree) : tree;
+    for (const k of autoExpanded(tree)) auto.current.add(k);
+    return {
+      all: tree, totals: countSpans(tree), roots: kept,
+      rows: visibleRows(kept, { isExpanded: k => errorsOnly || isExpanded(k, auto.current, user), foldShown, fold: !errorsOnly }),
+    };
+  }, [spans, errorsOnly, user, foldShown]);
+  void all;
   const anyRunning = rows.some(r => r.kind === "span" && isRunning(r.node.span));
   const now = useNow(open && anyRunning);
 
@@ -178,7 +181,7 @@ export function Trace({ c, serverUrl, ticket, actions }: { c: Colors; serverUrl:
     agent: (ticket.agents?.length ? ticket.agents : ticket.agent ? [ticket.agent] : []).find(a => a.agent_id === attrValue(span, "awf.paseo.agent.id")),
   });
 
-  const orphanBusy = busy?.startsWith("trace:");
+  const loadingTrace = busy?.startsWith("trace:") ? busy.slice(6) : undefined;
   return <View style={{ gap: 10 }}>
     <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Trace" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={[s.row, { gap: 6 }]}>
@@ -213,7 +216,7 @@ export function Trace({ c, serverUrl, ticket, actions }: { c: Colors; serverUrl:
             onSelect={k => setSelected(selected === k ? null : k)} onToggle={toggle} onLoadTrace={id => void loadTrace(id)}
             foldShown={foldShown} onFold={(k, shown) => setFoldShown(prev => { const next = new Map(prev); if (shown === undefined) next.delete(k); else next.set(k, shown); return next; })}
             details={selectedSpan && row.kind === "span" && row.key === selected ? <Details c={c} span={selectedSpan} spans={spans} now={now} link={link(selectedSpan)} actions={actions}
-              onShowSpan={showSpan} onLoadTrace={id => void loadTrace(id)} busy={!!orphanBusy} /> : null} />)}
+              onShowSpan={showSpan} onLoadTrace={id => void loadTrace(id)} loadingTrace={loadingTrace} /> : null} />)}
         </View>}
         {state.nextPageToken && <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Showing the first {spans.length} spans, up to {clock(Math.max(...spans.map(sp => startMicros(sp))))}. Choose a shorter window to narrow it.</Text>
@@ -297,8 +300,8 @@ type Link = {
   check: ReturnType<typeof checkTarget>; review: ReturnType<typeof reviewTarget>; pullRequest: ReturnType<typeof pullRequestTarget>; url?: string; agent?: Agent;
 };
 
-function Details({ c, span, spans, now, link, actions, onShowSpan, onLoadTrace, busy }: {
-  c: Colors; span: TraceSpan; spans: TraceSpan[]; now: number; link: Link; actions: TraceActions; onShowSpan(key: string): void; onLoadTrace(traceId: string): void; busy: boolean;
+function Details({ c, span, spans, now, link, actions, onShowSpan, onLoadTrace, loadingTrace }: {
+  c: Colors; span: TraceSpan; spans: TraceSpan[]; now: number; link: Link; actions: TraceActions; onShowSpan(key: string): void; onLoadTrace(traceId: string): void; loadingTrace?: string;
 }) {
   const start = startMicros(span), end = endMicros(span);
   const loaded = new Set(spans.map(spanKey));
@@ -331,7 +334,7 @@ function Details({ c, span, spans, now, link, actions, onShowSpan, onLoadTrace, 
         const key = `${l.trace_id}/${l.span_id}`;
         return <View key={i} style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
           <Text selectable style={mono}>{l.trace_id}/{l.span_id}{reason ? ` (${attrText(reason)})` : ""}</Text>
-          {loaded.has(key) ? action("Show linked span", () => onShowSpan(key)) : action(busy ? "Loading…" : "Load linked trace", () => onLoadTrace(l.trace_id), busy)}
+          {loaded.has(key) ? action("Show linked span", () => onShowSpan(key)) : action(loadingTrace === l.trace_id ? "Loading…" : "Load linked trace", () => onLoadTrace(l.trace_id), loadingTrace === l.trace_id)}
         </View>;
       })}
     </View>}

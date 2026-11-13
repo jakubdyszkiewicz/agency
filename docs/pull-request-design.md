@@ -132,6 +132,7 @@ it cannot contain yet.
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `maxRounds` | How many times AWF may wake the agent for this PR before it stops and asks an admin. This limits unattended loops, such as a check that keeps failing after every fix or re-run. 1 to 100. | 20 |
+| `requireUpToDate` | Require the branch to contain the base branch's current head before the PR is ready, whether or not GitHub enforces it; after an update AWF runs the previous stage's command checks. See [pull-request-up-to-date-design.md](pull-request-up-to-date-design.md). | `false` |
 
 Draft status, reviewers and labels are not configuration: the agent sets them
 with `gh pr create`, as the stage prompt says.
@@ -397,6 +398,7 @@ AWF compares this with the stored observation and the items:
 | A check on the head commit concludes `failure`, `timed_out`, `cancelled`, `startup_failure` or `action_required` | A `K` item for that check and head becomes `open`. |
 | `mergeable` is `CONFLICTING` | Condition `conflict`. |
 | `mergeStateStatus` is `BEHIND` (branch protection requires up-to-date branches) | Condition `behind`. |
+| With `requireUpToDate`, GitHub's comparison shows the head lacks commits of the base (`behindBy > 0`), the PR has no conflict, and it is otherwise ready or a round opens anyway | Condition `behind`, the same condition and a single wake-up when both sources agree. See [pull-request-up-to-date-design.md](pull-request-up-to-date-design.md). |
 | `headRefOid` differs from the head the agent last submitted, and is not a descendant of it that the agent pushed in the current round | Condition `head_moved`: someone else pushed. The agent must pull first. |
 | A thread is resolved on GitHub | Its item becomes `resolved`. |
 | A thread becomes outdated after a fix | Nothing changes. The reviewer decides. |
@@ -443,7 +445,11 @@ snapshot and reads the PR again, and checks:
 4. **Conditions**: `head_moved` requires that the remote head at the round's
    start is an ancestor of HEAD. `conflict` and `behind` require a new head.
    GitHub computes mergeability after the push, and the next poll re-evaluates
-   it.
+   it. With `requireUpToDate`, a `behind` or `conflict` round also needs
+   GitHub's comparison to show that the new head contains the base, and AWF then
+   runs the previous stage's command checks on it before closing the round (see
+   [pull-request-up-to-date-design.md](pull-request-up-to-date-design.md)); a
+   submission that runs checks continues detached from the request.
 5. **Items**:
    - a thread item needs an agent comment in the thread newer than its last
      external comment, or the thread must be resolved;
@@ -476,7 +482,10 @@ The PR is ready when, in the latest observation:
   treats this as green, because checks are registered with a delay;
 - no item is open;
 - `reviewDecision` is not `REVIEW_REQUIRED` or `CHANGES_REQUESTED`;
-- `mergeStateStatus` is not `BLOCKED`, `DIRTY` or `UNKNOWN`.
+- `mergeStateStatus` is not `BLOCKED`, `DIRTY` or `UNKNOWN`;
+- with `requireUpToDate`, the latest comparison belongs to the current head and
+  shows the branch contains the base. An unknown comparison is not ready and
+  reads `PR #123: waiting for GitHub to compare the branch with main`.
 
 A ready PR gives `awaiting_gate` with "PR #123 is ready to merge". Readiness
 only changes the ticket status; AWF does not act on it. A human merges on
@@ -558,6 +567,8 @@ mergeability. Without it, an idle stage agent would make the ticket show
 | Agent working on a round | `working` | `PR #123 round 3/20: the developer agent is handling 2 threads and 1 failed check` |
 | Wake-up pending | `working` | `PR #123 round 3/20: waking the developer agent` |
 | Checks running | `awaiting_external` | `PR #123: waiting for CI (4 of 7 checks finished)` |
+| Behind its base (`requireUpToDate`), round not open yet | `awaiting_external` | `PR #123: waiting for the developer agent to update the branch with main` |
+| Otherwise ready, comparison unknown (`requireUpToDate`) | `awaiting_external` | `PR #123: waiting for GitHub to compare the branch with main` |
 | Waiting for a review | `awaiting_external` | `PR #123: waiting for review from alice` |
 | Disputed thread awaiting a reply | `awaiting_external` | `PR #123: waiting for alice to answer T2` |
 | Ready | `awaiting_gate` | `PR #123 is ready to merge` |
@@ -870,4 +881,7 @@ Differences between this design and the first implementation:
 - The `dev:seed` sample PR project stops before the PR stage, because mock
   agents cannot open real PRs.
 - The `gh` implementation is tested against a fake `gh` and unit fakes only.
+- `pullRequest.requireUpToDate` adds an optional comparison to the observation
+  and previous-stage checks to round submission; see
+  [pull-request-up-to-date-design.md](pull-request-up-to-date-design.md).
 

@@ -423,7 +423,7 @@ func (s *Store) maybeOpenRound(ctx context.Context, tx dbq, w *prRow, t Ticket, 
 			labels = append(labels, it.Label)
 		}
 	}
-	conditions := w.liveConditions()
+	conditions := w.liveConditions(w.requireUpToDate(c, t), items)
 	if len(labels) == 0 && len(conditions) == 0 {
 		return nil
 	}
@@ -656,21 +656,22 @@ func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observ
 // PollPullRequests observes every watch that is due, in batches.
 func (s *Store) PollPullRequests(ctx context.Context) error {
 	now := time.Now().UTC()
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.repository, p.number FROM pull_requests p JOIN tickets t ON t.id = p.ticket_id
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.repository, p.number, p.stage, p.head_branch, t.project, t.workflow FROM pull_requests p JOIN tickets t ON t.id = p.ticket_id
  WHERE p.status IN (`+activePRStatuses+`) AND t.archived_at IS NULL AND (p.next_poll_at IS NULL OR p.next_poll_at <= ?) ORDER BY p.created_at, p.rowid`, timeText(now))
 	if err != nil {
 		return err
 	}
 	type target struct {
-		id  string
-		ref github.Ref
+		id                             string
+		ref                            github.Ref
+		project, workflow, stage, head string
 	}
 	var targets []target
 	var broken []string
 	for rows.Next() {
-		var id, repository string
+		var id, repository, stage, head, project, workflowName string
 		var number int
-		if err := rows.Scan(&id, &repository, &number); err != nil {
+		if err := rows.Scan(&id, &repository, &number, &stage, &head, &project, &workflowName); err != nil {
 			rows.Close()
 			return err
 		}
@@ -679,12 +680,30 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 			broken = append(broken, id)
 			continue
 		}
-		targets = append(targets, target{id, github.Ref{Repo: repo, Number: number}})
+		targets = append(targets, target{id, github.Ref{Repo: repo, Number: number}, project, workflowName, stage, head})
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return err
+	}
+	// Ask GitHub to compare the head with the base only for stages that require it.
+	configs := map[string]*workflow.Config{}
+	for i := range targets {
+		t := &targets[i]
+		c, seen := configs[t.project]
+		if !seen {
+			if loaded, err := projectConfig(ctx, s.db, t.project); err == nil {
+				c = &loaded
+			}
+			configs[t.project] = c
+		}
+		if c == nil {
+			continue
+		}
+		if stage, ok := c.Spec.Workflows[t.workflow].Stage(t.stage); ok && stage.PullRequest != nil && stage.PullRequest.RequireUpToDate {
+			t.ref.CompareHead = t.head
+		}
 	}
 	for _, id := range broken {
 		if err := s.recordPollFailure(ctx, id, errors.New("the watch has no github.com repository"), time.Minute); err != nil {

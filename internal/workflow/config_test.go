@@ -437,3 +437,36 @@ func TestRetroConfiguration(t *testing.T) {
 		t.Fatalf("an absent spec.retro must not appear in the stored JSON: %s %v", raw, err)
 	}
 }
+
+func TestPullRequestRequireUpToDate(t *testing.T) {
+	config, err := workflow.Parse(strings.NewReader(pullRequestProject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Spec.Workflows["feature"].Stages[1].PullRequest.RequireUpToDate {
+		t.Fatal("the setting defaults to false")
+	}
+	on := strings.Replace(pullRequestProject, "maxRounds: 7", "maxRounds: 7\n            requireUpToDate: true", 1)
+	config, err = workflow.Parse(strings.NewReader(on))
+	if err != nil || !config.Spec.Workflows["feature"].Stages[1].PullRequest.RequireUpToDate {
+		t.Fatalf("requireUpToDate parses: %v", err)
+	}
+	data, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored workflow.Config
+	if err := json.Unmarshal(data, &stored); err != nil || !stored.Spec.Workflows["feature"].Stages[1].PullRequest.RequireUpToDate {
+		t.Fatalf("the setting round-trips through stored configuration: %v", err)
+	}
+	if _, err := workflow.Parse(strings.NewReader(strings.Replace(pullRequestProject, "maxRounds: 7", "requireUpToDate: sometimes", 1))); err == nil {
+		t.Fatal("a non-boolean is rejected")
+	}
+	w := config.Spec.Workflows["feature"]
+	if previous, ok := w.PreviousStage("pull-request"); !ok || previous.Name != "implement" {
+		t.Fatalf("previous stage: %+v %v", previous, ok)
+	}
+	if previous, ok := w.PreviousStage("implement"); ok {
+		t.Fatalf("the first stage has no previous stage: %+v", previous)
+	}
+}

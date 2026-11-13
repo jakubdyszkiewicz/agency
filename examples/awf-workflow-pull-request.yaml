@@ -44,3 +44,7 @@ spec:
             from alice and add the label awf.
           pullRequest:
             maxRounds: 20
+            # Uncomment to make AWF itself require the branch to contain its base
+            # branch before the PR is ready (for repositories without branch
+            # protection); AWF then re-runs the implement stage's checks after the update.
+            # requireUpToDate: true

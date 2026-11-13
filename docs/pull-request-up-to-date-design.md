@@ -1,6 +1,6 @@
 # Up-to-date pull request branches design
 
-Status: proposed. This document describes an opt-in setting of the pull
+Status: implemented. This document describes an opt-in setting of the pull
 request stage. With it, AWF itself requires a PR's branch to contain the
 current head of its base branch before the PR counts as ready to merge,
 whatever GitHub's branch protection says. When the branch falls behind, AWF

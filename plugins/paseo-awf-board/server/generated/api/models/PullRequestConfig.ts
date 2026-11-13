@@ -10,5 +10,9 @@ export type PullRequestConfig = {
      * How many times AWF may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
      */
     maxRounds?: number;
+    /**
+     * Require the PR branch to contain the current head of its base branch before the PR is ready to merge, whether or not GitHub requires it. AWF wakes the agent to merge the base and runs the previous stage's command checks on the result. Defaults to false.
+     */
+    requireUpToDate?: boolean;
 };
 

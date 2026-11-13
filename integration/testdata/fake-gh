@@ -14,6 +14,8 @@ fs.appendFileSync(`${dir}/calls.log`, JSON.stringify({
   mutation: args.some(a => /\bmutation\b/.test(a)),
   awfEnv: Object.keys(process.env).filter(k => k.startsWith("AWF_")),
   token: process.env.GH_TOKEN || "",
+  // Whether the query asked for a comparison of the base with the head branch.
+  compare: args.some(a => /compare\(headRef:/.test(a)),
 }) + "\n");
 const fail = (message, code = 1) => { process.stderr.write(`gh: ${message}\n`); process.exit(code); };
 if (process.env.GH_TOKEN !== "integration-token") fail("HTTP 401: Bad credentials");
@@ -28,15 +30,28 @@ const load = (owner, name) => {
 };
 const data = {};
 const errors = [];
-for (const m of query.matchAll(/(pr\d+): repository\(owner: ("[^"]*"), name: ("[^"]*")\) \{ pullRequest\(number: (\d+)\)/g)) {
-  const [, alias, owner, name, number] = m;
+for (const m of query.matchAll(/(pr\d+): repository\(owner: ("[^"]*"), name: ("[^"]*")\) \{ pullRequest\(number: (\d+)\) \{ \.\.\.Watch( baseRef \{)?/g)) {
+  const [, alias, owner, name, number, asksBase] = m;
   const state = load(JSON.parse(owner), JSON.parse(name));
   const node = state && state.pullRequests && state.pullRequests[number];
   if (!node) {
     data[alias] = null;
     errors.push({ type: "NOT_FOUND", path: [alias, "pullRequest"], message: `Could not resolve to a PullRequest with the number of ${number}.` });
   } else {
-    data[alias] = { pullRequest: node };
+    // Like GitHub, answer only the fields the query asks for: the base ref
+    // and its comparison are optional. A stored node whose baseRef carries
+    // "unresolvable" reports compare: null with a NOT_FOUND error.
+    const { baseRef, ...rest } = node;
+    const answer = { ...rest };
+    if (asksBase && baseRef !== undefined) {
+      if (baseRef && baseRef.unresolvable) {
+        answer.baseRef = { target: baseRef.target, compare: null };
+        errors.push({ type: "NOT_FOUND", path: [alias, "pullRequest", "baseRef", "compare"], message: "Could not resolve to a Ref with the name of the head branch." });
+      } else {
+        answer.baseRef = baseRef;
+      }
+    }
+    data[alias] = { pullRequest: answer };
   }
 }
 const find = query.match(/repository\(owner: ("[^"]*"), name: ("[^"]*")\) \{ pullRequests\(states: \[OPEN, MERGED\], headRefName: ("[^"]*")/);

@@ -363,7 +363,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	if _, ok := pullRequestConfig(config, t, t.Stage); ok && t.Stage != "backlog" {
 		// A pull request stage ends with the merge, not with the agent's request.
-		return s.pullRequestTransition(ctx, tx, t, config, target, actor != "")
+		return s.pullRequestTransition(ctx, tx, t, config, target, actor, session)
 	}
 	w := config.Spec.Workflows[t.Workflow]
 	var selected *workflow.Verification

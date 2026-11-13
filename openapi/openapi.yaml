@@ -3457,6 +3457,13 @@ components:
           minimum: 1
           maximum: 100
           description: How many times AWF may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
+        requireUpToDate:
+          type: boolean
+          description: >-
+            Require the PR branch to contain the current head of its base branch
+            before the PR is ready to merge, whether or not GitHub requires it.
+            AWF wakes the agent to merge the base and runs the previous stage's
+            command checks on the result. Defaults to false.
     PullRequestChecks:
       type: object
       additionalProperties: false
@@ -3554,6 +3561,9 @@ components:
         merged_at: {type: string, format: date-time}
         merged_by: {type: string}
         warning: {type: string}
+        require_up_to_date: {type: boolean, description: The stage requires the branch to be up to date with its base.}
+        base_head: {type: string, description: "Head commit of the base branch in the latest comparison; only with require_up_to_date."}
+        behind_by: {type: integer, description: "Commits of the base branch missing from the PR head in the latest comparison; absent while unknown."}
         created_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time}
     PullRequest:

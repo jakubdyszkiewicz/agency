@@ -117,8 +117,14 @@ func baseObservation() *github.Observation {
 
 func newPRFixture(t *testing.T, maxRounds int) *prFixture {
 	t.Helper()
+	return newPRFixtureWith(t, prDefinition(t, maxRounds), nil)
+}
+
+// newPRFixtureWith starts from a given configuration and, when runner is set,
+// runs command checks with it instead of a Paseo workspace.
+func newPRFixtureWith(t *testing.T, c workflow.Config, runner tickets.CheckRunner) *prFixture {
+	t.Helper()
 	ctx := context.Background()
-	c := prDefinition(t, maxRounds)
 	path := filepath.Join(t.TempDir(), "pr.db")
 	s, err := tickets.Open(path)
 	if err != nil {
@@ -129,6 +135,9 @@ func newPRFixture(t *testing.T, maxRounds int) *prFixture {
 	host := &fakeHost{found: map[string][]github.Found{}, prs: map[int]*github.Observation{}, errs: map[int]error{}}
 	s.UseGitInspector(g)
 	s.UsePullRequestHost(host)
+	if runner != nil {
+		s.UseCheckRunner(runner)
+	}
 	if _, err := s.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}

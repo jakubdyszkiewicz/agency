@@ -30,6 +30,11 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
+// quietWindow is how long a spec watches that nothing happens. The stack runs
+// with agent-state, retro-notify and GitHub-poll intervals of 1s or less
+// (integration/compose.yaml), so several of those intervals fit in it.
+const quietWindow = 2500 * time.Millisecond
+
 func TestIntegration(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF integration suite") }
 
 type suiteState struct{ Image, AWFImage, Container, ContainerID, AWFContainer, AWFContainerID, PaseoEndpoint string }
@@ -62,7 +67,6 @@ var _ = Describe("the CLI against a running server", func() {
 	var awfContainer testcontainers.Container
 	var ctx context.Context
 	var testDir, projectName, runtimeName, paseoProjectID, projectKey string
-	var ticketIDs []string
 	isolated := false
 	// paseoEndpoint is this spec's daemon, resolved on every call because an
 	// isolated runtime gets a new host port when its container restarts.
@@ -138,7 +142,6 @@ var _ = Describe("the CLI against a running server", func() {
 		suffix := hex.EncodeToString(bytes)
 		projectName, runtimeName = "integration-"+suffix, "runtime-"+suffix
 		testDir = "/test/specs/" + suffix
-		ticketIDs = nil
 		paseoProjectID, projectKey = "", ""
 		isolated = false
 		proxied := false
@@ -208,36 +211,52 @@ var _ = Describe("the CLI against a running server", func() {
 				if CurrentSpecReport().Failed() {
 					logs, logErr := container.Logs(context.Background())
 					if logErr == nil {
-						_, _ = io.Copy(GinkgoWriter, logs)
+						// The daemon logs JSON lines by the thousand; the end of
+						// the log is what belongs to the failure.
+						data, _ := io.ReadAll(logs)
 						_ = logs.Close()
+						lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+						if len(lines) > 60 {
+							fmt.Fprintf(GinkgoWriter, "runtime container log: last 60 of %d lines\n", len(lines))
+							lines = lines[len(lines)-60:]
+						}
+						fmt.Fprintln(GinkgoWriter, strings.Join(lines, "\n"))
 					}
 				}
 				if isolated {
 					Expect(container.Terminate(context.Background())).To(Succeed())
 					return
 				}
+				// A finished spec leaves its tickets, worktrees and agents
+				// behind on purpose: every spec uses its own project, ticket
+				// and directory names, the stack is torn down after the run,
+				// and deleting a ticket fails while a handoff or verification
+				// is still in flight, which hid the spec's real failure. Only
+				// what other specs can see through the shared daemon (its
+				// project list) and the shared filesystem is removed.
 				var cleanupErrors []string
 				// Recover the project by its unique path if setup failed after
 				// registration but before returning or parsing the project ID.
 				if err := deleteOwnedProject(paseoEndpoint(), testDir+"/project", paseoProjectID); err != nil {
 					cleanupErrors = append(cleanupErrors, fmt.Sprintf("Paseo project: %v", err))
 				}
-				for _, id := range ticketIDs {
-					code, output, err := execInContainer(context.Background(), container, "awf", "ticket", "delete", id)
-					if err != nil || (code != 0 && !strings.Contains(output, "404")) {
-						cleanupErrors = append(cleanupErrors, fmt.Sprintf("ticket %s: %v %s", id, err, output))
-					}
-				}
-				for _, repo := range []string{testDir + "/project", testDir + "/other/project"} {
-					if err := removeOwnedWorktrees(context.Background(), container, repo); err != nil {
-						cleanupErrors = append(cleanupErrors, fmt.Sprintf("worktree cleanup: %v", err))
-					}
-				}
 				code, output, err := execInContainer(context.Background(), container, "rm", "-rf", testDir)
 				if err != nil || code != 0 {
 					cleanupErrors = append(cleanupErrors, fmt.Sprintf("temporary files: %v %s", err, output))
 				}
-				Expect(cleanupErrors).To(BeEmpty(), "test-owned resource cleanup failed")
+				if len(cleanupErrors) == 0 {
+					return
+				}
+				message := "CLEANUP FAILED (after the spec body; not the spec's own result): " + strings.Join(cleanupErrors, "; ")
+				if len(message) > 400 {
+					message = message[:400] + "…"
+				}
+				if CurrentSpecReport().Failed() {
+					// Keep the spec's own failure as the reported one.
+					fmt.Fprintln(GinkgoWriter, message)
+					return
+				}
+				Fail(message)
 			})
 		}
 		Expect(err).NotTo(HaveOccurred())
@@ -294,12 +313,6 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(err).NotTo(HaveOccurred())
 		output, err := io.ReadAll(reader)
 		Expect(err).NotTo(HaveOccurred())
-		if code == 0 && len(args) >= 2 && args[0] == "ticket" && args[1] == "create" {
-			var t api.Ticket
-			if json.Unmarshal(output, &t) == nil && t.Id > 0 {
-				ticketIDs = append(ticketIDs, strconv.FormatInt(t.Id, 10))
-			}
-		}
 		return code, string(output)
 	}
 	command := func(args ...string) string {
@@ -456,8 +469,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			creates = append(creates, <-createResults)
 		}
 		for _, r := range creates {
-			if r.err == nil && r.code == 0 && json.Unmarshal([]byte(r.output), &tickets[r.index]) == nil && tickets[r.index].Id > 0 {
-				ticketIDs = append(ticketIDs, strconv.FormatInt(tickets[r.index].Id, 10))
+			if r.err == nil && r.code == 0 {
+				_ = json.Unmarshal([]byte(r.output), &tickets[r.index])
 			}
 		}
 		for _, r := range creates {
@@ -596,7 +609,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		verifying := HavePrefix("working: AWF is verifying design → implement")
 		Eventually(func() string { return status(getTicket(id)) }, 30*time.Second, 250*time.Millisecond).Should(verifying)
 		// The agent stays idle past the grace and the ticket keeps working.
-		Consistently(func() string { return status(getTicket(id)) }, 3*time.Second, 250*time.Millisecond).Should(verifying)
+		Consistently(func() string { return status(getTicket(id)) }, quietWindow, 250*time.Millisecond).Should(verifying)
 		current := getTicket(id)
 		Expect(current.Verification.Status).To(Equal("running"))
 		Expect(current.AgentState.State).To(Equal(api.AgentStateStateIdle))
@@ -890,6 +903,30 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	})
 	// The review specs act as the agents: they mint the credential AWF gives each
 	// named session and run the real CLI against the real server and Paseo mock.
+	//
+	// Worker token rules (server: Store.AuthAgent). A worker token is valid only
+	// while its (agent name, session binding) pair is the ticket's current,
+	// unreleased agent row. The binding is the dispatch ID for the first stage
+	// agent and the handoff ID of the handoff that started the session after
+	// that. So:
+	//   - Once a handoff to ANOTHER named agent (developer -> tester, or a
+	//     reviewer's round) has been delivered, the previous agent's token gets
+	//     403, not 409. Until delivery it still works. A spec that acts as the
+	//     previous agent after advancing must do so before the handoff lands,
+	//     or not at all; it must never race delivery. Wait for the state you
+	//     need with waitForTurn (handoff status "sent" for the expected agent
+	//     and purpose) before acting as the new agent, and use only that
+	//     agent's token afterwards.
+	//   - A reviewer's token is bound to the handoff that opened its session
+	//     (the turn's Handoff.Id). Reuse that one token for every round of the
+	//     review: minting a new one with a later handoff ID gets 403.
+	//   - A stage agent that replies (finding reply, transition) while the
+	//     reviewer's round is in progress gets 403, because the reviewer holds
+	//     the current agent row. It becomes valid again after waitForTurn(id,
+	//     <stage agent>, "review_result").
+	//   - Tokens carry no state of their own: a 403 here is an authorization
+	//     result of the server's current state, so poll the state, not the
+	//     token. Use asAgent to assert a 403 and agentCommand to expect success.
 	type reviewTicket struct {
 		id, dir, developer, check string
 		dispatch                  string
@@ -1579,7 +1616,7 @@ spec:
 		Consistently(func() bool {
 			current := getTicket(id)
 			return current.Handoff != nil && current.Handoff.Id == reminded.Handoff.Id && strings.Count(agentLogs(current), "no pull request has been opened yet") == sent
-		}, 6*time.Second, 500*time.Millisecond).Should(BeTrue())
+		}, quietWindow, 500*time.Millisecond).Should(BeTrue())
 		// Opening the PR afterwards starts the watch normally.
 		startWatch(pt)
 		Expect(getTicket(id).PullRequest).NotTo(BeNil())
@@ -1789,7 +1826,7 @@ spec:
 		eventuallyTicket(id, "waiting for CI", func(t api.Ticket) bool {
 			return t.Status == api.TicketStatusAwaitingExternal && t.StatusReason != nil && strings.Contains(*t.StatusReason, "waiting for CI")
 		})
-		Consistently(func() int { return getTicket(id).PullRequest.Round }, 4*time.Second, 500*time.Millisecond).Should(Equal(0))
+		Consistently(func() int { return getTicket(id).PullRequest.Round }, quietWindow, 500*time.Millisecond).Should(Equal(0))
 		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 107}}
 		pt.gh.publish()
 		turn := waitForRound(id, 1)
@@ -1803,7 +1840,7 @@ spec:
 		pt.gh.publish()
 		turn := waitForRound(id, 1)
 		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
-		Consistently(func() int { return getTicket(id).PullRequest.Round }, 4*time.Second, 500*time.Millisecond).Should(Equal(1))
+		Consistently(func() int { return getTicket(id).PullRequest.Round }, quietWindow, 500*time.Millisecond).Should(Equal(1))
 	})
 	It("does not report a pull request ready while GitHub has not compared its branch", func() {
 		pt := setupUpToDatePR(6)
@@ -1820,7 +1857,7 @@ spec:
 			})
 			Expect(unknown.PullRequest.Ready).To(BeFalse())
 			Expect(unknown.PullRequest.Conditions).To(BeEmpty())
-			Consistently(func() int { return getTicket(id).PullRequest.Round }, 3*time.Second, 500*time.Millisecond).Should(Equal(0))
+			Consistently(func() int { return getTicket(id).PullRequest.Round }, quietWindow, 500*time.Millisecond).Should(Equal(0))
 			pr.Compare = ""
 			pt.gh.publish()
 			eventuallyTicket(id, "ready again", func(t api.Ticket) bool { return t.PullRequest != nil && t.PullRequest.Ready })
@@ -2402,7 +2439,6 @@ spec:
 		var created api.Ticket
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "From the lead", "-o", "json")), &created)).To(Succeed())
 		id = strconv.FormatInt(created.Id, 10)
-		ticketIDs = append(ticketIDs, id)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		command("ticket", "transition", id)
@@ -2484,7 +2520,6 @@ spec:
 		var created api.Ticket
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "Groomed ticket", "--description", "First draft", "-o", "json")), &created)).To(Succeed())
 		id := strconv.FormatInt(created.Id, 10)
-		ticketIDs = append(ticketIDs, id)
 		Expect(created.Project).To(HaveValue(Equal(runtimeName)))
 		Expect(created.CreatedBy).To(HaveValue(Equal(auth.Subject("project", runtimeName, "lead", "lead"))))
 		var edited api.Ticket
@@ -2505,7 +2540,6 @@ spec:
 		var foreign api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", otherName, "--workflow", "feature", "--title", "Not yours", "-o", "json")), &foreign)).To(Succeed())
 		foreignID := strconv.FormatInt(foreign.Id, 10)
-		ticketIDs = append(ticketIDs, foreignID)
 		for _, args := range [][]string{
 			{"ticket", "show", foreignID}, {"ticket", "edit", foreignID, "--title", "x"}, {"ticket", "archive", foreignID}, {"ticket", "delete", foreignID}, {"ticket", "dispatch", foreignID},
 			{"ticket", "message", "send", foreignID, "-m", "x"}, {"ticket", "question", "list", "--project", otherName}, {"project", "show", otherName},
@@ -2702,7 +2736,7 @@ spec:
 		Expect(output).To(ContainSubstring("403"))
 		// Asking again leaves the sessions alone.
 		Expect(command("ticket", "retro", "request", rt.id)).To(ContainSubstring("retro_request_list"))
-		Consistently(func() int { return retroAsks(rt.developerID) + retroAsks(rt.testerID) }, 4*time.Second, 500*time.Millisecond).Should(Equal(2))
+		Consistently(func() int { return retroAsks(rt.developerID) + retroAsks(rt.testerID) }, quietWindow, 500*time.Millisecond).Should(Equal(2))
 
 		// The tester has not answered, so archiving waits for it unless forced.
 		code, output = run("ticket", "archive", rt.id)
@@ -2757,7 +2791,7 @@ spec:
 				Expect(done.RetroRequests).To(BeNil())
 				Expect(done.Status).To(Equal(api.TicketStatusDone))
 				return retroAsks(rt.developerID) + retroAsks(rt.testerID) + retroAsks(rt.reviewerID)
-			}, 4*time.Second, 500*time.Millisecond).Should(Equal(0))
+			}, quietWindow, 500*time.Millisecond).Should(Equal(0))
 			Expect(command("ticket", "show", rt.id)).NotTo(ContainSubstring("Retros"))
 			code, output := asAgent(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Nobody asked.")
 			Expect(code).NotTo(Equal(0))
@@ -2774,7 +2808,7 @@ spec:
 		session := done.Agent.AgentId
 		if retro == "" {
 			Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("The ticket is done; no further work is required"))
-			Consistently(func() string { return agentTimeline(session) }, 4*time.Second, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retro request"))
+			Consistently(func() string { return agentTimeline(session) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retro request"))
 			Expect(getTicket(pt.id).RetroRequests).To(BeNil())
 			return
 		}
@@ -2816,7 +2850,7 @@ spec:
 				total += retroAsks(rt.developerID) + retroAsks(rt.testerID) + retroAsks(rt.reviewerID)
 			}
 			return total
-		}, 5*time.Second, 500*time.Millisecond).Should(Equal(4))
+		}, quietWindow, 500*time.Millisecond).Should(Equal(4))
 		for _, rt := range []retroTicket{first, second} {
 			eventuallySentRetroRequests(rt.id, 2)
 			Expect(agentCommand(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Written after a restart.")).To(ContainSubstring("recorded"))
@@ -2976,7 +3010,7 @@ spec:
 		id, worker, _ := leadTicket(lead)
 		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-QUIET nobody tells the lead.")
 		// The notice delay is one second in this stack.
-		Consistently(func() string { return agentLog(receipt.AgentId) }, 5*time.Second, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retros:"))
+		Consistently(func() string { return agentLog(receipt.AgentId) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retros:"))
 		Expect(agentLog(receipt.AgentId)).To(And(ContainSubstring("when the admin asks"), Not(ContainSubstring("AWF tells you in this thread"))))
 		Expect(command("project", "retro", "list", "runtime")).To(ContainSubstring("RETRO-QUIET"))
 	})

@@ -31,6 +31,16 @@ CLI; each spec has isolated project and repository data. Restart tests use
 separate containers. Use generated OpenAPI Go models for API-shaped output.
 Docker is required.
 Real-model E2E tests are not part of this suite.
+`mise run integration` builds `awf` on the host (with your Go caches and the
+docs site embedded) and the images copy it; keep `integration/Dockerfile.awf`
+in step with the last stage of `Dockerfile`. Specs leave their tickets and
+worktrees behind (the stack is torn down per run), so cleanup never deletes
+tickets; it fails only for the spec's Paseo project and files, and never hides
+the spec's own failure. Worker token rules (when a token turns 403 after a
+handoff, reviewer token reuse) are documented at `agentEnv` in
+`integration/integration_test.go`: wait for the handoff with `waitForTurn`
+before acting as the next agent. Go tests use `internal/testenv` in a
+`TestMain`, so none reaches a real Paseo daemon or AWF server.
 
 `mise run e2e` runs on-demand E2E tests in `e2e/` with real OpenCode agents
 (see `e2e/README.md`). They are not deterministic and call a paid model, so

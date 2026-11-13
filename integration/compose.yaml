@@ -6,6 +6,7 @@ services:
       dockerfile: integration/Dockerfile.integration
       args:
         PASEO_VERSION: ${PASEO_VERSION:-0.15.4}
+        AWF_BINARY: ${AWF_INTEGRATION_BINARY:?AWF_INTEGRATION_BINARY is required}
     environment:
       AWF_SERVER: http://awf:8080
       AWF_TOKEN: ${AWF_INTEGRATION_TOKEN:?AWF_INTEGRATION_TOKEN is required}
@@ -21,8 +22,9 @@ services:
   awf:
     image: ${AWF_INTEGRATION_AWF_IMAGE:?AWF_INTEGRATION_AWF_IMAGE is required}
     build:
-      context: ..
-      dockerfile: Dockerfile
+      # Only the prebuilt binary is in this context.
+      context: ${AWF_INTEGRATION_BIN_DIR:?AWF_INTEGRATION_BIN_DIR is required}
+      dockerfile: ../../Dockerfile.awf
     environment:
       AWF_SIGNING_KEY: ${AWF_INTEGRATION_SIGNING_KEY:?AWF_INTEGRATION_SIGNING_KEY is required}
       AWF_SERVER_ADDR: 0.0.0.0:8080

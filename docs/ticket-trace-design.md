@@ -15,10 +15,10 @@ Differences between this design and what shipped:
 - **Span names.** Dispatch cleanup uses `paseo.dispatch.abandon` (children
   `paseo.agent.archive` and `paseo.workspace.archive`) and the reconciler's
   workspace lookup is `paseo.workspace.list`, not a separate `dispatch.abandon`.
-- **Not traced yet.** The per-ticket `pull_request.remind` pass, the
+- **Not traced yet.** The
   `pull_request.watch.start`, `pull_request.round.*`, `pull_request.merged`
   and `retro.*` children beyond `retro.request`/`retro.submit`, `review.cancel`,
-  `handoff.retry`, `ticket.move` and `attachment.*` spans, and errors of the
+  `handoff.retry` and `ticket.move` spans, and errors of the
   background loops that occur before a row identifies a ticket (those still go
   to `slog`). The poll span's `awf.pull_request.outcome` shows what a poll did
   (`merged`, `round_opened`, a new watch status or `unchanged`).

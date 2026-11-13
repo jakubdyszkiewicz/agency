@@ -45,8 +45,6 @@ func TestTraceEndpointAuthorization(t *testing.T) {
 	h, _ := traceHarness(t)
 	own := fmt.Sprintf("/api/v1/tickets/%d/trace", h.own.ID)
 	foreign := fmt.Sprintf("/api/v1/tickets/%d/trace", h.foreign.ID)
-	foreignWorker := h.adminToken
-	_ = foreignWorker
 	for _, tc := range []struct {
 		name, token, path string
 		status            int

@@ -157,7 +157,7 @@ func (s *Store) RecordAgentStates(ctx context.Context, changes []agentstate.Chan
 		return
 	}
 	for _, c := range changes {
-		rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.ticket_id, a.name FROM ticket_agents a WHERE a.agent_id = ?`, c.Observation.AgentID)
+		rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.ticket_id, a.name, a.workspace_id FROM ticket_agents a WHERE a.agent_id = ?`, c.Observation.AgentID)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("record agent state", "agent", c.Observation.AgentID, "error", err)
@@ -167,11 +167,12 @@ func (s *Store) RecordAgentStates(ctx context.Context, changes []agentstate.Chan
 		type target struct {
 			id   int64
 			name string
+			ws   string
 		}
 		var targets []target
 		for rows.Next() {
 			var t target
-			if err := rows.Scan(&t.id, &t.name); err == nil {
+			if err := rows.Scan(&t.id, &t.name, &t.ws); err == nil {
 				targets = append(targets, t)
 			}
 		}
@@ -185,7 +186,7 @@ func (s *Store) RecordAgentStates(ctx context.Context, changes []agentstate.Chan
 				attribute.String("awf.agent.state", string(o.State)), attribute.String(tracing.KeyAgentName, t.name),
 				attribute.Bool("awf.agent.permissions_pending", len(o.PendingPermissions) > 0),
 			}
-			kv = append(kv, tracing.PaseoAgent(c.HostID, "", o.AgentID)...)
+			kv = append(kv, tracing.PaseoAgent(c.HostID, t.ws, o.AgentID)...)
 			if c.Previous != nil {
 				kv = append(kv, attribute.String("awf.agent.previous_state", string(c.Previous.State)))
 			}

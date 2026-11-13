@@ -294,3 +294,31 @@ func TestTraceDisabledStoreStillWorks(t *testing.T) {
 		t.Fatalf("disabled trace read: %v", err)
 	}
 }
+
+func TestTraceAttachments(t *testing.T) {
+	rec, _ := traceRecorder(t)
+	s, err := tickets.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetTrace(rec)
+	tk, err := s.Create(context.Background(), tickets.CreateInput{Title: "Files"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, root := rec.Root(context.Background(), tk.ID, "POST attachments")
+	a, err := s.AddAttachment(ctx, tickets.Attachment{TicketID: tk.ID, Filename: "a.txt", MIME: "text/plain"}, []byte("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAttachment(ctx, tk.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	tracing.End(root, nil)
+	spans := traceSpans(t, rec, tk.ID)
+	up, del := byName(spans, "attachment.upload"), byName(spans, "attachment.delete")
+	if len(up) != 1 || len(del) != 1 || attrString(up[0], "awf.attachment.size") != "5" || attrString(up[0], "awf.attachment.mime") != "text/plain" || attrString(del[0], "awf.attachment.id") == "" {
+		t.Fatalf("attachment spans: %+v %+v", up, del)
+	}
+}

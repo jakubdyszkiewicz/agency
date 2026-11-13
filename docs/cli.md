@@ -551,6 +551,10 @@ Flags (from command help; single and double dashes are accepted):
 
 ```text
 Usage of ticket review reply:
+  -applied
+        stage agent: the suggestion is applied in a commit
+  -declined
+        stage agent: the suggestion is not applied (requires -m REASON)
   -dispute
         stage agent: the finding is not valid (requires -m)
   -fixed

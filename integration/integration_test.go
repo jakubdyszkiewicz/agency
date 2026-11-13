@@ -832,7 +832,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	}
 	agentCommand := func(env string, args ...string) string {
 		code, output := asAgent(env, args...)
-		Expect(code).To(Equal(0), output)
+		Expect(code).To(Equal(0), fmt.Sprintf("%v: %s", args, output))
 		return output
 	}
 	setupReview := func(maxRounds int) reviewTicket {
@@ -982,6 +982,10 @@ spec:
 		Expect(failure.Verification.Status).To(Equal("failed"))
 		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("F1 still need a reply")))
 		agentCommand(rt.developer, "ticket", "review", "reply", id, "F1", "--fixed", "-m", "Added the error model")
+		// The suggestion never blocked approval, but it needs a decision too.
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("Suggestions F2 need your decision")))
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F2", "--declined", "-m", "A diagram adds nothing here")
 		code, output = asAgent(rt.developer, "ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("HEAD is still the reviewed commit"))
@@ -1016,6 +1020,92 @@ spec:
 		Expect(history[0].Findings).To(HaveLen(2))
 		Expect(history[0].Findings[0].Status).To(Equal(api.FindingStatusResolved))
 		Expect(history[0].Findings[0].Comments).NotTo(BeEmpty())
+	})
+	It("requires a decision on every suggestion of an approved review", func() {
+		rt := setupReview(3)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "suggestion", "", "Add a diagram")
+		addFinding(reviewer, id, "suggestion", "", "Name the limit")
+		var submitted api.Review
+		Expect(json.Unmarshal([]byte(agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")), &submitted)).To(Succeed())
+		Expect(submitted.Status).To(Equal(api.ReviewStatusApproved))
+		Expect(submitted.UndecidedSuggestions).To(Equal(2))
+		woken := waitForTurn(id, "developer", "review_result")
+		Expect(woken.Review.UndecidedSuggestions).To(Equal(2))
+
+		// The transition lists what needs a decision and runs no checks.
+		before := checkRuns(rt)
+		failure := requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("Suggestions F1, F2 need your decision"), ContainSubstring("awf ticket review reply "+id+" F2 --declined -m REASON"))))
+		Expect(checkRuns(rt)).To(Equal(before))
+		Expect(agentCommand(rt.developer, "ticket", "review", "show", id)).To(ContainSubstring("Suggestions: 2 (0 applied, 0 declined, 2 undecided)"))
+
+		// Only the stage agent decides, with a reason when it declines.
+		code, output := asAgent(reviewer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "no")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		code, output = asAgent(rt.developer, "ticket", "review", "reply", id, "F1", "--declined")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("needs a reason"))
+		code, output = asAgent(rt.developer, "ticket", "review", "reply", id, "F1", "--fixed")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("is a suggestion"))
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope")
+
+		// Applied needs a commit; the answer can still be changed to declined.
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F2", "--applied")
+		failure = requestTransition(rt.developer, id)
+		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("F2 was answered as applied, but HEAD is still the approved commit")))
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F2", "--declined", "-m", "Already covered by the Limits section")
+		review := showReview(rt.developer, id)
+		Expect(review.Status).To(Equal(api.ReviewStatusApproved))
+		Expect(review.DeclinedSuggestions).To(Equal(2))
+		Expect(review.UndecidedSuggestions).To(Equal(0))
+		Expect(agentCommand(rt.developer, "ticket", "review", "show", id)).To(ContainSubstring("Decision: declined in round 1: Out of scope"))
+
+		// Nothing was committed: the stage advances without another round or checks.
+		advanced := agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")
+		Expect(advanced).To(ContainSubstring(`"stage":"implement"`))
+		Expect(checkRuns(rt)).To(Equal(before))
+		history := reviewHistory(id)
+		Expect(history).To(HaveLen(1))
+		Expect(history[0].Rounds).To(HaveLen(1))
+		Expect(history[0].DeclinedSuggestions).To(Equal(2))
+	})
+	It("opens another round when a suggestion is applied after approval", func() {
+		rt := setupReview(3)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		requestTransition(rt.developer, id)
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "suggestion", "", "Add a diagram")
+		addFinding(reviewer, id, "suggestion", "", "Name the limit")
+		agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")
+		waitForTurn(id, "developer", "review_result")
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope")
+		commitWork(rt, "design.md", "## Limits")
+		agentCommand(rt.developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the Limits section")
+		failure := requestTransition(rt.developer, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
+		Expect(failure.Verification.Review.Round).To(Equal(2))
+		second := strings.TrimSpace(runtimeCommand("sh", "-c", `cd "$0" && git rev-parse HEAD`, rt.dir))
+		waitForTurn(id, "reviewer", "review_request")
+		round := showReview(reviewer, id)
+		Expect(round.Round).To(Equal(2))
+		Expect(round.Findings[1].Status).To(Equal(api.FindingStatusApplied))
+		comments := round.Findings[1].Comments
+		Expect(comments[len(comments)-1].Commit).To(HaveValue(Equal(second)))
+		// While the reviewer's round runs, the stage agent cannot change a decision.
+		code, output := asAgent(rt.developer, "ticket", "review", "reply", id, "F1", "--applied")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(MatchRegexp("403|409"))
+		agentCommand(reviewer, "ticket", "review", "submit", id, "-o", "json")
+		waitForTurn(id, "developer", "review_result")
+		Expect(agentCommand(rt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"implement"`))
 	})
 	It("escalates unresolved findings to an admin who upholds one and dismisses the other", func() {
 		rt := setupReview(1)

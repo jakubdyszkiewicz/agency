@@ -316,12 +316,13 @@ async function seedReviews() {
     const reviewId = await t.submitWork();
     const f1 = await t.finding(reviewId, { severity: "blocking", file, line: 3, title: "Rejected requests have no defined response", body: "The design says requests are *rejected* but not how. Clients need a status code and a way to learn when to retry, otherwise they will hammer the API." });
     const f2 = await t.finding(reviewId, { severity: "blocking", file, line: 9, title: "Limits per key can be bypassed with many keys", body: "A customer can create ten keys and get ten times the quota. State whether limits also apply per organization." });
-    await t.finding(reviewId, { severity: "suggestion", file, line: 1, title: "Add a short rationale", body: "One paragraph on why 100 per minute would help reviewers judge the number." });
+    const f3 = await t.finding(reviewId, { severity: "suggestion", file, line: 1, title: "Add a short rationale", body: "One paragraph on why 100 per minute would help reviewers judge the number." });
     await t.endRound(reviewId, "Two blocking gaps: the throttling response and quota bypass.");
     await t.waitFor_("designer", "review_response");
     await t.commit(1, "Define 429 response and organization cap");
     await t.reply(reviewId, f1.number, t.designer, "fixed", "Documented the 429 status, the Retry-After header and acceptance criteria.");
     await t.reply(reviewId, f2.number, t.designer, "disputed", "Organizations are already capped at 1000 requests per minute across all keys (see Limits), so many keys cannot multiply the quota.");
+    await t.reply(reviewId, f3.number, t.designer, "declined", "The number comes from the product requirement; the rationale lives in the ticket.");
     await t.submitWork();
     await t.reply(reviewId, f1.number, t.reviewer, "resolved", "429 with Retry-After is exactly what clients need.");
     await t.reply(reviewId, f2.number, t.reviewer, "resolved", "Agreed, the organization cap closes the gap. The wording is clear now.");
@@ -339,10 +340,11 @@ async function seedReviews() {
     ]);
     await t.commit(0, "Design audit log retention");
     const reviewId = await t.submitWork();
-    await t.finding(reviewId, { severity: "suggestion", file, line: 3, title: "Mention the deletion job's failure alert", body: "Not required for approval, but an alert on a failed nightly run would be worth a sentence." });
+    const f1 = await t.finding(reviewId, { severity: "suggestion", file, line: 3, title: "Mention the deletion job's failure alert", body: "Not required for approval, but an alert on a failed nightly run would be worth a sentence." });
     const done = await t.endRound(reviewId, "Clear and testable. Approved with one optional suggestion.");
     if (done.status !== "approved") throw new Error(`Expected an approved review, got ${done.status}`);
     await t.waitFor_("designer", "review_result");
+    await t.reply(reviewId, f1.number, t.designer, "declined", "Alerting is covered by the operations runbook, not by this design.");
     await must(await t.adminTransition(), "advance");
     console.log(`${P}/feature #${t.id} approved review, advanced to implement`);
   }
@@ -359,12 +361,13 @@ async function seedReviews() {
     const reviewId = await t.submitWork();
     const f1 = await t.finding(reviewId, { severity: "blocking", file, line: 6, title: "Retries have no bound", body: "*Retried* forever would block the queue. State the number of attempts, the backoff and what happens to events that keep failing." });
     const f2 = await t.finding(reviewId, { severity: "blocking", file, line: 1, title: "Edits may be applied out of order", body: "Two quick edits to one product could reach the index in the wrong order and leave stale data. Define the ordering guarantee." });
-    await t.finding(reviewId, { severity: "suggestion", file, line: 1, title: "Name the index technology", body: "Readers should not need to guess which search engine is meant." });
+    const f3 = await t.finding(reviewId, { severity: "suggestion", file, line: 1, title: "Name the index technology", body: "Readers should not need to guess which search engine is meant." });
     await t.endRound(reviewId, "Failure handling and ordering need to be specified.");
     await t.waitFor_("designer", "review_response");
     await t.commit(1, "Specify retries, ordering and capacity");
     await t.reply(reviewId, f1.number, t.designer, "fixed", "Five attempts with exponential backoff, then a dead-letter queue that pages on-call.");
     await t.reply(reviewId, f2.number, t.designer, "disputed", "Ordering is guaranteed per product by the partitioning key, see the new Ordering section.");
+    await t.reply(reviewId, f3.number, t.designer, "applied", "Named the search engine in the first paragraph.");
     await t.submitWork();
     await t.reply(reviewId, f1.number, t.reviewer, "resolved", "Bounded retries and the dead-letter queue are what I wanted.");
     await t.reply(reviewId, f2.number, t.reviewer, "reopened", "Per-product order is fine, but the reindex job writes concurrently with live updates. Which one wins?");

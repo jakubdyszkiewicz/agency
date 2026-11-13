@@ -32,7 +32,7 @@ A stage's verification applies when leaving that stage, including the final tran
 
 Command checks execute in the assigned worker workspace through Paseo. AWF captures exit status and output in verification history. Checks are commands configured by project administrators; attachment uploads and agent claims do not count as test results.
 
-Agent review covers committed Git work. A separate named reviewer creates findings, the stage agent fixes or disputes them, and the reviewer resolves or reopens them. One reviewer is currently supported per stage. A bounded number of rounds ends in escalation when disagreement remains; an admin upholds or dismisses escalated findings.
+Agent review covers committed Git work. A separate named reviewer creates findings, the stage agent fixes or disputes blocking findings, and the reviewer resolves or reopens them. Suggestions never block approval, but the stage agent must apply each one or decline it with a reason before the stage can advance; AWF records every decision. One reviewer is currently supported per stage. A bounded number of rounds ends in escalation when disagreement remains; an admin upholds or dismisses escalated findings.
 
 Human gates require acceptance after checks and review pass. Acceptance records a decision and queues an agent wake-up; it does not move the ticket. The worker retries the transition. Decisions are scoped to the exact stage visit, workflow, route, and worker assignment.
 

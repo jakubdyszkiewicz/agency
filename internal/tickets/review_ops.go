@@ -137,6 +137,26 @@ func (rt *reviewTx) requireStatus(status, hint string) error {
 	return nil
 }
 
+// requireStageAgentPhase accepts the phases in which it is the stage agent's
+// turn: changes requested, or approved.
+func (rt *reviewTx) requireStageAgentPhase() error {
+	if rt.r.Status != ReviewChangesRequested && rt.r.Status != ReviewApproved {
+		return conflict("review %s is %s; the stage agent can reply only after the reviewer requested changes or approved", rt.r.ID, rt.r.Status)
+	}
+	return nil
+}
+
+// latestDecisionRound is the round of the stage agent's latest applied or
+// declined reply, or 0.
+func latestDecisionRound(f Finding) int {
+	for i := len(f.Comments) - 1; i >= 0; i-- {
+		if c := f.Comments[i]; c.Role == "stage_agent" && (c.Action == "applied" || c.Action == "declined") {
+			return c.Round
+		}
+	}
+	return 0
+}
+
 // checkFile enforces the changed-files rule: after round 1 a finding must name
 // a file that changed in the current round.
 func (rt *reviewTx) checkFile(file string) error {
@@ -328,14 +348,20 @@ func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID str
 	}
 	message := strings.TrimSpace(in.Message)
 	next := f.Status
+	if (in.Action == "applied" || in.Action == "declined") && rt.role != "stage_agent" {
+		return Finding{}, forbidden("only the stage agent can apply or decline suggestions")
+	}
 	switch rt.role {
 	case "stage_agent":
-		if err := rt.requireStatus(ReviewChangesRequested, "the stage agent can reply only after the reviewer requested changes"); err != nil {
-			return Finding{}, err
-		}
 		switch in.Action {
 		case "fixed", "disputed":
-			if f.Severity != "blocking" || (f.Status != "open" && f.Status != "reopened" && f.Status != "upheld") {
+			if f.Severity == "suggestion" {
+				return Finding{}, conflict("F%d is a suggestion; answer it with --applied, or --declined -m REASON", number)
+			}
+			if err := rt.requireStatus(ReviewChangesRequested, "the stage agent can reply only after the reviewer requested changes"); err != nil {
+				return Finding{}, err
+			}
+			if f.Status != "open" && f.Status != "reopened" && f.Status != "upheld" {
 				return Finding{}, conflict("F%d is %s; only open, reopened or upheld blocking findings can be fixed or disputed", number, f.Status)
 			}
 			if in.Action == "disputed" && f.Status == "upheld" {
@@ -345,7 +371,33 @@ func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID str
 				return Finding{}, invalid("a dispute needs a message explaining why the finding is not valid")
 			}
 			next = in.Action
+		case "applied", "declined":
+			if err := rt.requireStageAgentPhase(); err != nil {
+				return Finding{}, err
+			}
+			if f.Severity == "blocking" {
+				return Finding{}, conflict("F%d is a blocking finding; answer it with --fixed, or --dispute -m MESSAGE", number)
+			}
+			if in.Action == "declined" && message == "" {
+				return Finding{}, invalid("declining a suggestion needs a reason (-m REASON)")
+			}
+			switch f.Status {
+			case "open":
+			case "applied", "declined":
+				if round := latestDecisionRound(*f); round != rt.r.Round {
+					return Finding{}, conflict("F%d was %s in round %d and is final", number, f.Status, round)
+				}
+			default:
+				return Finding{}, conflict("F%d is %s; only open suggestions can be applied or declined", number, f.Status)
+			}
+			if err := checkTransitionIdle(ctx, rt.tx, ticketID); err != nil {
+				return Finding{}, err
+			}
+			next = in.Action
 		case "comment":
+			if err := rt.requireStageAgentPhase(); err != nil {
+				return Finding{}, err
+			}
 			if f.Status == "pending" {
 				return Finding{}, conflict("F%d is not submitted yet", number)
 			}
@@ -353,7 +405,7 @@ func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID str
 				return Finding{}, invalid("a comment needs a message")
 			}
 		default:
-			return Finding{}, forbidden("the stage agent may reply fixed, disputed or comment")
+			return Finding{}, forbidden("the stage agent may reply fixed, disputed, applied, declined or comment")
 		}
 	case "reviewer":
 		if err := rt.requireStatus(ReviewReviewing, "the reviewer can reply only during its round"); err != nil {

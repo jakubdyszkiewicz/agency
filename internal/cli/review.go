@@ -127,6 +127,8 @@ func reviewReply(ctx context.Context, args []string, out, stderr io.Writer) erro
 	base, format := serverFlag(fs), outputFlag(fs)
 	fixed := fs.Bool("fixed", false, "stage agent: the finding is fixed in the latest commit")
 	dispute := fs.Bool("dispute", false, "stage agent: the finding is not valid (requires -m)")
+	applied := fs.Bool("applied", false, "stage agent: the suggestion is applied in a commit")
+	declined := fs.Bool("declined", false, "stage agent: the suggestion is not applied (requires -m REASON)")
 	resolve := fs.Bool("resolve", false, "reviewer: the fix or dispute resolves the finding")
 	reopen := fs.Bool("reopen", false, "reviewer: the finding still applies (requires -m)")
 	message := fs.String("m", "", "message")
@@ -134,16 +136,19 @@ func reviewReply(ctx context.Context, args []string, out, stderr io.Writer) erro
 		return err
 	}
 	if fs.NArg() != 2 {
-		return errors.New("usage: awf ticket review reply [--fixed|--dispute|--resolve|--reopen] [-m MESSAGE] [--server URL] ID FINDING")
+		return errors.New("usage: awf ticket review reply [--fixed|--dispute|--applied|--declined|--resolve|--reopen] [-m MESSAGE] [--server URL] ID FINDING")
 	}
 	action, chosen := "comment", 0
-	for flag, name := range map[*bool]string{fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "reopened"} {
+	for flag, name := range map[*bool]string{fixed: "fixed", dispute: "disputed", applied: "applied", declined: "declined", resolve: "resolved", reopen: "reopened"} {
 		if *flag {
 			action, chosen = name, chosen+1
 		}
 	}
 	if chosen > 1 {
-		return errors.New("choose at most one of --fixed, --dispute, --resolve and --reopen")
+		return errors.New("choose at most one of --fixed, --dispute, --applied, --declined, --resolve and --reopen")
+	}
+	if *declined && strings.TrimSpace(*message) == "" {
+		return errors.New("--declined needs a reason: -m REASON")
 	}
 	number, err := findingNumber(fs.Arg(1))
 	if err != nil {
@@ -401,6 +406,21 @@ func writeFinding(b *strings.Builder, f tickets.Finding, thread bool) {
 	if f.Body != "" {
 		fmt.Fprintf(b, "\n%s\n", f.Body)
 	}
+	if f.Severity == "suggestion" && f.Status == "open" {
+		b.WriteString("\nDecision: undecided.\n")
+	}
+	if f.Severity == "suggestion" && (f.Status == "applied" || f.Status == "declined") {
+		for i := len(f.Comments) - 1; i >= 0; i-- {
+			if c := f.Comments[i]; c.Role == "stage_agent" && c.Action == f.Status {
+				fmt.Fprintf(b, "\nDecision: %s in round %d", c.Action, c.Round)
+				if c.Message != "" {
+					fmt.Fprintf(b, ": %s", strings.ReplaceAll(strings.TrimSpace(c.Message), "\n", " "))
+				}
+				b.WriteString("\n")
+				break
+			}
+		}
+	}
 	if thread {
 		for _, c := range f.Comments {
 			if c.Action == "open" && c.Message == "" {
@@ -446,6 +466,9 @@ func printReview(out io.Writer, format outputFormat, action string, r tickets.Re
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Ticket %d: review %s\n\n", r.TicketID, r.Reviewer)
 	fmt.Fprintf(&b, "Status: **%s**, round %d of %d. Next: %s. Stage agent: %s. Reviewer: %s (%s).\n", r.Status, r.Round, r.MaxRounds, strings.ReplaceAll(r.Turn, "_", " "), r.StageAgent, r.Reviewer, r.ReviewerAgent)
+	if total := r.UndecidedSuggestions + r.AppliedSuggestions + r.DeclinedSuggestions; total > 0 {
+		fmt.Fprintf(&b, "\nSuggestions: %d (%d applied, %d declined, %d undecided).\n", total, r.AppliedSuggestions, r.DeclinedSuggestions, r.UndecidedSuggestions)
+	}
 	if r.DiffRange != "" {
 		fmt.Fprintf(&b, "\n## Git range for this round\n\n```sh\ngit diff %s\n```\n", r.DiffRange)
 		for _, round := range r.Rounds {
@@ -475,15 +498,35 @@ func printReview(out io.Writer, format outputFormat, action string, r tickets.Re
 			fmt.Fprintf(&b, "\n## Next steps\n\nReviewer: add findings with `awf ticket review finding add %d`, resolve or reopen answered findings with `awf ticket review reply`, then `awf ticket review submit %d`.\n", r.TicketID, r.TicketID)
 		case "changes_requested":
 			fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: fix and commit, or dispute, every open blocking finding with `awf ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`, then `awf ticket transition %d`.\n", r.TicketID, r.TicketID)
+			suggestionSteps(&b, r)
 		case "approved":
-			fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: run `awf ticket transition %d` again.\n", r.TicketID)
+			if r.UndecidedSuggestions > 0 {
+				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: decide every undecided suggestion, then run `awf ticket transition %d`.\n", r.TicketID)
+				suggestionSteps(&b, r)
+			} else {
+				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: run `awf ticket transition %d` again.\n", r.TicketID)
+			}
 		case "escalated":
 			fmt.Fprintf(&b, "\n## Next steps\n\nAn admin decides each escalated finding: `awf ticket review decide %d F1 --dismiss|--uphold`.\n", r.TicketID)
 		}
 	}
-	metadata := map[string]any{"kind": "review", "action": action, "id": r.TicketID, "review_id": r.ID, "stage": r.Stage, "status": r.Status, "round": r.Round, "max_rounds": r.MaxRounds, "turn": r.Turn, "open_blocking_findings": r.OpenBlockingFindings, "base_commit": r.BaseCommit, "head_commit": r.HeadCommit}
+	metadata := map[string]any{"kind": "review", "action": action, "id": r.TicketID, "review_id": r.ID, "stage": r.Stage, "status": r.Status, "round": r.Round, "max_rounds": r.MaxRounds, "turn": r.Turn, "open_blocking_findings": r.OpenBlockingFindings, "undecided_suggestions": r.UndecidedSuggestions, "applied_suggestions": r.AppliedSuggestions, "declined_suggestions": r.DeclinedSuggestions, "base_commit": r.BaseCommit, "head_commit": r.HeadCommit}
 	if yield && r.Turn != "reviewer" {
 		metadata["next_action"] = "yield"
 	}
 	return printMarkdown(out, metadata, b.String())
+}
+
+// suggestionSteps names the undecided suggestions and both reply commands.
+func suggestionSteps(b *strings.Builder, r tickets.Review) {
+	var labels []string
+	for _, f := range r.Findings {
+		if f.Severity == "suggestion" && f.Status == "open" {
+			labels = append(labels, fmt.Sprintf("F%d", f.Number))
+		}
+	}
+	if len(labels) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\nUndecided suggestions: %s. Apply one after committing the change with `awf ticket review reply %d F1 --applied [-m MESSAGE]`, or decline it with a reason: `awf ticket review reply %d F1 --declined -m REASON`. A commit after approval opens another review round.\n", strings.Join(labels, ", "), r.TicketID, r.TicketID)
 }

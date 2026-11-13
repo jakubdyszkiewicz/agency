@@ -2,7 +2,7 @@ import { Icon, Markdown, TextInput } from "@getpaseo/plugin/client/ui";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Chip, type Colors } from "./ui";
-import { escalatedFindings, findingStatusLabels, relativeTime, reviewTurnLabel, type Finding, type Review } from "../shared/board";
+import { escalatedFindings, findingStatusLabel, relativeTime, reviewTurnLabel, suggestionDecision, type Finding, type Review } from "../shared/board";
 
 export type ReviewActions = {
   /** Key of the decision being saved, if any. */
@@ -17,7 +17,7 @@ export function reviewTone(status: Review["status"]): Tone {
 }
 
 function findingTone(status: Finding["status"]): Tone {
-  return ({ pending: "muted", open: "warning", reopened: "warning", fixed: "accent", disputed: "accent", resolved: "success", dismissed: "success", escalated: "danger", upheld: "danger" } as const)[status];
+  return ({ pending: "muted", open: "warning", reopened: "warning", fixed: "accent", disputed: "accent", resolved: "success", applied: "success", declined: "warning", dismissed: "success", escalated: "danger", upheld: "danger" } as const)[status];
 }
 
 export const reviewStatusLabels: Record<Review["status"], string> = {
@@ -38,6 +38,8 @@ export function ReviewCard({ c, review, actions, history = false }: { c: Colors;
       <Chip c={c} label={reviewStatusLabels[review.status]} tone={tone} icon={review.status === "approved" ? "CircleCheck" : review.status === "escalated" ? "Gavel" : "Eye"} />
       <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "700" }}>Round {review.round}/{review.max_rounds}</Text>
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{review.reviewer} · {review.stage_agent} → {review.reviewer_agent}</Text>
+      {review.declined_suggestions > 0 && <Chip c={c} label={`${review.declined_suggestions} declined`} tone="warning" />}
+      {review.undecided_suggestions > 0 && <Chip c={c} label={`${review.undecided_suggestions} undecided`} tone="muted" />}
       <View style={{ flex: 1 }} />
       <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{relativeTime(review.finished_at ?? review.created_at)}</Text>
     </View>
@@ -61,18 +63,20 @@ function FindingRow({ c, review, finding, first, actions, history }: { c: Colors
   const decided = finding.status === "escalated" && !history;
   const [open, setOpen] = useState(decided);
   const tone = findingTone(finding.status);
+  const decision = suggestionDecision(finding);
   const location = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "";
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Finding F${finding.number}: ${finding.title} (${findingStatusLabels[finding.status]})`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+    <Pressable accessibilityRole="button" accessibilityLabel={`Finding F${finding.number}: ${finding.title} (${findingStatusLabel(finding)})`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [s.row, s.findingHead, { backgroundColor: hovered ? c.surface2 : "transparent" }]}>
       <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} />
       <Text style={{ color: c.foregroundMuted, fontSize: 12, fontWeight: "700" }}>F{finding.number}</Text>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text numberOfLines={open ? undefined : 1} style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{finding.title}</Text>
         {!!location && <Text numberOfLines={1} style={[s.mono, { color: c.foregroundMuted }]}>{location}</Text>}
+        {!open && !!decision?.reason && <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{decision.decision === "declined" ? "Declined" : "Applied"}: {decision.reason}</Text>}
       </View>
       <Chip c={c} label={finding.severity} tone={finding.severity === "blocking" ? "danger" : "muted"} />
-      <Chip c={c} label={findingStatusLabels[finding.status]} tone={tone} />
+      <Chip c={c} label={findingStatusLabel(finding)} tone={finding.severity === "suggestion" && finding.status === "open" ? "muted" : tone} />
     </Pressable>
     {open && <View style={s.findingBody}>
       {!!finding.body && <Markdown>{finding.body}</Markdown>}

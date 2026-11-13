@@ -136,7 +136,11 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		}
 		return StatusWorking, "Delivering " + d.Label
 	}
+	verifying := t.runningVerification()
 	if t.Agent == nil {
+		if verifying != "" {
+			return StatusWorking, verifying
+		}
 		return StatusAwaitingInput, "No agent is assigned to this stage"
 	}
 	// An idle stage agent is expected while AWF waits on GitHub.
@@ -148,6 +152,17 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		}
 		return StatusAwaitingExternal, p.waiting
 	}
+	// AWF verifies the transition after the agent's turn ended, so the agent
+	// being idle or unloaded is expected. Only an agent that needs someone
+	// (a permission request, an error, a lost session) takes precedence.
+	if verifying != "" {
+		if observation != nil {
+			if status, reason := agentNeedsSomeone(t, *observation); status != "" {
+				return status, reason
+			}
+		}
+		return StatusWorking, verifying
+	}
 	for _, g := range t.HumanGates {
 		if g.Status == "accepted" && g.Wakeup != nil && (g.Wakeup.Status == "pending" || g.Wakeup.Status == "sending") {
 			return StatusWorking, "Waking the agent after acceptance"
@@ -156,13 +171,10 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	if observation == nil {
 		return StatusWorking, ""
 	}
-	agent := "The agent"
-	if t.Agent.Name != "" {
-		agent = "The " + t.Agent.Name + " agent"
+	if status, reason := agentNeedsSomeone(t, *observation); status != "" {
+		return status, reason
 	}
-	if len(observation.PendingPermissions) > 0 {
-		return StatusAwaitingInput, fmt.Sprintf("%s is waiting for permission to use %s", agent, strings.Join(observation.PendingPermissions, ", "))
-	}
+	agent := agentLabel(t)
 	switch observation.State {
 	case agentstate.Idle:
 		if now.Sub(observation.Since) < grace {
@@ -172,14 +184,41 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	case agentstate.Closed:
 		// Paseo unloads idle sessions; a message resumes them, so this is still waiting.
 		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
-	case agentstate.Error:
-		return StatusFailed, agent + " stopped with an error"
-	case agentstate.Missing:
-		return StatusFailed, agent + " session no longer exists in Paseo"
 	case agentstate.Unknown:
 		return StatusWorking, withDetail("Agent state is unknown", observation.Detail)
 	}
 	return StatusWorking, ""
+}
+
+func agentLabel(t Ticket) string {
+	if t.Agent != nil && t.Agent.Name != "" {
+		return "The " + t.Agent.Name + " agent"
+	}
+	return "The agent"
+}
+
+// agentNeedsSomeone is the status of an agent that waits for a permission or
+// is gone, whatever else AWF is doing.
+func agentNeedsSomeone(t Ticket, o agentstate.Observation) (Status, string) {
+	agent := agentLabel(t)
+	switch {
+	case len(o.PendingPermissions) > 0:
+		return StatusAwaitingInput, fmt.Sprintf("%s is waiting for permission to use %s", agent, strings.Join(o.PendingPermissions, ", "))
+	case o.State == agentstate.Error:
+		return StatusFailed, agent + " stopped with an error"
+	case o.State == agentstate.Missing:
+		return StatusFailed, agent + " session no longer exists in Paseo"
+	}
+	return "", ""
+}
+
+// runningVerification is the reason while AWF verifies a transition out of the
+// ticket's current stage, or empty.
+func (t Ticket) runningVerification() string {
+	if v := t.Verification; v != nil && v.Status == "running" && v.From == t.Stage {
+		return fmt.Sprintf("AWF is verifying %s → %s", v.From, v.To)
+	}
+	return ""
 }
 
 func withDetail(message, detail string) string {

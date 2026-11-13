@@ -573,6 +573,79 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		// The passed attempt starts the handoff as usual.
 		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
+	It("reports the ticket as working while AWF verifies a transition the idle agent left running", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		// The check runs until the spec releases it, so the agent is idle
+		// for longer than the idle grace while AWF verifies.
+		workflow = strings.Replace(workflow, "          prompt: Design the change.\n", "          prompt: Design the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: integration\n                kind: command\n                command: {run: 'while [ ! -f release-check ]; do sleep 0.2; done', timeout: 2m}\n", 1)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Verifying", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "dispatch", id, "-o", "json")
+		command("ticket", "transition", id)
+		// The mock agent ends its turn in design without moving the ticket.
+		Eventually(func() api.TicketStatus { return getTicket(id).Status }, 60*time.Second, 500*time.Millisecond).Should(Equal(api.TicketStatusAwaitingInput))
+		var cwd string
+		for _, w := range activeWorkspaces(false) {
+			if w.ID == *getTicket(id).Agent.WorkspaceId {
+				cwd = w.Cwd
+			}
+		}
+		Expect(cwd).NotTo(BeEmpty())
+		type outcome struct {
+			code   int
+			output string
+		}
+		transitioned, finished := make(chan outcome, 1), make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(finished)
+			code, output := run("ticket", "transition", id)
+			transitioned <- outcome{code, output}
+		}()
+		// Release the check on failure too: a running verification blocks
+		// deleting the ticket.
+		DeferCleanup(func() {
+			_, _, _ = execInContainer(context.Background(), container, "touch", cwd+"/release-check")
+			select {
+			case <-finished:
+			case <-time.After(60 * time.Second):
+			}
+		})
+		status := func(t api.Ticket) string {
+			reason := ""
+			if t.StatusReason != nil {
+				reason = *t.StatusReason
+			}
+			return string(t.Status) + ": " + reason
+		}
+		verifying := HavePrefix("working: AWF is verifying design → implement")
+		Eventually(func() string { return status(getTicket(id)) }, 30*time.Second, 250*time.Millisecond).Should(verifying)
+		// The agent stays idle past the grace and the ticket keeps working.
+		Consistently(func() string { return status(getTicket(id)) }, 3*time.Second, 250*time.Millisecond).Should(verifying)
+		current := getTicket(id)
+		Expect(current.Verification.Status).To(Equal("running"))
+		Expect(current.AgentState.State).To(Equal(api.AgentStateStateIdle))
+		var board api.Board
+		Expect(json.Unmarshal([]byte(command("ticket", "list", "-o", "json")), &board)).To(Succeed())
+		listed := ""
+		for _, t := range *board.Tickets {
+			if t.Id == ticket.Id {
+				listed = status(t)
+			}
+		}
+		Expect(listed).To(verifying)
+		runtimeCommand("touch", cwd+"/release-check")
+		var done outcome
+		Eventually(transitioned, 60*time.Second).Should(Receive(&done))
+		Expect(done.code).To(Equal(0), done.output)
+		Expect(done.output).To(ContainSubstring("from design to implement"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+	})
 	It("launches a Paseo agent through the server API", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())

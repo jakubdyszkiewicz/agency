@@ -385,7 +385,7 @@ function CheckRow({ c, check, first }: { c: Colors; check: NonNullable<Verificat
     {open && <View style={[s.output, { backgroundColor: c.surface2 }]}>
       {!!check.error && <Text selectable style={[s.mono, { color: c.statusDanger }]}>{check.error}</Text>}
       <Text selectable style={[s.mono, { color: c.foreground }]}>{output || "No output."}</Text>
-      {(check.stdout_truncated || check.stderr_truncated) && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Output was truncated.</Text>}
+      {(check.stdout_truncated || check.stderr_truncated) && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Earlier output was dropped; the last 32 KiB are kept.</Text>}
     </View>}
   </View>;
 }

@@ -32,14 +32,14 @@ type cappedOutput struct {
 	truncated bool
 }
 
+// Write keeps the last 32 KiB written.
 func (b *cappedOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	remaining := (32 << 10) - len(b.data)
-	if len(p) > remaining {
-		p = p[:remaining]
+	b.data = append(b.data, p...)
+	if len(b.data) > 32<<10 {
+		b.data = b.data[len(b.data)-(32<<10):]
 		b.truncated = true
 	}
-	b.data = append(b.data, p...)
 	return n, nil
 }
 

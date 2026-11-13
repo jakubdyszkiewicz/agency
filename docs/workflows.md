@@ -63,6 +63,8 @@ Commands run in the assigned worker workspace through Paseo. A nonzero exit or t
 Checks: check passed 5.9s · test failed (exit 2) 3.4s · integration not run
 ```
 
+A check's output is the terminal output, stdout and stderr combined. When it is longer than 32 KiB, or longer than the terminal's scrollback, AWF keeps the end, where failures appear, from a line start, and marks the output as truncated (`stdout_truncated`); the CLI, the board and the verification history say that earlier output was dropped. A check stopped by its timeout or by cancellation keeps the end of what it printed so far.
+
 Checks stop at the first failure, so later ones read `not run`. A timeout shows the configured limit, as in `integration timed_out (30m0s)`. The full result of a failed transition, including each check's output, is in the transition response. To read the history later, including older attempts, use:
 
 ```sh
@@ -70,7 +72,7 @@ awf ticket verification list 1
 awf ticket verification list 1 -o json
 ```
 
-The list shows every attempt, oldest first: each check's status, exit code, duration, command and error, the review and the gates. For checks that did not pass it prints the last 20 lines (at most 2 KiB) of stdout and stderr and points to `-o json`, which has the complete output (up to 32 KiB per stream). The same history is served by `GET /api/v1/tickets/{id}/verifications`, the board. Admins, the project's lead and the ticket's own worker may read it; a worker never needs read access to the project.
+The list shows every attempt, oldest first: each check's status, exit code, duration, command and error, the review and the gates. For checks that did not pass it prints the last 20 lines (at most 2 KiB) of stdout and stderr and points to `-o json`, which has the complete output (the last 32 KiB per stream). The same history is served by `GET /api/v1/tickets/{id}/verifications`, the board. Admins, the project's lead and the ticket's own worker may read it; a worker never needs read access to the project.
 
 A stage with a review runs its checks when it hands the work to the reviewer. After the reviewer approves the same commit, the next transition does not repeat them: `ticket show` then says `not rerun` and names the attempt that ran them (`checks_from` in the API). Run `awf ticket verification list` to see that attempt's results.
 

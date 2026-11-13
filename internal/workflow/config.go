@@ -48,7 +48,13 @@ type Retro struct {
 	Enabled bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	// Prompt is appended to AWF's built-in retro prompt.
 	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+	// NotifyLead sends the project lead a notice when new retros are recorded.
+	// It is off by default; the lead then reads retros when asked.
+	NotifyLead bool `json:"notifyLead,omitempty" yaml:"notifyLead,omitempty"`
 }
+
+// RetroNotifyLead reports whether the lead is notified of new retros.
+func (c Config) RetroNotifyLead() bool { return c.Spec.Retro != nil && c.Spec.Retro.NotifyLead }
 
 // RetroEnabled reports whether the project collects retros automatically.
 func (c Config) RetroEnabled() bool { return c.Spec.Retro != nil && c.Spec.Retro.Enabled }
@@ -471,6 +477,9 @@ func (c Config) Validate() error {
 	}
 	if c.RetroEnabled() && (c.Spec.AgentRuntime == nil || c.Spec.AgentRuntime.Type != "paseo") {
 		return errors.New("spec.retro requires a paseo agentRuntime")
+	}
+	if c.RetroNotifyLead() && c.Spec.Lead == nil {
+		return errors.New("spec.retro.notifyLead requires spec.lead")
 	}
 	for name, w := range c.Spec.Workflows {
 		if !namePattern.MatchString(name) {

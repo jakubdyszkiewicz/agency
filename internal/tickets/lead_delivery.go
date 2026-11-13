@@ -238,6 +238,10 @@ func (s *Store) prepareRetroJob(ctx context.Context, tx *sql.Tx, j *leadJob) (*l
 	if !leadConfigured(config) {
 		return j, "", "The project has no lead", nil
 	}
+	if !config.RetroNotifyLead() {
+		// Notices queued before the project turned notifyLead off.
+		return j, "", "Retro notices to the lead are turned off", nil
+	}
 	retros, err := noticeRetros(ctx, tx, j.project, j.retroFrom, j.retroTo)
 	if err != nil {
 		return nil, "", "", err

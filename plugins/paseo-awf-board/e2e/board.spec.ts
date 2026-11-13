@@ -898,3 +898,139 @@ test("lists a project's retros newest first, including archived tickets, and ope
   await admin.getByRole("button", { name: `Open ticket ${old.id}`, exact: true }).click();
   await expect(page.getByRole("dialog", { name: `#${old.id} ${old.title}`, exact: true })).toBeVisible();
 });
+
+// A project whose design stage has one command check, run in the worker's workspace.
+async function applyTraceProject(harness: Harness, project: string, repository: string, stages: unknown[]) {
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = project;
+  config.spec.repository = repository;
+  config.spec.agents = [{ name: "developer", provider: { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } }, prompt: "Developer standing instructions." }];
+  config.spec.workflows = { feature: { stages } };
+  const configFile = path.posix.join(harness.root, `${project}-workflow.json`);
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+}
+
+async function openTicketTrace(page: import("@playwright/test").Page, harness: Harness, ticket: { id: number; title: string }) {
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
+  await details.getByRole("button", { name: "Trace", exact: true }).click();
+  return details;
+}
+
+test("shows a ticket's trace with nesting, a failed check linked to its output and a running check that finishes", async ({ page, harness }) => {
+  await applyTraceProject(harness, "trace-e2e", "github.com/acme/trace-e2e", [
+    { name: "design", agent: "developer", prompt: "Design it.", verification: { execution: "worker-workspace", checks: [{
+      name: "tests", kind: "command", command: { run: "echo checking; while [ -f check-hold ]; do sleep 0.2; done; test -f check-pass || { echo missing check-pass >&2; exit 1; }", timeout: "2m" } }] } },
+    { name: "implement", agent: "developer", prompt: "Implement it." },
+  ]);
+  const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "trace-e2e", "--workflow", "feature", "--title", "Traced ticket", "-o", "json")).stdout);
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  // Leaving design runs the check, which fails without check-pass.
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json").then(() => { throw new Error("the check should fail"); }, () => {});
+
+  const details = await openTicketTrace(page, harness, ticket);
+  // Nesting: dispatch's children appear only after expanding it.
+  const dispatchRequest = details.getByRole("button", { name: /^POST \/api\/v1\/tickets\/\{id\}\/dispatch · /, });
+  await expect(dispatchRequest).toBeVisible();
+  await expect(details.getByRole("button", { name: /^paseo\.workspace\.create/ })).toHaveCount(0);
+  await details.getByRole("button", { name: "Expand POST /api/v1/tickets/{id}/dispatch", exact: true }).click();
+  await details.getByRole("button", { name: "Expand dispatch", exact: true }).click();
+  await expect(details.getByRole("button", { name: /^paseo\.workspace\.create/ })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^paseo\.agent\.create/ })).toBeVisible();
+
+  // The failing transition is expanded down to the failed check, with its message.
+  const failedCheck = details.getByRole("button", { name: /^transition\.check · check=tests exit=1 status=failed.*, error, \d+(\.\d)?(µs|ms|s)$/ });
+  await expect(failedCheck).toBeVisible();
+  await expect(details.getByText('check "tests" failed: exit code 1').first()).toBeVisible();
+
+  // Span details and the link to the check's output.
+  await failedCheck.click();
+  const spanDetails = details.getByLabel("Span details");
+  await expect(spanDetails.getByText("process.exit.code", { exact: true })).toBeVisible();
+  await expect(spanDetails.getByText("awf.check.index", { exact: true })).toBeVisible();
+  await spanDetails.getByRole("button", { name: "Show output", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Check tests: failed", exact: true })).toBeVisible();
+  await expect(details.getByText(/^checking\s+missing check-pass$/)).toBeVisible();
+
+  // Errors only keeps the failed transition's path and drops the dispatch.
+  await details.getByRole("button", { name: "Errors only" }).click();
+  await expect(dispatchRequest).toHaveCount(0);
+  await expect(failedCheck).toBeVisible();
+  await details.getByRole("button", { name: "Errors only" }).click();
+  await expect(dispatchRequest).toBeVisible();
+
+  // A running check shows as running and finishes without reopening the ticket.
+  await harness.exec("sh", "-c", `cd "$0" && touch check-hold check-pass`, receipt.workspace.directory);
+  const finishing = harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  const running = details.getByRole("button", { name: /^transition\.check · check=tests.*, running for \d/ });
+  await expect(running).toBeVisible({ timeout: 30_000 });
+  await harness.exec("rm", "-f", path.posix.join(receipt.workspace.directory, "check-hold"));
+  await expect(details.getByRole("button", { name: /^transition\.check · check=tests exit=0 status=passed.*, ok, / })).toBeVisible({ timeout: 30_000 });
+  await expect(running).toHaveCount(0);
+  await finishing;
+});
+
+test("folds unchanged pull request polls into one row that expands", async ({ page, harness }) => {
+  await applyTraceProject(harness, "pr-trace-e2e", "github.com/acme/trace-pr", [
+    { name: "implement", agent: "developer", prompt: "Implement it." },
+    { name: "pull-request", agent: "developer", prompt: "Open the pull request.", pullRequest: { maxRounds: 3 } },
+    { name: "testing", agent: "developer", prompt: "Inspect the merged change." },
+  ]);
+  const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "pr-trace-e2e", "--workflow", "feature", "--title", "Watched pull request", "-o", "json")).stdout);
+  const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
+  const dir = receipt.workspace.directory, origin = path.posix.join(harness.root, "origin.git");
+  await harness.exec("git", "init", "-q", "--bare", origin);
+  await harness.exec("git", "-C", dir, "remote", "add", "origin", origin);
+  await harness.publishGitHub("acme", "trace-pr", { pullRequests: {} });
+  const developer = harness.agentToken(ticket.id, "pr-trace-e2e", "developer", receipt.dispatch_id);
+  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
+  await asAgent(harness, developer, "ticket", "transition", String(ticket.id), "-o", "json");
+
+  const git = (...args: string[]) => harness.exec("git", "-C", dir, "-c", "user.name=AWF-Test", "-c", "user.email=awf-test@example.invalid", ...args);
+  const branch = (await git("rev-parse", "--abbrev-ref", "HEAD")).stdout.trim();
+  await harness.exec("sh", "-c", `cd "$0" && echo first > feature.txt`, dir);
+  await git("add", "-A"); await git("commit", "-qm", "feature");
+  await git("push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+  const head = (await git("rev-parse", "HEAD")).stdout.trim();
+  await harness.publishGitHub("acme", "trace-pr", { pullRequests: { "7": pullRequestNode("acme/trace-pr", 7, branch, head) } });
+  // Opening the watch is reported as a refused transition: the ticket now waits for the pull request.
+  await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id), "-o", "json");
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.pull_request?.number === 7, 60_000);
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}/trace?limit=5000`),
+    r => r.body.spans.filter((sp: any) => sp.name === "pull_request.poll" && sp.attributes.some((a: any) => a.key === "awf.pull_request.outcome" && a.value === "unchanged")).length >= 4, 60_000);
+
+  const details = await openTicketTrace(page, harness, ticket);
+  const folded = details.getByText(/pull_request\.poll ×\d+/).first();
+  await expect(folded).toBeVisible();
+  const polls = Number(/×(\d+)/.exec(await folded.innerText())![1]);
+  expect(polls).toBeGreaterThanOrEqual(2);
+  await expect(details.getByText(/repo=acme\/trace-pr pr=7 outcome=unchanged/).first()).toBeVisible();
+  const poll1 = details.getByRole("button", { name: /^pull_request\.poll · repo=acme\/trace-pr pr=7 outcome=unchanged, ok, / });
+  await expect(poll1).toHaveCount(0);
+  await details.getByRole("button", { name: /^Expand \d+ polls of acme\/trace-pr#7$/ }).first().click();
+  await expect(poll1.first()).toBeVisible();
+  await expect(poll1).toHaveCount(polls);
+  await poll1.first().click();
+  const spanDetails = details.getByLabel("Span details");
+  await expect(spanDetails.getByRole("button", { name: "Open on GitHub", exact: true })).toBeVisible();
+  await spanDetails.getByRole("button", { name: "Show pull request", exact: true }).click();
+  await expect(details.getByRole("link", { name: "github.com/acme/trace-pr#7", exact: true })).toBeVisible();
+});
+
+/** The fake gh's node for an open, mergeable pull request with one passing check. */
+function pullRequestNode(repo: string, number: number, branch: string, head: string) {
+  const page = { hasNextPage: false, endCursor: "" };
+  return {
+    id: `PR_${number}`, number, url: `https://github.com/${repo}/pull/${number}`, state: "OPEN", merged: false, mergedAt: null, isDraft: false,
+    author: { __typename: "User", login: "awf-bot" }, mergedBy: null, mergeCommit: null, headRefName: branch, headRefOid: head, baseRefName: "main", isCrossRepository: false,
+    baseRef: { target: { oid: "b".repeat(40) }, compare: { status: "AHEAD", aheadBy: 1, behindBy: 0, headTarget: { oid: head } } },
+    mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: null, reviewRequests: { nodes: [] },
+    commits: { nodes: [{ commit: { oid: head, statusCheckRollup: { contexts: { pageInfo: page, nodes: [{
+      __typename: "CheckRun", name: "unit", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: `https://github.com/${repo}/actions/runs/${100 + number}`, checkSuite: { workflowRun: { databaseId: 100 + number } } }] } } } }] },
+    reviewThreads: { pageInfo: page, nodes: [] }, comments: { pageInfo: page, nodes: [] }, reviews: { pageInfo: page, nodes: [] },
+  };
+}

@@ -123,6 +123,17 @@ readable, including their history, and cannot be transitioned or reassigned.
 An archived ticket's details offer Delete ticket, which asks for confirmation and
 then permanently removes the ticket with its history and files.
 
+The Trace section below the stage panel (collapsed until opened) lists every
+operation AWF performed for the ticket as a nested timeline: start time, name
+and key attributes, status, duration and a bar. Errors and running spans open
+by themselves, consecutive unchanged GitHub polls fold into one row that
+expands, Errors only keeps failed spans and their ancestors, and window chips
+narrow what is loaded, 5,000 spans at a time with Load more. It refreshes
+every five seconds while open. Selecting a row shows all its attributes,
+events, links and error; a check links to its output in Checks, and review,
+pull request and agent spans link to those panels. A server with tracing
+disabled shows a muted message. See docs/ticket-traces.md.
+
 Requires Paseo 0.15.x or later, an AWF server with GET /api/v1/board support, and
 an AWF server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions
 remain CLI operations.

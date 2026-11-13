@@ -1,6 +1,6 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ActivityIndicator, Platform, Pressable, SafeAreaView, StyleSheet, Text, View, type ViewStyle } from "react-native";
 
 export type Colors = PluginSurfaceProps["theme"]["colors"];
@@ -20,6 +20,19 @@ const webSafeArea = {
 export function SafeArea({ style, ...props }: ComponentProps<typeof View>) {
   if (Platform.OS === "ios") return <SafeAreaView style={style} {...props} />;
   return <View style={[style, Platform.OS === "web" ? webSafeArea : null]} {...props} />;
+}
+
+/**
+ * Scrolls the returned view into the dialog's scroll view on the web each time
+ * `seq` changes while `active`. Native platforms open the target without scrolling.
+ */
+export function useScrollInto(active: boolean, seq: number) {
+  const ref = useRef<View>(null);
+  useEffect(() => {
+    if (!active || Platform.OS !== "web") return;
+    (ref.current as unknown as { scrollIntoView?(options: object): void } | null)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [active, seq]);
+  return ref;
 }
 
 /** Small reusable pieces that only depend on theme colors. */

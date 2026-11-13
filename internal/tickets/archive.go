@@ -52,13 +52,22 @@ func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResul
 	}
 	changed := t.ArchivedAt == nil
 	if changed {
-		// A launch that is still preparing would claim the ticket after the archive.
-		var active int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
+		// A launch that is still in flight would claim the ticket after the archive.
+		// A dispatch that lost its request is abandoned; Claim rejects the archived
+		// ticket, and the agent it created is archived below.
+		active, err := s.activeDispatches(ctx, tx, id)
+		if err != nil {
 			return ArchiveResult{}, err
 		}
-		if active > 0 {
-			return ArchiveResult{}, fmt.Errorf("%w: a dispatch is in progress or its launch outcome is unconfirmed", ErrDispatchConflict)
+		for _, d := range active {
+			if d.InFlight {
+				return ArchiveResult{}, fmt.Errorf("%w: a dispatch is in progress; try again in a moment", ErrDispatchConflict)
+			}
+		}
+		for _, d := range active {
+			if _, err := tx.ExecContext(ctx, `UPDATE ticket_dispatches SET status = 'abandoned', error = ?, updated_at = ? WHERE id = ?`, "Ticket archived", time.Now().UTC().Format(time.RFC3339Nano), d.ID); err != nil {
+				return ArchiveResult{}, err
+			}
 		}
 		if !force {
 			requests, err := loadRetroRequests(ctx, tx, id)
@@ -103,11 +112,17 @@ func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResul
 		addGuidance(&t, c)
 	}
 	result := ArchiveResult{Ticket: t, Changed: changed, WorkspaceArchive: WorkspaceArchiveResult{Status: "not_linked"}}
+	// Runtime cleanup is best effort after the durable ticket archive. A retry can
+	// finish a previous unavailable archive without changing the original stamp.
+	if status, err := s.cleanAbandonedDispatches(ctx, id); err != nil {
+		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: fmt.Sprintf("Ticket archived; the agent of an abandoned dispatch could not be archived: %v. Retry ticket archive to try again.", err)}
+		return result, nil
+	} else if status != "" {
+		result.WorkspaceArchive.Status = status
+	}
 	if t.Agent == nil || t.Agent.WorkspaceID == "" {
 		return result, nil
 	}
-	// Runtime cleanup is best effort after the durable ticket archive. A retry can
-	// finish a previous unavailable archive without changing the original stamp.
 	if t.Agent.Runtime != "paseo" {
 		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: "unsupported linked agent runtime"}
 		return result, nil
@@ -123,4 +138,30 @@ func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResul
 		result.WorkspaceArchive.Status = status
 	}
 	return result, nil
+}
+
+// cleanAbandonedDispatches archives the agents and workspace that abandoned
+// dispatches of the ticket created, and finishes them. It returns "archived" or
+// "not_active", or "" when no dispatch awaits cleanup.
+func (s *Store) cleanAbandonedDispatches(ctx context.Context, ticketID int64) (string, error) {
+	abandoned, err := s.queryDispatches(ctx, s.db, `d.ticket_id = ? AND d.status = 'abandoned'`, ticketID)
+	if err != nil || len(abandoned) == 0 {
+		return "", err
+	}
+	status := "not_active"
+	for _, d := range abandoned {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), WorkspaceArchiveTimeout)
+		archived, err := (agentruntime.Paseo{}).AbandonDispatch(cleanup, d.ref())
+		cancel()
+		if err != nil {
+			return "", err
+		}
+		if archived {
+			status = "archived"
+		}
+		if _, err := s.ResolveDispatch(ctx, d.ref(), "failed", "Abandoned"); err != nil {
+			return "", err
+		}
+	}
+	return status, nil
 }

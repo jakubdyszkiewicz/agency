@@ -454,7 +454,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 func TestMigrationFrom15AddsRetroNotices(t *testing.T) {
 	f := newNoticeFixture(t, true, false)
 	f.store.Close()
-	f.exec(`DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 15`)
+	f.exec(`DROP INDEX ticket_dispatches_active; CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching'); ALTER TABLE ticket_dispatches DROP COLUMN host_id; ALTER TABLE ticket_dispatches DROP COLUMN workspace_id; DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 15`)
 	s, err := tickets.Open(f.path)
 	if err != nil {
 		t.Fatal(err)

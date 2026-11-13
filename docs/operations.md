@@ -101,7 +101,7 @@ To restore, stop AWF, restore the database files at `AWF_SERVER_DB_PATH`, restor
 | `403` | Check scopes, ticket identity, and current worker-session assignment. |
 | Paseo authentication rejected | Set `AWF_SERVER_PASEO_PASSWORD` on the server. |
 | Worker cannot contact AWF | Check advertised URL from inside the worker's network. |
-| Unconfirmed dispatch | Inspect the reported dispatch/workspace in Paseo before retrying. |
+| Unconfirmed dispatch | AWF reconciles it with Paseo; `ticket show` names it. Archive the ticket to abandon it. |
 | Failed handoff | Inspect ticket error, then retry `awf ticket transition ID` as operator. |
 | Accepted gate with failed wake-up | Repeat acceptance of that exact gate or use Retry wake-up. |
 | Archived ticket, cleanup unavailable | Restore Paseo connectivity and repeat archive. |

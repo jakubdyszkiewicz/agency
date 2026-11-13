@@ -34,11 +34,11 @@ func (s *Store) Edit(ctx context.Context, id int64, in EditInput) (Ticket, error
 	if err := checkProjectScope(ctx, t); err != nil {
 		return Ticket{}, err
 	}
-	var dispatching int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&dispatching); err != nil {
+	dispatching, err := s.activeDispatches(ctx, tx, id)
+	if err != nil {
 		return Ticket{}, err
 	}
-	if t.ArchivedAt != nil || t.Agent != nil || (t.Project != "" && t.Stage != "backlog") || dispatching > 0 {
+	if t.ArchivedAt != nil || t.Agent != nil || (t.Project != "" && t.Stage != "backlog") || len(dispatching) > 0 {
 		return Ticket{}, fmt.Errorf("%w: only unclaimed backlog tickets can be edited; send the worker a message instead", ErrConflict)
 	}
 	title, description := t.Title, t.Description

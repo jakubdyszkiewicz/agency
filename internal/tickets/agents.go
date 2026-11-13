@@ -67,7 +67,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (Ticket, err
 		return Ticket{}, err
 	}
 	var reservation string
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching', 'unconfirmed')`, id)
 	if err != nil {
 		return Ticket{}, err
 	}

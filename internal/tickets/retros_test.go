@@ -138,7 +138,7 @@ func TestGetCountsRetrosExceptForWorkers(t *testing.T) {
 
 func TestMigrationFrom13AddsRetros(t *testing.T) {
 	f := newLeadFixture(t, false, false)
-	f.exec(`DROP TABLE ticket_retros; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_active; CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message'); DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 13`)
+	f.exec(`DROP INDEX ticket_dispatches_active; CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching'); ALTER TABLE ticket_dispatches DROP COLUMN host_id; ALTER TABLE ticket_dispatches DROP COLUMN workspace_id; DROP TABLE ticket_retros; DROP INDEX agent_handoffs_retro; DROP INDEX agent_handoffs_active; CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed') AND purpose NOT IN ('question','message'); DROP INDEX lead_notifications_retro; ALTER TABLE lead_notifications DROP COLUMN project; ALTER TABLE lead_notifications DROP COLUMN retro_from; ALTER TABLE lead_notifications DROP COLUMN retro_to; PRAGMA user_version = 13`)
 	f.store.Close()
 	s, err := tickets.Open(f.path)
 	if err != nil {

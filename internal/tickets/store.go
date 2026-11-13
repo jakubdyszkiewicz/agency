@@ -61,6 +61,9 @@ type Ticket struct {
 	// retro is the state of outstanding retro requests, for the status reason.
 	retro *retroState
 
+	// dispatch is the dispatch that holds the ticket, for its status.
+	dispatch *dispatchState
+
 	// Status, StatusReason and AgentState are derived on read; see ApplyStatus.
 	Status       Status                  `json:"status"`
 	StatusReason string                  `json:"status_reason,omitempty"`
@@ -103,6 +106,11 @@ type Store struct {
 	// ticket's handoffs, answers and messages in order.
 	handoffMu      sync.Mutex
 	handoffTickets sync.Map
+
+	// inflight holds the IDs of dispatches that a live request owns. An active
+	// dispatch outside it lost its owner, for example in a restart, and its
+	// launch outcome is unconfirmed.
+	inflight sync.Map
 
 	// Verification attempts outlive the requests that start them. lifetime ends
 	// when the server stops; attemptWG lets Close wait for them to record a result.
@@ -229,15 +237,15 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	if err := checkProjectScope(ctx, t); err != nil {
 		return err
 	}
-	var active int
 	if err := checkTransitionIdle(ctx, tx, id); err != nil {
 		return err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_dispatches WHERE ticket_id = ? AND status IN ('preparing', 'launching')`, id).Scan(&active); err != nil {
+	active, err := s.activeDispatches(ctx, tx, id)
+	if err != nil {
 		return err
 	}
-	if active > 0 {
-		return fmt.Errorf("%w: dispatch is still in progress", ErrDispatchConflict)
+	if len(active) > 0 {
+		return fmt.Errorf("%w: a dispatch is in progress or its launch outcome is unconfirmed; archive the ticket to abandon it", ErrDispatchConflict)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ticket_dispatches WHERE ticket_id = ?`, id); err != nil {
 		return err
@@ -310,7 +318,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 16 {
+	if version > 17 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -561,6 +569,18 @@ ALTER TABLE lead_notifications ADD COLUMN retro_from INTEGER;
 ALTER TABLE lead_notifications ADD COLUMN retro_to INTEGER;
 CREATE UNIQUE INDEX lead_notifications_retro ON lead_notifications(project) WHERE kind = 'retro' AND status IN ('pending','failed');
 PRAGMA user_version = 16;`); err != nil {
+			return err
+		}
+		version = 16
+	}
+	if version == 16 {
+		// A dispatch records where Paseo placed it, and one whose launch outcome
+		// is unconfirmed stays reserved until AWF resolves it.
+		if _, err := tx.Exec(`ALTER TABLE ticket_dispatches ADD COLUMN host_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE ticket_dispatches ADD COLUMN workspace_id TEXT NOT NULL DEFAULT '';
+DROP INDEX ticket_dispatches_active;
+CREATE UNIQUE INDEX ticket_dispatches_active ON ticket_dispatches(ticket_id) WHERE status IN ('preparing', 'launching', 'unconfirmed');
+PRAGMA user_version = 17;`); err != nil {
 			return err
 		}
 	}

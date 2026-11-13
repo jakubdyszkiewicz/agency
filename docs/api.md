@@ -25,4 +25,4 @@ Most requests and responses use JSON. Attachment upload/download operations use 
 
 Errors use `{"error":"message"}`. Typical statuses are `400` for invalid input, `401` for missing/invalid credentials, `403` for insufficient authority, `404` for an unknown resource, and `409` for a conflicting state. Consult each operation's declared responses in the explorer.
 
-Ticket IDs are positive integers. State changes are checked by the server; an old stage assignment, stale approval, or concurrent launch may be rejected. Do not blindly retry an unconfirmed dispatch. See [Workflow guide](workflows.md).
+Ticket IDs are positive integers. State changes are checked by the server; an old stage assignment, stale approval, or concurrent launch may be rejected. A dispatch whose launch outcome is unconfirmed is reconciled by the server and refuses a new dispatch with `409` meanwhile; archiving the ticket abandons it. See [Workflow guide](workflows.md).

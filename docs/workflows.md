@@ -35,7 +35,15 @@ Dispatch requires an unclaimed backlog ticket. It creates the workspace and agen
 
 Launch settings default to the first stage's named agent. Optional overrides include `--agent-runtime`, `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`. The base branch defaults to `main`. There is no workspace selector or `--wait` option.
 
-Preparation failures release the reservation. An unconfirmed launch retains it and reports the dispatch/workspace to inspect. Inspect Paseo before retrying; repeated blind dispatch can create ambiguity. Recovery of unconfirmed dispatches is manual.
+Once AWF has reserved a dispatch it finishes or fails it on its own: an interrupted `awf ticket dispatch` (Ctrl-C, a dropped connection) does not abort the launch, the claim or the delivery of instructions. Preparation failures release the reservation.
+
+If the launch outcome cannot be confirmed (a Paseo error, or a server restart mid-dispatch), the dispatch stays reserved as _unconfirmed_ so that a retry cannot launch a duplicate agent, and `awf ticket dispatch` returns `409`. The ticket shows status `failed` with a reason that names the dispatch, instead of looking like an ordinary backlog ticket. AWF reconciles it with Paseo in the background, without a new command, by looking for active agents labelled with the dispatch ID:
+
+- one agent: AWF assigns it to the ticket and delivers the instructions, as if the request had finished;
+- none, after the launch budget (three minutes) has passed: nothing can still appear, so AWF abandons the dispatch, archives its workspace and releases the ticket for a new dispatch;
+- several agents, or Paseo unreachable: the dispatch stays unconfirmed and AWF retries with backoff.
+
+Reconciliation never launches an agent. To give up on an unconfirmed dispatch, archive the ticket: archiving abandons the dispatch and archives the agents and workspace it created. If Paseo is unavailable, repeat archive to retry that cleanup.
 
 ## Advance stages
 
@@ -266,6 +274,6 @@ awf ticket show 1
 awf ticket delete 1
 ```
 
-Archive preserves history, prevents transitions/dispatch/reassignment, cancels queued handoffs and wake-ups, and attempts to archive the linked Paseo workspace. That cleanup also stops unfinished agents. If Paseo is unavailable, the ticket stays archived; repeat archive to retry cleanup. There is no automatic cleanup retry or restore operation.
+Archive preserves history, prevents transitions/dispatch/reassignment, cancels queued handoffs and wake-ups, and attempts to archive the linked Paseo workspace. That cleanup also stops unfinished agents. Archiving a ticket whose dispatch is unconfirmed abandons the dispatch and archives the agent it created (a dispatch that is still in flight returns `409` for a moment). If Paseo is unavailable, the ticket stays archived; repeat archive to retry cleanup. There is no automatic cleanup retry or restore operation.
 
 Archive may return `409` while dispatch, checks, or handoff delivery is in flight, or while a done ticket's retros are still being collected (`--force` archives anyway; see [Collect retros automatically](#collect-retros-automatically)). Retry when that operation finishes. Delete permanently removes ticket data, history, attachments, and retros. The board offers Delete only for archived tickets. To stop workers and clean up workspaces, archive before deleting.

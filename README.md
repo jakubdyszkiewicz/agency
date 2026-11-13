@@ -155,12 +155,11 @@ The launcher leaves the stage in backlog; the agent makes the first transition.
 
 An unclaimed backlog ticket is required. A server-side reservation prevents
 concurrent or repeated launches. Preparation failures release that reservation.
-If the launch outcome cannot be confirmed, the reservation remains and the error
-identifies the dispatch and workspace to inspect in Paseo. Do not automatically
-retry an unconfirmed launch. Preparation can leave a worktree for inspection.
+If the launch outcome cannot be confirmed, the reservation remains, AWF reconciles it with Paseo and the error
+identifies the dispatch and workspace. The ticket shows the unconfirmed dispatch
+and archiving it abandons the dispatch; do not retry it yourself. Preparation can leave a worktree for inspection.
 A launched agent whose association cannot be confirmed is interrupted and its
-identity is included in the error. Recovery of unconfirmed launches is manual in
-this increment. There is no `--wait`, `--dry-run`, or workspace-selection option.
+identity is included in the error, and AWF reconciles that dispatch too. There is no `--wait`, `--dry-run`, or workspace-selection option.
 
 To generate a handoff without launching anything:
 

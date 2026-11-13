@@ -86,6 +86,12 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		return StatusArchived, ""
 	case t.Terminal || t.Stage == "done":
 		return StatusDone, t.retro.reason()
+	case t.Project != "" && t.Stage == "backlog" && t.Agent == nil && t.dispatch != nil:
+		if t.dispatch.InFlight {
+			return StatusWorking, fmt.Sprintf("Launching the agent (dispatch %s)", t.dispatch.ID)
+		}
+		return StatusFailed, withDetail(fmt.Sprintf("Dispatch %s launch outcome is unconfirmed", t.dispatch.ID), t.dispatch.Error) +
+			". AWF is reconciling it with Paseo; archive the ticket to abandon it."
 	case t.Project == "" || (t.Stage == "backlog" && t.Agent == nil):
 		return StatusBacklog, ""
 	}

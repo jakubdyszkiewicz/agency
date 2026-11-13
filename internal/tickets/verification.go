@@ -63,7 +63,7 @@ func checkTransitionIdle(ctx context.Context, db querier, id int64) error {
 		return err
 	}
 	if running > 0 {
-		return ErrVerificationBusy
+		return busyHint(id)
 	}
 	var delivering int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status='delivering'`, id).Scan(&delivering); err != nil {
@@ -89,6 +89,29 @@ func latestVerification(ctx context.Context, db querier, id int64) (*Verificatio
 		return nil, err
 	}
 	return &result, nil
+}
+
+// runningVerifications maps ticket IDs to their running transition attempt.
+func runningVerifications(ctx context.Context, db *sql.Tx) (map[int64]*VerificationResult, error) {
+	rows, err := db.QueryContext(ctx, `SELECT ticket_id, result FROM transition_attempts WHERE status = 'running'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	running := map[int64]*VerificationResult{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		var result VerificationResult
+		if err := json.Unmarshal([]byte(raw), &result); err != nil {
+			return nil, err
+		}
+		running[id] = &result
+	}
+	return running, rows.Err()
 }
 
 // Verifications returns every recorded transition attempt for a ticket, oldest first.
@@ -133,7 +156,7 @@ func verificationBudget(spec workflow.Verification) time.Duration {
 
 // Reserve in SQLite, release the transaction while commands run, and atomically
 // record the result with any accepted stage change. No client verdict is trusted.
-func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticket, target string, config workflow.Config, spec workflow.Verification) (Ticket, error) {
+func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticket, target, actor, session string, config workflow.Config, spec workflow.Verification) (Ticket, error) {
 	result := VerificationResult{ID: rand.Text(), TicketID: ticket.ID, From: ticket.Stage, To: target, Status: "running", WorkflowDigest: configDigest(config), Definition: spec, Agent: ticket.Agent, StartedAt: time.Now().UTC(), Checks: []verification.CheckResult{}}
 	data, err := json.Marshal(result)
 	if err != nil {
@@ -146,7 +169,102 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		return Ticket{}, err
 	}
 
-	checkCtx, cancel := context.WithTimeout(ctx, verificationBudget(spec))
+	// From here the attempt belongs to the store, not to the request: a client
+	// that disconnects (an agent's shell tool timing out) must not abort it.
+	// Only server shutdown or the verification budget stop it.
+	att := &attempt{target: target, actor: actor, session: session, done: make(chan struct{})}
+	s.attemptsMu.Lock()
+	if s.attempts == nil {
+		s.attempts = map[int64]*attempt{}
+	}
+	s.attempts[ticket.ID] = att
+	s.attemptsMu.Unlock()
+	s.attemptWG.Add(1)
+	detached := context.WithoutCancel(ctx)
+	go func() {
+		defer s.attemptWG.Done()
+		att.ticket, att.err = s.runVerification(detached, ticket, target, config, spec, result)
+		s.attemptsMu.Lock()
+		delete(s.attempts, ticket.ID)
+		s.attemptsMu.Unlock()
+		close(att.done)
+	}()
+	return att.wait(ctx)
+}
+
+// attempt is a running verification. Requests wait on it; none owns it.
+type attempt struct {
+	target, actor, session string
+	done                   chan struct{}
+	ticket                 Ticket
+	err                    error
+}
+
+func (a *attempt) wait(ctx context.Context) (Ticket, error) {
+	select {
+	case <-a.done:
+		return a.ticket, a.err
+	case <-ctx.Done():
+		return Ticket{}, ctx.Err()
+	}
+}
+
+// attachAttempt lets the agent that started a running verification repeat its
+// request and wait for the same attempt instead of failing with a conflict.
+func (s *Store) attachAttempt(ctx context.Context, id int64, target, actor, session string) (Ticket, bool, error) {
+	s.attemptsMu.Lock()
+	att := s.attempts[id]
+	s.attemptsMu.Unlock()
+	if att == nil || actor == "" || att.actor != actor || att.session != session || (target != "" && target != att.target) {
+		return Ticket{}, false, nil
+	}
+	t, err := att.wait(ctx)
+	return t, true, err
+}
+
+// interruptedAttempts finishes attempts a stopped process left running.
+func interruptedAttempts(db *sql.DB) error {
+	rows, err := db.Query(`SELECT id, result FROM transition_attempts WHERE status = 'running'`)
+	if err != nil {
+		return err
+	}
+	type row struct{ id, raw string }
+	var found []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.raw); err != nil {
+			rows.Close()
+			return err
+		}
+		found = append(found, r)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for _, r := range found {
+		var result VerificationResult
+		if err := json.Unmarshal([]byte(r.raw), &result); err != nil {
+			return err
+		}
+		result.Status, result.Error, result.FinishedAt = "failed", "AWF restarted before verification finished; request the transition again", &now
+		data, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		if _, err := db.Exec(`UPDATE transition_attempts SET status = 'failed', result = ? WHERE id = ? AND status = 'running'`, string(data), r.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) runVerification(ctx context.Context, ticket Ticket, target string, config workflow.Config, spec workflow.Verification, result VerificationResult) (Ticket, error) {
+	var err error
+	base, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(s.lifetime, stop)()
+	checkCtx, cancel := context.WithTimeout(base, verificationBudget(spec))
 	defer cancel()
 	result.Status = "passed"
 	var rev *Review
@@ -217,6 +335,9 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	if err == nil {
 		err = checkCtx.Err()
 	}
+	if err != nil && s.lifetime.Err() != nil {
+		err = errors.New("AWF shut down during verification; request the transition again")
+	}
 	if err != nil {
 		if result.Status != "waiting_for_human" && result.Status != "waiting_for_review" {
 			result.Status = "failed"
@@ -224,7 +345,7 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		result.Error = err.Error()
 	}
 
-	// Persist even when the request was canceled. Cancellation never permits a move.
+	// Persist even when shutdown canceled the checks. Cancellation never permits a move.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
 	finish, err := s.db.BeginTx(finishCtx, nil)
@@ -242,9 +363,6 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	}
 	if current.Stage != ticket.Stage || !current.UpdatedAt.Equal(ticket.UpdatedAt) || !reflect.DeepEqual(current.Agent, ticket.Agent) || configDigest(latest) != result.WorkflowDigest {
 		result.Status, result.Error = "failed", "ticket, worker association, or workflow changed during verification; the result cannot authorize this transition"
-	}
-	if ctx.Err() != nil {
-		result.Status, result.Error = "failed", ctx.Err().Error()
 	}
 	if result.Status == "waiting_for_review" && plan.kind != "" {
 		// A failed review write must still finish the attempt; otherwise it stays
@@ -270,7 +388,7 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	}
 	now := time.Now().UTC()
 	result.FinishedAt = &now
-	data, err = json.Marshal(result)
+	data, err := json.Marshal(result)
 	if err != nil {
 		return Ticket{}, err
 	}

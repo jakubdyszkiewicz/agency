@@ -58,7 +58,7 @@ These are consumed by installation scripts, not general AWF server configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PASEO_BIN_DIR` | Directory of `paseo` on PATH | Directory containing Paseo and its Node executable for local service and board installation. |
+| `PASEO_BIN_DIR` | `paseo` found by `mise -C "$HOME" which paseo`, else PATH (mise shims ignored) | Directory containing `paseo` and its Node executable for board installation; overrides the lookup. |
 | `XDG_CONFIG_HOME` | `$HOME/.config` | Base directory for `awf/server.env` and `awf/admin-token`. |
 | `XDG_DATA_HOME` | `$HOME/.local/share` | Base directory for the persistent installation's `awf/awf.db`. |
 | `PATH` | Inherited | Must resolve `paseo` for the server and `awf` on the Paseo host. |

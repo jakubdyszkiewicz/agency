@@ -419,6 +419,7 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 			fmt.Fprintf(&b, "%s Decline when the suggestion is wrong, out of scope or not worth the change, and say why; never decline only to move on.\n\n", costText(&r))
 		}
 		fmt.Fprintf(&b, "When every blocking finding and every suggestion has an answer and your work is committed, run awf ticket transition %d.\n", t.ID)
+		b.WriteString(TransitionGuidance(t.ID) + "\n")
 		b.WriteString("Your worktree must be clean and history must not be rewritten. A fixed answer requires a new commit.\n")
 		b.WriteString("If next_action is yield, end your turn; AWF activates the reviewer.\n")
 	case "review_result":
@@ -433,8 +434,10 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 			fmt.Fprintf(&b, "- Apply: commit the change, then awf ticket review reply %d F1 --applied [-m MESSAGE]. %s\n", t.ID, costText(&r))
 			b.WriteString("Apply a suggestion when it is worth that review; decline it with a real reason when it is wrong, out of scope or not worth another round. Never decline only to move on.\n")
 			fmt.Fprintf(&b, "Then request the transition: awf ticket transition %d\n", t.ID)
+			b.WriteString(TransitionGuidance(t.ID) + "\n")
 		} else {
 			fmt.Fprintf(&b, "Request the transition again: awf ticket transition %d\n", t.ID)
+			b.WriteString(TransitionGuidance(t.ID) + "\n")
 			b.WriteString("A new commit now needs another review round. Command checks that already passed on the approved commit are not run again.\n")
 		}
 		b.WriteString("Follow the response. If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.\n")

@@ -4,7 +4,7 @@
 
 Install the host CLI with `mise install` and `mise run local:install`. Install
 and reload the Paseo board with `mise run board:install` and `mise run
-local:board:install`; set `PASEO_BIN_DIR` when Paseo or Node is outside PATH.
+local:board:install`; the board task uses the `paseo` you run outside the repository (found with `mise -C "$HOME" which paseo`, then PATH), even if the repository pins another Node. Set `PASEO_BIN_DIR` to the directory containing `paseo` and its Node to override the lookup; the task fails naming it when `paseo` is not found.
 
 For a server on the same Linux host as Paseo, build the repository's Dockerfile
 (it needs BuildKit, which Compose and `docker buildx build` use) and use host networking. For example, in a Compose file:

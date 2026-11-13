@@ -98,7 +98,7 @@ Retros are most useful read together. `awf project retro list` shows the retros 
 | `done` | Terminal stage reached. |
 | `archived` | Ticket archived. |
 
-Status is derived when read. `status_reason` explains it. A background monitor polls current agents every three seconds (`AWF_SERVER_AGENT_STATE_INTERVAL`). Idle must persist for ten seconds (`AWF_SERVER_AGENT_IDLE_GRACE`) before becoming `awaiting_input`; closed sessions are resumable and also count as waiting. Unknown agent state keeps a ticket `working`. After restart, agent observations need one poll to populate.
+Status is derived when read. `status_reason` explains it. A background monitor polls current agents every three seconds (`AWF_SERVER_AGENT_STATE_INTERVAL`). Idle must persist for ten seconds (`AWF_SERVER_AGENT_IDLE_GRACE`) before becoming `awaiting_input`; closed sessions are resumable and also count as waiting. Unknown agent state keeps a ticket `working`. After restart, agent observations need one poll to populate. While AWF verifies a transition (a running attempt for the ticket's stage), an idle or unloaded agent keeps the ticket `working` with "AWF is verifying FROM → TO"; a pending permission request, an errored or missing agent session, gates, questions and failures still take precedence.
 
 ## Board, evidence, and lifecycle
 

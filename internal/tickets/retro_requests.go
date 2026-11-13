@@ -253,18 +253,14 @@ func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool, time
 	if t.ArchivedAt != nil || t.Stage != "done" && !t.Terminal {
 		return nil
 	}
-	if list {
-		requests, err := loadRetroRequests(ctx, db, t.ID)
-		if err != nil {
-			return err
-		}
-		if len(requests) > 0 {
-			t.RetroRequests = requests
-		}
-	}
-	if requests, err := loadRetroRequests(ctx, db, t.ID); err != nil {
+	requests, err := loadRetroRequests(ctx, db, t.ID)
+	if err != nil {
 		return err
-	} else if n := len(outstandingRetroRequests(requests, time.Now(), timeout)); n > 0 {
+	}
+	if list && len(requests) > 0 {
+		t.RetroRequests = requests
+	}
+	if n := len(outstandingRetroRequests(requests, time.Now(), timeout)); n > 0 {
 		t.RetroPending = &n
 	}
 	state := &retroState{}

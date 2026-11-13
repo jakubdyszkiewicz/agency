@@ -610,12 +610,12 @@ export function senderLabel(message: Message): string {
   return message.sender.replace(/^admin\//, "") ? `admin ${message.sender.replace(/^admin\//, "")}` : "an admin";
 }
 
-/** Who wrote a retro, from the authenticated subject AWF recorded. */
 /** The label that replaces Archive while a done ticket's retros are still being collected, or null when archiving is open. */
 export function collectingRetrosLabel(ticket: Ticket): string | null {
   return !ticket.archived_at && ticket.retro_pending ? `Collecting retros (${ticket.retro_pending} pending)` : null;
 }
 
+/** How AWF shows the state of one retro request. */
 export function retroRequestState(request: RetroRequest): { label: string; tone: "muted" | "accent" | "success" | "warning" | "danger" } {
   if (request.retros.length) return { label: `answered ${request.retros.join(", ")}`, tone: "success" };
   if (request.status === "failed") return { label: "failed", tone: "danger" };
@@ -624,6 +624,7 @@ export function retroRequestState(request: RetroRequest): { label: string; tone:
   return { label: "asking", tone: "warning" };
 }
 
+/** Who wrote a retro, from the authenticated subject AWF recorded. */
 export function retroAuthor(retro: Retro): string {
   if (retro.agent_name) return `the ${retro.agent_name} agent`;
   const name = retro.author.replace(/^admin\//, "");

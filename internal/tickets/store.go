@@ -309,6 +309,13 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 }
 
 // Version 0 is the original tickets-only schema. Existing tickets remain unassigned.
+//
+// Adding schema version N needs three changes together:
+//  1. raise the `version > N-1` guard below to `version > N`, or every
+//     database at the new version fails with "unsupported database version";
+//  2. make the previous `version == N-1` branch set `PRAGMA user_version = N`;
+//  3. update migration tests that drop and re-add columns to rebuild an older
+//     schema, so they still end at the latest version.
 func migrate(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {

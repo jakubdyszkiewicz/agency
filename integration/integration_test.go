@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -998,11 +999,14 @@ spec:
 		command("ticket", "transition", id)
 		// About 44 KB that the Paseo terminal keeps whole, then 20000 lines
 		// whose start leaves its scrollback: both keep the error at the end.
+		// Other counts kept lines that are not check output, such as the
+		// terminal's echo of AWF's input.
 		type recorded struct {
-			Lines       int
-			Status, End string
-			Truncated   bool
+			Lines, Other int
+			Status, End  string
+			Truncated    bool
 		}
+		outputLine := regexp.MustCompile(`^([0-9]+|REAL-ERROR)$`)
 		var got, want []recorded
 		for i, lines := range []int{9000, 20000} {
 			Expect(copyData([]byte(withCheck(lines)), "/test/runtime.yaml", 0644)).To(Succeed())
@@ -1018,7 +1022,13 @@ spec:
 				Expect(*checks).To(HaveLen(1))
 				check := (*checks)[0]
 				wantEnd, end := fmt.Sprintf("%d\nREAL-ERROR", lines), strings.TrimRight(check.Stdout, "\n")
-				got = append(got, recorded{Lines: lines, Status: check.Status, End: end[max(0, len(end)-len(wantEnd)):], Truncated: check.StdoutTruncated != nil && *check.StdoutTruncated})
+				other := 0
+				for _, line := range strings.Split(end, "\n") {
+					if !outputLine.MatchString(line) {
+						other++
+					}
+				}
+				got = append(got, recorded{Lines: lines, Other: other, Status: check.Status, End: end[max(0, len(end)-len(wantEnd)):], Truncated: check.StdoutTruncated != nil && *check.StdoutTruncated})
 				want = append(want, recorded{Lines: lines, Status: "failed", End: wantEnd, Truncated: true})
 				Expect(len(check.Stdout)).To(BeNumerically("<=", 32<<10))
 			}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -263,48 +264,75 @@ func TestArchiveWorkspace(t *testing.T) {
 const paseoTerminalLines = 24 + 10000
 
 // fakeTerminals runs terminal input with sh in the workspace directory and
-// serves the output as the terminal's text, keeping as many lines as Paseo.
+// serves the echoed input and the output, as they are written, as the
+// terminal's text, keeping as many lines as Paseo. Killing a terminal kills
+// its processes.
 type fakeTerminals struct {
-	mu      sync.Mutex
-	dir     string
-	output  map[string][]string
-	killed  []string
-	created int
+	mu        sync.Mutex
+	dir       string
+	text      map[string]string
+	processes map[string]*exec.Cmd
+	killed    []string
+	created   int
+}
+
+// terminalWriter appends a process's output to its terminal's text.
+type terminalWriter struct {
+	f  *fakeTerminals
+	id string
+}
+
+func (w terminalWriter) Write(p []byte) (int, error) {
+	w.f.mu.Lock()
+	defer w.f.mu.Unlock()
+	w.f.text[w.id] += string(p)
+	return len(p), nil
 }
 
 func (f *fakeTerminals) install(s *paseotest.Server) {
+	f.text, f.processes = map[string]string{}, map[string]*exec.Cmd{}
 	s.Handle("create_terminal_request", func(r paseotest.Request) paseotest.Response {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.created++
 		id := "term-" + string(rune('0'+f.created))
-		f.output[id] = nil
+		f.text[id] = ""
 		return paseotest.Response{Type: "create_terminal_response", Payload: map[string]any{"terminal": map[string]any{"id": id, "name": r.Field("name"), "cwd": r.Field("cwd")}, "error": nil}}
 	})
 	s.Handle("terminal_input", func(r paseotest.Request) paseotest.Response {
 		id := r.Field("terminalId").(string)
 		data := r.Field("message").(map[string]any)["data"].(string)
-		go func() {
-			cmd := exec.Command("sh", "-c", data)
-			cmd.Dir = f.dir
-			out, _ := cmd.CombinedOutput()
-			f.mu.Lock()
-			lines := append(f.output[id], strings.Split(string(out), "\n")...)
-			f.output[id] = lines[max(0, len(lines)-paseoTerminalLines):]
-			f.mu.Unlock()
-		}()
+		cmd := exec.Command("sh", "-c", data)
+		cmd.Dir = f.dir
+		cmd.Stdout = terminalWriter{f, id}
+		cmd.Stderr = cmd.Stdout
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		f.mu.Lock()
+		// A terminal echoes its input before the command's output.
+		f.text[id] += data
+		f.processes[id] = cmd
+		err := cmd.Start()
+		f.mu.Unlock()
+		if err == nil {
+			go func() { _ = cmd.Wait() }()
+		}
 		return paseotest.Response{}
 	})
 	s.Handle("capture_terminal_request", func(r paseotest.Request) paseotest.Response {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		lines := f.output[r.Field("terminalId").(string)]
+		lines := strings.Split(f.text[r.Field("terminalId").(string)], "\n")
+		lines = lines[max(0, len(lines)-paseoTerminalLines):]
 		return paseotest.Response{Type: "capture_terminal_response", Payload: map[string]any{"terminalId": r.Field("terminalId"), "lines": lines, "totalLines": len(lines)}}
 	})
 	s.Handle("kill_terminal_request", func(r paseotest.Request) paseotest.Response {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.killed = append(f.killed, r.Field("terminalId").(string))
+		id := r.Field("terminalId").(string)
+		f.killed = append(f.killed, id)
+		if cmd := f.processes[id]; cmd != nil && cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
 		return paseotest.Response{Type: "kill_terminal_response", Payload: map[string]any{"terminalId": r.Field("terminalId"), "success": true}}
 	})
 }
@@ -312,7 +340,7 @@ func (f *fakeTerminals) install(s *paseotest.Server) {
 func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	terminals := &fakeTerminals{dir: dir, output: map[string][]string{}}
+	terminals := &fakeTerminals{dir: dir}
 	terminals.install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
@@ -352,7 +380,7 @@ func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 func TestRunChecksTimesOut(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	(&fakeTerminals{dir: dir}).install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	_, results, err := (Paseo{}).RunChecks(testContext(t), "host", "ws", "agent", []workflow.Check{{Name: "slow", Kind: "command", Command: &workflow.Command{Run: "sleep 5", Timeout: "1s"}}})
@@ -366,7 +394,7 @@ func TestRunChecksTimesOut(t *testing.T) {
 func TestRunChecksOutlastTheOperationBudget(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	(&fakeTerminals{dir: dir}).install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	defer func(previous time.Duration) { paseoTimeout = previous }(paseoTimeout)
@@ -391,7 +419,7 @@ func TestRunChecksOutlastTheOperationBudget(t *testing.T) {
 func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	(&fakeTerminals{dir: dir}).install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	ctx, cancel := context.WithTimeout(testContext(t), time.Second)
@@ -408,7 +436,7 @@ func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	(&fakeTerminals{dir: dir}).install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	for _, tc := range []struct {
@@ -429,25 +457,72 @@ func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 				t.Fatalf("run: %v %+v", err, results)
 			}
 			r := results[0]
-			var full strings.Builder
-			for i := 1; i <= tc.lines; i++ {
-				fmt.Fprintf(&full, "%d\n", i)
+			if r.Status != "failed" || r.StdoutTruncated != tc.truncated {
+				t.Fatalf("status %s, truncated %t", r.Status, r.StdoutTruncated)
 			}
-			full.WriteString("REAL-ERROR")
-			if r.Status != "failed" || r.StdoutTruncated != tc.truncated || len(r.Stdout) > 32<<10 {
-				t.Fatalf("status %s, truncated %t, %d bytes", r.Status, r.StdoutTruncated, len(r.Stdout))
-			}
-			// The recorded output is the end of the output, from the start of a line.
-			kept := strings.TrimRight(r.Stdout, "\n")
-			if !strings.HasSuffix(full.String(), kept) || !strings.HasSuffix(kept, "REAL-ERROR") {
-				t.Fatalf("output is not the end of the check's output: %d bytes ending %q", len(kept), kept[max(0, len(kept)-40):])
-			}
-			if head := full.String()[:full.Len()-len(kept)]; head != "" && !strings.HasSuffix(head, "\n") {
-				t.Fatalf("output starts within a line: %q", kept[:min(len(kept), 20)])
-			}
-			if !tc.truncated && kept != full.String() {
+			kept := keptEnd(t, r.Stdout, seqThen(tc.lines, "REAL-ERROR"))
+			if !tc.truncated && kept != seqThen(tc.lines, "REAL-ERROR") {
 				t.Fatalf("short output changed: %q", kept)
 			}
 		})
 	}
+}
+
+// A check stopped before it finishes keeps the end of what it printed, so a
+// hung or slow check shows how far it got.
+func TestRunChecksKeepTheOutputOfStoppedChecks(t *testing.T) {
+	s := fakeDaemon(t)
+	dir := t.TempDir()
+	(&fakeTerminals{dir: dir}).install(s)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
+	const run = "seq 1 9000; echo STUCK >&2; sleep 30"
+	for _, tc := range []struct{ status, timeout string }{
+		{"timed_out", "1s"},
+		// The caller's deadline stops the check first.
+		{"canceled", "30m"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(testContext(t), time.Second)
+			defer cancel()
+			if tc.status == "timed_out" {
+				ctx = testContext(t)
+			}
+			_, results, err := (Paseo{}).RunChecks(ctx, "host", "ws", "agent", []workflow.Check{{Name: "stuck", Kind: "command", Command: &workflow.Command{Run: run, Timeout: tc.timeout}}})
+			if err == nil || len(results) != 1 || results[0].Status != tc.status {
+				t.Fatalf("run: %v %+v", err, results)
+			}
+			if !results[0].StdoutTruncated {
+				t.Fatal("dropped output is not marked truncated")
+			}
+			keptEnd(t, results[0].Stdout, seqThen(9000, "STUCK"))
+		})
+	}
+}
+
+// seqThen is the output of seq 1 n followed by a last line.
+func seqThen(n int, last string) string {
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "%d\n", i)
+	}
+	return b.String() + last
+}
+
+// keptEnd checks that recorded output is within the 32 KiB limit and is the
+// end of full, starting at a line: no terminal input, no other text. It
+// returns the output without trailing newlines.
+func keptEnd(t *testing.T, recorded, full string) string {
+	t.Helper()
+	kept := strings.TrimRight(recorded, "\n")
+	if len(recorded) > 32<<10 {
+		t.Fatalf("%d bytes recorded", len(recorded))
+	}
+	if !strings.HasSuffix(full, kept) || kept == "" {
+		t.Fatalf("output is not the end of the check's output: %d bytes ending %q", len(kept), kept[max(0, len(kept)-40):])
+	}
+	if head := full[:len(full)-len(kept)]; head != "" && !strings.HasSuffix(head, "\n") {
+		t.Fatalf("output starts within a line: %q", kept[:min(len(kept), 20)])
+	}
+	return kept
 }

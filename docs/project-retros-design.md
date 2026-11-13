@@ -30,7 +30,8 @@ retros arrived, and instructions that say what to do with them.
   and shows each retro's ticket ID and title, author, stage and time. It can be
   limited to retros recorded since a time. Admins can read any project; the
   lead only its own; workers cannot.
-- When a retro is recorded on a ticket of a project with a running lead, AWF
+- When a retro is recorded on a ticket of a project with a running lead and
+  `spec.retro.notifyLead` set, AWF
   notifies the lead through the existing lead delivery outbox. The notice
   queues behind the lead's current turn, like a worker message, and never
   interrupts it. Retros that arrive close together go out as one notice.
@@ -473,8 +474,11 @@ awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
 | --- | --- | --- |
 | `AWF_SERVER_RETRO_NOTIFY_DELAY` | `1m` | How long a lead's retro notice waits before its first send, so that retros recorded close together share one notice. Positive Go duration of at most `10m`. |
 
-No Project YAML fields change. Notices need only `spec.lead` and a running
-lead; they do not depend on `spec.retro`.
+Update: notices are opt-in with `spec.retro.notifyLead` (default `false`),
+independent of `spec.retro.enabled`, and require `spec.lead`. When it is off,
+retros queue no notice, notices queued earlier are canceled at delivery, and the
+lead's instructions tell it to review retros when the admin asks. The notice
+description in this document applies with `notifyLead: true`.
 
 ## Trust
 

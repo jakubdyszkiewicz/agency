@@ -31,7 +31,7 @@ Agents and the runtime are optional for manual workflows. For dispatch, configur
 | `spec.agentRuntime` | No | Runtime configuration for dispatch. |
 | `spec.agents` | No | List of named agent definitions. |
 | `spec.lead` | No | Optional project lead configuration. Applying it does not start a session. |
-| `spec.retro` | No | Optional automatic retro collection when a ticket reaches `done`. Disabled unless `enabled: true`. |
+| `spec.retro` | No | Optional automatic retro collection when a ticket reaches `done`. Disabled unless `enabled: true`; `notifyLead: true` also notifies the lead of new retros. |
 | `spec.workflows` | Yes | Nonempty map from workflow name to workflow definition. |
 
 Project, workflow, agent, stage, check, gate, and reviewer names match `^[a-zA-Z0-9][a-zA-Z0-9_-]*$`. Names are case sensitive. Agent names are unique in the project; stage names are unique within each workflow. `backlog` and `done` are reserved stage names.
@@ -86,6 +86,7 @@ Removing `spec.lead` or changing `lead.agent` ends the current session and inval
 spec:
   retro:
     enabled: true
+    notifyLead: true
     prompt: |
       Also say whether the design document template fit this ticket.
 ```
@@ -94,8 +95,9 @@ spec:
 | --- | --- | --- |
 | `enabled` | `false` | Ask each stage agent of a ticket for a retro when the ticket reaches `done`. |
 | `prompt` | empty | Extra instructions appended to AWF's built-in retro prompt under "Project instructions for this retro:". |
+| `notifyLead` | `false` | Send the project lead a notice in its thread when retros are recorded, batched by `AWF_SERVER_RETRO_NOTIFY_DELAY`. Requires `spec.lead`. With `false`, retros are still recorded and the lead reads them when the admin asks. |
 
-Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. See [Collect retros automatically](workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
+Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. `notifyLead` is independent of `enabled`: it covers every retro recorded in the project, including those submitted with `awf ticket retro submit` when `enabled` is false, so `notifyLead: true` without `enabled` is valid. It does need `spec.lead`; applying it without one is rejected. **Behavior change:** projects used to notify the lead of every retro; add `notifyLead: true` to keep that. Setting it to `false` or removing it cancels notices that are still queued; they are not delivered. See [Collect retros automatically](workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
 
 ## Workflows and stages
 

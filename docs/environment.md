@@ -17,7 +17,7 @@ Set these on the `awf serve` process, including when it runs as a service or con
 | `AWF_SERVER_GITHUB_TOKEN` | Unset | Read-only GitHub token used by the server to observe PRs. Required to start a PR watch. |
 | `AWF_SERVER_GITHUB_TOKEN_FILE` | Unset | Path to a GitHub token file, read for each `gh` command; takes precedence over `AWF_SERVER_GITHUB_TOKEN`. |
 | `AWF_SERVER_AGENT_STATE_INTERVAL` | `3s` | How often the server observes the Paseo agents of active tickets. Positive Go duration of at most `10m`. Each observation is one daemon connection with a request per agent. |
-| `AWF_SERVER_RETRO_NOTIFY_DELAY` | `1m` | How long a project lead's notice of new retros waits before its first send, so that retros recorded close together share one notice. Positive Go duration of at most `10m`. See [Review retros](project-leads.md#review-retros). |
+| `AWF_SERVER_RETRO_NOTIFY_DELAY` | `1m` | How long a project lead's notice of new retros waits (only when the project sets `spec.retro.notifyLead: true`) before its first send, so that retros recorded close together share one notice. Positive Go duration of at most `10m`. See [Review retros](project-leads.md#review-retros). |
 | `AWF_SERVER_AGENT_IDLE_GRACE` | `10s` | How long a ticket's agent stays idle before the ticket shows `awaiting_input`. Agents are briefly idle between turns and while AWF delivers a message, so a short grace can flag a ticket that is about to continue. Positive Go duration of at most `10m`. |
 | `AWF_SERVER_GITHUB_POLL_INTERVAL` | `60s` | Time between PR polling passes. Positive Go duration of at most `15m`; invalid values prevent server startup. Every poll spends GitHub rate limit, so keep production intervals in the tens of seconds. |
 

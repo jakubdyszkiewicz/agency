@@ -26,7 +26,7 @@ approved commit (`skipChecks` in `verifiedTransition`). That final attempt is th
 ticket's latest verification, and its `checks` array is empty. Nothing in the
 record says the checks were reused, so the output looked like nothing ran.
 
-`ticket show` prints a check only as part of the full result, with up to 32 KiB
+`ticket show` prints a check only as part of the full result, with the last 32 KiB
 of stdout and of stderr each. That is too long for routine reading, and a
 worker that wants older attempts has no CLI command: `GET
 /api/v1/tickets/{id}/verifications` (`listVerifications`) already allows ticket
@@ -428,7 +428,7 @@ ID 3F7K…, started 2026-11-12T18:52:10Z, took 3m12s. The developer agent, commi
 Review code-review: approved, round 2 of 3.
 Gate acceptance: accepted (approval G1…).
 
-Output is shortened. The full output of every check (up to 32 KiB per stream) is in `awf ticket verification list 20 -o json`.
+Output is shortened. The full output of every check (the last 32 KiB per stream) is in `awf ticket verification list 20 -o json`.
 ```
 
 Rules:
@@ -447,7 +447,7 @@ Rules:
   `stdout` and of `stderr` (each skipped when empty), cut further to the last
   2 KiB, in a fence longer than any backtick run in the text (the existing
   fence rule). The heading says how much is shown (`last 20 of 312 lines`) and
-  notes when AWF had already truncated the stream at 32 KiB.
+  notes when earlier output was dropped (only the last 32 KiB are kept).
 - Review and gates are one line each, as in `ticket show`.
 - The closing pointer to `-o json` is printed when any output was shortened or
   omitted; an empty history prints `No transition has been verified yet.`.

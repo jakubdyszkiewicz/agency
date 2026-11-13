@@ -375,7 +375,7 @@ func writeTail(b *strings.Builder, check, stream, content string, truncated bool
 	}
 	fmt.Fprintf(b, "\n### %s %s (%s)\n\n%stext\n%s\n%s\n", check, stream, heading, fence, text, fence)
 	if truncated {
-		b.WriteString("\nAWF had already truncated this stream at 32 KiB.\n")
+		b.WriteString("\nEarlier output was dropped; the last 32 KiB are kept.\n")
 	}
 	return cut || truncated
 }

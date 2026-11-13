@@ -120,7 +120,7 @@ func writeVerificationChecks(text *strings.Builder, result tickets.VerificationR
 			}
 			fmt.Fprintf(text, "%s\n", fence)
 			if stream.truncated {
-				text.WriteString("\nOutput truncated after 32 KiB.\n")
+				text.WriteString("\nEarlier output was dropped; the last 32 KiB are kept.\n")
 			}
 		}
 	}

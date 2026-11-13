@@ -235,7 +235,7 @@ func TestVerificationListAttempts(t *testing.T) {
 		"- integration: not run",
 		"### test stdout (last 20 of 30 lines)",
 		"### test stderr (all 1 lines)",
-		"AWF had already truncated this stream at 32 KiB.",
+		"Earlier output was dropped; the last 32 KiB are kept.",
 		"````text\nboom ``` fence\n````",
 		"## Attempt 2 · implement → testing · passed",
 		"running. By awf/pull-request, commit abcdef0.",

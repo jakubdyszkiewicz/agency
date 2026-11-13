@@ -12,7 +12,13 @@ export type CheckResult = {
     status: string;
     stderr: string;
     stderr_truncated?: boolean;
+    /**
+     * Terminal output, which combines stdout and stderr. At most the last 32 KiB are kept, starting at a line.
+     */
     stdout: string;
+    /**
+     * True when earlier output was dropped, either by AWF's 32 KiB limit or by the terminal's scrollback.
+     */
     stdout_truncated?: boolean;
     working_directory: string;
 };

@@ -31,8 +31,9 @@ agent and the reviewer, then decides the findings in the browser. A project lead
 scenario starts the lead from the board, acts as the lead and its worker through
 the CLI to dispatch a ticket, ask and escalate a question, then answers it and
 messages the worker in the browser, and stops the lead. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
-attachment review, connection recovery, settings, search, isolation guards, and
-navigation between named agents after a handoff. Go integration tests cover the
+attachment review, connection recovery, settings, search, isolation guards,
+navigation between named agents after a handoff, and a list row with several
+chips at board widths just above and below the wide-layout breakpoint. Go integration tests cover the
 runtime lifecycle independently of the browser.
 
 The mock provider emits scripted conversation events; it does not execute shell

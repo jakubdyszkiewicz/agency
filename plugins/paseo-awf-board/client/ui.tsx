@@ -25,9 +25,9 @@ export function SafeArea({ style, ...props }: ComponentProps<typeof View>) {
 /** Small reusable pieces that only depend on theme colors. */
 export function Chip({ c, label, tone = "muted", icon }: { c: Colors; label: string; tone?: "muted" | "accent" | "success" | "warning" | "danger"; icon?: string }) {
   const color = { muted: c.foregroundMuted, accent: c.accent, success: c.statusSuccess, warning: c.statusWarning, danger: c.statusDanger }[tone];
-  return <View style={[s.chip, { borderColor: tone === "muted" ? c.border : color, backgroundColor: c.surface1 }]}>
+  return <View style={[s.chip, { flexShrink: 1, minWidth: 0, maxWidth: "100%", borderColor: tone === "muted" ? c.border : color, backgroundColor: c.surface1 }]}>
     {icon && <Icon name={icon} size={12} color={color} />}
-    <Text numberOfLines={1} style={{ color, fontSize: 11, fontWeight: "600" }}>{label}</Text>
+    <Text numberOfLines={1} style={{ color, fontSize: 11, fontWeight: "600", flexShrink: 1 }}>{label}</Text>
   </View>;
 }
 

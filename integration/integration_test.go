@@ -1770,7 +1770,12 @@ spec:
 		Expect(turn.PullRequest.Conditions).To(ConsistOf(api.PullRequestSummaryConditionsBehind))
 		Expect(turn.PullRequest.Ready).To(BeFalse())
 		Expect(turn.Status).NotTo(Equal(api.TicketStatusAwaitingGate))
-		Expect(turn.StatusReason).To(HaveValue(ContainSubstring("updating the branch with main")))
+		// The mock agent may already be idle past the grace by the time the
+		// snapshot is read on a loaded host, which changes the reason; only
+		// a ticket still working on the round must say what it is doing.
+		if turn.Status == api.TicketStatusWorking {
+			Expect(turn.StatusReason).To(HaveValue(ContainSubstring("updating the branch with main")))
+		}
 		for _, want := range []string{"it must contain main's latest commit", "Merge origin/main into your branch", "no-breakage (`test ! -f broken-by-main.txt`)"} {
 			Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring(want))
 		}

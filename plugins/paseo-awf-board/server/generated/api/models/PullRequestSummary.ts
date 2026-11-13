@@ -57,6 +57,18 @@ export type PullRequestSummary = {
     merged_at?: string;
     merged_by?: string;
     warning?: string;
+    /**
+     * The stage requires the branch to be up to date with its base.
+     */
+    require_up_to_date?: boolean;
+    /**
+     * Head commit of the base branch in the latest comparison; only with require_up_to_date.
+     */
+    base_head?: string;
+    /**
+     * Commits of the base branch missing from the PR head in the latest comparison; absent while unknown.
+     */
+    behind_by?: number;
     created_at: string;
     finished_at?: string;
 };

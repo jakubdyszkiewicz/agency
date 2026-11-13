@@ -173,6 +173,7 @@ A `pullRequest` block makes the stage agent open and maintain a PR until a human
 | Field under `stages[].pullRequest` | Required | Meaning |
 | --- | --- | --- |
 | `maxRounds` | No | Maximum agent wake-up rounds before admin escalation. Defaults to 20; positive values are 1–100. Omitted or zero selects the default. |
+| `requireUpToDate` | No | When `true`, the PR is ready to merge only when its branch contains the current head of its base branch, whether or not GitHub requires it. When the branch is behind, AWF wakes the agent to merge the base, then runs the previous stage's command checks on the result before it accepts the round. Defaults to `false`: only GitHub's own `BEHIND` state wakes the agent. |
 
 ```yaml
 - name: pull-request
@@ -180,11 +181,14 @@ A `pullRequest` block makes the stage agent open and maintain a PR until a human
   prompt: Open the PR using the repository template and address review feedback.
   pullRequest:
     maxRounds: 20
+    requireUpToDate: true   # optional; default false
 ```
 
 This is a stage-list fragment. The project must declare `spec.repository` on `github.com`, a Paseo `agentRuntime`, and the referenced agent. At most one PR stage is allowed per workflow. A PR stage cannot have nonempty `verification`; put checks, agent review, and human gates on earlier stages. Draft status, labels, and reviewers belong in the agent's prompt rather than YAML fields. The dispatch base determines the PR's target branch; no `base` field is supported here.
 
 Applying YAML does not contact GitHub. A missing server token or `gh` executable is reported when starting the watch. An empty `pullRequest: {}` enables the stage with defaults.
+
+`requireUpToDate` must be a boolean. It takes effect at the next poll of existing watches, like `maxRounds`: turning it off makes a PR that was only behind by AWF's measure ready again, and an update round that is already open stays open until the agent submits it. A previous stage without command checks is allowed; the update then only has to contain the base. See [Keep the branch up to date](pull-requests.md#keep-the-branch-up-to-date).
 
 ## Migration from earlier documents
 

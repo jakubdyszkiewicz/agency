@@ -585,6 +585,7 @@ spec:
           prompt: Open the PR with gh, following the repository's PR template.
           pullRequest:
             maxRounds: 20   # 1 to 100; how often AWF may wake the agent before an admin must act
+            requireUpToDate: false   # true: AWF requires the branch to contain its base, even without branch protection
 ```
 
 A pull request stage needs an `agent`, a Paseo agent runtime and a `github.com`

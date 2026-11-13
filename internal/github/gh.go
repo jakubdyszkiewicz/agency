@@ -300,6 +300,19 @@ type pullRequestNode struct {
 	} `json:"reviewThreads"`
 	Comments commentConn `json:"comments"`
 	Reviews  commentConn `json:"reviews"`
+	BaseRef  *struct {
+		Target *struct {
+			OID string `json:"oid"`
+		} `json:"target"`
+		Compare *struct {
+			Status     string `json:"status"`
+			AheadBy    int    `json:"aheadBy"`
+			BehindBy   int    `json:"behindBy"`
+			HeadTarget *struct {
+				OID string `json:"oid"`
+			} `json:"headTarget"`
+		} `json:"compare"`
+	} `json:"baseRef"`
 }
 
 func login(a *actorNode) (string, string) {
@@ -415,6 +428,9 @@ func toObservation(n pullRequestNode, threads []threadNode, checks []checkNode, 
 		}
 		o.Comments = append(o.Comments, Comment{ID: r.ID, Kind: "review", Author: author, AuthorType: kind, Body: truncate(r.Body), URL: r.URL, CreatedAt: at})
 	}
+	if b := n.BaseRef; b != nil && b.Target != nil && b.Compare != nil && b.Compare.HeadTarget != nil && b.Compare.HeadTarget.OID == n.HeadRefOid {
+		o.Comparison = &Comparison{BaseOID: b.Target.OID, HeadOID: b.Compare.HeadTarget.OID, Status: b.Compare.Status, AheadBy: b.Compare.AheadBy, BehindBy: b.Compare.BehindBy}
+	}
 	return o
 }
 
@@ -432,7 +448,11 @@ func (g *GH) observeBatch(ctx context.Context, refs []Ref, results []Result) {
 	var b strings.Builder
 	b.WriteString("query {\n")
 	for i, ref := range refs {
-		fmt.Fprintf(&b, "  pr%d: repository(owner: %s, name: %s) { pullRequest(number: %d) { ...Watch } }\n", i, quote(ref.Owner), quote(ref.Name), ref.Number)
+		compare := ""
+		if ref.CompareHead != "" {
+			compare = " baseRef { target { oid } compare(headRef: " + quote("refs/heads/"+ref.CompareHead) + ") { status aheadBy behindBy headTarget { oid } } }"
+		}
+		fmt.Fprintf(&b, "  pr%d: repository(owner: %s, name: %s) { pullRequest(number: %d) { ...Watch%s } }\n", i, quote(ref.Owner), quote(ref.Name), ref.Number, compare)
 	}
 	b.WriteString("}\n" + watchFragment)
 	response, err := g.query(ctx, b.String())

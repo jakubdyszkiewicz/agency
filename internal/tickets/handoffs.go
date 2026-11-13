@@ -611,7 +611,12 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		if err := attachPullRequest(ctx, s.db, &t, c); err != nil {
 			return err
 		}
-		message = pullRequestHandoffMessage(*j, t, w, round, items, w.roundLimit(c, t))
+		var spec workflow.Verification
+		var previous string
+		if round != nil {
+			spec, previous = updateChecks(c, t, w, *round)
+		}
+		message = pullRequestHandoffMessage(*j, t, w, round, items, w.roundLimit(c, t), spec, previous)
 	case j.Purpose != "" && j.Purpose != "stage":
 		if err := attachReview(ctx, s.db, &t, c); err != nil {
 			return err

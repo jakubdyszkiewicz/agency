@@ -91,6 +91,7 @@ type Store struct {
 	observe      AgentObserver
 	db           *sql.DB
 	git          GitInspector
+	checkRunner  CheckRunner
 	host         github.PullRequestHost
 	pollWake     chan struct{}
 	pollInterval time.Duration

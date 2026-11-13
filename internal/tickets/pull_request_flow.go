@@ -67,7 +67,8 @@ func watchSummary(ctx context.Context, db dbq, t Ticket, c workflow.Config, w *p
 // pullRequestTransition handles a transition request in a pull request stage.
 // An agent starts the watch or submits a round; an admin moves the ticket on
 // when no PR is open. Only AWF moves the ticket on a merge.
-func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, target string, byAgent bool) (Ticket, error) {
+func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, target, actor, session string) (Ticket, error) {
+	byAgent := actor != ""
 	w, err := activeWatch(ctx, tx, t.ID)
 	if err != nil {
 		return Ticket{}, err
@@ -128,7 +129,7 @@ func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket,
 		w.RoundOpen = false
 		return quick(fmt.Sprintf("PR #%d is escalated: an admin was asked to act. End your turn now; AWF wakes you if the admin resumes it.", w.Number))
 	}
-	return s.submitRound(ctx, tx, t, config, result, w)
+	return s.submitRound(ctx, tx, t, config, result, w, actor, session)
 }
 
 // adminMoveOn moves the ticket to the next stage without a merge, only when no
@@ -354,8 +355,34 @@ func (s *Store) rewriteAttemptError(ctx context.Context, r VerificationResult) e
 	return err
 }
 
-// submitRound validates a stage agent's round against Git and GitHub.
-func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, result VerificationResult, w *prRow) (Ticket, error) {
+// updateChecks are the command checks AWF runs on a round that merged the
+// base: the checks of the stage before the pull request stage, with the
+// stage's execution settings. Only rounds with the behind or conflict
+// condition under requireUpToDate run them.
+func updateChecks(config workflow.Config, t Ticket, w *prRow, round PullRequestRound) (workflow.Verification, string) {
+	if !w.requireUpToDate(config, t) || (!hasCondition(round.Conditions, ConditionBehind) && !hasCondition(round.Conditions, ConditionConflict)) {
+		return workflow.Verification{}, ""
+	}
+	previous, ok := config.Spec.Workflows[t.Workflow].PreviousStage(w.Stage)
+	if !ok {
+		return workflow.Verification{}, ""
+	}
+	spec := workflow.Verification{Execution: previous.Verification.Execution}
+	for _, c := range previous.Verification.Checks {
+		if c.Command != nil {
+			spec.Checks = append(spec.Checks, c)
+		}
+	}
+	if len(spec.Checks) == 0 {
+		return workflow.Verification{}, ""
+	}
+	return spec, previous.Name
+}
+
+// submitRound validates a stage agent's round against Git and GitHub. A round
+// that merged the base also runs the previous stage's checks, which can take
+// minutes: it then runs detached from the request, like a verification.
+func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, result VerificationResult, w *prRow, actor, session string) (Ticket, error) {
 	rounds, err := loadRounds(ctx, tx, w.ID)
 	if err != nil || len(rounds) == 0 {
 		if err == nil {
@@ -368,10 +395,29 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 	if err != nil {
 		return Ticket{}, err
 	}
-	repo, repoErr := github.ParseRepository(w.Repository)
+	spec, previous := updateChecks(config, t, w, round)
+	if len(spec.Checks) > 0 {
+		result.Definition = spec
+	}
 	if err := beginPullRequestAttempt(ctx, tx, result); err != nil {
 		return Ticket{}, err
 	}
+	req := w.requireUpToDate(config, t)
+	if len(spec.Checks) == 0 {
+		return s.completeRound(ctx, t, config, result, w, round, items, req, spec, previous)
+	}
+	return s.detachAttempt(ctx, t.ID, waitingForPullRequest, actor, session, func(detached context.Context) (Ticket, error) {
+		base, stop := context.WithCancel(detached)
+		defer stop()
+		defer context.AfterFunc(s.lifetime, stop)()
+		checkCtx, cancel := context.WithTimeout(base, spec.Budget())
+		defer cancel()
+		return s.completeRound(checkCtx, t, config, result, w, round, items, req, spec, previous)
+	})
+}
+
+func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Config, result VerificationResult, w *prRow, round PullRequestRound, items []PullRequestItem, req bool, spec workflow.Verification, previous string) (Ticket, error) {
+	repo, repoErr := github.ParseRepository(w.Repository)
 	var obs *github.Observation
 	var snap agentruntime.GitSnapshot
 	problems := func() []string {
@@ -381,7 +427,11 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 		if s.host == nil {
 			return []string{"AWF cannot read GitHub: no GitHub host is configured"}
 		}
-		results := s.host.Observe(ctx, []github.Ref{{Repo: repo, Number: w.Number}})
+		ref := github.Ref{Repo: repo, Number: w.Number}
+		if req {
+			ref.CompareHead = w.HeadBranch
+		}
+		results := s.host.Observe(ctx, []github.Ref{ref})
 		if len(results) != 1 || results[0].Err != nil || results[0].Observation == nil {
 			failure := errors.New("no result")
 			if len(results) == 1 && results[0].Err != nil {
@@ -401,14 +451,20 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 		if snap, err = s.snapshotFor(ctx, t, agentruntime.GitSnapshotRequest{Ancestors: ancestors}); err != nil {
 			return []string{err.Error()}
 		}
-		return evaluateRound(w, round, items, obs, snap)
+		return evaluateRound(w, round, items, obs, snap, req)
 	}()
 	if len(problems) > 0 {
 		result.Status, result.Error = "failed", "PR #"+fmt.Sprint(w.Number)+": "+strings.Join(problems, "\n")+"\nFix this and request the transition again; the round stays open."
 		return Ticket{}, s.finishPullRequestAttempt(ctx, t, result, nil)
 	}
+	if len(spec.Checks) > 0 && !obs.Merged && obs.State == "OPEN" {
+		if message := s.runUpdateChecks(ctx, t, &result, spec, previous, w, snap); message != "" {
+			result.Status, result.Error = "failed", message
+			return Ticket{}, s.finishPullRequestAttempt(ctx, t, result, nil)
+		}
+	}
 	watchID, roundNumber := w.ID, w.Round
-	err = s.finishPullRequestAttempt(ctx, t, result, func(ctx context.Context, tx *sql.Tx, current Ticket) (*PullRequestSummary, error) {
+	err := s.finishPullRequestAttempt(ctx, t, result, func(ctx context.Context, tx *sql.Tx, current Ticket) (*PullRequestSummary, error) {
 		fresh, err := loadPullRequest(ctx, tx, `id = ?`, watchID)
 		if err != nil {
 			return nil, err
@@ -444,6 +500,46 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 	return Ticket{}, err
 }
 
+// runUpdateChecks runs the previous stage's command checks on the merged
+// result in the worker workspace and records them on the attempt. It returns
+// the message for the agent when they do not pass, or "".
+func (s *Store) runUpdateChecks(ctx context.Context, t Ticket, result *VerificationResult, spec workflow.Verification, previous string, w *prRow, snap agentruntime.GitSnapshot) string {
+	if t.Agent == nil || t.Agent.Runtime != "paseo" {
+		return "command checks require a claimed Paseo workspace"
+	}
+	var err error
+	result.Workspace, result.Checks, err = s.runChecks(ctx, t.Agent.HostID, t.Agent.WorkspaceID, t.Agent.AgentID, spec.Checks)
+	result.Commit = snap.Head
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		if s.lifetime.Err() != nil {
+			return "AWF shut down during verification; request the transition again"
+		}
+		var failed []string
+		for _, c := range result.Checks {
+			if c.Status != "passed" {
+				failed = append(failed, c.Name)
+			}
+		}
+		if len(failed) == 0 {
+			return fmt.Sprintf("PR #%d: AWF could not run the %s stage's checks: %s. Request the transition again; the round stays open.", w.Number, previous, err.Error())
+		}
+		return fmt.Sprintf("PR #%d: the %s stage's checks failed on %s after the merge of %s: %s (%s). Fix the failure, commit and push, then request the transition again; the round stays open. If %s itself fails them, escalate with awf ticket pr escalate.",
+			w.Number, previous, short(snap.Head), w.BaseBranch, strings.Join(failed, ", "), err.Error(), w.BaseBranch)
+	}
+	// The checks ran on the worktree: it must still be the commit that was inspected.
+	after, err := s.snapshotFor(ctx, t, agentruntime.GitSnapshotRequest{})
+	switch {
+	case err != nil:
+		return fmt.Sprintf("PR #%d: %s", w.Number, err.Error())
+	case after.Head != snap.Head || !after.Clean:
+		return fmt.Sprintf("PR #%d: HEAD changed while AWF ran the checks; request the transition again.", w.Number)
+	}
+	return ""
+}
+
 func itemByLabel(items []PullRequestItem, label string) *PullRequestItem {
 	for i := range items {
 		if items[i].Label == label {
@@ -455,7 +551,7 @@ func itemByLabel(items []PullRequestItem, label string) *PullRequestItem {
 
 // evaluateRound lists what is still missing from a round, as messages for the
 // agent. AWF does not judge whether a reply is a fix or a dispute.
-func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, obs *github.Observation, snap agentruntime.GitSnapshot) []string {
+func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, obs *github.Observation, snap agentruntime.GitSnapshot, requireUpToDate bool) []string {
 	var problems []string
 	if !snap.Clean {
 		problems = append(problems, fmt.Sprintf("The worktree has uncommitted changes (%s). Commit them and push.", firstLines(snap.Status, 5)))
@@ -471,6 +567,7 @@ func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, ob
 		problems = append(problems, fmt.Sprintf("The commit %s this round started at is not an ancestor of HEAD. History must not be rewritten: no rebase and no force-push. Restore it with git reset --hard or git revert and request the transition again.", short(round.StartHead)))
 	}
 	newHead := snap.Head != round.StartHead
+	compared := false
 	for _, condition := range round.Conditions {
 		switch condition {
 		case ConditionHeadMoved:
@@ -481,9 +578,13 @@ func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, ob
 			if !newHead {
 				action := "merge origin/" + w.BaseBranch + " into your branch, resolve the conflicts, commit and push"
 				if condition == ConditionBehind {
-					action = "merge origin/" + w.BaseBranch + " into your branch (branch protection requires it to be up to date), commit and push"
+					action = "merge origin/" + w.BaseBranch + " into your branch (it must contain " + w.BaseBranch + "'s latest commit), commit and push"
 				}
 				problems = append(problems, fmt.Sprintf("The PR is %s: %s. Do not rebase or force-push; this needs a new commit.", conditionWords(condition), action))
+			} else if requireUpToDate && !compared {
+				// A new head alone does not prove that the base was merged.
+				compared = true
+				problems = append(problems, baseNotContained(w, obs)...)
 			}
 		}
 	}
@@ -552,6 +653,20 @@ func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, ob
 	return problems
 }
 
+// baseNotContained says why the observation does not show that the PR head
+// contains its base branch, or nothing when it does.
+func baseNotContained(w *prRow, obs *github.Observation) []string {
+	cmp := observedComparison(obs)
+	switch {
+	case cmp == nil:
+		return []string{fmt.Sprintf("GitHub has not compared %s with %s yet, so AWF cannot confirm that the branch contains %s. Request the transition again in a minute.", short(obs.HeadOID), w.BaseBranch, w.BaseBranch)}
+	case cmp.BehindBy > 0:
+		return []string{fmt.Sprintf("The branch is still %s behind %s (head %s, %s %s). Merge origin/%s into your branch (git fetch origin, then git merge origin/%s), commit and push; do not rebase or force-push. If %s moved after your merge, merge it again.",
+			pullRequestPlural(cmp.BehindBy, "commit", "commits"), w.BaseBranch, short(obs.HeadOID), w.BaseBranch, short(cmp.BaseOID), w.BaseBranch, w.BaseBranch, w.BaseBranch)}
+	}
+	return nil
+}
+
 func conditionWords(c string) string {
 	switch c {
 	case ConditionConflict:
@@ -571,7 +686,7 @@ func conditionAction(c, base, branch string) string {
 	case ConditionConflict:
 		return fmt.Sprintf("the PR conflicts with %s: merge origin/%s into your branch, resolve the conflicts, commit and push; do not rebase or force-push", base, base)
 	case ConditionBehind:
-		return fmt.Sprintf("the branch is behind %s and branch protection requires it to be up to date: merge origin/%s into your branch, commit and push; do not rebase or force-push", base, base)
+		return fmt.Sprintf("the branch is behind %s: it must contain %s's latest commit before the PR can be merged. Merge origin/%s into your branch, commit and push; do not rebase or force-push", base, base, base)
 	case ConditionHeadMoved:
 		return fmt.Sprintf("someone else pushed to %s: git pull --no-rebase origin %s first, resolve conflicts, then continue; do not rebase or force-push", branch, branch)
 	}
@@ -589,7 +704,7 @@ func itemLocation(it PullRequestItem) string {
 }
 
 // pullRequestHandoffMessage tells the stage agent what a wake-up is about.
-func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequestRound, items []PullRequestItem, limit int) string {
+func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequestRound, items []PullRequestItem, limit int, update workflow.Verification, updateStage string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "AWF handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
 	b.WriteString("AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
@@ -630,6 +745,13 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 			fmt.Fprintf(&b, "  - %s\n", conditionAction(c, w.BaseBranch, w.HeadBranch))
 		}
 		b.WriteString("\n")
+	}
+	if len(update.Checks) > 0 {
+		var commands []string
+		for _, c := range update.Checks {
+			commands = append(commands, fmt.Sprintf("%s (`%s`)", c.Name, c.Command.Run))
+		}
+		fmt.Fprintf(&b, "After you merge %s, AWF runs the %s stage's checks on your HEAD when you request the transition: %s. Run them before you push. If a check fails because of %s itself, not because of the merge, escalate with awf ticket pr escalate.\n\n", w.BaseBranch, updateStage, strings.Join(commands, ", "), w.BaseBranch)
 	}
 	var threads, comments, checks []PullRequestItem
 	for _, label := range round.Items {

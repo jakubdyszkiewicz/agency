@@ -19,6 +19,10 @@ func (r Repo) String() string { return r.Owner + "/" + r.Name }
 type Ref struct {
 	Repo
 	Number int
+	// CompareHead, when set, asks the observation to compare the PR's base
+	// branch with this head branch, so that Observation.Comparison tells
+	// whether the head contains the base.
+	CompareHead string
 }
 
 func (r Ref) String() string { return fmt.Sprintf("%s#%d", r.Repo, r.Number) }
@@ -105,6 +109,15 @@ type Comment struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// Comparison is GitHub's comparison of a PR's base branch with its head branch.
+type Comparison struct {
+	BaseOID  string `json:"base_oid"`
+	HeadOID  string `json:"head_oid"`
+	Status   string `json:"status,omitempty"`
+	AheadBy  int    `json:"ahead_by"`
+	BehindBy int    `json:"behind_by"`
+}
+
 // Observation is everything one poll reads about a pull request.
 type Observation struct {
 	ID               string     `json:"id"`
@@ -128,11 +141,14 @@ type Observation struct {
 	ReviewRequests   []string   `json:"review_requests,omitempty"`
 	// ChecksHead is the commit the checks belong to. It differs from HeadOID
 	// only while GitHub updates the pull request, in which case Checks is empty.
-	ChecksHead string    `json:"checks_head,omitempty"`
-	Checks     []Check   `json:"checks"`
-	Threads    []Thread  `json:"threads"`
-	Comments   []Comment `json:"comments"`
-	ObservedAt time.Time `json:"observed_at"`
+	ChecksHead string `json:"checks_head,omitempty"`
+	// Comparison is set only when the observation asked for it and GitHub
+	// answered. Absent means unknown.
+	Comparison *Comparison `json:"comparison,omitempty"`
+	Checks     []Check     `json:"checks"`
+	Threads    []Thread    `json:"threads"`
+	Comments   []Comment   `json:"comments"`
+	ObservedAt time.Time   `json:"observed_at"`
 }
 
 // Result is the outcome of observing one pull request.

@@ -12,9 +12,9 @@ Important tasks (run from the repository root):
 - `mise run check` — check Go formatting and vet, and type-check the board.
 - `mise run test` — run Go race tests and board unit tests.
 - `mise run go:check` / `mise run go:test` — run Go checks or tests separately.
-- `mise run integration` — run parallel Docker-based AWF, CLI and Paseo mock-provider integration tests.
+- `mise run integration` — run parallel Docker-based AWF, CLI and Paseo mock-provider integration tests. With no arguments it runs every spec; pass Ginkgo flags after `--` to run a subset, for example `mise run integration -- --focus retro`.
 - `mise run board:check` / `mise run board:test` — run board checks or unit tests separately.
-- `mise run board:test:e2e:deps` — install Chromium and its system dependencies.
+- `mise run board:test:e2e:deps` — install Chromium and, only when it cannot start, its system libraries (needs root and apt). `board:test:e2e` runs it automatically; call it directly only to prepare ahead.
 - `mise run board:test:e2e` — run the board browser integration tests. Pass Playwright arguments after `--`.
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.

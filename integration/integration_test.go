@@ -931,6 +931,14 @@ spec:
 		Expect((*failure.Verification.Checks)[0].Status).To(Equal("timed_out"))
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
 		Expect(agentCommand(worker, "ticket", "show", id)).To(ContainSubstring("Checks: tests timed_out (1s)"))
+		// The worker reads its history while it still owns the ticket: once the
+		// ticket moves to testing, the handoff to the tester releases its session.
+		history := verificationHistory(worker, id)
+		Expect(history).To(HaveLen(2))
+		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
+		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
+		Expect(agentCommand(worker, "ticket", "verification", "list", id)).To(MatchRegexp(
+			`(?s)Attempt 1 · implement → testing · failed.*tests: \*\*failed\*\* · exit 1 · .* · ` + "`test -f check-pass`" + `.*Attempt 2 · implement → testing · failed.*tests: \*\*timed_out\*\*`))
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 		workspace := getTicket(id).Agent.WorkspaceId
@@ -946,7 +954,7 @@ spec:
 		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
 		// Every attempt stays readable after the ticket moves on: failed, timed out, then passed.
-		history := verificationHistory(worker, id)
+		Expect(json.Unmarshal([]byte(command("ticket", "verification", "list", id, "-o", "json")), &history)).To(Succeed())
 		Expect(history).To(HaveLen(3))
 		Expect((*history[0].Checks)[0].Status).To(Equal("failed"))
 		Expect((*history[1].Checks)[0].Status).To(Equal("timed_out"))
@@ -955,8 +963,8 @@ spec:
 			Expect(attempt.From).To(Equal("implement"))
 			Expect(attempt.To).To(Equal("testing"))
 		}
-		Expect(agentCommand(worker, "ticket", "verification", "list", id)).To(MatchRegexp(
-			`(?s)Attempt 1 · implement → testing · failed.*tests: \*\*failed\*\* · exit 1 · .* · ` + "`test -f check-pass`" + `.*Attempt 2 · implement → testing · failed.*tests: \*\*timed_out\*\*.*Attempt 3 · implement → testing · passed.*tests: \*\*passed\*\* · exit 0`))
+		Expect(command("ticket", "verification", "list", id)).To(MatchRegexp(
+			`(?s)Attempt 1 · implement → testing · failed.*Attempt 2 · implement → testing · failed.*tests: \*\*timed_out\*\*.*Attempt 3 · implement → testing · passed.*tests: \*\*passed\*\* · exit 0`))
 		// A worker of another ticket reads neither the ticket nor its history.
 		var other api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Someone else", "-o", "json")), &other)).To(Succeed())

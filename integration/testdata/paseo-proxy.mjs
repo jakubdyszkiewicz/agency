@@ -8,6 +8,18 @@
 //              that the proxy holds one
 //   drop-down  drop it, close AWF's connection and refuse every later
 //              connection until the mode changes (Paseo is unreachable)
+//
+// The mode file is read for each message and connection, so a spec's change
+// applies at once. Specs rely on these timing assumptions:
+// - In drop-down, the proxy keeps refusing connections, however often AWF
+//   retries, until the spec writes another mode. Until then AWF cannot reach
+//   Paseo, and its launch and any reconciliation fail. Any mode other than
+//   drop-down accepts the next connection.
+// - AWF opens a new daemon connection for each operation, so the dropped
+//   response ends only the launch's connection. The agent exists in Paseo
+//   regardless.
+// - In hold, the response waits only while AWF keeps the connection open. If
+//   AWF closes it, the response is discarded.
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 

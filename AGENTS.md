@@ -50,11 +50,15 @@ are told or how they drive AWF.
   were verified to select a single spec). react-native-web does not render
   `aria-expanded="false"`, so assert whether content is visible, as existing
   specs do.
-- **Long commands**: `mise run integration` takes about a minute and
-  `mise run board:test:e2e` a few minutes, so either can exceed an agent shell
-  timeout. Run them in the background and check the result. If
-  `mise run integration` fails during a Docker image build with a truncated
-  log, retry it once before investigating.
+- **Long commands**: `mise run integration` (about a minute locally, up to
+  10 minutes under load), `mise run board:test:e2e` (a few minutes) and
+  `awf ticket transition` (several minutes, it runs the stage checks) can
+  exceed a short shell timeout. Run each as a single foreground command with a
+  shell timeout long enough for it (up to 40 minutes), not chained with other
+  commands. If the shell tool stops `awf ticket transition`, run it again: it
+  waits for the running attempt. If `mise run integration` fails during a
+  Docker image build with a truncated log, retry it once before investigating.
+- **Generated files:** resolve merge conflicts in `internal/api/api.gen.go`, the board's generated client and `docs/cli.md` by taking either side and running `mise run generate`, never by hand. `mise run generate` regenerates the API code before it compiles anything, so it succeeds even when Go code already uses a new spec field.
 - **Agent environment**: agent containers (isodev) have no `paseo` CLI or
   daemon even though agents run under Paseo. Tests involving Paseo must use
   fakes or the integration suite's mock provider.
@@ -73,11 +77,6 @@ Regenerate the CLI reference with `mise run docs:generate` for command or flag c
 ## API changes
 
 Treat `openapi/openapi.yaml` as the source of truth for the server API. Start every API contract change by updating the OpenAPI spec, then run `mise run generate` to regenerate the Go server and client code and the board's TypeScript client. Include the generated changes alongside the spec and update the implementation and consumers to match. Do not edit generated files by hand.
-
-## Pitfalls for agents
-
-- **Long commands:** `mise run integration` (about 10 minutes), `board:test:e2e` (a few minutes) and `awf ticket transition` (several minutes, it runs the stage checks) take long. Run each as a single foreground command with a shell timeout long enough for it (up to 40 minutes), not chained with other commands. If the shell tool stops `awf ticket transition`, run it again: it waits for the running attempt.
-- **Generated files:** resolve merge conflicts in `internal/api/api.gen.go`, the board's generated client and `docs/cli.md` by taking either side and running `mise run generate`, never by hand. `mise run generate` regenerates the API code before it compiles anything, so it succeeds even when Go code already uses a new spec field.
 
 ## Pull requests
 

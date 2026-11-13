@@ -979,6 +979,53 @@ spec:
 		}
 		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
+	It("records the end of a failed check's long output", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		base := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		withCheck := func(lines int) string {
+			return strings.Replace(base, "          prompt: Implement the change.\n", fmt.Sprintf("          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: 'seq 1 %d; echo REAL-ERROR >&2; exit 1', timeout: 1m}\n", lines), 1)
+		}
+		Expect(copyData([]byte(withCheck(9000)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Long check output", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		// About 44 KB that the Paseo terminal keeps whole, then 20000 lines
+		// whose start leaves its scrollback: both keep the error at the end.
+		type recorded struct {
+			Lines       int
+			Status, End string
+			Truncated   bool
+		}
+		var got, want []recorded
+		for i, lines := range []int{9000, 20000} {
+			Expect(copyData([]byte(withCheck(lines)), "/test/runtime.yaml", 0644)).To(Succeed())
+			command("apply", "-f", "/test/runtime.yaml")
+			code, output := run("ticket", "transition", id, "-o", "json")
+			Expect(code).NotTo(Equal(0))
+			var failure api.VerificationError
+			Expect(json.NewDecoder(strings.NewReader(output)).Decode(&failure)).To(Succeed())
+			history := verificationHistory(worker, id)
+			Expect(history).To(HaveLen(i + 1))
+			// The transition response and the stored history agree.
+			for _, checks := range []*[]api.CheckResult{failure.Verification.Checks, history[i].Checks} {
+				Expect(*checks).To(HaveLen(1))
+				check := (*checks)[0]
+				wantEnd, end := fmt.Sprintf("%d\nREAL-ERROR", lines), strings.TrimRight(check.Stdout, "\n")
+				got = append(got, recorded{Lines: lines, Status: check.Status, End: end[max(0, len(end)-len(wantEnd)):], Truncated: check.StdoutTruncated != nil && *check.StdoutTruncated})
+				want = append(want, recorded{Lines: lines, Status: "failed", End: wantEnd, Truncated: true})
+				Expect(len(check.Stdout)).To(BeNumerically("<=", 32<<10))
+			}
+		}
+		Expect(got).To(Equal(want))
+		Expect(agentCommand(worker, "ticket", "verification", "list", id)).To(MatchRegexp(`(?s)Attempt 2 · .*\n20000\nREAL-ERROR\n`))
+	})
 	It("runs a review loop to approval, enforces its rules and then advances the stage", func() {
 		rt := setupReview(3)
 		id := rt.id

@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -257,8 +258,12 @@ func TestArchiveWorkspace(t *testing.T) {
 	}
 }
 
+// paseoTerminalLines is how many lines a Paseo terminal keeps: its 24 rows
+// and 10000 lines of scrollback (Paseo 0.15). Older lines are dropped.
+const paseoTerminalLines = 24 + 10000
+
 // fakeTerminals runs terminal input with sh in the workspace directory and
-// serves the output as the terminal's text.
+// serves the output as the terminal's text, keeping as many lines as Paseo.
 type fakeTerminals struct {
 	mu      sync.Mutex
 	dir     string
@@ -284,7 +289,8 @@ func (f *fakeTerminals) install(s *paseotest.Server) {
 			cmd.Dir = f.dir
 			out, _ := cmd.CombinedOutput()
 			f.mu.Lock()
-			f.output[id] = append(f.output[id], strings.Split(string(out), "\n")...)
+			lines := append(f.output[id], strings.Split(string(out), "\n")...)
+			f.output[id] = lines[max(0, len(lines)-paseoTerminalLines):]
 			f.mu.Unlock()
 		}()
 		return paseotest.Response{}
@@ -393,5 +399,55 @@ func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 	_, results, err := (Paseo{}).RunChecks(ctx, "host", "ws", "agent", []workflow.Check{{Name: "slow", Kind: "command", Command: &workflow.Command{Run: "sleep 5", Timeout: "30m"}}})
 	if err == nil || len(results) != 1 || results[0].Status != "canceled" || strings.Contains(results[0].Error, "30m") {
 		t.Fatalf("caller deadline: %+v %v", results, err)
+	}
+}
+
+// A check fails with an error at the end of its output, so the recorded output
+// keeps its end, whether the output is longer than AWF's 32 KiB limit or longer
+// than the terminal's scrollback, and says when anything was dropped.
+func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
+	s := fakeDaemon(t)
+	dir := t.TempDir()
+	(&fakeTerminals{dir: dir, output: map[string][]string{}}).install(s)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
+	for _, tc := range []struct {
+		name      string
+		lines     int
+		truncated bool
+	}{
+		{"short", 100, false},
+		// About 44 KB in 9000 lines: the terminal keeps it all.
+		{"longer than 32 KiB", 9000, true},
+		// The start of the output, with AWF's begin marker, leaves the scrollback.
+		{"longer than the scrollback", 20000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := fmt.Sprintf("seq 1 %d; echo REAL-ERROR >&2; exit 1", tc.lines)
+			_, results, err := (Paseo{}).RunChecks(testContext(t), "host", "ws", "agent", []workflow.Check{{Name: "long", Kind: "command", Command: &workflow.Command{Run: run, Timeout: "10s"}}})
+			if err == nil || len(results) != 1 {
+				t.Fatalf("run: %v %+v", err, results)
+			}
+			r := results[0]
+			var full strings.Builder
+			for i := 1; i <= tc.lines; i++ {
+				fmt.Fprintf(&full, "%d\n", i)
+			}
+			full.WriteString("REAL-ERROR")
+			if r.Status != "failed" || r.StdoutTruncated != tc.truncated || len(r.Stdout) > 32<<10 {
+				t.Fatalf("status %s, truncated %t, %d bytes", r.Status, r.StdoutTruncated, len(r.Stdout))
+			}
+			// The recorded output is the end of the output, from the start of a line.
+			kept := strings.TrimRight(r.Stdout, "\n")
+			if !strings.HasSuffix(full.String(), kept) || !strings.HasSuffix(kept, "REAL-ERROR") {
+				t.Fatalf("output is not the end of the check's output: %d bytes ending %q", len(kept), kept[max(0, len(kept)-40):])
+			}
+			if head := full.String()[:full.Len()-len(kept)]; head != "" && !strings.HasSuffix(head, "\n") {
+				t.Fatalf("output starts within a line: %q", kept[:min(len(kept), 20)])
+			}
+			if !tc.truncated && kept != full.String() {
+				t.Fatalf("short output changed: %q", kept)
+			}
+		})
 	}
 }

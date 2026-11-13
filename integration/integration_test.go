@@ -141,9 +141,15 @@ var _ = Describe("the CLI against a running server", func() {
 		ticketIDs = nil
 		paseoProjectID, projectKey = "", ""
 		isolated = false
+		proxied := false
 		for _, label := range CurrentSpecReport().Labels() {
-			if label == "restart" {
+			switch label {
+			case "restart":
 				isolated = true
+			case "paseo-proxy":
+				// AWF reaches Paseo through testdata/paseo-proxy.mjs, which lets
+				// the spec hold or drop the daemon's answer to an agent launch.
+				isolated, proxied = true, true
 			}
 		}
 		container = nil
@@ -152,10 +158,14 @@ var _ = Describe("the CLI against a running server", func() {
 			nw, networkErr := network.New(ctx)
 			Expect(networkErr).NotTo(HaveOccurred())
 			DeferCleanup(func() { Expect(nw.Remove(context.Background())).To(Succeed()) })
+			paseoHost := "paseo:6767"
+			if proxied {
+				paseoHost = "paseo:6868"
+			}
 			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
 					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s", "AWF_SERVER_RETRO_NOTIFY_DELAY": "1s"},
+					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": paseoHost, "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s", "AWF_SERVER_RETRO_NOTIFY_DELAY": "1s"},
 					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
 					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
@@ -166,6 +176,15 @@ var _ = Describe("the CLI against a running server", func() {
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": os.Getenv("AWF_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, ExposedPorts: []string{"6767/tcp"}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 			})
+			if err == nil && proxied {
+				err = startPaseoProxy(ctx, container)
+				DeferCleanup(func() {
+					if CurrentSpecReport().Failed() {
+						_, log, _ := execInContainer(context.Background(), container, "cat", "/test/proxy/log")
+						fmt.Fprintf(GinkgoWriter, "Paseo proxy log:\n%s\n", log)
+					}
+				})
+			}
 		} else {
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{Name: suite.Container, Image: suite.Image}, Reuse: true,
@@ -603,6 +622,111 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(receipt.TicketId).To(Equal(ticket.Id))
 		Expect(receipt.AgentId).NotTo(BeEmpty())
 		Expect(getTicket(strconv.FormatInt(ticket.Id, 10)).Agent.AgentId).To(Equal(receipt.AgentId))
+	})
+	// proxyMode sets what testdata/paseo-proxy.mjs does with the daemon's answer
+	// to an agent launch in a paseo-proxy spec.
+	proxyMode := func(mode string) {
+		runtimeCommand("sh", "-c", `printf %s "$1" > /test/proxy/mode`, "sh", mode)
+	}
+	// dispatchLabels returns the labels of the active agents Paseo launched for
+	// the ticket, read directly from the daemon.
+	dispatchLabels := func(id string) []map[string]string {
+		var labels []map[string]string
+		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
+			agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"awf-ticket": id}})
+			for _, a := range agents {
+				l := paseo.Value(a.Labels)
+				l["id"] = a.Id
+				labels = append(labels, l)
+			}
+			return err
+		})).To(Succeed())
+		return labels
+	}
+	createRuntimeTicket := func(title string) string {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(copyData([]byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", title, "-o", "json")), &ticket)).To(Succeed())
+		return strconv.FormatInt(ticket.Id, 10)
+	}
+	It("finishes a dispatch whose CLI is interrupted while Paseo launches the agent", Label("paseo-proxy"), func() {
+		id := createRuntimeTicket("Interrupted dispatch")
+		proxyMode("hold")
+		// The lead's shell kills the CLI once Paseo has created the agent and
+		// before AWF hears about it.
+		script := `awf ticket dispatch "$1" & pid=$!; for i in $(seq 600); do [ -f /test/proxy/held ] && break; sleep 0.1; done; kill -9 $pid; wait $pid`
+		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(137), output)
+		Expect(runtimeCommand("ls", "/test/proxy")).To(ContainSubstring("held"), "Paseo never answered the launch")
+		var launched []map[string]string
+		Eventually(func() []map[string]string { launched = dispatchLabels(id); return launched }, 30*time.Second, 200*time.Millisecond).Should(HaveLen(1))
+		runtimeCommand("touch", "/test/proxy/release")
+		// AWF finishes the dispatch without its client: it records the agent and
+		// delivers the ticket's instructions.
+		Eventually(func() string {
+			if t := getTicket(id); t.Agent != nil {
+				return t.Agent.AgentId
+			}
+			return ""
+		}, 60*time.Second, 250*time.Millisecond).Should(Equal(launched[0]["id"]), "AWF never recorded the agent it launched")
+		Eventually(func() string { return agentTimeline(launched[0]["id"]) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("action: instructions"))
+		Expect(dispatchLabels(id)).To(HaveLen(1), "a second agent was launched")
+	})
+	It("adopts the agent of a dispatch whose launch outcome was lost", Label("paseo-proxy"), func() {
+		id := createRuntimeTicket("Lost launch")
+		// Paseo creates the agent, then becomes unreachable before AWF hears
+		// about it.
+		proxyMode("drop-down")
+		code, output := run("ticket", "dispatch", id)
+		Expect(code).NotTo(Equal(0), output)
+		launched := dispatchLabels(id)
+		Expect(launched).To(HaveLen(1), output)
+		Expect(getTicket(id).Agent).To(BeNil())
+		// Once Paseo is reachable again AWF finds the dispatch's agent by its
+		// label and assigns it instead of launching another.
+		proxyMode("pass")
+		Eventually(func() string {
+			if t := getTicket(id); t.Agent != nil {
+				return t.Agent.AgentId
+			}
+			return ""
+		}, 90*time.Second, 500*time.Millisecond).Should(Equal(launched[0]["id"]), "AWF never reconciled the unconfirmed dispatch")
+		Eventually(func() string { return agentTimeline(launched[0]["id"]) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("action: instructions"))
+		Expect(dispatchLabels(id)).To(HaveLen(1), "a second agent was launched")
+	})
+	It("shows an unconfirmed dispatch and archives the ticket and the dispatch's agent", Label("paseo-proxy"), func() {
+		id := createRuntimeTicket("Abandoned dispatch")
+		proxyMode("drop-down")
+		code, output := run("ticket", "dispatch", id)
+		Expect(code).NotTo(Equal(0), output)
+		launched := dispatchLabels(id)
+		Expect(launched).To(HaveLen(1), output)
+		dispatchID := launched[0]["awf-dispatch"]
+		Expect(dispatchID).NotTo(BeEmpty())
+		// While Paseo is unreachable the outcome stays unconfirmed, and the
+		// ticket says so instead of looking like an ordinary backlog ticket.
+		stuck := getTicket(id)
+		Expect(stuck.Status).NotTo(Equal(api.TicketStatusBacklog))
+		Expect(stuck.StatusReason).To(HaveValue(ContainSubstring(dispatchID)))
+		Expect(command("ticket", "show", id)).To(ContainSubstring(dispatchID))
+		// Dispatching again could launch a duplicate, so it stays refused.
+		code, output = run("ticket", "dispatch", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+		// Archiving abandons the dispatch; its agent is archived once Paseo can
+		// be reached, retrying the archive as for any unconfirmed workspace archive.
+		command("ticket", "archive", id)
+		Expect(getTicket(id).Status).To(Equal(api.TicketStatusArchived))
+		proxyMode("pass")
+		Eventually(func() []map[string]string {
+			command("ticket", "archive", id)
+			return dispatchLabels(id)
+		}, 60*time.Second, time.Second).Should(BeEmpty(), "the dispatch's agent is still active")
+		Expect(getTicket(id).Agent).To(BeNil())
 	})
 	It("dispatches and hands off through Paseo without access to its filesystem", func() {
 		code, output, err := execInContainer(ctx, awfContainer, "test", "!", "-e", testDir+"/project")
@@ -2980,6 +3104,29 @@ func execInContainer(ctx context.Context, container testcontainers.Container, ar
 	}
 	output, err := io.ReadAll(reader)
 	return code, string(output), err
+}
+
+// startPaseoProxy starts testdata/paseo-proxy.mjs in the Paseo container on
+// port 6868, controlled through files in /test/proxy.
+func startPaseoProxy(ctx context.Context, container testcontainers.Container) error {
+	if err := container.CopyFileToContainer(ctx, "testdata/paseo-proxy.mjs", "/opt/awf-test/paseo-proxy.mjs", 0o644); err != nil {
+		return err
+	}
+	code, output, err := execInContainer(ctx, container, "sh", "-c", "mkdir -p /test/proxy && setsid nohup node /opt/awf-test/paseo-proxy.mjs /test/proxy 6868 >/test/proxy/log 2>&1 &")
+	if err == nil && code != 0 {
+		err = fmt.Errorf("start Paseo proxy: %d %s", code, output)
+	}
+	for deadline := time.Now().Add(30 * time.Second); err == nil; {
+		if code, _, _ := execInContainer(ctx, container, "test", "-f", "/test/proxy/ready"); code == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			_, log, _ := execInContainer(ctx, container, "cat", "/test/proxy/log")
+			return fmt.Errorf("the Paseo proxy did not start: %s", log)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return err
 }
 
 // withPaseo runs fn on a connection to the Paseo daemon at endpoint.

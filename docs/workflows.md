@@ -141,7 +141,7 @@ awf project retro list example-project --since 7d
 awf project retro list example-project --since 2026-11-12T18:40:00Z -o json
 ```
 
-The project's lead can omit the project name. `--since` takes an RFC 3339 time or a duration (`36h`, `90m`, `7d`). The list groups retros by ticket, with the ticket's title and an `archived` marker, and `-o json` prints each retro with its ticket's ID, title, workflow and archived state. The board's project view shows the same retros in a **Retros** section, newest first. When a retro is recorded, AWF notifies a running project lead; see [Review retros](project-leads.md#review-retros).
+The project's lead can omit the project name. `--since` takes an RFC 3339 time or a duration (`36h`, `90m`, `7d`). The list groups retros by ticket, with the ticket's title and an `archived` marker, and `-o json` prints each retro with its ticket's ID, title, workflow and archived state. The board's project view shows the same retros in a **Retros** section, newest first. With `spec.retro.notifyLead: true`, AWF notifies a running project lead when a retro is recorded; see [Review retros](project-leads.md#review-retros).
 
 `list` shows the retros oldest first with label, author, stage and time. `awf ticket show` adds a **Retros** pointer with the count, and the board's ticket details show a **Retros** section. Workers cannot read retros, and leads cannot record them; an admin can do both. Retros stay when a ticket is archived and are removed when it is deleted.
 

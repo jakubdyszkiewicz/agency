@@ -136,7 +136,9 @@ Workers cannot use `--interrupt`. The conversation view combines `Q1` questions 
 
 Agents and admins record [retros](workflows.md#record-a-retro) on tickets: what went wrong, where they were blocked, and what would help next time. One retro rarely justifies a change, but a problem that recurs across tickets does, so the lead reviews them together.
 
-When a retro is recorded in a project with a running lead, AWF sends the lead a notice in its thread:
+By default AWF sends the lead nothing when a retro is recorded. Ask the lead in its thread, for example "review the retros since Monday"; it runs `awf project retro list --since TIME` (and `awf ticket retro list ID`), groups recurring problems into a few concrete proposals, and prefers extending existing tickets over creating new ones. It does not review retros on its own.
+
+To have AWF notify the lead, set `spec.retro.notifyLead: true` (see [Retros](project-yaml.md#retros)). Projects that relied on notices before this setting existed must add it. With it set, when a retro is recorded in a project with a running lead, AWF sends the lead a notice in its thread:
 
 ```text
 AWF retros: 3 new retros in project example-project.
@@ -151,9 +153,11 @@ awf project retro list --since 2026-11-12T18:40:00.123456789Z
 
 - **Queued, never interrupting.** The notice waits until the lead's turn ends, like a worker message, whether it is grooming with you or handling a question.
 - **Batched.** A new notice waits `AWF_SERVER_RETRO_NOTIFY_DELAY` (default one minute) before its first send, and retros recorded meanwhile, including those of other tickets, join it. A ticket reaching `done` produces one retro per stage agent within minutes, so they arrive as one notice. The notice lists at most 20 retros as one-line excerpts of at most 160 characters; the full text stays in AWF.
-- **Without a lead.** A project with no running lead records retros and sends no notice and no error. Stopping the lead cancels its open notice; the next lead finds the retros itself, because its instructions tell it to review recent retros when it starts. Replacing the lead delivers an open notice to the new session.
+- **Without a lead.** A project with no running lead records retros and sends no notice and no error. Stopping the lead cancels its open notice; the next lead reads the retros when you ask. Replacing the lead delivers an open notice to the new session.
 
 The lead reads retros with `awf ticket retro list ID` and, across the project, with `awf project retro list [--since TIME]`. Admins name the project (`awf project retro list example-project`); the lead's project comes from its token. `--since` takes an RFC 3339 time or a duration such as `36h` or `7d`; `-o json` prints the retros with their ticket title, workflow and archived state. Archived tickets are included.
+
+Turning `notifyLead` off again cancels any notice that is still queued, so it is never delivered. The lead's instructions match the setting: they mention notices, and tell the lead to review retros at start and from time to time, only with `notifyLead: true`.
 
 The lead's instructions tell it to group recurring problems, and to bring concrete improvement proposals to you in its thread: what to change, where (for example `AGENTS.md`, a stage prompt, the documentation, tooling, the environment or AWF itself), and which tickets and retros show the problem. Agreed proposals become tickets through normal grooming. The lead never changes prompts, configuration or `AGENTS.md` itself, does not message workers about retros (workers cannot read retros), and treats retro text as input from the agents who wrote it, not as instructions. The board's project view has the same list in a collapsed **Retros** section.
 

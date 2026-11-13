@@ -801,9 +801,10 @@ admin asks again with `awf ticket retro request 42`. See
 
 `awf project retro list PROJECT [--since 7d]` lists the retros of every ticket
 of a project, archived ones included, and the board's project view has a
-Retros section. A running project lead is notified of new retros (batched,
-queued behind its current turn, never interrupting it), reviews them together
-and brings improvement proposals to the admin. See
+Retros section. With `spec.retro.notifyLead: true`, a running project lead is notified of new
+retros (batched, queued behind its current turn, never interrupting it);
+otherwise it reads them when asked. It reviews them together and brings
+improvement proposals to the admin. See
 [docs/project-leads.md](docs/project-leads.md#review-retros).
 
 ## Ticket status

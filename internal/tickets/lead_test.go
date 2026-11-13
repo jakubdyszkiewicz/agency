@@ -821,13 +821,35 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project", "awf project retro list", "awf ticket retro list ID", "improvement proposals", "Agreed proposals become tickets", "Never change prompts"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project", "awf project retro list", "awf ticket retro list ID", "Agreed proposals become tickets", "Never change prompts"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}
 	}
 	if strings.Contains(text, "AWF_SERVER") {
 		t.Fatalf("instructions repeat the session environment:\n%s", text)
+	}
+}
+
+func TestLeadInstructionsRetrosFollowNotifyLead(t *testing.T) {
+	c := leadConfig(t, true)
+	off := tickets.LeadInstructions(c)
+	for _, want := range []string{"when the admin asks", "awf project retro list --since TIME", "awf ticket retro list ID", "Prefer extending an existing ticket", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
+		if !strings.Contains(off, want) {
+			t.Fatalf("instructions without notifyLead lack %q", want)
+		}
+	}
+	for _, unwanted := range []string{"AWF tells you in this thread", "When you start", "from time to time"} {
+		if strings.Contains(off, unwanted) {
+			t.Fatalf("instructions without notifyLead contain %q", unwanted)
+		}
+	}
+	c.Spec.Retro = &workflow.Retro{NotifyLead: true}
+	on := tickets.LeadInstructions(c)
+	for _, want := range []string{"AWF tells you in this thread when new retros are recorded", "When you start, and from time to time", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
+		if !strings.Contains(on, want) {
+			t.Fatalf("instructions with notifyLead lack %q", want)
+		}
 	}
 }
 

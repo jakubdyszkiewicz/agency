@@ -25,7 +25,7 @@ const (
 func (s *Store) SetRetroNoticeDelay(d time.Duration) { s.retroDelay = d }
 
 // queueRetroNotice queues the lead notice for a retro recorded in the caller's
-// transaction. It does nothing when the project has no lead configured or no
+// transaction. It does nothing when the project has no lead configured, notifyLead is off, or no
 // lead session is current. The retro joins the project's open batch, or starts
 // one, in a single statement so concurrent retros never conflict.
 func queueRetroNotice(ctx context.Context, tx dbq, project string, retroID int64, delay time.Duration, now time.Time) error {
@@ -33,7 +33,7 @@ func queueRetroNotice(ctx context.Context, tx dbq, project string, retroID int64
 	if err != nil {
 		return err
 	}
-	if !leadConfigured(config) {
+	if !leadConfigured(config) || !config.RetroNotifyLead() {
 		return nil
 	}
 	lead, err := currentLead(ctx, tx, project)

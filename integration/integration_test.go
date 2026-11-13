@@ -1671,7 +1671,8 @@ spec:
 	// The project lead specs act as the lead and the workers: they mint the
 	// credentials AWF gives their sessions and run the real CLI against the real
 	// server and Paseo's mock provider. Every message still travels through AWF.
-	leadWorkflow := func(withLead bool) {
+	// retro is an optional spec.retro line, such as "  retro: {notifyLead: true}\n".
+	leadWorkflow := func(withLead bool, retro ...string) {
 		lead := ""
 		if withLead {
 			lead = "  lead:\n    agent: lead\n    prompt: PROJECT-LEAD-PROMPT prefer finishing features.\n"
@@ -1683,7 +1684,7 @@ metadata:
 spec:
   repository: github.com/example/project
   agentRuntime: {type: paseo, paseo: {projectKey: %s}}
-  agents:
+%s  agents:
     - name: lead
       provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
       prompt: Lead standing instructions.
@@ -1699,7 +1700,7 @@ spec:
         - name: implement
           agent: developer
           prompt: Implement the change.
-`, projectKey, lead)
+`, projectKey, strings.Join(retro, ""), lead)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
 	}
@@ -2271,8 +2272,18 @@ spec:
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 	})
-	It("notifies the running lead of new retros and records retros without a lead", func() {
+	It("sends the running lead no retro notice unless spec.retro.notifyLead is set", func() {
 		leadWorkflow(true)
+		receipt, lead := startLead(false)
+		id, worker, _ := leadTicket(lead)
+		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-QUIET nobody tells the lead.")
+		// The notice delay is one second in this stack.
+		Consistently(func() string { return agentLog(receipt.AgentId) }, 5*time.Second, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retros:"))
+		Expect(agentLog(receipt.AgentId)).To(And(ContainSubstring("when the admin asks"), Not(ContainSubstring("AWF tells you in this thread"))))
+		Expect(command("project", "retro", "list", "runtime")).To(ContainSubstring("RETRO-QUIET"))
+	})
+	It("notifies the running lead of new retros and records retros without a lead", func() {
+		leadWorkflow(true, "  retro: {notifyLead: true}\n")
 		receipt, lead := startLead(false)
 		id, worker, _ := leadTicket(lead)
 		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-ONE the integration tests need Docker.")

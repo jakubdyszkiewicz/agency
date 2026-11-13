@@ -2,7 +2,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,6 +73,11 @@ export const test = base.extend<{}, { harness: Harness }>({
       try {
         const version = JSON.parse(await readFile(path.join(plugin, "node_modules/@getpaseo/server/package.json"), "utf8")).version;
         env.PASEO_VERSION = version;
+        // The images copy a prebuilt awf (see integration/build-awf.sh).
+        const binDir = path.join(repo, "integration/.build", project);
+        await execute("integration/build-awf.sh", [binDir], { cwd: repo, env, timeout: 600_000 });
+        env.AWF_INTEGRATION_BIN_DIR = binDir;
+        env.AWF_INTEGRATION_BINARY = `integration/.build/${project}/awf`;
         env.AWF_INTEGRATION_SIGNING_KEY = randomBytes(32).toString("hex");
         const issued = await execute("mise", ["run", "run", "--", "token", "issue", "--name", "board-e2e"], { cwd: repo, env: { ...env, AWF_SIGNING_KEY: env.AWF_INTEGRATION_SIGNING_KEY }, timeout: 120_000 });
         const token = issued.stdout.trim();
@@ -181,6 +186,7 @@ export const test = base.extend<{}, { harness: Harness }>({
         }
         throw error;
       } finally {
+        await rm(path.join(repo, "integration/.build", project), { recursive: true, force: true });
         await mkdir(worker.project.outputDir, { recursive: true });
         {
           const output = await compose("logs", "--no-color").catch(error => ({ stdout: "", stderr: String(error) }));

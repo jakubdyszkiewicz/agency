@@ -5,20 +5,10 @@ set -euo pipefail
 # without ever attaching to the developer's Compose environment.
 run_dir="$(mktemp -d "${TMPDIR:-/tmp}/awf-integration-XXXXXXXXXX")"
 run_name="$(basename "$run_dir" | tr '[:upper:]' '[:lower:]')"
-# Build awf here, with the caller's Go build and module caches (Docker builds
-# cannot use them), on every run so the stack always tests the current code.
-# It is static and for the platform the images run on, and it embeds the docs
-# site like the production Dockerfile does.
+# Build awf here on every run, so the stack always tests the current code.
 repo_root="$(pwd)"
 bin_dir="$repo_root/integration/.build/$run_name"
-mkdir -p "$bin_dir"
-case "$(docker info --format '{{.Architecture}}')" in
-  x86_64 | amd64) image_arch=amd64 ;;
-  aarch64 | arm64) image_arch=arm64 ;;
-  *) echo "Unsupported Docker architecture" >&2; exit 1 ;;
-esac
-mise run docs:build >&2
-CGO_ENABLED=0 GOOS=linux GOARCH="$image_arch" go build -o "$bin_dir/awf" ./cmd/awf
+./integration/build-awf.sh "$bin_dir"
 export AWF_INTEGRATION_BIN_DIR="$bin_dir"
 export AWF_INTEGRATION_BINARY="integration/.build/$run_name/awf"
 export AWF_INTEGRATION_SIGNING_KEY="$(openssl rand -hex 32)"
@@ -39,7 +29,6 @@ cleanup() {
     docker image rm "$AWF_INTEGRATION_AWF_IMAGE" || cleanup_status=1
   fi
   rm -rf "$bin_dir"
-  rmdir "$repo_root/integration/.build" 2>/dev/null
   rmdir "$run_dir" || cleanup_status=1
   if [ "$status" -eq 0 ] && [ "$cleanup_status" -ne 0 ]; then status=1; fi
   exit "$status"

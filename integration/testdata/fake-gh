@@ -61,5 +61,6 @@ if (find) {
   const nodes = Object.values((state && state.pullRequests) || {}).filter(n => n.headRefName === branch && (n.state === "OPEN" || n.state === "MERGED"));
   data.repository = state ? { pullRequests: { nodes } } : null;
 }
+if (/\brateLimit \{/.test(query)) data.rateLimit = { limit: 5000, cost: 1, remaining: 4999, resetAt: new Date(Date.now() + 3600000).toISOString() };
 process.stdout.write(JSON.stringify(errors.length ? { data, errors } : { data }));
 process.exit(errors.length ? 1 : 0);

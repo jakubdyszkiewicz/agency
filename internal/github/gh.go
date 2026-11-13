@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,6 +34,8 @@ type GH struct {
 	Command   string
 	Timeout   time.Duration
 	Run       Runner
+
+	requests atomic.Int64
 }
 
 // NewGH returns a PullRequestHost that runs gh with the token.
@@ -74,6 +77,7 @@ func (g *GH) run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	g.requests.Add(1)
 	if g.Run != nil {
 		return g.Run(ctx, args, g.environment(token))
 	}
@@ -454,8 +458,23 @@ func (g *GH) observeBatch(ctx context.Context, refs []Ref, results []Result) {
 		}
 		fmt.Fprintf(&b, "  pr%d: repository(owner: %s, name: %s) { pullRequest(number: %d) { ...Watch%s } }\n", i, quote(ref.Owner), quote(ref.Name), ref.Number, compare)
 	}
-	b.WriteString("}\n" + watchFragment)
+	b.WriteString("  rateLimit { limit cost remaining resetAt }\n}\n" + watchFragment)
+	requestsBefore := g.requests.Load()
 	response, err := g.query(ctx, b.String())
+	defer func() {
+		requests := int(g.requests.Load() - requestsBefore)
+		var limit *RateLimit
+		var raw struct {
+			Limit, Cost, Remaining int
+			ResetAt                time.Time
+		}
+		if data := response.Data["rateLimit"]; len(data) > 0 && json.Unmarshal(data, &raw) == nil && raw.Limit > 0 {
+			limit = &RateLimit{Limit: raw.Limit, Cost: raw.Cost, Remaining: raw.Remaining, ResetAt: raw.ResetAt}
+		}
+		for i := range results {
+			results[i].Requests, results[i].RateLimit = requests, limit
+		}
+	}()
 	if err != nil {
 		for i := range results {
 			results[i].Err = err
@@ -474,7 +493,7 @@ func (g *GH) observeBatch(ctx context.Context, refs []Ref, results []Result) {
 			continue
 		}
 		o, err := g.complete(ctx, *wrapper.PullRequest, now)
-		results[i] = Result{Observation: o, Err: err}
+		results[i].Observation, results[i].Err = o, err
 	}
 }
 

@@ -3193,6 +3193,371 @@ spec:
 		eventuallyLogs(receipt.AgentId, "> Go on.")
 	})
 
+	// ---- ticket trace ----
+	traceOf := func(id string, args ...string) api.TicketTrace {
+		var trace api.TicketTrace
+		Expect(json.Unmarshal([]byte(command(append([]string{"ticket", "trace", id, "-o", "json"}, args...)...)), &trace)).To(Succeed())
+		return trace
+	}
+	spansNamed := func(trace api.TicketTrace, name string) []api.TraceSpan {
+		var out []api.TraceSpan
+		for _, s := range trace.Spans {
+			if s.Name == name {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	traceAttr := func(s api.TraceSpan, key string) any {
+		for _, a := range s.Attributes {
+			if a.Key == key {
+				return a.Value
+			}
+		}
+		return nil
+	}
+	spanByID := func(trace api.TicketTrace, id string) *api.TraceSpan {
+		for i := range trace.Spans {
+			if trace.Spans[i].SpanId == id {
+				return &trace.Spans[i]
+			}
+		}
+		return nil
+	}
+	// isDescendant reports whether span lies below ancestor in the tree.
+	isDescendant := func(trace api.TicketTrace, span, ancestor api.TraceSpan) bool {
+		for cur := &span; cur != nil && cur.ParentSpanId != nil; {
+			if *cur.ParentSpanId == ancestor.SpanId {
+				return true
+			}
+			cur = spanByID(trace, *cur.ParentSpanId)
+		}
+		return false
+	}
+	checkWorkflow := func(check string) string {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		return strings.Replace(workflow, "          prompt: Implement the change.\n", "          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: '"+check+"', timeout: 60s}\n", 1)
+	}
+	workspaceDir := func(id string) string {
+		workspace := getTicket(id).Agent.WorkspaceId
+		Expect(workspace).NotTo(BeNil())
+		for _, w := range activeWorkspaces(false) {
+			if w.ID == *workspace {
+				return w.Cwd
+			}
+		}
+		Fail("the ticket's workspace is not active")
+		return ""
+	}
+	It("traces a ticket from creation through dispatch, a check, a question and the archive", func() {
+		Expect(copyData([]byte(checkWorkflow("test -f check-pass")), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Traced", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		askQuestion(worker, id, "Which wins?")
+		command("ticket", "question", "answer", id, "Q1", "-m", "The design.")
+		Eventually(func() string { return agentTimeline(receipt.AgentId) }, 60*time.Second, 500*time.Millisecond).Should(ContainSubstring("answered by an admin"))
+		code, _ := run("ticket", "transition", id)
+		Expect(code).NotTo(Equal(0), "the check must fail until check-pass exists")
+		runtimeCommand("touch", workspaceDir(id)+"/check-pass")
+		command("ticket", "transition", id)
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+		command("ticket", "archive", id)
+
+		trace := traceOf(id)
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		// Every ended span has a duration, and the roots follow each other in start order.
+		var lastRoot time.Time
+		for _, s := range trace.Spans {
+			if s.EndTime != nil {
+				Expect(s.EndTime.Before(s.StartTime)).To(BeFalse(), s.Name)
+			}
+			if s.ParentSpanId == nil || spanByID(trace, *s.ParentSpanId) == nil {
+				Expect(s.StartTime.Before(lastRoot)).To(BeFalse(), "roots are in start order")
+				lastRoot = s.StartTime
+			}
+		}
+		// API mutations carry their actor.
+		create := spansNamed(trace, "POST /api/v1/tickets")
+		Expect(create).To(HaveLen(1))
+		Expect(traceAttr(create[0], "awf.actor")).To(HavePrefix("admin/"))
+		Expect(traceAttr(create[0], "awf.actor.role")).To(Equal("admin"))
+		Expect(traceAttr(create[0], "http.response.status_code")).To(BeNumerically("==", 201))
+		Expect(spansNamed(trace, "ticket.create")).To(HaveLen(1))
+		Expect(isDescendant(trace, spansNamed(trace, "ticket.create")[0], create[0])).To(BeTrue())
+		// Dispatch with each Paseo call underneath, carrying the Paseo IDs.
+		dispatch := spansNamed(trace, "dispatch")
+		Expect(dispatch).To(HaveLen(1))
+		Expect(traceAttr(dispatch[0], "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		for _, name := range []string{"paseo.workspace.create", "paseo.agent.create", "paseo.agent.message"} {
+			spans := spansNamed(trace, name)
+			Expect(spans).NotTo(BeEmpty(), name)
+			Expect(isDescendant(trace, spans[0], dispatch[0])).To(BeTrue(), name)
+			Expect(traceAttr(spans[0], "awf.paseo.host.id")).NotTo(BeNil(), name)
+		}
+		agentCreate := spansNamed(trace, "paseo.agent.create")[0]
+		Expect(traceAttr(agentCreate, "awf.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
+		Expect(traceAttr(agentCreate, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(spansNamed(trace, "ticket.claim")).NotTo(BeEmpty())
+		// The failed and the passing attempt, each with its check.
+		attempts := spansNamed(trace, "transition.attempt")
+		Expect(len(attempts)).To(BeNumerically(">=", 2))
+		var failedAttempt, passedAttempt *api.TraceSpan
+		for i := range attempts {
+			switch traceAttr(attempts[i], "awf.attempt.status") {
+			case "failed":
+				failedAttempt = &attempts[i]
+			case "passed":
+				passedAttempt = &attempts[i]
+			}
+		}
+		Expect(failedAttempt).NotTo(BeNil())
+		Expect(failedAttempt.Status).To(Equal(api.TraceSpanStatus("error")))
+		Expect(passedAttempt).NotTo(BeNil())
+		Expect(passedAttempt.Status).To(Equal(api.TraceSpanStatus("ok")))
+		var failedCheck, passedCheck *api.TraceSpan
+		for _, c := range spansNamed(trace, "transition.check") {
+			c := c
+			if isDescendant(trace, c, *failedAttempt) {
+				failedCheck = &c
+			}
+			if isDescendant(trace, c, *passedAttempt) {
+				passedCheck = &c
+			}
+		}
+		Expect(failedCheck).NotTo(BeNil())
+		Expect(failedCheck.Status).To(Equal(api.TraceSpanStatus("error")))
+		Expect(traceAttr(*failedCheck, "process.command_line")).To(Equal("test -f check-pass"))
+		Expect(traceAttr(*failedCheck, "process.exit.code")).To(BeNumerically("==", 1))
+		Expect(passedCheck).NotTo(BeNil())
+		Expect(passedCheck.Status).To(Equal(api.TraceSpanStatus("ok")))
+		Expect(traceAttr(*passedCheck, "process.exit.code")).To(BeNumerically("==", 0))
+		Expect(traceAttr(*passedCheck, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		// The handoff to the tester and its delivery under it.
+		queue := spansNamed(trace, "handoff.queue")
+		Expect(queue).NotTo(BeEmpty())
+		deliveries := spansNamed(trace, "handoff.deliver")
+		Expect(deliveries).NotTo(BeEmpty())
+		var stageQueue *api.TraceSpan
+		for i := range queue {
+			if isDescendant(trace, queue[i], *passedAttempt) {
+				stageQueue = &queue[i]
+			}
+		}
+		Expect(stageQueue).NotTo(BeNil(), "the handoff to the tester is queued under the passing attempt")
+		var delivered bool
+		for _, d := range deliveries {
+			if d.ParentSpanId != nil && *d.ParentSpanId == stageQueue.SpanId && traceAttr(d, "awf.delivery.outcome") == "sent" {
+				delivered = true
+				Expect(traceAttr(d, "awf.paseo.agent.id")).NotTo(BeNil())
+			}
+		}
+		Expect(delivered).To(BeTrue())
+		// The question and its answer, with the answer's delivery to the worker.
+		ask, answer := spansNamed(trace, "question.ask"), spansNamed(trace, "question.answer")
+		Expect(ask).To(HaveLen(1))
+		Expect(answer).To(HaveLen(1))
+		Expect(traceAttr(ask[0], "awf.actor")).To(ContainSubstring("agent/developer"))
+		Expect(traceAttr(answer[0], "awf.actor")).To(HavePrefix("admin/"))
+		answerQueue := spansNamed(trace, "handoff.queue")
+		var answerDelivered bool
+		for _, q := range answerQueue {
+			if isDescendant(trace, q, answer[0]) {
+				for _, d := range deliveries {
+					if d.ParentSpanId != nil && *d.ParentSpanId == q.SpanId {
+						answerDelivered = true
+					}
+				}
+			}
+		}
+		Expect(answerDelivered).To(BeTrue(), "the answer's delivery continues the answer's trace")
+		// Agent state changes and the archive with its workspace cleanup.
+		Expect(spansNamed(trace, "agent.state")).NotTo(BeEmpty())
+		archive := spansNamed(trace, "ticket.archive")
+		Expect(archive).To(HaveLen(1))
+		workspaceArchive := spansNamed(trace, "paseo.workspace.archive")
+		Expect(workspaceArchive).NotTo(BeEmpty())
+		Expect(isDescendant(trace, workspaceArchive[0], archive[0])).To(BeTrue())
+		// Failed spans carry their message, and the markdown shows the tree.
+		Expect(failedCheck.StatusMessage).To(HaveValue(ContainSubstring("exit code 1")))
+		text := command("ticket", "trace", id)
+		Expect(text).To(And(ContainSubstring("kind: ticket_trace"), ContainSubstring("└─ ticket.create"), ContainSubstring("transition.check · check=tests"), ContainSubstring("✗ check \"tests\" failed: exit code 1")))
+		Expect(command("ticket", "trace", id, "--errors")).To(And(ContainSubstring("transition.check"), Not(ContainSubstring("agent.state"))))
+	})
+	It("traces a failed handoff delivery with its retry", Label("paseo-proxy"), func() {
+		id := createRuntimeTicket("Retried handoff")
+		proxyMode("pass")
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		// Paseo becomes unreachable while the handoff to the tester is delivered.
+		proxyMode("drop-down")
+		command("ticket", "transition", id)
+		Eventually(func() int {
+			count := 0
+			for _, s := range spansNamed(traceOf(id), "handoff.deliver") {
+				if s.Status == api.TraceSpanStatus("error") {
+					count++
+				}
+			}
+			return count
+		}, 60*time.Second, 500*time.Millisecond).Should(BeNumerically(">=", 1))
+		proxyMode("pass")
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 90*time.Second, 500*time.Millisecond).Should(BeTrue())
+		trace := traceOf(id)
+		deliveries := spansNamed(trace, "handoff.deliver")
+		Expect(len(deliveries)).To(BeNumerically(">=", 2))
+		var failed, sent *api.TraceSpan
+		for i := range deliveries {
+			switch {
+			case deliveries[i].Status == api.TraceSpanStatus("error") && failed == nil:
+				failed = &deliveries[i]
+			case traceAttr(deliveries[i], "awf.delivery.outcome") == "sent":
+				sent = &deliveries[i]
+			}
+		}
+		Expect(failed).NotTo(BeNil())
+		Expect(failed.StatusMessage).To(HaveValue(Not(BeEmpty())))
+		Expect(traceAttr(*failed, "awf.delivery.outcome")).To(Equal("retry"))
+		Expect(traceAttr(*failed, "awf.delivery.backoff_ms")).NotTo(BeNil())
+		Expect(sent).NotTo(BeNil())
+		Expect(sent.TraceId).To(Equal(failed.TraceId), "retries continue the queuing trace")
+		Expect(sent.ParentSpanId).To(Equal(failed.ParentSpanId))
+		Expect(sent.StartTime.After(failed.StartTime)).To(BeTrue())
+	})
+	It("traces a failed GitHub poll", func() {
+		pt := setupPR(5)
+		id := pt.id
+		startWatch(pt)
+		// The PR disappears from GitHub: every poll now fails.
+		delete(pt.gh.prs, 7)
+		pt.gh.publish()
+		var failed api.TraceSpan
+		Eventually(func() bool {
+			for _, s := range spansNamed(traceOf(id), "pull_request.poll") {
+				if s.Status == api.TraceSpanStatus("error") {
+					failed = s
+					return true
+				}
+			}
+			return false
+		}, 60*time.Second, 500*time.Millisecond).Should(BeTrue())
+		Expect(failed.StatusMessage).To(HaveValue(ContainSubstring("Could not resolve to a PullRequest")))
+		Expect(traceAttr(failed, "error.type")).To(Equal("not_found"))
+		Expect(traceAttr(failed, "awf.pull_request.poll_failures")).To(BeNumerically(">=", 1))
+		Expect(traceAttr(failed, "awf.pull_request.next_poll_at")).NotTo(BeNil())
+		Expect(traceAttr(failed, "server.address")).To(Equal("api.github.com"))
+		// Polls that succeeded before the failure are folded in the Markdown output.
+		Expect(command("ticket", "trace", id, "--errors")).To(ContainSubstring("pull_request.poll"))
+	})
+	It("shows a running check as running until it finishes", func() {
+		Expect(copyData([]byte(checkWorkflow("while [ ! -f check-marker ]; do sleep 0.2; done")), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Running check", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "dispatch", id, "-o", "json")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		finished := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(finished)
+			command("ticket", "transition", id)
+		}()
+		var running api.TraceSpan
+		Eventually(func() bool {
+			for _, s := range spansNamed(traceOf(id), "transition.check") {
+				if s.EndTime == nil {
+					running = s
+					return true
+				}
+			}
+			return false
+		}, 60*time.Second, 300*time.Millisecond).Should(BeTrue(), "the check never showed as running")
+		Expect(traceAttr(running, "awf.check.name")).To(Equal("tests"))
+		Expect(command("ticket", "trace", id)).To(And(ContainSubstring("▶"), ContainSubstring("running for")))
+		runtimeCommand("touch", workspaceDir(id)+"/check-marker")
+		Eventually(finished, 90*time.Second).Should(BeClosed())
+		var check api.TraceSpan
+		Eventually(func() bool {
+			for _, s := range spansNamed(traceOf(id), "transition.check") {
+				if s.SpanId == running.SpanId && s.EndTime != nil {
+					check = s
+					return true
+				}
+			}
+			return false
+		}, 30*time.Second, 300*time.Millisecond).Should(BeTrue())
+		Expect(check.Status).To(Equal(api.TraceSpanStatus("ok")))
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+	})
+	It("lets a worker read its own ticket's trace and nobody else's", func() {
+		id := createRuntimeTicket("Trace access")
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		otherID := createStandalone(command)
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		var own api.TicketTrace
+		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "trace", id, "-o", "json")), &own)).To(Succeed())
+		Expect(spansNamed(own, "dispatch")).To(HaveLen(1))
+		code, output := asAgent(worker, "ticket", "trace", otherID)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("403"))
+		Expect(traceOf(otherID).Spans).NotTo(BeNil())
+		code, output = run("ticket", "trace", "999999")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
+	})
+	It("keeps the trace across a server restart and deletes it with the ticket", Label("restart"), func() {
+		id := createRuntimeTicket("Restart trace")
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		before := traceOf(id)
+		Expect(spansNamed(before, "dispatch")).To(HaveLen(1))
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		after := traceOf(id)
+		for _, s := range before.Spans {
+			found := spanByID(after, s.SpanId)
+			Expect(found).NotTo(BeNil(), s.Name)
+			Expect(found.Name).To(Equal(s.Name))
+		}
+		command("ticket", "archive", id)
+		Expect(spansNamed(traceOf(id), "ticket.archive")).To(HaveLen(1), "archiving keeps the trace")
+		command("ticket", "delete", id)
+		code, output := run("ticket", "trace", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("404"))
+	})
+	It("keeps working when the trace database cannot be opened", Label("restart"), func() {
+		code, output, err := execInContainer(ctx, awfContainer, "sh", "-c", "rm -f /tmp/awf-trace.db /tmp/awf-trace.db-wal /tmp/awf-trace.db-shm && mkdir /tmp/awf-trace.db")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		id := createRuntimeTicket("No trace")
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
+		code, output = run("ticket", "trace", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("503"))
+	})
 })
 
 // ghPR is a pull request as the fake gh on the AWF server reports it. The

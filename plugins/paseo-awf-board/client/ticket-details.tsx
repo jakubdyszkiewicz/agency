@@ -2,7 +2,7 @@ import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView as NativeScrollView } from "react-native";
 import { Attachments, type Attachment } from "./attachments";
 import { listAttachments, listReviews, listVerifications, stageReviews } from "../shared/board";
@@ -10,7 +10,9 @@ import { Conversation, type ConversationActions } from "./conversation";
 import { Retros } from "./retros";
 import { MoveOnPanel, PullRequestPanel, type PullRequestActions } from "./pull-request";
 import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
-import { Chip, IconAction, type Colors } from "./ui";
+import { Chip, IconAction, useScrollInto, type Colors } from "./ui";
+import { Trace, type Focus, type FocusTarget } from "./trace";
+import { reviewsQuery, verificationsQuery } from "./queries";
 import { agentStateLabel, answerableQuestion, collectingRetrosLabel, attentionReason, canMoveOn, createdByLabel, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
 type Agent = NonNullable<Ticket["agent"]>;
@@ -75,11 +77,14 @@ function StageStepper({ c, stages, current, terminal, attention, selected, onSel
   </ScrollView>;
 }
 
-export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, actions, feedback, onPreview }: {
-  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; viewStage: string; actions: TicketActions;
+export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, onViewStage, actions, feedback, onPreview }: {
+  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; viewStage: string; onViewStage(stage: string): void; actions: TicketActions;
   feedback: { tone: "danger" | "success"; text: string } | null; onPreview(attachment: Attachment): void;
 }) {
   const c = theme.colors, wide = useWindowDimensions().width >= 960;
+  // A trace link shows a stage and then focuses a check, review or pull request in it.
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const showFromTrace = (stage: string, target: FocusTarget) => { onViewStage(stage); setFocus(prev => ({ ...target, seq: (prev?.seq ?? 0) + 1 })); };
   const pending = ticket.human_gates?.find(g => g.status === "pending");
   const failedWake = ticket.human_gates?.find(g => g.wakeup?.status === "failed");
 
@@ -147,7 +152,8 @@ export function TicketDetails({ theme, serverUrl, ticket, projects, viewStage, a
 
   const main = <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 26 }}>
     {!!ticket.description.trim() && <Collapsible c={c} title="Description" defaultOpen><Markdown>{ticket.description}</Markdown></Collapsible>}
-    <StagePanel key={`${serverUrl}:${ticket.id}:${viewStage}`} theme={theme} serverUrl={serverUrl} ticket={ticket} projects={projects} stage={viewStage} actions={actions} onPreview={onPreview} />
+    <StagePanel key={`${serverUrl}:${ticket.id}:${viewStage}`} theme={theme} serverUrl={serverUrl} ticket={ticket} projects={projects} stage={viewStage} actions={actions} onPreview={onPreview} focus={focus} />
+    <Trace c={c} serverUrl={serverUrl} ticket={ticket} actions={{ openAgent: actions.openAgent, show: showFromTrace }} />
   </View>;
 
   return <View style={{ gap: 20 }}>
@@ -271,22 +277,16 @@ const failed = (status: string) => ["failed", "error", "timeout", "timed_out", "
  * Checks, gates, files and agent instructions for one stage. Checks and gates
  * come from the transition attempts made from the stage.
  */
-function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPreview }: {
-  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; stage: string; actions: TicketActions; onPreview(attachment: Attachment): void;
+function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPreview, focus }: {
+  theme: PluginSurfaceProps["theme"]; serverUrl: string; ticket: Ticket; projects: Snapshot["projects"]; stage: string; actions: TicketActions; onPreview(attachment: Attachment): void; focus: Focus | null;
 }) {
   const c = theme.colors;
   const verifications = useRpc(listVerifications), files = useRpc(listAttachments);
-  const history = useQuery({
-    queryKey: ["awf-verifications", serverUrl, ticket.id, ticket.updated_at], queryFn: () => verifications({ serverUrl, ticketId: ticket.id }),
-    refetchInterval: 5000, retry: false, placeholderData: previous => previous,
-  });
+  const history = useQuery(verificationsQuery(verifications, serverUrl, ticket));
   // Shares its cache with the attachment list below.
   const attachments = useQuery({ queryKey: ["attachments", serverUrl, ticket.id], queryFn: () => files({ serverUrl, ticketId: ticket.id }), retry: false, refetchInterval: 5000 }).data ?? [];
   const reviewsRpc = useRpc(listReviews);
-  const reviewHistory = useQuery({
-    queryKey: ["awf-reviews", serverUrl, ticket.id, ticket.updated_at, ticket.review?.id, ticket.review?.status, ticket.review?.round, ticket.review?.open_blocking_findings, ticket.review?.undecided_suggestions, ticket.review?.declined_suggestions], queryFn: () => reviewsRpc({ serverUrl, ticketId: ticket.id }),
-    refetchInterval: 5000, retry: false, placeholderData: previous => previous, enabled: reviewsPossible(ticket, projects),
-  });
+  const reviewHistory = useQuery({ ...reviewsQuery(reviewsRpc, serverUrl, ticket), enabled: reviewsPossible(ticket, projects) });
   const { current: review, earlier } = stageReviews(reviewHistory.data ?? [], stage);
   const otherStages = (reviewHistory.data ?? []).filter(r => r.stage !== stage);
   const isCurrent = stage === ticket.stage;
@@ -300,29 +300,33 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
   // Files without a stage are shown with the current stage.
   const showsFile = (attachment: Attachment) => attachment.stage === stage || (isCurrent && !attachment.stage);
   const fileCount = attachments.filter(showsFile).length;
+  const prFocus = focus?.kind === "pull_request", reviewFocus = focus?.kind === "review" ? focus : undefined;
+  const prRef = useScrollInto(prFocus, focus?.seq ?? 0);
+  const reviewRef = useScrollInto(!!review && reviewFocus?.reviewId === review.id, focus?.seq ?? 0);
+  const checkFocus = focus?.kind === "check" ? focus : undefined;
   return <View style={{ gap: 26 }}>
     {history.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{history.error instanceof Error ? history.error.message : "Could not load checks."}</Text>}
     {reviewHistory.error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13 }}>{reviewHistory.error instanceof Error ? reviewHistory.error.message : "Could not load reviews."}</Text>}
-    {pullRequest && <View style={{ gap: 10 }}>
+    {pullRequest && <View ref={prRef} style={{ gap: 10 }}>
       <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>PULL REQUEST</Text>
       <PullRequestPanel c={c} serverUrl={serverUrl} summary={pullRequest} actions={actions.pullRequest} canResume={isCurrent && canResumePullRequest(ticket)} canMoveOn={isCurrent && canMoveOn(ticket, definition)} />
     </View>}
     {moveOn && <MoveOnPanel c={c} actions={actions.pullRequest} />}
-    {review && <View style={{ gap: 10 }}>
+    {review && <View ref={reviewRef} style={{ gap: 10 }}>
       <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0.8 }}>REVIEW</Text>
       <ReviewCard c={c} review={review} actions={actions.review} />
     </View>}
     <Conversation c={c} serverUrl={serverUrl} ticket={ticket} stage={stage} isCurrent={isCurrent} actions={actions.conversation} />
     <Retros c={c} serverUrl={serverUrl} ticket={ticket} />
-    <ReviewHistory c={c} reviews={earlier} actions={actions.review} title="Earlier reviews of this stage" />
-    {!review && <ReviewHistory c={c} reviews={otherStages} actions={actions.review} title="Review history" />}
-    {checkCount > 0 && <Collapsible c={c} title="Checks" count={checkCount} defaultOpen>
+    <ReviewHistory c={c} reviews={earlier} actions={actions.review} title="Earlier reviews of this stage" focus={reviewFocus} />
+    {!review && <ReviewHistory c={c} reviews={otherStages} actions={actions.review} title="Review history" focus={reviewFocus} />}
+    {checkCount > 0 && <Collapsible c={c} title="Checks" count={checkCount} defaultOpen forceOpen={checkFocus?.seq}>
       {attempts.filter(a => a.checks?.length).map(attempt => <View key={attempt.id} style={{ gap: 6 }}>
         <View style={[s.row, { gap: 8 }]}>
           <AttemptOutcome c={c} attempt={attempt} />
           <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{relativeTime(attempt.finished_at ?? attempt.started_at)}</Text>
         </View>
-        <AttemptChecks c={c} attempt={attempt} />
+        <AttemptChecks c={c} attempt={attempt} focus={checkFocus?.attemptId === attempt.id ? checkFocus : undefined} />
       </View>)}
     </Collapsible>}
     {gates.length > 0 && <Collapsible c={c} title="Gates" count={gates.length} defaultOpen>
@@ -341,10 +345,10 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
   </View>;
 }
 
-function AttemptChecks({ c, attempt }: { c: Colors; attempt: Verification }) {
+function AttemptChecks({ c, attempt, focus }: { c: Colors; attempt: Verification; focus?: { index: number; seq: number } }) {
   const checks = attempt.checks ?? [];
   return <View style={{ gap: 8 }}>
-    <View style={[s.list, { borderColor: c.border }]}>{checks.map((check, i) => <CheckRow key={`${check.name}-${i}`} c={c} check={check} first={i === 0} />)}</View>
+    <View style={[s.list, { borderColor: c.border }]}>{checks.map((check, i) => <CheckRow key={`${check.name}-${i}`} c={c} check={check} first={i === 0} focusSeq={focus?.index === i ? focus.seq : undefined} />)}</View>
     {/* Waiting-for-human errors are instructions to the agent, not failures. */}
     {!!attempt.error && attempt.status !== "waiting_for_human" && !checks.some(check => failed(check.status)) &&
       <Text selectable style={{ color: c.statusDanger, fontSize: 12 }}>{attempt.error}</Text>}
@@ -367,11 +371,13 @@ function AttemptOutcome({ c, attempt }: { c: Colors; attempt: Verification }) {
   </View>;
 }
 
-function CheckRow({ c, check, first }: { c: Colors; check: NonNullable<Verification["checks"]>[number]; first: boolean }) {
+function CheckRow({ c, check, first, focusSeq }: { c: Colors; check: NonNullable<Verification["checks"]>[number]; first: boolean; focusSeq?: number }) {
   const ok = passed(check.status), bad = failed(check.status);
-  const [open, setOpen] = useState(bad);
+  const [open, setOpen] = useState(bad || focusSeq !== undefined);
+  useEffect(() => { if (focusSeq !== undefined) setOpen(true); }, [focusSeq]);
+  const ref = useScrollInto(focusSeq !== undefined, focusSeq ?? 0);
   const output = [check.stdout, check.stderr].filter(Boolean).join("\n").trimEnd();
-  return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
+  return <View ref={ref} style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Check ${check.name}: ${check.status}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [s.row, s.checkRow, { backgroundColor: hovered ? c.surface2 : "transparent" }]}>
       <Icon name={ok ? "CircleCheck" : bad ? "CircleX" : "CircleDashed"} size={16} color={ok ? c.statusSuccess : bad ? c.statusDanger : c.foregroundMuted} />
@@ -422,10 +428,13 @@ function Property({ c, label, value, tone, title }: { c: Colors; label: string; 
   </View>;
 }
 
-function Collapsible({ c, title, count, defaultOpen = false, indent = false, children }: {
+function Collapsible({ c, title, count, defaultOpen = false, indent = false, forceOpen, children }: {
   c: Colors; title: string; count?: number; defaultOpen?: boolean; indent?: boolean; children: ReactNode;
+  /** Opens the section each time this changes to a number. */
+  forceOpen?: number;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (forceOpen !== undefined) setOpen(true); }, [forceOpen]);
   return <View style={{ gap: 10 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={[s.row, { gap: 6, alignSelf: "flex-start" }]}>
       <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} />

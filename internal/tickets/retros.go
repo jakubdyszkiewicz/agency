@@ -1,10 +1,13 @@
 package tickets
 
 import (
+	"awf/internal/tracing"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +44,14 @@ func checkRetro(body string) (string, error) {
 
 // SubmitRetro records a retro on a ticket. Only the ticket's current agent
 // session and admins may; it changes nothing else on the ticket.
-func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body string) (Retro, error) {
+func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body string) (traceRes Retro, retErr error) {
+	ctx, span := tracing.Start(ctx, "retro.submit", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
+	defer func() {
+		if retErr == nil {
+			span.SetAttributes(attribute.Int("awf.retro.number", traceRes.Number))
+		}
+		tracing.End(span, retErr)
+	}()
 	body, err := checkRetro(body)
 	if err != nil {
 		return Retro{}, err

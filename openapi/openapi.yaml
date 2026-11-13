@@ -626,6 +626,81 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/tickets/{id}/trace:
+    get:
+      operationId: getTicketTrace
+      description: Spans of everything AWF did for the ticket, ordered by start time, oldest first, as a flat list with parent span IDs. Running spans have no end_time. Archived tickets keep their trace.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: since
+        in: query
+        description: Only spans that were running at or after this time (running now, or ended at or after it).
+        schema:
+          type: string
+          format: date-time
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 5000
+          default: 1000
+      - name: trace_id
+        in: query
+        description: Only spans of this trace of the ticket.
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+      - name: page_token
+        in: query
+        description: next_page_token of the previous page; repeat the other parameters.
+        schema:
+          type: string
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketTrace'
+        '400':
+          description: Invalid since, limit, trace ID or page token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The trace database is unavailable; ticket operations are unaffected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/tickets/{id}/reviews:
     get:
       operationId: listReviews
@@ -2556,6 +2631,100 @@ components:
       type: array
       items:
         $ref: '#/components/schemas/Attachment'
+    TicketTrace:
+      type: object
+      required: [ticket_id, spans]
+      properties:
+        ticket_id:
+          type: integer
+          format: int64
+        spans:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceSpan'
+        next_page_token:
+          type: string
+          description: Present when more spans follow.
+    TraceSpan:
+      type: object
+      required: [trace_id, span_id, name, kind, start_time, status, attributes]
+      properties:
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        span_id:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+        parent_span_id:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [internal, server, client, producer, consumer]
+          x-enum-varnames: [SpanKindInternal, SpanKindServer, SpanKindClient, SpanKindProducer, SpanKindConsumer]
+        start_time:
+          type: string
+          format: date-time
+          description: RFC 3339 with nanosecond precision.
+        end_time:
+          type: string
+          format: date-time
+          description: Absent while the span is running.
+        status:
+          type: string
+          enum: [unset, ok, error]
+        status_message:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceAttribute'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceEvent'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceLink'
+    TraceAttribute:
+      type: object
+      required: [key, type, value]
+      properties:
+        key:
+          type: string
+        type:
+          type: string
+          enum: [string, int, double, bool, string_array, int_array, double_array, bool_array]
+        value:
+          description: JSON string, number, boolean or array matching type.
+    TraceEvent:
+      type: object
+      required: [name, time]
+      properties:
+        name:
+          type: string
+        time:
+          type: string
+          format: date-time
+        attributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceAttribute'
+    TraceLink:
+      type: object
+      required: [trace_id, span_id]
+      properties:
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceAttribute'
     VerificationList:
       type: array
       items:

@@ -24,6 +24,10 @@ Dispatch reserves an unclaimed backlog ticket, resolves the configured Paseo pro
 
 When adjacent stages use the same named agent, its session continues. A change of agent records a durable handoff and launches or resumes that ticket's destination session in the same workspace. The outgoing agent receives `next_action: yield` and must end its turn. Session history remains linked to the ticket.
 
+## Ticket trace
+
+AWF records a trace of everything it does for a ticket as OpenTelemetry-compatible spans in a separate SQLite file, so the admin, the project lead and the ticket's own worker can read one ordered tree of operations with `awf ticket trace ID` or `GET /api/v1/tickets/{id}/trace`: API mutations with their actor, Paseo calls, each check with its duration and exit code, handoff delivery attempts with retries and backoff, reviews, questions and messages, every GitHub poll, and agent state changes. Failures carry their error message; operations still running show as running. Recording never fails the operation it traces. Archiving keeps the trace and deleting the ticket removes it. The trace starts with the version that introduced it and has no retention yet: it grows by about 1 MB for each day a pull request stays open. The board shows the same trace in the ticket details as a timeline with nested spans, durations, status, folded GitHub polls and an errors-only filter, linking a failed check to its output. See [Ticket traces](ticket-traces.md) and the design in `docs/ticket-trace-design.md`.
+
 ## Verification before advancement
 
 A stage's verification applies when leaving that stage, including the final transition to `done`. Requirements run in this order:
@@ -104,7 +108,7 @@ Status is derived when read. `status_reason` explains it. A background monitor p
 
 ## Board, evidence, and lifecycle
 
-The Paseo board combines tickets with applied workflows in a consistent snapshot. It links agent threads, displays verification and review details, accepts gates, and manages attachments. Archived tickets are hidden unless requested.
+The Paseo board combines tickets with applied workflows in a consistent snapshot. It links agent threads, displays verification and review details and the ticket's trace, accepts gates, and manages attachments. Archived tickets are hidden unless requested.
 
 Attachments store reports, screenshots, or logs in SQLite, up to 10 MiB per upload. Stage and optional commit metadata provide context; they are informational evidence.
 

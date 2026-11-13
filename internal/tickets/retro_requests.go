@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -141,10 +142,14 @@ func queueRetros(ctx context.Context, tx dbq, t Ticket, c workflow.Config, merge
 // session on a ticket, so asking again leaves the existing request alone.
 func insertRetroRequest(ctx context.Context, tx dbq, t Ticket, c workflow.Config, a Agent, behavior, pullRequest string) error {
 	now := timeText(time.Now().UTC())
-	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_handoffs
+	id := rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, agent_id, purpose, behavior, pull_request_id, next_attempt_at, created_at)
  VALUES (?, ?, 'awf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		rand.Text(), t.ID, a.Name, t.Stage, stageVersion(t), configDigest(c), agentJSON(&a), a.AgentID, purposeRetro, behavior, pullRequest, now, now)
+		id, t.ID, a.Name, t.Stage, stageVersion(t), configDigest(c), agentJSON(&a), a.AgentID, purposeRetro, behavior, pullRequest, now, now)
+	if err == nil {
+		stampHandoffQueue(ctx, tx, res, id, purposeRetro, "awf", a.Name, t.Stage)
+	}
 	return err
 }
 
@@ -152,7 +157,11 @@ func insertRetroRequest(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 // the requests that are missing and retries the failed ones. A session that
 // was asked is never asked twice. It is an explicit admin action and does not
 // need spec.retro to be enabled.
-func (s *Store) RequestRetros(ctx context.Context, id int64) ([]RetroRequest, error) {
+func (s *Store) RequestRetros(ctx context.Context, id int64) (traceRes []RetroRequest, retErr error) {
+	ctx, span := tracing.Start(ctx, "retro.request")
+	defer func() {
+		tracing.End(span, retErr)
+	}()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

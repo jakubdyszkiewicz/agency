@@ -14,7 +14,10 @@ import (
 
 	"awf/internal/agentruntime"
 	"awf/internal/agentstate"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type AgentHandoff struct {
@@ -74,6 +77,7 @@ type HandoffJob struct {
 	ServerURL                        string
 	authSessionID                    string
 	launchAttempted                  bool
+	traceParent                      string
 	stageVersion, digest, sourceJSON string
 }
 
@@ -169,9 +173,13 @@ func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) err
 		return invalid("automatic agent handoff requires spec.agentRuntime.paseo")
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
+	id := rand.Text()
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id,ticket_id,from_agent,to_agent,stage,stage_version,workflow_digest,source_agent,next_attempt_at,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, rand.Text(), t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), now, now)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`, id, t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), now, now)
+	if err == nil {
+		stampHandoffQueue(ctx, tx, res, id, "stage", from, to, t.Stage)
+	}
 	return err
 }
 
@@ -313,8 +321,8 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 	if err != nil || id == "" {
 		return nil, false, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted FROM agent_handoffs WHERE id=?`, id).Scan(
-		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Behavior, &j.QuestionID, &j.MessageID, &j.ref, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted)
+	err = tx.QueryRowContext(ctx, `SELECT `+handoffColumns+`,ticket_id,stage_version,workflow_digest,source_agent,launch_attempted,trace_parent FROM agent_handoffs WHERE id=?`, id).Scan(
+		&j.ID, &j.FromAgent, &j.ToAgent, &j.Stage, &j.Status, &j.Attempts, &j.Error, &j.AgentID, &j.Purpose, &j.ReviewID, &j.PullRequestID, &j.Behavior, &j.QuestionID, &j.MessageID, &j.ref, &j.Ticket.ID, &j.stageVersion, &j.digest, &source, &j.launchAttempted, &j.traceParent)
 	if err != nil {
 		return nil, false, err
 	}
@@ -429,7 +437,9 @@ func (d *handoffDelivery) deliver(ctx context.Context, executor HandoffExecutor)
 	if executor == nil {
 		executor = paseoHandoffExecutor{}
 	}
-	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	spanCtx, span := s.deliverySpan(ctx, j.Ticket.ID, j.traceParent, "handoff.deliver", j.Attempts, attribute.String(tracing.KeyHandoffID, j.ID),
+		attribute.String(tracing.KeyHandoffPurpose, j.purposeName()), attribute.String(tracing.KeyAgentName, j.ToAgent))
+	runCtx, cancel := context.WithTimeout(spanCtx, 90*time.Second)
 	defer cancel()
 	deliverErr := preflightErr
 	if deliverErr == nil {
@@ -449,12 +459,32 @@ func (d *handoffDelivery) deliver(ctx context.Context, executor HandoffExecutor)
 			detail = detail[:2000]
 		}
 	}
-	_, err := s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
-		status, detail, j.AgentID, time.Now().UTC().Add(time.Duration(1<<min(j.Attempts, 6))*time.Second).Format(time.RFC3339Nano), j.ID, lease)
+	backoff := time.Duration(1<<min(j.Attempts, 6)) * time.Second
+	res, err := s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
+		status, detail, j.AgentID, time.Now().UTC().Add(backoff).Format(time.RFC3339Nano), j.ID, lease)
+	outcome := map[string]string{"sent": "sent", "pending": "retry", "failed": "failed"}[status]
+	if err == nil {
+		if n, _ := res.RowsAffected(); n == 0 {
+			outcome = "lease_lost"
+		}
+	}
+	span.SetAttributes(tracing.PaseoAgent(j.Source.HostID, j.Source.WorkspaceID, j.AgentID)...)
+	endDelivery(span, outcome, deliverErr, backoff, err)
+	if err != nil {
+		slog.Error("record handoff delivery outcome", "handoff", j.ID, "error", err)
+	}
 	if err == nil && status == "sent" && j.MessageID != 0 {
 		_, err = s.db.ExecContext(finishCtx, `UPDATE ticket_messages SET status='delivered',delivered_at=? WHERE id=? AND status='pending'`, time.Now().UTC().Format(time.RFC3339Nano), j.MessageID)
 	}
 	return err
+}
+
+// purposeName is the handoff's purpose, "stage" for stage assignments.
+func (j HandoffJob) purposeName() string {
+	if j.Purpose == "" {
+		return "stage"
+	}
+	return j.Purpose
 }
 
 // nextHandoff picks the next due delivery. An answer or message with queued

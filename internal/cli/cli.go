@@ -6,11 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
@@ -18,6 +20,7 @@ import (
 	"awf/internal/docsite"
 	"awf/internal/server"
 	"awf/internal/tickets"
+	"awf/internal/tracing"
 	"awf/internal/workflow"
 )
 
@@ -58,6 +61,7 @@ const usage = `Usage:
   awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
   awf ticket message list [--server URL] ID
   awf ticket verification list [--server URL] [-o json] ID
+  awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
   awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
   awf ticket retro list [--server URL] ID
   awf ticket retro request [--server URL] [-o json] ID
@@ -70,6 +74,8 @@ AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Verification list shows every verification attempt of a ticket: each check's result, command and the tail of the output of failed checks; -o json has the complete output. Ticket show summarizes the last attempt's checks and what leaving the stage verifies.
+Ticket trace prints every operation AWF performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
+AWF_SERVER_TRACE_DB_PATH sets the SQLite file awf serve records ticket traces in (default: the database path with -trace.db).
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
@@ -136,11 +142,24 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 			return fmt.Errorf("invalid AWF_SERVER_ADVERTISED_URL: %w", err)
 		}
 	}
+	tracePath := serverEnv("AWF_SERVER_TRACE_DB_PATH", defaultTracePath(dbPath))
+	recorder, traceErr := tracing.Open(tracePath)
+	if traceErr != nil {
+		// Tracing must not take ticket work down.
+		slog.Error("ticket trace disabled", "path", tracePath, "error", traceErr)
+		recorder = tracing.Disabled(traceErr)
+	}
+	defer func() {
+		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = recorder.Close(closing)
+	}()
 	store, err := tickets.Open(dbPath)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	store.SetTrace(recorder)
 	store.StopOnDone(ctx)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -181,6 +200,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone, dispatchesDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	agents := agentstate.NewMonitor(agentruntime.Paseo{})
 	store.SetAgentObserver(agents.Get)
+	agents.OnChange(store.RecordAgentStates)
 	store.SetIdleGrace(idleGrace)
 	go func() { defer close(notificationsDone); store.RunApprovalNotifications(notificationsCtx) }()
 	go func() { defer close(handoffsDone); store.RunHandoffs(notificationsCtx, serverURL, nil) }()
@@ -200,7 +220,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		<-notificationsDone
 		<-pullRequestsDone
 	}()
-	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get, server.WithIdleGrace(idleGrace))
+	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get, server.WithIdleGrace(idleGrace), server.WithTrace(recorder))
 	srv := &http.Server{
 		Handler: server.Routes(apiHandler, docsite.Handler(server.DocsPath)), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
@@ -227,6 +247,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return nil
 	}
 	return err
+}
+
+// defaultTracePath puts the trace database next to the ticket database:
+// awf.db becomes awf-trace.db.
+func defaultTracePath(dbPath string) string {
+	if base, ok := strings.CutSuffix(dbPath, ".db"); ok {
+		return base + "-trace.db"
+	}
+	return dbPath + "-trace.db"
 }
 
 func serverEnv(key, fallback string) string {
@@ -303,7 +332,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, verification, retro, review, pr or attachment; run awf --help")
+		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, verification, trace, retro, review, pr or attachment; run awf --help")
 	}
 	action := args[0]
 	switch action {
@@ -319,6 +348,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return retroCommand(ctx, args[1:], out, stderr)
 	case "verification":
 		return verificationCommand(ctx, args[1:], out, stderr)
+	case "trace":
+		return traceCommand(ctx, args[1:], out, stderr)
 	}
 	if action == "attachment" {
 		return attachmentCommand(ctx, args[1:], out, stderr)

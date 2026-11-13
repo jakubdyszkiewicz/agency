@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { traceOutputSchema } from "./trace.ts";
 
 export const humanGateSchema = z.object({
   id: z.string().min(1), ticket_id: z.number().int().positive(), stage: z.string(), to: z.string(),
@@ -222,6 +223,15 @@ export const moveOnTicket = defineRpc({
 export const listVerifications = defineRpc({
   name: "ticket.verifications", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
   output: z.array(verificationSchema),
+});
+/** One page of a ticket's trace, oldest first. `disabled` is true when AWF answered 503. */
+export const getTicketTrace = defineRpc({
+  name: "ticket.trace", input: z.object({
+    serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(),
+    since: z.string().datetime({ offset: true }).optional(), traceId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+    pageToken: z.string().min(1).max(4096).optional(),
+  }),
+  output: traceOutputSchema,
 });
 export const createTicket = defineRpc({
   name: "ticket.create", input: z.object({

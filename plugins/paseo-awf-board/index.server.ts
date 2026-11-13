@@ -2,8 +2,8 @@ import { list, upload, read, remove } from "./server/attachments";
 import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { normalizeServerUrl, readBoard } from "./server/board";
-import { acceptBoardStage, answerBoardQuestion, readConversation, readProjectRetros, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./server/tickets";
-import { acceptStage, answerTicketQuestion, getConversation, getProjectRetros, getRetroRequests, getRetros, requestRetros, sendTicketMessage, startLead, stopLead, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getPullRequestDetail, listReviews, listVerifications, moveOnTicket, preferences, resumePullRequest } from "./shared/board";
+import { acceptBoardStage, answerBoardQuestion, readConversation, readProjectRetros, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, readTicketTrace, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./server/tickets";
+import { acceptStage, answerTicketQuestion, getConversation, getProjectRetros, getRetroRequests, getRetros, requestRetros, sendTicketMessage, startLead, stopLead, archiveTicket, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getPullRequestDetail, getTicketTrace, listReviews, listVerifications, moveOnTicket, preferences, resumePullRequest } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(preferences);
@@ -20,6 +20,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(readAttachment, async input => read(input, (await connection(input.serverUrl)).token));
   server.handle(deleteAttachment, async input => remove(input, (await connection(input.serverUrl)).token));
   server.handle(listVerifications, async input => listTicketVerifications(input, (await connection(input.serverUrl)).token));
+  server.handle(getTicketTrace, async input => readTicketTrace(input, (await connection(input.serverUrl)).token));
   server.handle(listReviews, async input => listTicketReviews(input, (await connection(input.serverUrl)).token));
   server.handle(decideFinding, async input => decideReviewFinding(input, (await connection(input.serverUrl)).token));
   server.handle(getPullRequestDetail, async input => getTicketPullRequest(input, (await connection(input.serverUrl)).token));

@@ -287,9 +287,21 @@ func TestObserveWithoutCompareHeadSendsTodaysQuery(t *testing.T) {
 	}}
 	g := &GH{Token: "t", Run: f.run}
 	g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1}})
-	want := "query {\n  pr0: repository(owner: \"o\", name: \"r\") { pullRequest(number: 1) { ...Watch } }\n}\n" + watchFragment
+	want := "query {\n  pr0: repository(owner: \"o\", name: \"r\") { pullRequest(number: 1) { ...Watch } }\n  rateLimit { limit cost remaining resetAt }\n}\n" + watchFragment
 	if f.queries[0] != want {
 		t.Fatalf("query:\n%s", f.queries[0])
+	}
+}
+
+func TestObserveReportsRequestsAndRateLimit(t *testing.T) {
+	f := &fakeRunner{handle: func(q string) (string, string, error) {
+		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, "") + `},"rateLimit":{"limit":5000,"cost":1,"remaining":4990,"resetAt":"2026-11-13T21:00:00Z"}}}`, "", nil
+	}}
+	g := &GH{Token: "t", Run: f.run}
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1}})
+	r := results[0]
+	if r.Requests < 1 || r.RateLimit == nil || r.RateLimit.Remaining != 4990 || r.RateLimit.Cost != 1 || r.RateLimit.ResetAt.Hour() != 21 {
+		t.Fatalf("result: %+v %+v", r, r.RateLimit)
 	}
 }
 

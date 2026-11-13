@@ -13,8 +13,12 @@ import (
 
 	"awf/internal/agentruntime"
 	"awf/internal/github"
+	"awf/internal/tracing"
 	"awf/internal/verification"
 	"awf/internal/workflow"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type actorKey struct{}
@@ -231,7 +235,7 @@ func (s *Store) snapshotFor(ctx context.Context, t Ticket, req agentruntime.GitS
 	if t.Agent == nil || t.Agent.Runtime != "paseo" {
 		return agentruntime.GitSnapshot{}, errors.New("a pull request stage requires a claimed Paseo workspace")
 	}
-	snap, err := s.git.Snapshot(ctx, *t.Agent, req)
+	snap, err := s.tracedSnapshot(ctx, t, req)
 	if err != nil {
 		return snap, fmt.Errorf("could not inspect the worktree: %w", err)
 	}
@@ -409,14 +413,24 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 	if len(spec.Checks) == 0 {
 		return s.completeRound(ctx, t, config, result, w, round, items, req, spec, previous)
 	}
-	return s.detachAttempt(ctx, t.ID, waitingForPullRequest, actor, session, func(detached context.Context) (Ticket, error) {
+	ctx, aspan := tracing.Start(ctx, "transition.attempt", trace.WithAttributes(
+		attribute.String(tracing.KeyAttemptID, result.ID), attribute.String("awf.pull_request.id", w.ID)))
+	return s.detachAttempt(ctx, t.ID, waitingForPullRequest, actor, session, aspan.SpanContext(), func(detached context.Context) (Ticket, error) {
+		t, err := s.completeRoundDetached(detached, t, config, result, w, round, items, req, spec, previous)
+		endAttemptSpan(aspan, err)
+		return t, err
+	})
+}
+
+func (s *Store) completeRoundDetached(detached context.Context, t Ticket, config workflow.Config, result VerificationResult, w *prRow, round PullRequestRound, items []PullRequestItem, req bool, spec workflow.Verification, previous string) (Ticket, error) {
+	{
 		base, stop := context.WithCancel(detached)
 		defer stop()
 		defer context.AfterFunc(s.lifetime, stop)()
 		checkCtx, cancel := context.WithTimeout(base, spec.Budget())
 		defer cancel()
 		return s.completeRound(checkCtx, t, config, result, w, round, items, req, spec, previous)
-	})
+	}
 }
 
 func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Config, result VerificationResult, w *prRow, round PullRequestRound, items []PullRequestItem, req bool, spec workflow.Verification, previous string) (Ticket, error) {

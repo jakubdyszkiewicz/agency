@@ -14,5 +14,9 @@ export type RetroConfig = {
      * Extra instructions appended to AWF's built-in retro prompt.
      */
     prompt?: string;
+    /**
+     * Send the project lead a notice when retros are recorded. Requires spec.lead. Default false.
+     */
+    notifyLead?: boolean;
 };
 

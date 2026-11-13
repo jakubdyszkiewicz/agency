@@ -416,9 +416,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
         backgroundColor: pressed || hovered ? c.surface2 : c.surface1, borderColor: c.border, borderLeftColor: edge, opacity: phase === "archived" ? 0.65 : 1,
       }]}>
       {wide ? <>
-        <View style={{ width: inProject ? 130 : 210, alignItems: "flex-start" }}>{chip}</View>
+        <View style={{ flexBasis: inProject ? 130 : 210, flexShrink: 1, minWidth: 90, alignItems: "flex-start" }}>{chip}</View>
         {id}
-        <View style={[s.row, { flex: 1, minWidth: 0, gap: 8 }]}>{title}{prChips}{reviewChip}{badge}</View>
+        <View style={[s.row, { flex: 1, minWidth: 160, columnGap: 8, rowGap: 4, flexWrap: "wrap" }]}>{title}{prChips}{reviewChip}{badge}</View>
         <View style={{ width: 250 }}>{pipeline}</View>
         {time}
         <View style={{ width: 32, alignItems: "flex-end" }}>{action}</View>

@@ -183,7 +183,10 @@ rounds remain.
 A finding has a severity:
 
 - `blocking`: must be resolved before approval. Counts towards escalation.
-- `suggestion`: informational. Never blocks, escalates or requires a reply.
+- `suggestion`: never blocks approval, never counts towards escalation and needs
+  no action from the reviewer. The stage agent must record a decision on every
+  submitted suggestion, `applied` or `declined` with a reason, before the stage
+  can advance. See [suggestion-decisions-design.md](suggestion-decisions-design.md).
 
 A finding may name a file and line. Both are optional, because a finding can
 describe something missing from a document rather than a location.
@@ -212,17 +215,46 @@ escalated ──admin──▶ upheld (behaves as open; only a fix is accepted)
 Findings are `pending` until the reviewer submits the round. Pending findings
 can be edited or deleted by the reviewer.
 
+### Suggestion states
+
+```text
+pending ──submit──▶ open (undecided) ──stage agent --applied──▶ applied
+                                     └─stage agent --declined -m REASON─▶ declined
+```
+
+`applied` means the change is in a commit, like `fixed`. `declined` needs a
+reason. A decision can change between `applied` and `declined` while the review
+is still in the round it was made in; once the next round opens or the stage
+advances, it is final. Suggestions are never escalated, upheld or dismissed, and
+the reviewer does not resolve them. The reviewer sees the decisions in the next
+round's handoff, if there is one.
+
 ### Phase rules
 
 AWF enforces these in the write transaction:
 
 - The reviewer can only act while the review is `reviewing`. The stage agent
-  can only reply while it is `changes_requested`.
+  replies to blocking findings (`fixed`, `disputed`) only while it is
+  `changes_requested`. It decides suggestions (`applied`, `declined`) and may
+  comment while the review is `changes_requested` or `approved`. A reply on an
+  approved review records the decision and one thread entry; the review stays
+  approved at the same commit.
 - Reviewer submit requires every `fixed` or `disputed` finding to be resolved
   or reopened.
 - Stage-agent resubmit requires a `fixed` or `disputed` reply this round for
   every `open`, `reopened` or `upheld` blocking finding. Upheld findings cannot
   be disputed.
+- Every stage-agent submission (resubmitting a round, or the transition after an
+  approval) requires a decision on every `open` suggestion of the review. The
+  error lists them with the exact commands. A suggestion answered `applied`
+  requires HEAD to differ from the reviewed (or approved) commit.
+- Applying a suggestion after approval moves HEAD past the approved commit, so
+  the usual rules apply: the next transition opens another round, or starts a new
+  review when the rounds are used up. Declining costs nothing: with every
+  suggestion declined and nothing committed, the transition passes the approval
+  on to the gates without another round or repeated checks.
+- The gate also covers reviews that were in flight when it shipped; no backfill
+  touches reviews of stages a ticket already left.
 - The verdict is derived, never chosen. With no open blocking findings the
   review is approved. Otherwise changes are requested, or the review escalates
   when the round is the last one. A reviewer cannot approve over its own open
@@ -308,7 +340,7 @@ CREATE TABLE review_findings (
   reviewer TEXT NOT NULL,
   round_opened INTEGER NOT NULL,
   severity TEXT NOT NULL,         -- blocking | suggestion
-  status TEXT NOT NULL,           -- pending | open | fixed | disputed | resolved | reopened | escalated | upheld | dismissed
+  status TEXT NOT NULL,           -- pending | open | fixed | disputed | applied | declined | resolved | reopened | escalated | upheld | dismissed
   file TEXT NOT NULL DEFAULT '',
   line INTEGER,
   title TEXT NOT NULL,
@@ -323,7 +355,7 @@ CREATE TABLE review_comments (
   round INTEGER NOT NULL,
   actor TEXT NOT NULL,            -- JWT subject
   role TEXT NOT NULL,             -- stage_agent | reviewer | admin
-  action TEXT NOT NULL,           -- open | fixed | disputed | resolved | reopened | upheld | dismissed | comment
+  action TEXT NOT NULL,           -- open | fixed | disputed | applied | declined | resolved | reopened | upheld | dismissed | comment
   commit_hash TEXT NOT NULL DEFAULT '',
   message TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
@@ -430,8 +462,13 @@ Stage agent:
 awf ticket transition 42
 awf ticket review reply 42 F1 --fixed [-m MESSAGE]
 awf ticket review reply 42 F2 --dispute -m MESSAGE
+awf ticket review reply 42 F4 --applied [-m MESSAGE]
+awf ticket review reply 42 F5 --declined -m REASON
 awf ticket review reply 42 F3 -m MESSAGE
 ```
+
+`--applied` and `--declined` answer suggestions while the review is
+`changes_requested` or `approved`. `--declined` requires a reason.
 
 `transition` submits the first round and every later round.
 
@@ -484,8 +521,12 @@ Handoff messages and stage guidance tell each agent what to do in its phase:
 - Reviewer, later rounds: review `previous..head`, resolve or reopen every fixed
   or disputed finding, raise new findings only on changed files, then submit.
 - Stage agent, changes requested: fix and commit, or dispute with a reason,
-  every open blocking finding, then request the transition.
-- Stage agent, approved: request the transition again.
+  every open blocking finding and decide every suggestion, then request the
+  transition. Applying a suggestion costs no extra round here.
+- Stage agent, approved: decide every suggestion first. Decline with a real
+  reason when it is wrong, out of scope or not worth another round; apply it,
+  accepting that the commit opens another review round. Never decline only to
+  move on. Then request the transition again.
 
 While it is the other agent's turn, `awf ticket show` returns
 `next_action: yield` for the waiting agent.

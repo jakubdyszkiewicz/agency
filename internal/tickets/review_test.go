@@ -202,6 +202,13 @@ func TestReviewLoopToApprovalThenAdvance(t *testing.T) {
 	if _, err := f.store.ReplyToFinding(f.ctx, f.ticket.ID, r.ID, 1, stageAgent, tickets.ReplyInput{Action: "fixed", Message: "added section 4"}); err != nil {
 		t.Fatal(err)
 	}
+	// So does the suggestion, which never blocks approval but needs a decision.
+	if _, err = f.request(head2); err == nil || !strings.Contains(err.Error(), "Suggestions F2 need your decision") || !strings.Contains(err.Error(), "awf ticket review reply 1 F2 --declined -m REASON") {
+		t.Fatalf("undecided suggestion: %v", err)
+	}
+	if _, err := f.store.ReplyToFinding(f.ctx, f.ticket.ID, r.ID, 2, stageAgent, tickets.ReplyInput{Action: "declined", Message: "out of scope"}); err != nil {
+		t.Fatal(err)
+	}
 	f.git.snap.ChangedFiles = []string{"design.md"}
 	result, err := f.request(head2)
 	if err == nil || result.Status != "waiting_for_review" || result.Review.Round != 2 {

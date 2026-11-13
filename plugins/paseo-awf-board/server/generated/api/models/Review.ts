@@ -16,6 +16,9 @@ export type Review = {
     reviewer: string;
     reviewer_agent: string;
     open_blocking_findings: number;
+    undecided_suggestions: number;
+    applied_suggestions: number;
+    declined_suggestions: number;
     base_commit: string;
     head_commit: string;
     approved_commit?: string;

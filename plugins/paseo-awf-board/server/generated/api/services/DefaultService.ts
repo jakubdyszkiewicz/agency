@@ -573,7 +573,7 @@ export class DefaultService {
         });
     }
     /**
-     * The stage agent answers a finding with fixed, disputed or comment. The reviewer answers with resolved, reopened or comment.
+     * The stage agent answers a blocking finding with fixed or disputed, a suggestion with applied or declined (a message with the reason is required to decline), or comments, while the review is changes_requested; applied, declined and comment are also accepted while the review is approved, and do not reopen it. The reviewer answers with resolved, reopened or comment.
      * @returns Finding Success
      * @returns Error Error
      * @throws ApiError

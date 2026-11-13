@@ -258,7 +258,7 @@ function StagePanel({ theme, serverUrl, ticket, projects, stage, actions, onPrev
   const attachments = useQuery({ queryKey: ["attachments", serverUrl, ticket.id], queryFn: () => files({ serverUrl, ticketId: ticket.id }), retry: false, refetchInterval: 5000 }).data ?? [];
   const reviewsRpc = useRpc(listReviews);
   const reviewHistory = useQuery({
-    queryKey: ["awf-reviews", serverUrl, ticket.id, ticket.updated_at, ticket.review?.id, ticket.review?.status, ticket.review?.round, ticket.review?.open_blocking_findings], queryFn: () => reviewsRpc({ serverUrl, ticketId: ticket.id }),
+    queryKey: ["awf-reviews", serverUrl, ticket.id, ticket.updated_at, ticket.review?.id, ticket.review?.status, ticket.review?.round, ticket.review?.open_blocking_findings, ticket.review?.undecided_suggestions, ticket.review?.declined_suggestions], queryFn: () => reviewsRpc({ serverUrl, ticketId: ticket.id }),
     refetchInterval: 5000, retry: false, placeholderData: previous => previous, enabled: reviewsPossible(ticket, projects),
   });
   const { current: review, earlier } = stageReviews(reviewHistory.data ?? [], stage);

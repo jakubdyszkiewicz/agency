@@ -24,14 +24,16 @@ export const reviewSummarySchema = z.object({
   id: z.string(), ticket_id: z.number().int().positive(), stage: z.string(), status: reviewStatusSchema,
   round: z.number().int(), max_rounds: z.number().int(), turn: reviewTurnSchema.optional(),
   stage_agent: z.string(), reviewer: z.string(), reviewer_agent: z.string(),
-  open_blocking_findings: z.number().int(), base_commit: z.string(), head_commit: z.string(),
+  open_blocking_findings: z.number().int(),
+  undecided_suggestions: z.number().int().default(0), applied_suggestions: z.number().int().default(0), declined_suggestions: z.number().int().default(0),
+  base_commit: z.string(), head_commit: z.string(),
   approved_commit: z.string().optional(), diff_range: z.string().optional(),
   created_at: z.string(), finished_at: z.string().optional(),
 });
-export const findingStatusSchema = z.enum(["pending", "open", "fixed", "disputed", "resolved", "reopened", "escalated", "upheld", "dismissed"]);
+export const findingStatusSchema = z.enum(["pending", "open", "fixed", "disputed", "applied", "declined", "resolved", "reopened", "escalated", "upheld", "dismissed"]);
 export const findingCommentSchema = z.object({
   id: z.number().int(), round: z.number().int(), actor: z.string(), role: z.enum(["stage_agent", "reviewer", "admin"]),
-  action: z.enum(["open", "fixed", "disputed", "resolved", "reopened", "upheld", "dismissed", "comment"]),
+  action: z.enum(["open", "fixed", "disputed", "applied", "declined", "resolved", "reopened", "upheld", "dismissed", "comment"]),
   commit: z.string().optional(), message: z.string().optional(), created_at: z.string(),
 });
 export const findingSchema = z.object({
@@ -484,7 +486,7 @@ export function canMoveOn(ticket: Ticket, workflow: Workflow | undefined): boole
 export function reviewTurnLabel(review: ReviewSummary): string {
   switch (review.turn) {
     case "reviewer": return `${review.reviewer_agent} is reviewing`;
-    case "stage_agent": return review.status === "approved" ? `${review.stage_agent} requests the transition` : `${review.stage_agent} addresses the findings`;
+    case "stage_agent": return review.status === "approved" ? (review.undecided_suggestions > 0 ? `${review.stage_agent} decides ${review.undecided_suggestions} ${review.undecided_suggestions === 1 ? "suggestion" : "suggestions"} and requests the transition` : `${review.stage_agent} requests the transition`) : `${review.stage_agent} addresses the findings`;
     case "admin": return "Waiting for an admin decision";
     default: return "Canceled";
   }
@@ -492,8 +494,20 @@ export function reviewTurnLabel(review: ReviewSummary): string {
 
 export const findingStatusLabels: Record<z.infer<typeof findingStatusSchema>, string> = {
   pending: "Draft", open: "Open", fixed: "Fixed", disputed: "Disputed", resolved: "Resolved", reopened: "Reopened",
-  escalated: "Needs decision", upheld: "Upheld", dismissed: "Dismissed",
+  escalated: "Needs decision", upheld: "Upheld", dismissed: "Dismissed", applied: "Applied", declined: "Declined",
 };
+
+/** The label of a finding's status; an open suggestion is waiting for the stage agent's decision. */
+export function findingStatusLabel(f: Finding): string {
+  return f.severity === "suggestion" && f.status === "open" ? "Undecided" : findingStatusLabels[f.status];
+}
+
+/** The stage agent's decision on a suggestion, with the round and reason from its thread. */
+export function suggestionDecision(f: Finding): { decision: "applied" | "declined"; round: number; reason: string } | undefined {
+  if (f.severity !== "suggestion" || (f.status !== "applied" && f.status !== "declined")) return undefined;
+  const reply = [...f.comments].reverse().find(c => c.role === "stage_agent" && c.action === f.status);
+  return reply ? { decision: f.status, round: reply.round, reason: reply.message ?? "" } : undefined;
+}
 
 /** Findings an admin still has to decide. */
 export function escalatedFindings(review: Review): Finding[] {

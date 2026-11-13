@@ -538,6 +538,41 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		}
 		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
+	It("finishes a verification and advances the ticket after the transition client disconnects", func() {
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
+		workflow = strings.Replace(workflow, "          prompt: Implement the change.\n", "          prompt: Implement the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: tests\n                kind: command\n                command: {run: 'sleep 8', timeout: 1m}\n", 1)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Disconnected checks", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		command("ticket", "dispatch", id, "-o", "json")
+		command("ticket", "transition", id)
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		// An agent's shell tool times out and kills the CLI 3 seconds into the check.
+		code, output, err := execInContainer(ctx, container, "timeout", "-s", "KILL", "3", "awf", "ticket", "transition", id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(137), output)
+		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		var latest api.VerificationResult
+		Eventually(func() string {
+			var history api.VerificationList
+			Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
+			Expect(history).To(HaveLen(1))
+			latest = history[0]
+			return latest.Status
+		}, 60*time.Second, 200*time.Millisecond).ShouldNot(Equal("running"))
+		Expect(latest.Error).To(BeNil(), "a client disconnect must not fail the verification")
+		Expect(latest.Status).To(Equal("passed"))
+		Expect(*latest.Checks).To(HaveLen(1))
+		Expect((*latest.Checks)[0].Status).To(Equal("passed"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
+		// The passed attempt starts the handoff as usual.
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
+	})
 	It("reports the ticket as working while AWF verifies a transition the idle agent left running", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())

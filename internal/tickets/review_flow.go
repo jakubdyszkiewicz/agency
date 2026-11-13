@@ -292,11 +292,13 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 		fmt.Fprintf(&b, "Fix each finding and commit, then answer it: awf ticket review reply %d F1 --fixed [-m MESSAGE]\n", t.ID)
 		fmt.Fprintf(&b, "Or dispute it with a reason: awf ticket review reply %d F1 --dispute -m MESSAGE. Findings upheld by an admin cannot be disputed.\n", t.ID)
 		fmt.Fprintf(&b, "Suggestions are optional. When every blocking finding has an answer and your work is committed, run awf ticket transition %d.\n", t.ID)
+		b.WriteString(TransitionGuidance(t.ID) + "\n")
 		b.WriteString("Your worktree must be clean and history must not be rewritten. A fixed answer requires a new commit.\n")
 		b.WriteString("If next_action is yield, end your turn; AWF activates the reviewer.\n")
 	case "review_result":
 		fmt.Fprintf(&b, "Review %s (%s) is APPROVED at commit %s. You are the stage agent.\n\n", r.ID, r.Reviewer, short(r.ApprovedCommit))
 		fmt.Fprintf(&b, "Request the transition again: awf ticket transition %d\n", t.ID)
+		b.WriteString(TransitionGuidance(t.ID) + "\n")
 		b.WriteString("Do not commit more changes first: a new commit needs another review round. Command checks that already passed on the approved commit are not run again.\n")
 		b.WriteString("Follow the response. If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.\n")
 	}

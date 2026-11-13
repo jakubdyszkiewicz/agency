@@ -570,6 +570,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(*latest.Checks).To(HaveLen(1))
 		Expect((*latest.Checks)[0].Status).To(Equal("passed"))
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("testing")))
+		// The passed attempt starts the handoff as usual.
+		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
 	It("launches a Paseo agent through the server API", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")

@@ -63,7 +63,7 @@ func checkTransitionIdle(ctx context.Context, db querier, id int64) error {
 		return err
 	}
 	if running > 0 {
-		return ErrVerificationBusy
+		return busyHint(id)
 	}
 	var delivering int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status='delivering'`, id).Scan(&delivering); err != nil {

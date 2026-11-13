@@ -148,6 +148,7 @@ export const ticketSchema = z.object({
   status: ticketStatusSchema.optional(), status_reason: z.string().optional(), agent_state: agentStateSchema.optional(),
   created_by: z.string().optional(), question: questionSchema.optional(),
   retro_requests: z.array(retroRequestSchema).optional(),
+  retro_pending: z.number().int().positive().optional(),
 });
 const providerSettingsSchema = z.object({
   model: z.string().optional(), thinking: z.string().optional(), mode: z.string().optional(),
@@ -243,7 +244,7 @@ export const acceptStage = defineRpc({
   output: z.object({ approval: humanGateSchema, changed: z.boolean() }),
 });
 export const archiveTicket = defineRpc({
-  name: "ticket.archive", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive() }),
+  name: "ticket.archive", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), force: z.boolean().optional() }),
   output: z.object({ ticket: ticketSchema, changed: z.boolean(), workspace_archive: z.object({ status: z.string(), error: z.string().optional() }) }),
 });
 /** Permanently deletes an archived ticket and its history. */
@@ -610,6 +611,11 @@ export function senderLabel(message: Message): string {
 }
 
 /** Who wrote a retro, from the authenticated subject AWF recorded. */
+/** The label that replaces Archive while a done ticket's retros are still being collected, or null when archiving is open. */
+export function collectingRetrosLabel(ticket: Ticket): string | null {
+  return !ticket.archived_at && ticket.retro_pending ? `Collecting retros (${ticket.retro_pending} pending)` : null;
+}
+
 export function retroRequestState(request: RetroRequest): { label: string; tone: "muted" | "accent" | "success" | "warning" | "danger" } {
   if (request.retros.length) return { label: `answered ${request.retros.join(", ")}`, tone: "success" };
   if (request.status === "failed") return { label: "failed", tone: "danger" };

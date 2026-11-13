@@ -248,7 +248,7 @@ Details:
   ```
 
   It creates the requests that are missing (for example when the ticket reached `done` before `spec.retro` was enabled) and retries the failed ones. It never asks a session that was already asked, works without `spec.retro.enabled`, and is refused on archived or unfinished tickets (`409`).
-- **Archive after the retros arrive.** Archiving cancels outstanding requests and archives the ticket's Paseo workspace and its sessions, so archive once the retros have arrived. Archived tickets are never asked.
+- **Archiving waits for the retros.** Archiving cancels outstanding requests and archives the ticket's Paseo workspace and its sessions, which would lose the retros, so `awf ticket archive` (and the board's Archive) is refused with `409` while a request is outstanding: queued, being delivered, or sent without a retro from the asked session, and created less than `AWF_SERVER_RETRO_ARCHIVE_TIMEOUT` ago (default `15m`). The error names the number of outstanding requests and the agents. Requests that failed or were answered, and requests older than the timeout, do not block, so a silent agent cannot block archiving forever. `awf ticket archive ID --force` (API `force=true`) archives anyway and discards the requests. Tickets without retro requests archive as before. Archived tickets are never asked.
 
 Read the retros as described in [Record a retro](#record-a-retro).
 
@@ -266,4 +266,4 @@ awf ticket delete 1
 
 Archive preserves history, prevents transitions/dispatch/reassignment, cancels queued handoffs and wake-ups, and attempts to archive the linked Paseo workspace. That cleanup also stops unfinished agents. If Paseo is unavailable, the ticket stays archived; repeat archive to retry cleanup. There is no automatic cleanup retry or restore operation.
 
-Archive may return `409` while dispatch, checks, or handoff delivery is in flight. Retry when that operation finishes. Delete permanently removes ticket data, history, attachments, and retros. The board offers Delete only for archived tickets. To stop workers and clean up workspaces, archive before deleting.
+Archive may return `409` while dispatch, checks, or handoff delivery is in flight, or while a done ticket's retros are still being collected (`--force` archives anyway; see [Collect retros automatically](#collect-retros-automatically)). Retry when that operation finishes. Delete permanently removes ticket data, history, attachments, and retros. The board offers Delete only for archived tickets. To stop workers and clean up workspaces, archive before deleting.

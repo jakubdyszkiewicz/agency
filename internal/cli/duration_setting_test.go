@@ -16,6 +16,7 @@ func TestDurationSettings(t *testing.T) {
 		{"AWF_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming},
 		{"AWF_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming},
 		{"AWF_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay},
+		{"AWF_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout},
 	} {
 		for _, tc := range []struct {
 			value string

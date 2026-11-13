@@ -76,7 +76,7 @@ func TestRetrosSurviveArchiveAndGoWithDelete(t *testing.T) {
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.worker(), "keep me"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Archive(f.ctx, f.ticket.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, f.ticket.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.SubmitRetro(f.ctx, f.ticket.ID, f.admin(), "late"); !errors.Is(err, tickets.ErrConflict) {
@@ -168,7 +168,7 @@ func TestProjectRetrosListEveryTicketOldestFirst(t *testing.T) {
 	if _, err := f.store.SubmitRetro(f.ctx, second.ID, f.admin(), "From the admin."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Archive(f.ctx, second.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, second.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	list, err := f.store.ProjectRetros(f.ctx, "example-project", nil)

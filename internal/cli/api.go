@@ -71,7 +71,7 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 	case "delete":
 		resp, e = c.DeleteTicket(ctx, id)
 	case "archive":
-		resp, e = c.ArchiveTicket(ctx, id)
+		resp, e = c.ArchiveTicket(ctx, id, &api.ArchiveTicketParams{Force: apimapping.Opt(input.(bool))})
 	case "accept":
 		body := api.AcceptTicket{ApprovalId: input.(map[string]string)["approval_id"]}
 		resp, e = c.AcceptTicket(ctx, id, body)

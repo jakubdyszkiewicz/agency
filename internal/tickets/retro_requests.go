@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -247,7 +248,7 @@ func loadRetroRequests(ctx context.Context, db dbq, ticketID int64) ([]RetroRequ
 
 // attachRetroRequests sets the ticket's retro requests for readers that may
 // see them, and the state its status reason is derived from for every reader.
-func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool) error {
+func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool, timeout time.Duration) error {
 	t.retro = nil
 	if t.ArchivedAt != nil || t.Stage != "done" && !t.Terminal {
 		return nil
@@ -260,6 +261,11 @@ func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool) erro
 		if len(requests) > 0 {
 			t.RetroRequests = requests
 		}
+	}
+	if requests, err := loadRetroRequests(ctx, db, t.ID); err != nil {
+		return err
+	} else if n := len(outstandingRetroRequests(requests, time.Now(), timeout)); n > 0 {
+		t.RetroPending = &n
 	}
 	state := &retroState{}
 	rows, err := db.QueryContext(ctx, `SELECT status, to_agent, last_error FROM agent_handoffs WHERE ticket_id = ? AND purpose = 'retro' AND status IN ('pending','delivering','failed') ORDER BY created_at, rowid`, t.ID)
@@ -285,6 +291,46 @@ func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool) erro
 		t.retro = state
 	}
 	return rows.Err()
+}
+
+// RetroArchiveTimeout is the default time after a retro request was created
+// during which archiving its done ticket needs --force.
+// AWF_SERVER_RETRO_ARCHIVE_TIMEOUT overrides it on the server.
+const RetroArchiveTimeout = 15 * time.Minute
+
+// SetRetroArchiveTimeout sets how long after its creation a retro request
+// blocks archiving.
+func (s *Store) SetRetroArchiveTimeout(d time.Duration) { s.retroArchiveTimeout = d }
+
+// outstandingRetroRequests selects the requests that still block archiving: not
+// failed or canceled, not answered by the asked session, and created less than
+// timeout ago.
+func outstandingRetroRequests(requests []RetroRequest, now time.Time, timeout time.Duration) []RetroRequest {
+	var out []RetroRequest
+	for _, r := range requests {
+		if r.Status == "failed" || r.Status == "canceled" || len(r.Retros) > 0 || !r.CreatedAt.Add(timeout).After(now) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// ErrRetrosPending is returned when archiving a ticket whose retros are still
+// being collected.
+var ErrRetrosPending = errors.New("retros are still being collected")
+
+// retroArchiveConflict is the error that archiving a ticket returns while
+// retro requests are outstanding.
+func retroArchiveConflict(outstanding []RetroRequest, timeout time.Duration) error {
+	var agents []string
+	for _, r := range outstanding {
+		if !slices.Contains(agents, r.AgentName) {
+			agents = append(agents, r.AgentName)
+		}
+	}
+	return fmt.Errorf("%w: %d outstanding retro %s (from %s); each stops blocking when answered, failed or %s after it was asked. Wait for the retros, or archive anyway with --force (API: force=true), which discards them",
+		ErrRetrosPending, len(outstanding), pluralWord(len(outstanding), "request", "requests"), strings.Join(agents, ", "), timeout)
 }
 
 // retroRequestCurrent reports whether a retro request still makes sense: the

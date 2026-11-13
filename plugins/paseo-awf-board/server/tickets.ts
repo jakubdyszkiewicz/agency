@@ -4,8 +4,8 @@ import { normalizeServerUrl } from "./board.ts";
 import { client } from "./api-client.ts";
 import { DecideFinding } from "./generated/api/models/DecideFinding.ts";
 
-export async function archiveBoardTicket({ serverUrl, ticketId }: RpcInput<typeof archiveTicket>, token = "") {
-  const result = await client(serverUrl, token).archiveTicket({ id: String(ticketId) });
+export async function archiveBoardTicket({ serverUrl, ticketId, force }: RpcInput<typeof archiveTicket>, token = "") {
+  const result = await client(serverUrl, token).archiveTicket({ id: String(ticketId), force });
   const parsed = archiveTicket.output.safeParse(result);
   if (!parsed.success) throw new Error("AWF returned an incompatible archive receipt. Refresh the board to check whether the ticket was archived.");
   return parsed.data;

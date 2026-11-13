@@ -9,6 +9,12 @@ mise run board:test:e2e:deps
 mise run board:test:e2e
 ```
 
+Run a single spec with `mise run board:test:e2e -- -g "title"` or
+`mise run board:test:e2e -- e2e/board.spec.ts:LINE`. react-native-web does not
+render `aria-expanded="false"`, so assert whether content is visible instead.
+The full run takes a few minutes; run it in the background if your shell has a
+timeout.
+
 Playwright and Chromium run on the host. Each Playwright worker starts its own
 disposable instance of the same `integration/compose.yaml` stack used by
 `mise run integration`, with `integration/compose.board.yaml` enabling the UI,

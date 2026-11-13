@@ -441,9 +441,19 @@ async function applyReviewProject(harness: Harness, project: string) {
 }
 
 // Acts as a named agent through the real CLI, with the credentials AWF issues it.
+// A failing command fails the test with the CLI's output: AWF refuses an agent
+// whose session does not own the ticket (403), and a swallowed refusal would
+// surface later as unrelated-looking board state.
 async function asAgent(harness: Harness, token: string, ...args: string[]) {
   try { return (await harness.exec("env", `AWF_TOKEN=${token}`, "awf", ...args)).stdout; }
+  catch (error: any) { throw new Error(`awf ${args.join(" ")} failed: ${error.stdout ?? ""}${error.stderr ?? ""}`); }
+}
+
+// Runs a CLI command as a named agent that is expected to fail, and returns its output.
+async function asAgentRefused(harness: Harness, token: string, ...args: string[]) {
+  try { await harness.exec("env", `AWF_TOKEN=${token}`, "awf", ...args); }
   catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
+  throw new Error(`awf ${args.join(" ")} succeeded; expected it to fail`);
 }
 
 // Creates a ticket in a project from applyReviewProject and drives its design review to escalation.
@@ -453,7 +463,7 @@ async function escalatedTicket(harness: Harness, project: string, title: string,
   await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
   const developer = harness.agentToken(ticket.id, project, "developer", receipt.dispatch_id);
-  expect(await asAgent(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
+  expect(await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
   const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
   const reviewer = harness.agentToken(ticket.id, project, "reviewer", turn.body.handoff.id);
   for (const [i, name] of findings.entries()) {
@@ -580,26 +590,22 @@ test("shows the stage agent's decisions on the suggestions of an approved review
   const configFile = path.posix.join(harness.root, "decision-workflow.json");
   await harness.writeFile(configFile, JSON.stringify(config));
   await harness.command("apply", "-f", configFile);
-  const asAgent = async (env: string, ...args: string[]) => {
-    try { return (await harness.exec("env", `AWF_TOKEN=${env}`, "awf", ...args)).stdout; }
-    catch (error: any) { return `${error.stdout ?? ""}${error.stderr ?? ""}`; }
-  };
   const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "decision-e2e", "--workflow", "feature", "--title", "Decided suggestions", "-o", "json")).stdout);
   const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
   await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
   const developer = harness.agentToken(ticket.id, "decision-e2e", "developer", receipt.dispatch_id);
-  expect(await asAgent(developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
+  expect(await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
   const turn = await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_request" && r.body.handoff?.status === "sent", 60_000);
   const reviewer = harness.agentToken(ticket.id, "decision-e2e", "reviewer", turn.body.handoff.id);
   for (const name of ["Add a diagram", "Name the limit", "Link the glossary"]) {
-    await asAgent(reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "suggestion", "--title", name, "-m", `Consider: ${name}.`);
+    await asAgent(harness, reviewer, "ticket", "review", "finding", "add", String(ticket.id), "--severity", "suggestion", "--title", name, "-m", `Consider: ${name}.`);
   }
-  expect(await asAgent(reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Fine.", "-o", "json")).toContain('"status":"approved"');
+  expect(await asAgent(harness, reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Fine.", "-o", "json")).toContain('"status":"approved"');
   const id = String(ticket.id);
-  expect(await asAgent(developer, "ticket", "review", "reply", id, "F1", "--declined")).toContain("needs a reason");
-  await asAgent(developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope for this ticket.");
-  await asAgent(developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the limit.");
+  expect(await asAgentRefused(harness, developer, "ticket", "review", "reply", id, "F1", "--declined")).toContain("needs a reason");
+  await asAgent(harness, developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope for this ticket.");
+  await asAgent(harness, developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the limit.");
 
   await page.goto(harness.url);
   await page.getByText("AWF Board", { exact: true }).first().click();

@@ -263,7 +263,14 @@ var _ = Describe("the CLI against a running server", func() {
 		if strings.HasSuffix(path, ".yaml") {
 			data = []byte(strings.ReplaceAll(strings.ReplaceAll(string(data), "project: integration\n", "project: "+projectName+"\n"), "project: runtime\n", "project: "+runtimeName+"\n"))
 		}
-		return container.CopyToContainer(ctx, data, sandboxPath(path), mode)
+		// Specs run in parallel against one shared runtime container. A file
+		// outside the spec's own directory can be overwritten by another spec
+		// between writing and using it, so a spec writes only to its own.
+		target := sandboxPath(path)
+		if !strings.HasPrefix(target, testDir+"/") {
+			return fmt.Errorf("%s is shared by parallel specs; write spec files under /tmp/, which maps to the spec's own directory %s", path, testDir)
+		}
+		return container.CopyToContainer(ctx, data, target, mode)
 	}
 	copyFile := func(hostPath, path string, mode int64) error {
 		data, err := os.ReadFile(hostPath)

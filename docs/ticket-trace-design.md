@@ -219,8 +219,12 @@ The model and the API carry links. This change records one kind:
   `SpanContext` for this, with the link attribute
   `awf.link.reason=attached_to_attempt`.
 
-Queued work continues its producer's trace as a child instead (see the next
-section), so it needs no link. A future exporter maps links unchanged.
+- A delivery attempt after the tenth (see the next section) starts its own
+  trace. It links to the span that queued the work, with
+  `awf.link.reason=retry`.
+
+Other queued work continues its producer's trace as a child, so it needs no
+link. A future exporter maps links unchanged.
 
 ## Ticket-to-trace mapping
 
@@ -233,7 +237,9 @@ new trace (a root span):
   reconciler step for one dispatch, an observed agent state change;
 - a delivery of stored work whose row has no stored trace context (rows
   queued before this change or by an operation outside the ticket scope,
-  such as a lead replacement that re-queues open questions).
+  such as a lead replacement that re-queues open questions);
+- the eleventh and every later attempt of a delivery, linked to its producer
+  (see below).
 
 Work queued in a durable row continues the trace of the span that queued it:
 
@@ -264,11 +270,21 @@ The ticket's trace is every span with its `ticket_id`, ordered by start
 time. The CLI shows the roots in start order under the ticket, and each
 root's subtree below it.
 
-Trace length stays bounded by the work chain: a request, its verification
+A trace's length is bounded by its work chain: a request, its verification
 (at most `workflow.MaxVerificationDuration`), and the deliveries it queued.
-A delivery that keeps failing (questions, messages and approval wake-ups
-retry forever, with backoff capped at 64 s) can extend its trace for as long
-as it retries; each attempt is a short span.
+Most deliveries end within three attempts. Question, message and approval
+wake-up deliveries are the exception: they retry forever, with backoff capped
+at 64 s. An `admin_answer` notice that no lead ever reads would add one
+attempt about every 64 s, indefinitely. To bound such traces:
+
+- **Attempts 1 to 10** continue the producer's trace as children. With the
+  backoff of 2, 4, 8, ... 64 s, that covers about the first six minutes.
+- **Attempt 11 and later** each start a new root trace for the same ticket.
+  The root links to the producer span with `awf.link.reason=retry`.
+
+The decision depends only on the row's `attempts` counter, so it holds across
+restarts. The CLI shows such a root next to its other roots. Its link line
+names the operation that queued the delivery.
 
 ## Recording API
 
@@ -495,6 +511,20 @@ interrupt sweep cheap. Later migrations follow the main store's pattern (a
 reads. The trace then includes every span started or ended before the
 request, including the request that just transitioned the ticket. If the
 budget runs out, the read proceeds with what is written.
+
+`Flush` costs nothing when the writer has caught up:
+
+- The processor numbers every record it enqueues (`queued`, an atomic
+  counter).
+- The writer publishes the number of the last record it finished, written
+  or discarded (`done`).
+- `Flush` reads `queued`. If it equals `done`, it returns at once. Otherwise
+  it waits until `done` reaches that value, or until its context ends.
+
+A worker polling its trace during a long check then pays no flush latency.
+The wait happens only while records are actually queued. Records dropped
+because the queue was full are never numbered, so they cannot make `Flush`
+wait.
 
 ### Deletion and archiving
 
@@ -820,6 +850,13 @@ A new operation:
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 5000, default: 1000}
+        - name: trace_id
+          in: query
+          schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+          description: >-
+            Only spans of this trace (of this ticket). Combined with since, both
+            apply. The CLI uses it without since to fetch the ancestors of
+            spans whose parents a since window excluded.
         - name: page_token
           in: query
           schema: {type: string}
@@ -912,7 +949,8 @@ The handler calls `store.Trace(ctx, id, query)`:
 1. It reads the ticket, archived or not, and returns `ErrNotFound` for a
    missing one.
 2. It applies `checkProjectScope`.
-3. It flushes the recorder (2 s budget) and reads the spans.
+3. It flushes the recorder (2 s budget, immediate when nothing is queued)
+   and reads the spans.
 
 A disabled recorder returns `tracing.ErrUnavailable`, which `storeError`
 maps to 503. The worker sees spans of other actors on its own ticket (the
@@ -935,7 +973,16 @@ roots, marked `(parent outside the selection)`.
 - `--since` takes an RFC 3339 time or a duration such as `2h` or `7d`. It
   reuses `parseSince` from `project retro list` and is passed to the server.
 - `--errors` shows only spans with status `error`, plus their ancestors for
-  context.
+  context. With `--since`, an error span's ancestors may lie outside the
+  window: the server's filter (`end_time IS NULL OR end_time >= since`)
+  drops a parent that ended before `since`. For each error span whose
+  parent is missing, the CLI fetches that span's whole trace with
+  `trace_id=...` and no `since`, and takes the ancestors from it.
+  - Each trace is fetched once.
+  - Traces are short (see
+    [Ticket-to-trace mapping](#ticket-to-trace-mapping)).
+  - Without `--errors`, spans whose parent is missing are shown as roots,
+    as described above.
 - `--all` disables folding (below).
 - `-o json` prints one `TicketTrace` with every page's spans and no
   `next_page_token`. Markdown is the default, as for other commands.
@@ -1040,6 +1087,10 @@ mention if workers turn out to need it.
   - Ordering by start time, with a deterministic tie-break.
   - `since` includes spans running at or ended after `since`.
   - Paging covers every span exactly once, including ties on `start_time`.
+  - `trace_id` restricts a read to one trace of the ticket, with and without
+    `since`.
+- **Flush.** `Flush` returns at once when nothing is queued, even with a
+  stalled writer. It waits only for records queued before the call.
 - **Deletion.** `DeleteTicket` removes the spans; records queued afterwards
   for that ticket are dropped. `KeepTickets` removes orphans.
 - **Restart.** Reopening marks running spans interrupted, with
@@ -1068,6 +1119,8 @@ These use a recorder in the test's temp directory and the existing fakes
 - **Approval wake-up, lead notification and PR poll.**
   - Approval wake-up and lead notification deliveries continue their
     producer's trace.
+  - The eleventh attempt of a failing question delivery starts a new root
+    linked to the producer span with `awf.link.reason=retry`.
   - A PR poll with a failing fake host records `pull_request.poll` with
     status error, `poll_failures` and `next_poll_at`.
   - A poll that changes nothing records an `ok` span with outcome
@@ -1101,6 +1154,8 @@ These use a recorder in the test's temp directory and the existing fakes
   - Tree rendering: nesting, ordering, running spans, error lines.
   - Orphan marking, poll folding and `--all`, `--errors` with ancestors.
   - `--since` parsing, paging through several pages, and `-o json`.
+  - `--errors --since` with an error whose parent ended before the window:
+    the CLI fetches that trace once by `trace_id` and prints the ancestors.
 
 ### Integration specs (`integration/`)
 

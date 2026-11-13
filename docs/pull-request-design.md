@@ -313,6 +313,11 @@ by the agent's bot account".
 ```text
 previous stage: transition passes → ticket enters pull-request   [handoff if the agent changes]
 
+AWF, when the same agent keeps the stage and ends its turn without opening the PR:
+  no watch for this entry, no verification or handoff in progress, agent idle past
+  the idle grace → one round-0 wake-up (purpose pull_request_open): open the PR, then
+  awf ticket transition 42. Sent at most once per entry; afterwards awaiting_input
+
 stage agent, round 0: open the PR
   git push -u origin HEAD
   gh pr create --base main --title "…" --body-file pr.md [--reviewer …] [--label …]
@@ -407,6 +412,8 @@ AWF compares this with the stored observation and the items:
 Agent comments and checks still running never create items.
 
 ### Rounds and wake-ups
+
+Round 0 has no watch, so the poll also looks for stage agents that stopped before opening the PR. When the ticket is in a pull-request stage, no watch has started since the ticket entered it, no verification, handoff, question or gate is in progress, and the stage agent (a Paseo session) has been idle or unloaded longer than the idle grace, AWF queues one `pull_request_open` handoff through the usual durable delivery: open the PR as the stage instructions describe, then run `awf ticket transition`. It is sent at most once per entry into the stage (a restart does not repeat it; entering the stage again allows one more), is canceled when a watch starts, and never blocks the agent's own transition. A reminder canceled before any delivery attempt does not count.
 
 A new round opens at a poll that finds at least one open item or condition,
 when:
@@ -566,6 +573,8 @@ mergeability. Without it, an idle stage agent would make the ticket show
 | --- | --- | --- |
 | Agent working on a round | `working` | `PR #123 round 3/20: the developer agent is handling 2 threads and 1 failed check` |
 | Wake-up pending | `working` | `PR #123 round 3/20: waking the developer agent` |
+| Round-0 reminder pending (no PR yet) | `working` | `Waking the developer agent to open the PR` |
+| Stopped after the reminder, no PR | `awaiting_input` | `In pull-request stage, but no PR has been opened yet; the developer agent stopped after being reminded` |
 | Checks running | `awaiting_external` | `PR #123: waiting for CI (4 of 7 checks finished)` |
 | Behind its base (`requireUpToDate`), round not open yet | `awaiting_external` | `PR #123: waiting for the developer agent to update the branch with main` |
 | Otherwise ready, comparison unknown (`requireUpToDate`) | `awaiting_external` | `PR #123: waiting for GitHub to compare the branch with main` |

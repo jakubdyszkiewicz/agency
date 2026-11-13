@@ -392,7 +392,7 @@ func pullRequestBusy(ctx context.Context, db dbq, ticketID int64) (bool, error) 
 // hold back a round or the merge notice.
 func pendingHandoffCount(ctx context.Context, db dbq, ticketID int64) (int, error) {
 	var n int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed') AND `+stageHandoffPurposes, ticketID).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id = ? AND status IN ('pending', 'delivering', 'failed') AND `+stageHandoffPurposes+notReminder, ticketID).Scan(&n)
 	return n, err
 }
 
@@ -655,6 +655,9 @@ func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observ
 
 // PollPullRequests observes every watch that is due, in batches.
 func (s *Store) PollPullRequests(ctx context.Context) error {
+	if err := s.remindPullRequests(ctx); err != nil {
+		slog.Error("pull request reminders", "error", err)
+	}
 	now := time.Now().UTC()
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.repository, p.number, p.stage, p.head_branch, t.project, t.workflow FROM pull_requests p JOIN tickets t ON t.id = p.ticket_id
  WHERE p.status IN (`+activePRStatuses+`) AND t.archived_at IS NULL AND (p.next_poll_at IS NULL OR p.next_poll_at <= ?) ORDER BY p.created_at, p.rowid`, timeText(now))

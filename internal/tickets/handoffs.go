@@ -135,7 +135,7 @@ func backfillAgentNames(tx *sql.Tx) error {
 
 func pendingHandoff(ctx context.Context, db querier, id int64) error {
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes, id).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes+notReminder, id).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -227,6 +227,9 @@ func loadExecution(ctx context.Context, tx *sql.Tx, t *Ticket) error {
 		return err
 	}
 	t.Handoff = &h
+	if err := loadReminded(ctx, tx, t, h); err != nil {
+		return err
+	}
 	if h.Stage == t.Stage && (h.Status == "pending" || h.Status == "delivering" || h.Status == "failed") &&
 		(h.Status == "failed" || t.Agent == nil || t.Agent.AgentID != h.AgentID) {
 		t.NextAction = "yield"
@@ -361,7 +364,13 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 	}
 	j.Ticket = t
 	if strings.HasPrefix(j.Purpose, "pull_request") {
-		current, err := pullRequestHandoffCurrent(ctx, tx, j)
+		var current bool
+		var err error
+		if j.Purpose == purposePullRequestOpen {
+			current, err = pullRequestOpenCurrent(ctx, tx, j)
+		} else {
+			current, err = pullRequestHandoffCurrent(ctx, tx, j)
+		}
 		if err != nil {
 			return nil, false, err
 		}
@@ -592,6 +601,11 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		if err != nil {
 			return err
 		}
+	case j.Purpose == purposePullRequestOpen:
+		if err := attachPullRequest(ctx, s.db, &t, c); err != nil {
+			return err
+		}
+		message = pullRequestOpenMessage(*j, t)
 	case strings.HasPrefix(j.Purpose, "pull_request"):
 		w, err := loadPullRequest(ctx, s.db, `id = ?`, j.PullRequestID)
 		if err != nil {

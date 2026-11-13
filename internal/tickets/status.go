@@ -134,6 +134,9 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		if p := t.PullRequest; p != nil && handoff.Purpose == "pull_request" {
 			return StatusWorking, fmt.Sprintf("PR #%d round %d/%d: waking the %s agent", p.Number, p.Round, p.MaxRounds, handoff.ToAgent)
 		}
+		if handoff.Purpose == purposePullRequestOpen {
+			return StatusWorking, fmt.Sprintf("Waking the %s agent to open the PR", handoff.ToAgent)
+		}
 		return StatusWorking, fmt.Sprintf("Handing off to the %s agent", handoff.ToAgent)
 	}
 	if d := t.Delivery; d != nil && t.Agent != nil {
@@ -181,15 +184,19 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		return status, reason
 	}
 	agent := agentLabel(t)
+	stopped := agent + " stopped without moving the ticket and is waiting for input"
+	if t.reminded {
+		stopped = fmt.Sprintf("In %s stage, but no PR has been opened yet; the %s agent stopped after being reminded", t.Stage, t.Agent.Name)
+	}
 	switch observation.State {
 	case agentstate.Idle:
 		if now.Sub(observation.Since) < grace {
 			return StatusWorking, ""
 		}
-		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
+		return StatusAwaitingInput, stopped
 	case agentstate.Closed:
 		// Paseo unloads idle sessions; a message resumes them, so this is still waiting.
-		return StatusAwaitingInput, agent + " stopped without moving the ticket and is waiting for input"
+		return StatusAwaitingInput, stopped
 	case agentstate.Unknown:
 		return StatusWorking, withDetail("Agent state is unknown", observation.Detail)
 	}

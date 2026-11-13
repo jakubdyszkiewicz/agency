@@ -2616,8 +2616,10 @@ components:
         stderr_truncated:
           type: boolean
         stdout:
+          description: Terminal output, which combines stdout and stderr. At most the last 32 KiB are kept, starting at a line.
           type: string
         stdout_truncated:
+          description: True when earlier output was dropped, either by AWF's 32 KiB limit or by the terminal's scrollback.
           type: boolean
         working_directory:
           type: string

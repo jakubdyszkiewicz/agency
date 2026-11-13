@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"awf/internal/verification"
 	"awf/internal/workflow"
@@ -133,13 +134,12 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 					}
 					r.ExitCode = &code
 					if begin >= 0 && begin <= i {
-						r.Stdout = strings.Join(capture.Lines[begin:i], "\n")
+						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[begin:i], false)
 					} else {
-						r.StdoutTruncated = true
-					}
-					if len(r.Stdout) > 32<<10 {
-						r.Stdout = r.Stdout[:32<<10]
-						r.StdoutTruncated = true
+						// The begin marker scrolled out, and the echo of AWF's
+						// input before it scrolled out first, so what is left
+						// is all check output.
+						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[:i], true)
 					}
 					if code == 0 {
 						r.Status = "passed"
@@ -160,6 +160,7 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 			timer.Stop()
 			// Only the check's own deadline is its timeout; the caller's
 			// deadline or cancellation may stop it sooner.
+			r.Stdout, r.StdoutTruncated = stoppedOutput(ctx, c, terminal.ID, marker)
 			if context.Cause(checkCtx) == errCheckTimeout {
 				r.Status = "timed_out"
 				r.Error = fmt.Sprintf("command exceeded its timeout (%s)", duration)
@@ -188,4 +189,55 @@ func terminalCheckInput(marker string, check workflow.Check) (string, error) {
 		return "", errors.New("check command is too long for the Paseo terminal")
 	}
 	return "printf %s '" + encoded + "' | base64 -d | sh\n", nil
+}
+
+// maxCheckOutput bounds the recorded output of a check. The end is kept, since
+// that is where failures appear.
+const maxCheckOutput = 32 << 10
+
+// scrollbackLines is the number of lines a Paseo terminal retains (10000 of
+// scrollback plus its 24 rows). A capture this long has lost earlier lines.
+const scrollbackLines = 10000
+
+// keepEnd joins lines and keeps the last maxCheckOutput bytes, starting at a
+// line boundary unless one line is longer than the limit. dropped says that
+// earlier lines are already missing. It reports whether anything is missing.
+func keepEnd(lines []string, dropped bool) (string, bool) {
+	out := strings.Join(lines, "\n")
+	if len(out) <= maxCheckOutput {
+		return out, dropped
+	}
+	tail := out[len(out)-maxCheckOutput:]
+	if out[len(out)-maxCheckOutput-1] == '\n' {
+		return tail, true
+	}
+	if i := strings.IndexByte(tail, '\n'); i >= 0 {
+		return tail[i+1:], true
+	}
+	// A single overlong line: cut at a rune boundary.
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return tail, true
+}
+
+// stoppedOutput captures the terminal of a stopped check once more, under a
+// short context detached from the stopped one, and keeps the end of what the
+// check printed after AWF's begin marker.
+func stoppedOutput(ctx context.Context, c *paseo.Client, terminalID, marker string) (string, bool) {
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer done()
+	capture, err := c.CaptureTerminal(ctx, terminalID, 0)
+	if err != nil {
+		return "", false
+	}
+	for i, line := range capture.Lines {
+		if line == marker+"_BEGIN" {
+			return keepEnd(capture.Lines[i+1:], false)
+		}
+	}
+	if len(capture.Lines) >= scrollbackLines {
+		return keepEnd(capture.Lines, true)
+	}
+	return "", false
 }

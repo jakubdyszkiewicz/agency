@@ -42,9 +42,11 @@ type Ticket struct {
 	NextStages    []string            `json:"next_stages,omitempty"`
 	Terminal      bool                `json:"terminal,omitempty"`
 	Verification  *VerificationResult `json:"verification,omitempty"`
-	HumanGates    []HumanGate         `json:"human_gates,omitempty"`
-	Review        *ReviewSummary      `json:"review,omitempty"`
-	PullRequest   *PullRequestSummary `json:"pull_request,omitempty"`
+	// StageVerification is what leaving the current stage verifies, from the applied workflow.
+	StageVerification *workflow.Verification `json:"stage_verification,omitempty"`
+	HumanGates        []HumanGate            `json:"human_gates,omitempty"`
+	Review            *ReviewSummary         `json:"review,omitempty"`
+	PullRequest       *PullRequestSummary    `json:"pull_request,omitempty"`
 	// CreatedBy is the subject that created the ticket; empty before project leads.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Question is the open or most recent question of the current stage visit.

@@ -1,6 +1,6 @@
 # Verification visibility design
 
-Status: proposed. This document describes how a ticket's worker, its project
+Status: implemented. This document describes how a ticket's worker, its project
 lead and the admin see, from the CLI, which checks AWF ran when the ticket last
 moved and which verification the current stage will run when the worker asks to
 leave it. Workers get this without project-level read access.
@@ -599,3 +599,19 @@ check`, `mise run test`, `mise run docs:check`, `mise run integration`,
   attempt, and `--last N` for long histories.
 - Let a stage prompt opt out of the guidance sentence when a project wants
   agents to rerun checks anyway.
+
+## Implementation notes
+
+- `reusedChecksAttempt` takes a `*sql.DB`; the store's `querier` interface only
+  has `QueryRowContext`.
+- `PrintVerificationList` lives in `internal/ticketoutput` with the check
+  summary so both share the duration and entry formatting; `internal/cli`
+  decodes the history into the store types for Markdown and into
+  `api.VerificationList` for `-o json`.
+- The per-stream output sections of the history are headed `CHECK stdout` and
+  `CHECK stderr` (one section per non-empty stream).
+- The reviewer's own `ticket show` omits the stage verification section: the
+  review turn is not a transition request.
+- Unit tests of the store cover `addGuidance` and `reusedChecksAttempt`; the
+  `checks_from` decision itself needs real command checks and is covered by the
+  integration specs.

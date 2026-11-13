@@ -52,6 +52,13 @@ func TestTicketMappingPreservesNestedContract(t *testing.T) {
 	v := tickets.Ticket{ID: 3, Title: "example", Project: "project", Workflow: "feature", Stage: "review", CreatedAt: now, UpdatedAt: now, Agent: &tickets.Agent{Runtime: "paseo", AgentID: "agent", HostID: "host", ClaimedAt: now}, NextStages: []string{"done"}, HumanGates: []tickets.HumanGate{{ID: "gate", TicketID: 3, Status: "pending", CreatedAt: now, Wakeup: &tickets.Wakeup{Status: "failed", Attempts: 2, Error: "unavailable"}}}, Verification: &tickets.VerificationResult{ID: "attempt", TicketID: 3, From: "review", To: "done", Status: "failed", StartedAt: now, Checks: []verification.CheckResult{{Name: "test", Kind: "command", Status: "failed", ExitCode: &exit, DurationMS: 9}}, Definition: workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: "go test ./...", Timeout: "10m"}}}}},
 		Status: tickets.StatusAwaitingInput, StatusReason: "waiting for permission", AgentState: &agentstate.Observation{AgentID: "agent", State: agentstate.Running, PendingPermissions: []string{"Bash"}, Since: now, ObservedAt: now}}
 	assertSameJSON(t, v, ToTicket(v))
+	// The stage's verification and the reused checks' attempt survive the mapping.
+	stage := workflow.Verification{Execution: "worker-workspace", Gates: []workflow.Gate{{Name: "acceptance"}}, Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: "mise run test", WorkingDirectory: "sub", Timeout: "20s"}}}, Review: &workflow.Review{MaxRounds: 2, Reviewers: []workflow.Reviewer{{Name: "r", Agent: "a"}}}}
+	v.StageVerification, v.Verification.ChecksFrom = &stage, "earlier"
+	assertSameJSON(t, v, ToTicket(v))
+	if got := ToTicket(v); got.StageVerification == nil || got.Verification == nil || got.Verification.ChecksFrom == nil || *got.Verification.ChecksFrom != "earlier" {
+		t.Fatalf("mapped: %+v", got)
+	}
 	v.StatusReason, v.AgentState = "", &agentstate.Observation{AgentID: "agent", State: agentstate.Unknown, Detail: "Paseo is unavailable", Since: now, ObservedAt: now}
 	assertSameJSON(t, v, ToTicket(v))
 }

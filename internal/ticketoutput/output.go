@@ -118,7 +118,10 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	}
 	if t.Verification != nil {
 		fmt.Fprintf(&text, "\n## Last transition verification\n\n%s → %s: **%s** (attempt %s).\n", t.Verification.From, t.Verification.To, t.Verification.Status, t.Verification.ID)
-		writeVerificationChecks(&text, *t.Verification)
+		writeVerificationSummary(&text, t, *t.Verification)
+	}
+	if !reviewTurn {
+		writeStageVerification(&text, t, lead)
 	}
 	if action == "instructions" && t.ArchivedAt == nil && t.NextAction != "yield" {
 		text.WriteString("\n## Working with awf\n\n")
@@ -127,7 +130,7 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 			text.WriteString("2. Complete the work requested by the current stage instructions.\n")
 			text.WriteString("3. When the stage work is complete, run a transition command from Next steps below. If several are listed, choose the one appropriate for the work.\n")
 			text.WriteString("4. Read the transition response. If next_action is yield or an agent handoff is reported, end your turn: AWF activates the next agent. Otherwise follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
-			text.WriteString("5. A transition may run server-side checks. Pause repository writes while it runs. For command failures, use stdout and stderr to fix the issue and retry. If status is waiting_for_human, end your turn and wait for AWF's wake-up message. Do not accept a human gate yourself, poll for approval, or change repository files while waiting. On wake-up, read the ticket, verify it is still assigned to you, and retry the requested transition. Do not assume a transition succeeded.\n")
+			text.WriteString("5. A transition may run server-side checks, listed under Verification when leaving the stage. Pause repository writes while it runs. For command failures, use stdout and stderr to fix the issue and retry. If status is waiting_for_human, end your turn and wait for AWF's wake-up message. Do not accept a human gate yourself, poll for approval, or change repository files while waiting. On wake-up, read the ticket, verify it is still assigned to you, and retry the requested transition. Do not assume a transition succeeded.\n")
 		} else {
 			text.WriteString("2. This ticket needs a project workflow before stage-based work can begin. Report this to the requester.\n")
 		}
@@ -231,45 +234,6 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		}{t, text.String()})
 	}
 	return printMarkdown(out, metadata, text.String())
-}
-
-func writeVerificationChecks(text *strings.Builder, result tickets.VerificationResult) {
-	if result.Error != "" {
-		fmt.Fprintf(text, "\n%s\n", result.Error)
-	}
-	for _, gate := range result.Gates {
-		fmt.Fprintf(text, "\n### Gate %s: %s\n\nApproval: %s\n", gate.Name, gate.Status, gate.ID)
-		if gate.Status == "pending" {
-			text.WriteString("\nWaiting for human approval.\n")
-		}
-	}
-
-	for _, check := range result.Checks {
-		fmt.Fprintf(text, "\n### Check %s: %s\n\nCommand: `%s`\n\nDirectory: `%s`\n", check.Name, check.Status, check.Command, check.Directory)
-		if check.ExitCode != nil {
-			fmt.Fprintf(text, "\nExit code: %d\n", *check.ExitCode)
-		}
-		if check.Error != "" {
-			fmt.Fprintf(text, "\n%s\n", check.Error)
-		}
-		for _, stream := range []struct {
-			name, content string
-			truncated     bool
-		}{{"stdout", check.Stdout, check.StdoutTruncated}, {"stderr", check.Stderr, check.StderrTruncated}} {
-			fence := "```"
-			for strings.Contains(stream.content, fence) {
-				fence += "`"
-			}
-			fmt.Fprintf(text, "\n#### %s\n\n%stext\n%s", stream.name, fence, stream.content)
-			if !strings.HasSuffix(stream.content, "\n") {
-				text.WriteByte('\n')
-			}
-			fmt.Fprintf(text, "%s\n", fence)
-			if stream.truncated {
-				text.WriteString("\nOutput truncated after 32 KiB.\n")
-			}
-		}
-	}
 }
 
 // serverArgument names the server in suggested commands only when a plain awf

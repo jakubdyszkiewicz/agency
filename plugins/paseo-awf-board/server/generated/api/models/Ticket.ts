@@ -11,6 +11,7 @@ import type { RetroRequest } from './RetroRequest.ts';
 import type { ReviewSummary } from './ReviewSummary.ts';
 import type { TicketQuestion } from './TicketQuestion.ts';
 import type { TicketStatus } from './TicketStatus.ts';
+import type { Verification } from './Verification.ts';
 import type { VerificationResult } from './VerificationResult.ts';
 export type Ticket = {
     agent?: Agent;
@@ -65,6 +66,10 @@ export type Ticket = {
      * Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
      */
     retro_requests?: Array<RetroRequest>;
+    /**
+     * What AWF verifies when the ticket leaves its current stage: command checks in order, the agent review, then human gates. From the latest applied project configuration. Absent when leaving the stage needs no verification, and for backlog, terminal and pull request stages, unassigned and archived tickets.
+     */
+    stage_verification?: Verification;
 };
 export namespace Ticket {
     /**

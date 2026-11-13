@@ -57,6 +57,7 @@ const usage = `Usage:
   awf ticket question escalate -m MESSAGE [--server URL] ID Q1
   awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
   awf ticket message list [--server URL] ID
+  awf ticket verification list [--server URL] [-o json] ID
   awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
   awf ticket retro list [--server URL] ID
   awf ticket retro request [--server URL] [-o json] ID
@@ -68,6 +69,7 @@ const usage = `Usage:
 AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
 AWF_TOKEN supplies the bearer token for API requests.
 AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
+Verification list shows every verification attempt of a ticket: each check's result, command and the tail of the output of failed checks; -o json has the complete output. Ticket show summarizes the last attempt's checks and what leaving the stage verifies.
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
@@ -291,7 +293,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, retro, review, pr or attachment; run awf --help")
+		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, verification, retro, review, pr or attachment; run awf --help")
 	}
 	action := args[0]
 	switch action {
@@ -305,6 +307,8 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return messageCommand(ctx, args[1:], out, stderr)
 	case "retro":
 		return retroCommand(ctx, args[1:], out, stderr)
+	case "verification":
+		return verificationCommand(ctx, args[1:], out, stderr)
 	}
 	if action == "attachment" {
 		return attachmentCommand(ctx, args[1:], out, stderr)

@@ -162,8 +162,8 @@ The lead's instructions tell it to group recurring problems, and to bring concre
 | Identity | Authority |
 | --- | --- |
 | Admin | Starts/stops/replaces leads, answers escalated questions, and retains approval/configuration authority. |
-| Project lead | Reads its project and the retros of its tickets, including the project-wide retro list, creates/edits/archives/deletes tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
-| Ticket worker | Reads its ticket, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead, and records retros (it cannot read them). |
+| Project lead | Reads its project, the verification history of its tickets and the retros of its tickets, including the project-wide retro list, creates/edits/archives/deletes tickets, dispatches workers, manages attachments, answers/escalates questions, and messages workers. |
+| Ticket worker | Reads its ticket and its verification history, performs permitted stage/review/PR actions, asks questions, and sends messages to the lead, and records retros (it cannot read them). |
 
 A lead can list retros of its own project's tickets and the project-wide list (`awf project retro list`, other projects are not found), including those AWF collected automatically, but cannot record them or ask for them (`awf ticket retro request` is admin-only); the lead is never asked for a retro itself. It cannot apply project configuration, transition tickets, approve gates, decide review findings, or resume escalated PR watches. It can delete tickets of its own project in any stage; its instructions tell it to archive a dispatched ticket first, because deletion does not stop agents. Its token is project- and session-bound, with no access to other projects. AWF supplies `AWF_SERVER` and `AWF_TOKEN`; the lead does not need Paseo connection settings or direct worker-session access.
 

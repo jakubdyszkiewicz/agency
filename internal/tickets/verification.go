@@ -36,8 +36,10 @@ type VerificationResult struct {
 	Actor          string                     `json:"actor,omitempty" yaml:"actor,omitempty"`
 	Checks         []verification.CheckResult `json:"checks" yaml:"checks"`
 	Error          string                     `json:"error,omitempty" yaml:"error,omitempty"`
-	StartedAt      time.Time                  `json:"started_at" yaml:"started_at"`
-	FinishedAt     *time.Time                 `json:"finished_at,omitempty" yaml:"finished_at,omitempty"`
+	// ChecksFrom is the attempt whose passed checks this attempt relied on when it skipped them.
+	ChecksFrom string     `json:"checks_from,omitempty" yaml:"checks_from,omitempty"`
+	StartedAt  time.Time  `json:"started_at" yaml:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty" yaml:"finished_at,omitempty"`
 }
 
 type VerificationFailure struct {
@@ -165,6 +167,10 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 				if snap, err = s.snapshot(checkCtx, ticket, rev); err == nil {
 					haveSnap = true
 					skipChecks = snap.Clean && snap.Head == rev.ApprovedCommit && rev.checkedCommit == snap.Head
+					if skipChecks {
+						// Informational: a failed lookup leaves checks_from empty.
+						result.ChecksFrom, _ = reusedChecksAttempt(checkCtx, s.db, ticket.ID, ticket.Stage, snap.Head, ticket.UpdatedAt)
+					}
 				}
 			}
 		}
@@ -303,4 +309,42 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		return Ticket{}, &VerificationFailure{Result: result}
 	}
 	return ticket, nil
+}
+
+// reusedChecksAttempt finds the attempt that ran the checks a later attempt
+// skips: the latest attempt of the ticket in the current stage visit (started at
+// or after visitStart), from the same stage, with status waiting_for_review,
+// commit equal to head, and at least one check, all passed.
+func reusedChecksAttempt(ctx context.Context, db *sql.DB, ticketID int64, from, head string, visitStart time.Time) (string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT result FROM transition_attempts WHERE ticket_id = ? AND status = 'waiting_for_review' ORDER BY created_at DESC, rowid DESC`, ticketID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return "", err
+		}
+		var r VerificationResult
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			return "", err
+		}
+		if r.StartedAt.Before(visitStart) {
+			break
+		}
+		if r.From != from || r.Commit != head || len(r.Checks) == 0 {
+			continue
+		}
+		passed := true
+		for _, c := range r.Checks {
+			if c.Status != "passed" {
+				passed = false
+			}
+		}
+		if passed {
+			return r.ID, nil
+		}
+	}
+	return "", rows.Err()
 }

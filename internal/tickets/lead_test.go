@@ -450,7 +450,7 @@ func TestQuestionGoesStaleWithTheStageTheAgentOrTheTicket(t *testing.T) {
 		if _, err := f.store.AskQuestion(f.ctx, f.ticket.ID, f.worker(), "q"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.store.Archive(f.ctx, f.ticket.ID); err != nil {
+		if _, err := f.store.Archive(f.ctx, f.ticket.ID, true); err != nil {
 			t.Fatal(err)
 		}
 		qs, _ := f.store.TicketQuestions(f.ctx, f.ticket.ID)
@@ -653,7 +653,7 @@ func TestMessageToAWorkerIsCanceledWhenItsAgentIsReplacedOrTheTicketArchived(t *
 	if _, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.leadCaller(), "for dev-2", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Archive(f.ctx, f.ticket.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, f.ticket.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	msgs, _ = f.store.Messages(f.ctx, f.ticket.ID)
@@ -698,7 +698,7 @@ func TestMessagesNeedAWorker(t *testing.T) {
 	if _, err := f.store.TicketQuestions(scoped, f.ticket.ID); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("cross-project questions: %v", err)
 	}
-	if _, err := f.store.Archive(scoped, f.ticket.ID); !errors.Is(err, tickets.ErrNotFound) {
+	if _, err := f.store.Archive(scoped, f.ticket.ID, true); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("cross-project archive: %v", err)
 	}
 	if err := f.store.Delete(scoped, backlog.ID); !errors.Is(err, tickets.ErrNotFound) {
@@ -821,7 +821,7 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "example-project", "awf project retro list", "awf ticket retro list ID", "Agreed proposals become tickets", "Never change prompts"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "awf ticket archive ID [--force]", "retros are still being collected", "Do not use --force", "unless the admin asks", "example-project", "awf project retro list", "awf ticket retro list ID", "Agreed proposals become tickets", "Never change prompts"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}

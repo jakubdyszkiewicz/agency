@@ -20,12 +20,15 @@ type ArchiveResult struct {
 	WorkspaceArchive WorkspaceArchiveResult `json:"workspace_archive" yaml:"workspace_archive"`
 }
 
-// Archive hides a ticket from the default board in any stage and archives its
-// Paseo workspace, which stops its agents. History is kept.
 // WorkspaceArchiveTimeout bounds the best-effort Paseo workspace archive.
 const WorkspaceArchiveTimeout = 60 * time.Second
 
-func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
+// Archive hides a ticket from the default board in any stage and archives its
+// Paseo workspace, which stops its agents. History is kept.
+//
+// Unless force is set, archiving a done ticket fails with ErrConflict while
+// its retro requests are outstanding, so that the retros are not lost.
+func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResult, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ArchiveResult{}, err
@@ -56,6 +59,15 @@ func (s *Store) Archive(ctx context.Context, id int64) (ArchiveResult, error) {
 		}
 		if active > 0 {
 			return ArchiveResult{}, fmt.Errorf("%w: a dispatch is in progress or its launch outcome is unconfirmed", ErrDispatchConflict)
+		}
+		if !force {
+			requests, err := loadRetroRequests(ctx, tx, id)
+			if err != nil {
+				return ArchiveResult{}, err
+			}
+			if outstanding := outstandingRetroRequests(requests, time.Now(), s.retroArchiveTimeout); len(outstanding) > 0 {
+				return ArchiveResult{}, retroArchiveConflict(outstanding, s.retroArchiveTimeout)
+			}
 		}
 		now := time.Now().UTC()
 		t.ArchivedAt, t.UpdatedAt = &now, now

@@ -2385,13 +2385,48 @@ spec:
 		Expect(command("ticket", "retro", "request", rt.id)).To(ContainSubstring("retro_request_list"))
 		Consistently(func() int { return retroAsks(rt.developerID) + retroAsks(rt.testerID) }, 4*time.Second, 500*time.Millisecond).Should(Equal(2))
 
+		// The tester has not answered, so archiving waits for it unless forced.
+		code, output = run("ticket", "archive", rt.id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(And(ContainSubstring("409"), ContainSubstring("1 outstanding retro request"), ContainSubstring("tester"), ContainSubstring("--force")))
+		Expect(getTicket(rt.id).ArchivedAt).To(BeNil())
 		// Archiving stops it for good.
-		command("ticket", "archive", rt.id)
+		command("ticket", "archive", rt.id, "--force")
 		code, output = asAgent(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Too late.")
 		Expect(code).NotTo(Equal(0))
 		code, output = run("ticket", "retro", "request", rt.id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
+	})
+	It("refuses to archive a done ticket while its retros are outstanding, and archives it once they arrive or with --force", func() {
+		rt := reachRetroStage(retroBlock(true))
+		agentCommand(rt.tester, "ticket", "transition", rt.id)
+		eventuallySentRetroRequests(rt.id, 2)
+		Expect(*getTicket(rt.id).RetroPending).To(Equal(2))
+		code, output := run("ticket", "archive", rt.id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(And(ContainSubstring("409"), ContainSubstring("2 outstanding retro requests"), ContainSubstring("developer"), ContainSubstring("tester"), ContainSubstring("--force")))
+		Expect(getTicket(rt.id).ArchivedAt).To(BeNil())
+		// One answer still leaves the other outstanding.
+		agentCommand(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Developer retro.")
+		Expect(*getTicket(rt.id).RetroPending).To(Equal(1))
+		code, output = run("ticket", "archive", rt.id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("1 outstanding retro request"))
+		agentCommand(rt.tester, "ticket", "retro", "submit", rt.id, "-m", "Tester retro.")
+		Expect(getTicket(rt.id).RetroPending).To(BeNil())
+		var archived api.ArchiveResult
+		Expect(json.Unmarshal([]byte(command("ticket", "archive", rt.id, "-o", "json")), &archived)).To(Succeed())
+		Expect(archived.Ticket.Status).To(Equal(api.TicketStatusArchived))
+
+		// --force archives despite outstanding requests and cancels them.
+		forced := reachRetroStage(retroBlock(true))
+		agentCommand(forced.tester, "ticket", "transition", forced.id)
+		eventuallySentRetroRequests(forced.id, 2)
+		Expect(json.Unmarshal([]byte(command("ticket", "archive", forced.id, "--force", "-o", "json")), &archived)).To(Succeed())
+		Expect(archived.Ticket.Status).To(Equal(api.TicketStatusArchived))
+		code, output = asAgent(forced.developer, "ticket", "retro", "submit", forced.id, "-m", "Too late.")
+		Expect(code).NotTo(Equal(0))
 	})
 	It("asks no one when spec.retro is absent or disabled", func() {
 		for _, retro := range []string{"", retroBlock(false)} {

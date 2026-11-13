@@ -211,10 +211,14 @@ paths:
       operationId: archiveTicket
       description: Archives a ticket in any stage. AWF cancels its queued handoffs
         and wake-ups, then archives the linked Paseo workspace, which stops its
-        agents. Archived tickets keep their history and can be deleted.
+        agents. Archived tickets keep their history and can be deleted. While a
+        done ticket has outstanding retro requests (queued, being delivered or
+        sent without a retro from the asked session, and created less than
+        AWF_SERVER_RETRO_ARCHIVE_TIMEOUT ago), archiving fails with 409 unless
+        force is true; failed requests do not block.
       responses:
         '409':
-          description: A dispatch, verification or handoff delivery is in progress
+          description: A dispatch, verification or handoff delivery is in progress, or retros are still being collected (pass force=true to archive anyway)
           content:
             application/json:
               schema:
@@ -259,6 +263,11 @@ paths:
         required: true
         schema:
           type: string
+      - name: force
+        in: query
+        schema:
+          type: boolean
+        description: Archive even though retro requests are outstanding. AWF cancels the requests that were not delivered.
   /api/v1/tickets/{id}/accept:
     post:
       operationId: acceptTicket
@@ -2360,6 +2369,10 @@ components:
           items:
             $ref: '#/components/schemas/RetroRequest'
           description: Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+        retro_pending:
+          type: integer
+          minimum: 1
+          description: Number of retro requests that block archiving the done ticket without force. Absent when none do.
         stage_verification:
           $ref: '#/components/schemas/Verification'
           description: >-

@@ -40,7 +40,7 @@ const usage = `Usage:
   awf ticket transition [--server URL] ID
   awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
   awf ticket delete [--server URL] ID
-  awf ticket archive [--server URL] ID
+  awf ticket archive [--force] [--server URL] ID
   awf ticket review show [--round N] [--server URL] ID
   awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
   awf ticket review submit [-m SUMMARY] [--server URL] ID
@@ -74,6 +74,7 @@ Review commands run the agent review of a stage: the reviewer adds findings and 
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
 AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
 AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
+AWF_SERVER_RETRO_ARCHIVE_TIMEOUT sets how long after a retro request was created archiving its done ticket needs --force (default 15m, at most 24h).
 AWF_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m); it applies only to projects with spec.retro.notifyLead: true.
 Project retro list shows the retros of every ticket of a project, archived ones included; --since limits it to an RFC 3339 time or a duration such as 36h or 7d. Admins and the project's lead may read it.
 The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
@@ -170,6 +171,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	store.SetRetroNoticeDelay(retroDelay)
+	retroArchiveTimeout, err := durationSetting("AWF_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout)
+	if err != nil {
+		return err
+	}
+	store.SetRetroArchiveTimeout(retroArchiveTimeout)
 	warnPullRequestSetup(ctx, store, stderr)
 	notificationsCtx, stopNotifications := context.WithCancel(ctx)
 	notificationsDone, handoffsDone, agentsDone, pullRequestsDone, leadsDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -328,6 +334,10 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	format := outputFlag(fs)
 	var in tickets.CreateInput
 	var approvalID string
+	var force bool
+	if action == "archive" {
+		fs.BoolVar(&force, "force", false, "archive even though retros are still being collected, discarding the outstanding retro requests")
+	}
 	if action == "accept" {
 		fs.StringVar(&approvalID, "approval", "", "exact human approval ID (defaults to the single current gate)")
 	}
@@ -386,7 +396,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		switch action {
 		case "archive":
 			var result tickets.ArchiveResult
-			if err := apiCall(ctx, *baseURL, "archive", ticketID, "", nil, http.StatusOK, &result); err != nil {
+			if err := apiCall(ctx, *baseURL, "archive", ticketID, "", force, http.StatusOK, &result); err != nil {
 				return err
 			}
 			return printArchive(out, *format, result)
@@ -445,6 +455,9 @@ const maxAgentTiming = 10 * time.Minute
 
 // maxRetroNoticeDelay bounds AWF_SERVER_RETRO_NOTIFY_DELAY.
 const maxRetroNoticeDelay = 10 * time.Minute
+
+// maxRetroArchiveTimeout bounds AWF_SERVER_RETRO_ARCHIVE_TIMEOUT.
+const maxRetroArchiveTimeout = 24 * time.Hour
 
 // durationSetting reads a positive duration of at most max from the
 // environment variable name, or returns def when it is unset.

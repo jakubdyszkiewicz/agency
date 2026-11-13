@@ -539,7 +539,7 @@ func TestReviewIsCanceledByWorkflowChangeAndArchive(t *testing.T) {
 	if again.ID == r.ID || again.Round != 1 || again.Status != "reviewing" {
 		t.Fatalf("new review: %+v", again.ReviewSummary)
 	}
-	if _, err := f.store.Archive(f.ctx, f.ticket.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, f.ticket.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.review(); got.Status != "canceled" {
@@ -551,7 +551,7 @@ func TestDeleteTicketRemovesReviews(t *testing.T) {
 	f := newReviewFixture(t, 3, false)
 	r := f.open(head1)
 	f.add(r, "blocking", "", "x")
-	if _, err := f.store.Archive(f.ctx, f.ticket.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, f.ticket.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.Delete(f.ctx, f.ticket.ID); err != nil {

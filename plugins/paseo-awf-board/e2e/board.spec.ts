@@ -791,6 +791,58 @@ test("shows the retro requests of a done ticket, warns about a failed one and as
   expect(after.retro_requests.find((q: any) => q.agent_name === "developer").retros).toEqual(["R1"]);
 });
 
+test("blocks archiving a done ticket while its retros are collected and archives anyway after a confirmation", async ({ page, harness }) => {
+  const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
+  const config = (await harness.api("/api/v1/projects/board-e2e")).body;
+  config.metadata.project = "retro-archive-e2e";
+  config.spec.retro = { enabled: true };
+  config.spec.agents = [{ name: "developer", provider: mock, prompt: "Developer standing instructions." }];
+  config.spec.workflows = { feature: { stages: [{ name: "design", agent: "developer", prompt: "Design it." }] } };
+  const configFile = path.posix.join(harness.root, "retro-archive-workflow.json");
+  await harness.writeFile(configFile, JSON.stringify(config));
+  await harness.command("apply", "-f", configFile);
+  const finish = async (title: string) => {
+    const created = JSON.parse((await harness.command("ticket", "create", "--project", "retro-archive-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
+    const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(created.id), "-o", "json")).stdout);
+    await harness.command("ticket", "transition", String(created.id));
+    await harness.command("ticket", "transition", String(created.id));
+    await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.stage === "done" && r.body.retro_pending === 1, 60_000);
+    return { created, receipt };
+  };
+  const forced = await finish("Ticket archived anyway");
+  const answered = await finish("Ticket archived after its retro");
+
+  // The API refuses without the override and names how to override.
+  const refused = await harness.command("ticket", "archive", String(forced.created.id)).then(() => "", (e: any) => String(e.stderr ?? e.message ?? e));
+  expect(refused).toContain("--force");
+
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "retro-archive-e2e");
+  await page.getByRole("button", { name: `Open ticket ${forced.created.id}: ${forced.created.title}`, exact: true }).click();
+  const details = page.getByRole("dialog", { name: `#${forced.created.id} ${forced.created.title}`, exact: true });
+  await expect(details.getByRole("button", { name: `Collecting retros for ticket ${forced.created.id}`, exact: true })).toBeDisabled();
+  await expect(details.getByText("Collecting retros (1 pending)", { exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: `Archive ticket ${forced.created.id}`, exact: true })).toHaveCount(0);
+  await details.getByRole("button", { name: `Archive ticket ${forced.created.id} anyway`, exact: true }).click();
+  await details.getByRole("button", { name: `Keep ticket ${forced.created.id}`, exact: true }).click();
+  expect((await harness.api(`/api/v1/tickets/${forced.created.id}`)).body.archived_at).toBeUndefined();
+  await details.getByRole("button", { name: `Archive ticket ${forced.created.id} anyway`, exact: true }).click();
+  await details.getByRole("button", { name: `Confirm archive ticket ${forced.created.id} anyway`, exact: true }).click();
+  await poll(() => harness.api(`/api/v1/tickets/${forced.created.id}`), r => !!r.body.archived_at, 60_000);
+
+  // Once the retro arrives, Archive works without the override.
+  const worker = harness.agentToken(answered.created.id, "retro-archive-e2e", "developer", answered.receipt.dispatch_id);
+  await harness.exec("env", `AWF_TOKEN=${worker}`, "awf", "ticket", "retro", "submit", String(answered.created.id), "-m", "The design prompt was fine.");
+  await page.goto(harness.url);
+  await page.getByText("AWF Board", { exact: true }).first().click();
+  await openProject(page, "retro-archive-e2e");
+  await page.getByRole("button", { name: `Open ticket ${answered.created.id}: ${answered.created.title}`, exact: true }).click();
+  const second = page.getByRole("dialog", { name: `#${answered.created.id} ${answered.created.title}`, exact: true });
+  await expect(second.getByRole("button", { name: `Archive ticket ${answered.created.id}`, exact: true })).toBeEnabled();
+  await expect(second.getByText("Collecting retros", { exact: false })).toHaveCount(0);
+});
+
 test("lists a project's retros newest first, including archived tickets, and opens a ticket from one", async ({ page, harness }) => {
   const mock = { kind: "mock", mock: { model: "e2e-fast-stream", mode: "load-test" } };
   const config = (await harness.api("/api/v1/projects/board-e2e")).body;

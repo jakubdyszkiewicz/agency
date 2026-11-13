@@ -55,6 +55,9 @@ type Ticket struct {
 	RetroCount *int `json:"retro_count,omitempty"`
 	// RetroRequests is set by Get for admins and leads, never for workers.
 	RetroRequests []RetroRequest `json:"retro_requests,omitempty"`
+	// RetroPending counts the retro requests that block archiving the done
+	// ticket without force. It is set for every reader and is absent at zero.
+	RetroPending *int `json:"retro_pending,omitempty"`
 	// retro is the state of outstanding retro requests, for the status reason.
 	retro *retroState
 
@@ -91,6 +94,9 @@ type Store struct {
 
 	// retroDelay is how long a lead's retro notice waits before its first send.
 	retroDelay time.Duration
+
+	// retroArchiveTimeout is how long a retro request blocks archiving.
+	retroArchiveTimeout time.Duration
 
 	// handoffMu serializes handoff claims; handoffTickets holds the tickets
 	// whose handoff is being delivered, so that concurrent deliveries keep each
@@ -144,7 +150,7 @@ func Open(path string) (*Store, error) {
 	gh := github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN"))
 	gh.TokenFile = os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE")
 	lifetime, stop := context.WithCancel(context.Background())
-	return &Store{lifetime: lifetime, stop: stop, db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay}, nil
+	return &Store{lifetime: lifetime, stop: stop, db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay, retroArchiveTimeout: RetroArchiveTimeout}, nil
 }
 
 // StopOnDone stops running verifications once ctx ends (server shutdown).

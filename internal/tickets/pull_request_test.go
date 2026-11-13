@@ -1333,7 +1333,7 @@ func TestArchiveAndDeleteEndTheWatch(t *testing.T) {
 		o.Threads = []github.Thread{threadOf("TH1", comment("c1", "alice", "Rename", at(-time.Hour)))}
 	})
 	f.poll()
-	if _, err := f.store.Archive(f.ctx, f.id); err != nil {
+	if _, err := f.store.Archive(f.ctx, f.id, true); err != nil {
 		t.Fatal(err)
 	}
 	if w := f.watch(); w.Status != "abandoned" || w.RoundOpen {

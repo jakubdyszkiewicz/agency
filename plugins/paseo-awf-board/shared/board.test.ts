@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerableQuestion, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabel, findingStatusLabels, suggestionDecision, inProgress, projectRetroSchema, projectRetroView, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
+import { answerableQuestion, collectingRetrosLabel, canMessageWorker, conversationOf, createdByLabel, leadStatus, senderLabel, retroAuthor, retroRequestSchema, retroRequestState, retroSchema, canMoveOn, canResumePullRequest, checksBadge, openItemsLabel, pullRequestCard, statusLabels, agentLinkState, agentStateLabel, attentionReason, boardGroups, canDispatch, escalatedFindings, findingStatusLabel, findingStatusLabels, suggestionDecision, inProgress, projectRetroSchema, projectRetroView, projectSummaries, relativeTime, reviewBadge, reviewSchema, reviewTurnLabel, snapshotSchema, stageOrder, stageReviews, ticketPhase, ticketStages, ticketStatus, ticketSchema, type Snapshot, type Ticket } from "./board.ts";
 
 test("groups independent workflows and unassigned tickets without mixing same-named stages", () => {
   const workflow = { stages: [{ name:"design" }, {name:"implement"}] };
@@ -332,4 +332,12 @@ test("suggestion decisions parse, are labelled and read from the thread", () => 
   assert.deepEqual(review.findings.map(findingStatusLabel), ["Declined", "Applied", "Undecided", "Open"]);
   assert.equal(reviewTurnLabel({ ...review, undecided_suggestions: 2 }), "developer decides 2 suggestions and requests the transition");
   assert.equal(findingStatusLabels.declined, "Declined");
+});
+
+test("a done ticket with outstanding retro requests shows Collecting retros instead of Archive", () => {
+  const base = { id: 1, title: "t", description: "", created_at: "2026-11-12T18:40:00Z", updated_at: "2026-11-12T18:40:00Z", stage: "done" };
+  assert.equal(collectingRetrosLabel(ticketSchema.parse({ ...base, retro_pending: 2 })), "Collecting retros (2 pending)");
+  assert.equal(collectingRetrosLabel(ticketSchema.parse(base)), null);
+  assert.equal(collectingRetrosLabel(ticketSchema.parse({ ...base, retro_pending: 1, archived_at: "2026-11-12T19:00:00Z" })), null);
+  assert.equal(ticketSchema.safeParse({ ...base, retro_pending: 0 }).success, false);
 });

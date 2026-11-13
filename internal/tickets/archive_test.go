@@ -24,7 +24,7 @@ func TestArchiveUnfinishedTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.Archive(ctx, backlog.ID)
+	result, err := s.Archive(ctx, backlog.ID, false)
 	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.Ticket.Stage != "backlog" || result.WorkspaceArchive.Status != "not_linked" {
 		t.Fatalf("archive backlog: %+v %v", result, err)
 	}
@@ -32,7 +32,7 @@ func TestArchiveUnfinishedTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result, err := s.Archive(ctx, unassigned.ID); err != nil || result.Ticket.ArchivedAt == nil {
+	if result, err := s.Archive(ctx, unassigned.ID, false); err != nil || result.Ticket.ArchivedAt == nil {
 		t.Fatalf("archive unassigned: %+v %v", result, err)
 	}
 
@@ -43,7 +43,7 @@ func TestArchiveUnfinishedTickets(t *testing.T) {
 	if _, err := s.BeginDispatch(ctx, dispatching.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Archive(ctx, dispatching.ID); !errors.Is(err, tickets.ErrDispatchConflict) {
+	if _, err := s.Archive(ctx, dispatching.ID, false); !errors.Is(err, tickets.ErrDispatchConflict) {
 		t.Fatalf("archived during a dispatch: %v", err)
 	}
 	if current, _ := s.Get(ctx, dispatching.ID); current.ArchivedAt != nil {
@@ -66,7 +66,7 @@ func TestArchiveActiveTicketCancelsQueuedHandoff(t *testing.T) {
 	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := f.store.Archive(ctx, f.ticket.ID)
+	result, err := f.store.Archive(ctx, f.ticket.ID, false)
 	if err != nil || result.Ticket.ArchivedAt == nil || result.Ticket.Stage != "testing" {
 		t.Fatalf("archive active ticket: %+v %v", result, err)
 	}

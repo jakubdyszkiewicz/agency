@@ -184,7 +184,7 @@ func (s *handler) ArchiveTicket(ctx context.Context, r api.ArchiveTicketRequestO
 	if e != nil {
 		return nil, e
 	}
-	v, e := s.store.Archive(ctx, id)
+	v, e := s.store.Archive(ctx, id, r.Params.Force != nil && *r.Params.Force)
 	if e != nil {
 		return nil, e
 	}
@@ -270,7 +270,7 @@ func storeError(w http.ResponseWriter, err error) {
 		writeError(w, 403, err.Error())
 	case errors.Is(err, tickets.ErrNotFound), errors.Is(err, tickets.ErrProjectNotFound), errors.Is(err, tickets.ErrNoLead):
 		writeError(w, 404, err.Error())
-	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict), errors.Is(err, tickets.ErrVerificationBusy), errors.Is(err, tickets.ErrLeadConflict):
+	case errors.Is(err, tickets.ErrConflict), errors.Is(err, tickets.ErrAgentConflict), errors.Is(err, tickets.ErrDispatchConflict), errors.Is(err, tickets.ErrVerificationBusy), errors.Is(err, tickets.ErrLeadConflict), errors.Is(err, tickets.ErrRetrosPending):
 		writeError(w, 409, err.Error())
 	default:
 		slog.Error("database operation", "error", err)

@@ -81,7 +81,7 @@ func TestRetroRequestAuthorization(t *testing.T) {
 			t.Fatalf("%s sees the requests: %+v", name, v.RetroRequests)
 		}
 	}
-	if _, err := h.store.Archive(h.ctx, own); err != nil {
+	if _, err := h.store.Archive(h.ctx, own, true); err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct{ token, path string }{"asked session submits": {asked, "/retros"}, "admin asks": {h.adminToken, "/retros/requests"}} {

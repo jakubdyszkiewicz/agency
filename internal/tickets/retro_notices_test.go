@@ -219,7 +219,7 @@ func TestRetroNoticeListsGroupedExcerpts(t *testing.T) {
 	if _, err := f.store.SubmitRetro(f.ctx, second.ID, f.admin(), "Archived ticket retro."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Archive(f.ctx, second.ID); err != nil {
+	if _, err := f.store.Archive(f.ctx, second.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := f.store.ProjectRetros(f.ctx, "example-project", nil)
@@ -427,7 +427,7 @@ func TestRetroNoticesAcrossTheLeadLifecycle(t *testing.T) {
 		if _, err := f.store.SubmitRetro(f.ctx, second.ID, f.admin(), "x"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.store.Archive(f.ctx, second.ID); err != nil {
+		if _, err := f.store.Archive(f.ctx, second.ID, true); err != nil {
 			t.Fatal(err)
 		}
 		f.dueNow()

@@ -179,15 +179,20 @@ export class DefaultService {
         });
     }
     /**
-     * Archives a ticket in any stage. AWF cancels its queued handoffs and wake-ups, then archives the linked Paseo workspace, which stops its agents. Archived tickets keep their history and can be deleted.
+     * Archives a ticket in any stage. AWF cancels its queued handoffs and wake-ups, then archives the linked Paseo workspace, which stops its agents. Archived tickets keep their history and can be deleted. While a done ticket has outstanding retro requests (queued, being delivered or sent without a retro from the asked session, and created less than AWF_SERVER_RETRO_ARCHIVE_TIMEOUT ago), archiving fails with 409 unless force is true; failed requests do not block.
      * @returns ArchiveResult Success
      * @returns Error Error
      * @throws ApiError
      */
     public archiveTicket({
         id,
+        force,
     }: {
         id: string,
+        /**
+         * Archive even though retro requests are outstanding. AWF cancels the requests that were not delivered.
+         */
+        force?: boolean,
     }): CancelablePromise<ArchiveResult | Error> {
         return this.httpRequest.request({
             method: 'POST',
@@ -195,12 +200,15 @@ export class DefaultService {
             path: {
                 'id': id,
             },
+            query: {
+                'force': force,
+            },
             errors: {
                 400: `Invalid request`,
                 401: `Missing, invalid, expired, or revoked access token.`,
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
-                409: `A dispatch, verification or handoff delivery is in progress`,
+                409: `A dispatch, verification or handoff delivery is in progress, or retros are still being collected (pass force=true to archive anyway)`,
                 500: `Internal server error`,
             },
         });

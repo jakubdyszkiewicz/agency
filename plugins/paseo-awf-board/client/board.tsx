@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  acceptStage, agentLinkState, answerTicketQuestion, answerableQuestion, archiveTicket, attentionReason, canDispatch, sendTicketMessage, startLead, stopLead, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getProjectRetros, moveOnTicket, pullRequestCard, resumePullRequest,
+  acceptStage, agentLinkState, collectingRetrosLabel, answerTicketQuestion, answerableQuestion, archiveTicket, attentionReason, canDispatch, sendTicketMessage, startLead, stopLead, createTicket, decideFinding, deleteTicket, dispatchTicket, getBoard, getProjectRetros, moveOnTicket, pullRequestCard, resumePullRequest,
   inProgress, matchesSearch, reviewBadge, preferences, projectRetroView, projectSummaries, relativeTime, ticketPhase, ticketStages, ticketStatus, type LeadState, type Question, type Review, type Snapshot, type Ticket, type TicketStatus,
 } from "../shared/board";
 
@@ -219,11 +219,11 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   }
 
   // Any unarchived ticket can be archived; AWF stops its agents with its Paseo workspace.
-  async function archiveTicketNow(ticket: Ticket) {
+  async function archiveTicketNow(ticket: Ticket, force = false) {
     if (archiveGuard.current || ticket.archived_at) return;
     archiveGuard.current = true; setArchiveError(null); setNotice(null);
     try {
-      const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id });
+      const receipt = await archiving.mutateAsync({ serverUrl, ticketId: ticket.id, force });
       queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
       setSelectedId(null);
       const workspace = receipt.workspace_archive;
@@ -342,8 +342,9 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   // ---- Row actions (the ticket details have their own, labelled buttons) ----
 
   function archiveButton(ticket: Ticket) {
-    return <IconAction c={c} icon="Archive" label="Archive" a11y={`Archive ticket ${ticket.id}`} onPress={() => void archiveTicketNow(ticket)}
-      disabled={archiving.isPending} busy={archiving.isPending && archiving.variables?.ticketId === ticket.id} />;
+    const collecting = collectingRetrosLabel(ticket);
+    return <IconAction c={c} icon="Archive" label={collecting ?? "Archive"} a11y={collecting ? `${collecting} for ticket ${ticket.id}` : `Archive ticket ${ticket.id}`} onPress={() => void archiveTicketNow(ticket)}
+      disabled={archiving.isPending || !!collecting} busy={archiving.isPending && archiving.variables?.ticketId === ticket.id} />;
   }
 
   function dispatchButton(ticket: Ticket) {
@@ -674,7 +675,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
             run: agent => { setOpeningAgent(agent.agent_id); void openAgent({ ...selected, agent }); },
           },
           accept: { pendingId: accepting.isPending ? accepting.variables?.approvalId ?? null : null, run: gateId => void acceptTicket(selected, gateId) },
-          archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: () => void archiveTicketNow(selected) },
+          archive: { pending: archiving.isPending && archiving.variables?.ticketId === selected.id, run: (force?: boolean) => void archiveTicketNow(selected, force === true) },
           delete: { pending: deleting.isPending && deleting.variables?.ticketId === selected.id, run: () => void deleteArchivedTicket(selected) },
           pullRequest: {
             pending: prAction,

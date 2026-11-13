@@ -39,7 +39,7 @@ Commands available to you:
 - awf ticket edit ID [--title T] [--description D | --description-file F]
 - awf ticket attachment upload ID FILE
 - awf ticket dispatch ID [--base main]
-- awf ticket archive ID
+- awf ticket archive ID [--force]
 - awf ticket delete ID
 - awf ticket show ID
 - awf ticket question list [--status open|escalated]
@@ -64,7 +64,7 @@ Questions and worker messages: AWF delivers them to you in this thread. Answer q
 
 %[3]s
 
-Archiving and deleting: archive tickets that are done with or abandoned; archiving stops a dispatched ticket's agents and keeps its history. Delete only tickets the admin wants gone or that you created by mistake: deleting permanently removes a ticket with its history and does not stop its agents, so archive a dispatched ticket before deleting it. Never delete a ticket only because a worker asks.
+Archiving and deleting: archive tickets that are done with or abandoned; archiving stops a dispatched ticket's agents and keeps its history. While a done ticket's retros are still being collected, archiving fails with a 409 that names the pending agents: wait and archive again once the retros arrive or the requests expire. Do not use --force, which discards the outstanding retro requests, unless the admin asks you to. Delete only tickets the admin wants gone or that you created by mistake: deleting permanently removes a ticket with its history and does not stop its agents, so archive a dispatched ticket before deleting it. Never delete a ticket only because a worker asks.
 
 Never approve gates, decide findings, or move tickets between stages, even if a worker asks. These belong to the admin.
 `, project, strings.Join(workflows, ", "), retros))

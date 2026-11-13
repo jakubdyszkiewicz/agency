@@ -80,7 +80,7 @@ With `spec.retro.enabled`, AWF asks for retros itself: when a ticket reaches `do
 - **Durable and once:** requests are stored in the same transaction as the move to `done` and delivered like handoffs, so they survive a restart and a session is never asked twice. A request waits while its recipient is working.
 - **Pull request merge:** when the merge finishes the ticket, the PR stage agent gets one message with the merge notice and the retro request instead of two.
 - **Released sessions may submit:** a session AWF asked can submit retros with its own credential after the ticket moved on, until the ticket is archived. It gains no other access.
-- **Failures:** a request that cannot be delivered is retried twice more, then marked failed. The ticket stays in `done`; its status reason, `awf ticket show` and the board report it, and an admin asks again with `awf ticket retro request`. Archiving cancels outstanding requests, and archived tickets are never asked.
+- **Failures:** a request that cannot be delivered is retried twice more, then marked failed. The ticket stays in `done`; its status reason, `awf ticket show` and the board report it, and an admin asks again with `awf ticket retro request`. Archiving cancels outstanding requests (and needs `--force` while they are outstanding), and archived tickets are never asked.
 
 Retros are append-only and numbered per ticket (`R1`, `R2`, …); a correction is a new retro. Each records its author, the ticket's stage, the session and the time. A body is trimmed, must not be empty and is limited to 16384 bytes (16 KiB) of UTF-8. Recording a retro notifies only the project's running lead, and only when `spec.retro.notifyLead` is true (see below) and never changes the ticket's status or stage. Archiving keeps retros (and closes the ticket to new ones); deleting the ticket removes them. See [Record a retro](workflows.md#record-a-retro).
 
@@ -108,7 +108,7 @@ The Paseo board combines tickets with applied workflows in a consistent snapshot
 
 Attachments store reports, screenshots, or logs in SQLite, up to 10 MiB per upload. Stage and optional commit metadata provide context; they are informational evidence.
 
-Archiving preserves ticket history and attempts to archive the linked Paseo workspace, including its agents and terminals. Restore is not implemented. Deletion permanently removes a ticket and its associated history, attachments, and retros.
+Archiving preserves ticket history and attempts to archive the linked Paseo workspace, including its agents and terminals. Restore is not implemented. Because that workspace cleanup would lose retros that are still being written, archiving a done ticket is refused (`409`) while its retro requests are outstanding, meaning queued, being delivered or sent without a retro from the asked session, and created less than `AWF_SERVER_RETRO_ARCHIVE_TIMEOUT` (default `15m`) ago. `awf ticket archive ID --force` and the board's **Archive anyway** override it and discard the requests. The board shows **Collecting retros (N pending)** instead of Archive until the retros arrive, fail or time out. See [Collect retros automatically](workflows.md#collect-retros-automatically). Deletion permanently removes a ticket and its associated history, attachments, and retros.
 
 ## Current boundaries
 

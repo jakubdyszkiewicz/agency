@@ -240,7 +240,7 @@ func (s *Store) Get(ctx context.Context, id int64) (Ticket, error) {
 			return Ticket{}, err
 		}
 	}
-	if err := attachRetroRequests(ctx, tx, &t, !workerView(ctx)); err != nil {
+	if err := attachRetroRequests(ctx, tx, &t, !workerView(ctx), s.retroArchiveTimeout); err != nil {
 		return Ticket{}, err
 	}
 	return t, nil

@@ -81,7 +81,7 @@ awf ticket archive 42
 awf ticket delete 42
 ```
 
-Replace `42` with the returned ticket ID. Listing also supports `--archived` to include archived tickets. Edits change title and description on unclaimed backlog tickets only; they are rejected once a dispatch is preparing/launching or a worker is linked. Send a message when requirements change after dispatch.
+While a done ticket's retros are still being collected, archiving returns `409` naming the agents that have not answered; the lead's built-in instructions tell it to wait and archive again once the retros arrive or the requests expire (`AWF_SERVER_RETRO_ARCHIVE_TIMEOUT`, default `15m`), and not to pass `--force` unless the admin asks. Replace `42` with the returned ticket ID. Listing also supports `--archived` to include archived tickets. Edits change title and description on unclaimed backlog tickets only; they are rejected once a dispatch is preparing/launching or a worker is linked. Send a message when requirements change after dispatch.
 
 A lead may dispatch without another approval, using `--base` but no runtime/provider/model overrides. Worker URLs come from the lead session's recorded server URL, with `AWF_SERVER_ADVERTISED_URL` taking precedence. A lead cannot redirect dispatched credentials to a different requested URL.
 

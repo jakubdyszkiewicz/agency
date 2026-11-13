@@ -287,7 +287,7 @@ func TestArchivingCancelsRetroRequestsAndStopsAsking(t *testing.T) {
 	ctx := context.Background()
 	f.finish(t)
 	f.done(t)
-	if _, err := f.store.Archive(ctx, f.ticket.ID); err != nil {
+	if _, err := f.store.Archive(ctx, f.ticket.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	r := &handoffRuntime{}
@@ -534,5 +534,88 @@ func TestBoardStatusReasonMatchesGetForOutstandingRetroRequests(t *testing.T) {
 	board.Tickets[0].ApplyStatus(nil, time.Now())
 	if got := board.Tickets[0]; got.Status != tickets.StatusDone || got.StatusReason != "Asking 2 agents for a retro" || got.RetroRequests != nil {
 		t.Fatalf("board ticket: %s %q %v", got.Status, got.StatusReason, got.RetroRequests)
+	}
+}
+
+func TestArchivingADoneTicketWaitsForOutstandingRetrosUnlessForced(t *testing.T) {
+	f := newRetroFixture(t, true)
+	ctx := context.Background()
+	r := f.finish(t)
+	f.done(t)
+	if p := f.get(t).RetroPending; p == nil || *p != 2 {
+		t.Fatalf("pending before delivery: %v", p)
+	}
+	_, err := f.store.Archive(ctx, f.ticket.ID, false)
+	if !errors.Is(err, tickets.ErrRetrosPending) || !strings.Contains(err.Error(), "2 outstanding retro requests") || !strings.Contains(err.Error(), "tester") || !strings.Contains(err.Error(), "developer") || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("archive with queued requests: %v", err)
+	}
+	if got := f.get(t); got.ArchivedAt != nil {
+		t.Fatal("refused archive changed the ticket")
+	}
+	// Sent requests still block until the session answers.
+	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Archive(ctx, f.ticket.ID, false); !errors.Is(err, tickets.ErrRetrosPending) {
+		t.Fatalf("archive after send: %v", err)
+	}
+	project := f.config.Metadata.Project
+	for _, name := range []string{"tester", "developer"} {
+		c := tickets.Caller{Role: tickets.RoleWorker, Project: project, Agent: name, AgentID: name + "-session", Session: f.sessionBinding(t, name)}
+		if _, err := f.store.SubmitRetro(ctx, f.ticket.ID, c, "A retro."); err != nil {
+			t.Fatal(err)
+		}
+		if name == "tester" {
+			_, err := f.store.Archive(ctx, f.ticket.ID, false)
+			if !errors.Is(err, tickets.ErrRetrosPending) || !strings.Contains(err.Error(), "1 outstanding retro request ") {
+				t.Fatalf("one answered: %v", err)
+			}
+		}
+	}
+	if p := f.get(t).RetroPending; p != nil {
+		t.Fatalf("pending after answers: %d", *p)
+	}
+	if result, err := f.store.Archive(ctx, f.ticket.ID, false); err != nil || result.Ticket.ArchivedAt == nil {
+		t.Fatalf("archive after retros: %+v %v", result, err)
+	}
+}
+
+func TestForceArchivesWithOutstandingRetros(t *testing.T) {
+	f := newRetroFixture(t, true)
+	f.finish(t)
+	f.done(t)
+	if result, err := f.store.Archive(context.Background(), f.ticket.ID, true); err != nil || !result.Changed {
+		t.Fatalf("forced archive: %+v %v", result, err)
+	}
+}
+
+func TestFailedAndExpiredRetroRequestsDoNotBlockArchiving(t *testing.T) {
+	f := newRetroFixture(t, true)
+	ctx := context.Background()
+	f.finish(t)
+	f.done(t)
+	f.exec(t, `UPDATE agent_handoffs SET status = 'failed', last_error = 'no session' WHERE purpose = 'retro' AND to_agent = 'tester'`)
+	if _, err := f.store.Archive(ctx, f.ticket.ID, false); !errors.Is(err, tickets.ErrRetrosPending) {
+		t.Fatalf("the developer request still blocks: %v", err)
+	}
+	f.store.SetRetroArchiveTimeout(time.Minute)
+	f.exec(t, `UPDATE agent_handoffs SET created_at = ? WHERE purpose = 'retro'`, time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339Nano))
+	if p := f.get(t).RetroPending; p != nil {
+		t.Fatalf("expired request is pending: %d", *p)
+	}
+	if _, err := f.store.Archive(ctx, f.ticket.ID, false); err != nil {
+		t.Fatalf("archive after the timeout: %v", err)
+	}
+}
+
+func TestArchivingWithoutRetroRequestsIsUnchanged(t *testing.T) {
+	f := newRetroFixture(t, false)
+	f.finish(t)
+	f.done(t)
+	if p := f.get(t).RetroPending; p != nil {
+		t.Fatalf("pending without requests: %d", *p)
+	}
+	if _, err := f.store.Archive(context.Background(), f.ticket.ID, false); err != nil {
+		t.Fatal(err)
 	}
 }

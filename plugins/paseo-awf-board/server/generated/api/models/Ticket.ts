@@ -67,6 +67,10 @@ export type Ticket = {
      */
     retro_requests?: Array<RetroRequest>;
     /**
+     * Number of retro requests that block archiving the done ticket without force. Absent when none do.
+     */
+    retro_pending?: number;
+    /**
      * What AWF verifies when the ticket leaves its current stage: command checks in order, the agent review, then human gates. From the latest applied project configuration. Absent when leaving the stage needs no verification, and for backlog, terminal and pull request stages, unassigned and archived tickets.
      */
     stage_verification?: Verification;

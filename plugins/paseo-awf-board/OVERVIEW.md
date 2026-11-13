@@ -102,6 +102,12 @@ retried by the server; Retry wake-up retries delivery without another decision.
 Stale stage visits, workflow changes, and worker handoffs invalidate old gates.
 
 Completed tickets have Archive ticket actions on their cards and in details.
+While a done ticket's retros are still being collected (`retro_pending` on the
+ticket: requests that are queued, being delivered or sent without an answer and
+younger than `AWF_SERVER_RETRO_ARCHIVE_TIMEOUT`), Archive is disabled and reads
+"Collecting retros (N pending)". The details offer Archive anyway, after a
+confirmation, which archives with `force` and discards the outstanding requests.
+Archive returns when the retros arrive, fail or time out.
 Any other ticket can be archived from its details with Archive ticket, after a
 confirmation, for example a backlog ticket you no longer want or an agent that
 failed or is waiting on work you are abandoning. The server first archives the ticket, then archives its saved Paseo workspace

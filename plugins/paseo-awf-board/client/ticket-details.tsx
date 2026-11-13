@@ -11,14 +11,14 @@ import { Retros } from "./retros";
 import { MoveOnPanel, PullRequestPanel, type PullRequestActions } from "./pull-request";
 import { ReviewCard, ReviewHistory, type ReviewActions } from "./review";
 import { Chip, IconAction, type Colors } from "./ui";
-import { agentStateLabel, answerableQuestion, attentionReason, canMoveOn, createdByLabel, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
+import { agentStateLabel, answerableQuestion, collectingRetrosLabel, attentionReason, canMoveOn, createdByLabel, canResumePullRequest, relativeTime, stageOrder, statusLabels, ticketPhase, ticketStatus, type Snapshot, type Ticket, type TicketStatus, type Verification } from "../shared/board";
 
 type Agent = NonNullable<Ticket["agent"]>;
 export type TicketActions = {
   dispatch?: { allowed: boolean; pending: boolean; run(): void };
   openAgent: { canOpen(agent: Agent): boolean; label(agent: Agent): string; openingId: string | null; run(agent: Agent): void };
   accept: { pendingId: string | null; run(gateId: string): void };
-  archive: { pending: boolean; run(): void };
+  archive: { pending: boolean; run(force?: boolean): void };
   delete: { pending: boolean; run(): void };
   review: ReviewActions;
   pullRequest: PullRequestActions;
@@ -167,14 +167,40 @@ function MainAction({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions
       disabled={actions.dispatch.pending || !actions.dispatch.allowed} onPress={actions.dispatch.run} />
     {!actions.dispatch.allowed && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>Configure the Paseo project in this workflow to dispatch an agent.</Text>}
   </View>;
+  if (phase === "done" && collectingRetrosLabel(ticket)) return <ArchiveAnyway c={c} ticket={ticket} actions={actions} />;
   if (phase === "done") return <PrimaryButton c={c} label={actions.archive.pending ? "Archiving…" : "Archive ticket"} a11y={`Archive ticket ${ticket.id}`} icon="Archive" wide secondary
-    disabled={actions.archive.pending} onPress={actions.archive.run} />;
+    disabled={actions.archive.pending} onPress={() => actions.archive.run()} />;
   if (ticket.agent) {
     const agent = ticket.agent, opening = actions.openAgent.openingId === agent.agent_id;
     return <PrimaryButton c={c} label={opening ? "Opening…" : actions.openAgent.canOpen(agent) ? "Open agent thread" : actions.openAgent.label(agent)} a11y={`Open agent thread for ticket ${ticket.id}`}
       icon="MessageSquare" wide secondary={phase !== "active"} disabled={!actions.openAgent.canOpen(agent) || !!actions.openAgent.openingId} onPress={() => actions.openAgent.run(agent)} />;
   }
   return null;
+}
+
+/**
+ * A done ticket whose retros are still being collected cannot be archived
+ * normally: Archive shows the pending count, and Archive anyway, after a
+ * confirmation, discards the outstanding requests.
+ */
+function ArchiveAnyway({ c, ticket, actions }: { c: Colors; ticket: Ticket; actions: TicketActions }) {
+  const [confirming, setConfirming] = useState(false);
+  const pending = actions.archive.pending;
+  return <View style={{ gap: 8 }}>
+    <PrimaryButton c={c} label={collectingRetrosLabel(ticket) ?? ""} a11y={`Collecting retros for ticket ${ticket.id}`} icon="Archive" wide secondary disabled onPress={() => {}} />
+    {!confirming ? <PrimaryButton c={c} label="Archive anyway" a11y={`Archive ticket ${ticket.id} anyway`} icon="Archive" wide secondary disabled={pending} onPress={() => setConfirming(true)} />
+      : <View accessibilityRole="alert" style={[s.confirm, { borderColor: c.statusWarning }]}>
+        <Text style={{ color: c.foreground, fontSize: 12, lineHeight: 17 }}>Archive without waiting? The outstanding retro requests are canceled and the agents that have not answered lose their sessions with the workspace, so their retros are lost. The ticket's history is kept.</Text>
+        <View style={[s.row, { gap: 8, justifyContent: "flex-end" }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Keep ticket ${ticket.id}`} disabled={pending} onPress={() => setConfirming(false)} style={s.confirmButton}>
+            <Text style={{ color: c.foreground, fontSize: 12 }}>Keep</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Confirm archive ticket ${ticket.id} anyway`} disabled={pending} onPress={() => actions.archive.run(true)} style={s.confirmButton}>
+            <Text style={{ color: c.statusWarning, fontSize: 12, fontWeight: "700" }}>{pending ? "Archiving…" : "Archive anyway"}</Text>
+          </Pressable>
+        </View>
+      </View>}
+  </View>;
 }
 
 /**
@@ -198,7 +224,7 @@ function ManageTicket({ c, ticket, actions }: { c: Colors; ticket: Ticket; actio
       <Pressable accessibilityRole="button" accessibilityLabel={`Keep ticket ${ticket.id}`} disabled={action.pending} onPress={() => setConfirming(false)} style={s.confirmButton}>
         <Text style={{ color: c.foreground, fontSize: 12 }}>Keep</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Confirm ${verb.toLowerCase()} ticket ${ticket.id}`} disabled={action.pending} onPress={action.run} style={s.confirmButton}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Confirm ${verb.toLowerCase()} ticket ${ticket.id}`} disabled={action.pending} onPress={() => action.run()} style={s.confirmButton}>
         <Text style={{ color: archived ? c.statusDanger : c.statusWarning, fontSize: 12, fontWeight: "700" }}>{action.pending ? `${verb === "Delete" ? "Deleting" : "Archiving"}…` : verb}</Text>
       </Pressable>
     </View>

@@ -84,7 +84,8 @@ test("archiving uses the selected AWF server and accepts a missing Paseo workspa
   const result = await archiveBoardTicket({ serverUrl, ticketId: 9 });
   assert.equal(result.ticket.archived_at, "now");
   assert.equal(result.workspace_archive.status, "not_active");
-  assert.deepEqual(paths, ["/awf/api/v1/tickets/9/archive"]);
+  await archiveBoardTicket({ serverUrl, ticketId: 9, force: true });
+  assert.deepEqual(paths, ["/awf/api/v1/tickets/9/archive", "/awf/api/v1/tickets/9/archive?force=true"]);
 });
 
 test("verification history lists every attempt with its check output", async t => {

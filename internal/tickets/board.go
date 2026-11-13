@@ -130,7 +130,7 @@ func (s *Store) BoardWithArchived(ctx context.Context, includeArchived bool) (Bo
 		if err := attachQuestion(ctx, tx, t, byProject[t.Project]); err != nil {
 			return board, err
 		}
-		if err := attachRetroRequests(ctx, tx, t, false); err != nil {
+		if err := attachRetroRequests(ctx, tx, t, false, s.retroArchiveTimeout); err != nil {
 			return board, err
 		}
 	}

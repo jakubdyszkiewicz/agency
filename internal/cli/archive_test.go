@@ -62,9 +62,10 @@ func archiveFixture(t *testing.T, done bool) verificationFixture {
 	return f
 }
 
-func archiveCLI(f verificationFixture) (tickets.ArchiveResult, string, error) {
+func archiveCLI(f verificationFixture, flags ...string) (tickets.ArchiveResult, string, error) {
 	var out bytes.Buffer
-	err := cli.Run(context.Background(), []string{"ticket", "archive", strconv.FormatInt(f.id, 10), "-o", "json"}, &out, io.Discard)
+	args := append([]string{"ticket", "archive", strconv.FormatInt(f.id, 10), "-o", "json"}, flags...)
+	err := cli.Run(context.Background(), args, &out, io.Discard)
 	var result tickets.ArchiveResult
 	if err == nil {
 		err = json.Unmarshal(out.Bytes(), &result)
@@ -177,7 +178,7 @@ func TestArchiveCompletedTicketWithoutAgent(t *testing.T) {
 	if _, err := f.store.Transition(ctx, manual.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := f.store.Archive(ctx, manual.ID)
+	result, err := f.store.Archive(ctx, manual.ID, true)
 	if err != nil || result.WorkspaceArchive.Status != "not_linked" || result.Ticket.ArchivedAt == nil {
 		t.Fatalf("unlinked archive: %+v %v", result, err)
 	}
@@ -229,5 +230,31 @@ func TestArchiveKeepsTicketOnRuntimeFailure(t *testing.T) {
 	retry, output, err := archiveCLI(f)
 	if err != nil || retry.Changed || retry.WorkspaceArchive.Status != "archived" || !retry.Ticket.ArchivedAt.Equal(*result.Ticket.ArchivedAt) {
 		t.Fatalf("retry cleanup: %s %v", output, err)
+	}
+}
+
+func TestArchiveWaitsForRetrosUnlessForced(t *testing.T) {
+	f := archiveFixture(t, false)
+	ctx := context.Background()
+	f.config.Spec.Retro = &workflow.Retro{Enabled: true}
+	if _, err := f.store.Apply(ctx, f.config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transition(ctx, f.id, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := f.store.Get(ctx, f.id); err != nil || current.RetroPending == nil {
+		t.Fatalf("no retro request was queued: %+v %v", current.RetroRequests, err)
+	}
+	_, output, err := archiveCLI(f)
+	if err == nil || !strings.Contains(err.Error(), "--force") || !strings.Contains(err.Error(), "outstanding retro request") {
+		t.Fatalf("archive without force: %s %v", output, err)
+	}
+	if current, _ := f.store.Get(ctx, f.id); current.ArchivedAt != nil {
+		t.Fatal("refused archive changed the ticket")
+	}
+	result, output, err := archiveCLI(f, "--force")
+	if err != nil || !result.Changed || result.Ticket.ArchivedAt == nil || result.WorkspaceArchive.Status != "archived" {
+		t.Fatalf("forced archive: %s %v", output, err)
 	}
 }

@@ -603,6 +603,8 @@ test("shows the stage agent's decisions on the suggestions of an approved review
   }
   expect(await asAgent(harness, reviewer, "ticket", "review", "submit", String(ticket.id), "-m", "Fine.", "-o", "json")).toContain('"status":"approved"');
   const id = String(ticket.id);
+  // The developer's credential works only while its session owns the ticket. AWF binds it again when it delivers the review result.
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.handoff?.purpose === "review_result" && r.body.handoff?.status === "sent", 60_000);
   expect(await asAgentRefused(harness, developer, "ticket", "review", "reply", id, "F1", "--declined")).toContain("needs a reason");
   await asAgent(harness, developer, "ticket", "review", "reply", id, "F1", "--declined", "-m", "Out of scope for this ticket.");
   await asAgent(harness, developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the limit.");

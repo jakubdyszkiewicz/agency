@@ -182,7 +182,7 @@ react-query entry under
 ```ts
 type TraceState = {
   disabled: boolean;
-  spans: TraceSpan[];          // merged, deduplicated by span_id, start order
+  spans: TraceSpan[];          // merged, deduplicated by (trace_id, span_id), start order
   nextPageToken?: string;      // set while the forward load stopped at the cap
   windowSince?: string;        // the window's since, fixed when it was chosen
   fetchedTraces: string[];     // trace IDs loaded whole with trace_id
@@ -237,7 +237,9 @@ entry's current value (`queryClient.getQueryData`) only at the end, never into
 the value it started from. The query function returns the merged value for
 the same reason. Merging is:
 
-- **Union by `span_id`.** A span with `end_time` replaces one without it (an
+- **Union by `(trace_id, span_id)`**, the trace store's primary key. Span
+  IDs of different traces are independent random values, so the span ID
+  alone is not a key. A span with `end_time` replaces one without it (an
   ended span is never modified again). Otherwise the later response replaces
   the earlier.
 - **Sorted** by `(start_time, trace_id, span_id)`, the API's order.
@@ -315,7 +317,13 @@ operation. The board expands, by itself, the ancestors of every error span
 and every running span, like the Checks section opens failed checks. A span
 stays expanded once it was expanded automatically, so a check that finishes
 does not collapse under the reader. The reader's own choices override and
-are kept per span ID across refreshes. **Errors only** expands every span it
+are kept per span key across refreshes.
+
+**Span keys.** Everything that identifies a span on the board (merging,
+expansion, selection, folded runs, links) uses the key
+`trace_id/span_id`. A span's parent is the span with key
+`trace_id/parent_span_id`: a parent is always in its child's trace, and a
+link to another trace is a link, not a parent. **Errors only** expands every span it
 keeps.
 
 **Folded polls.** Consecutive root `pull_request.poll` spans of one pull
@@ -324,9 +332,17 @@ orphan and has the same key attributes as the first (repository, number,
 outcome, failures). This is the CLI's rule. The row reads
 "pull_request.poll ×N", the first poll's key attributes and the local time
 range "HH:MM–HH:MM" instead of a duration and bar. Its chevron (labelled
-"Expand N polls of example/repo#7") replaces it with the N individual rows,
-each selectable. The expanded state is kept by the first poll's span ID, so
-a refresh that adds a poll to an expanded run keeps it expanded. Errors only
+"Expand N polls of example/repo#7") replaces it with the individual rows,
+each selectable. The expanded state is kept by the first poll's span key, so
+a refresh that adds a poll to an expanded run keeps it expanded.
+
+A run can hold thousands of polls (about 10,000 for a pull request open a
+week), and rendering them all would freeze the web board. An expanded run
+shows its first 100 polls, then a row "N more polls · **Show 100 more**"
+that renders the next 100 each time it is pressed. The number shown is kept
+with the run's expanded state, and collapsing the run resets it. The polls
+are already loaded, so this only limits rendering; loading stays as described
+in [Loading and refresh](#loading-and-refresh). Errors only
 removes successful polls, so it never shows a folded row.
 
 **Errors only.** Keeps spans with status `error` and their ancestors, and
@@ -341,7 +357,7 @@ loaded spans." when **Errors only** leaves nothing.
 
 Pressing a row selects it. The details open inline below the row, in a framed
 panel, so they work on narrow layouts too. Pressing the row again, or another
-row, moves or closes them. One span is selected at a time, kept by span ID
+row, moves or closes them. One span is selected at a time, kept by span key
 across refreshes.
 
 The panel, labelled "Span details" for assistive technology, shows:
@@ -387,9 +403,15 @@ first check with that name. Then:
   finishes. The link is replaced by "Output appears in Checks when the
   attempt finishes". It becomes a link on the next refresh after the attempt
   finishes.
-- **No attempt ancestor or record** (the parent is not loaded, or a pull
-  request round's update checks that keep no verification record): no link.
-  **Load whole trace** may supply the ancestor.
+- **No attempt ancestor or record** (the parent is not loaded, or the record
+  is not in the history): no link. **Load whole trace** may supply the
+  ancestor.
+
+The update checks of a pull request round work the same way. `submitRound`
+records the round's attempt in `transition_attempts`
+(`beginPullRequestAttempt`, with `from` the pull request stage) and runs the
+checks under a `transition.attempt` span with its `awf.attempt.id`, so
+**Show output** opens them in the pull request stage's Checks section.
 
 **Review and pull request.** **Show review** finds the review in the reviews
 query (`listReviews`) by ID and shows its stage, then scrolls to the REVIEW
@@ -448,17 +470,22 @@ Project YAML or environment documentation changes.
 - **Times.** RFC 3339 with nanoseconds, a `Z` or offset suffix and fewer
   fraction digits parse to exact epoch microseconds. Durations below a
   millisecond survive.
-- **Merge.** Duplicates collapse. An ended copy replaces a running one in
+- **Merge.** Duplicates collapse. Two spans with the same span ID in
+  different traces both stay. An ended copy replaces a running one in
   either arrival order. A newer running copy replaces an older running copy.
   The result is in `(start, trace, span)` order.
-- **Tree.** Children nest under their parent and are sorted by start. A span
+- **Tree.** Children nest under their parent and are sorted by start. A
+  parent with the child's `parent_span_id` in another trace is not its
+  parent. A span
   whose parent is missing is a root marked as an orphan. A span listing
   itself as its parent is a root. Roots are in start order.
 - **Folding.** With the CLI's cases: a run of ok, ended, childless, same-key
   root polls folds with the right count and time range; an error poll, a
   different outcome, a poll with children, an orphan poll or another PR ends
   the run; a single poll is not folded; a run interrupted by another root
-  splits. The expanded-run key is the first poll's span ID.
+  splits. The expanded-run key is the first poll's span key. An expanded
+  run of 10,000 polls yields 100 rows and a "9,900 more polls" row, then
+  200 rows after one **Show 100 more**.
 - **Errors only.** Error spans keep their ancestors; ok siblings and ok
   subtrees are dropped; an error root without children stays.
 - **Key attributes.** API spans read "operation · actor (role) · status";
@@ -480,7 +507,8 @@ Project YAML or environment documentation changes.
   those of error spans whose parent is missing, each once, excluding traces
   already fetched.
 - **Board targets.** The check target takes the attempt ID from the nearest
-  ancestor and finds the check by index and name in a verification list. It
+  ancestor and finds the check by index and name in a verification list,
+  including a pull request round's attempt. It
   falls back to the name on an index mismatch, reports a running attempt, and
   returns none without an ancestor. Review and pull request targets match by
   ID, and a pull request also by repository and number. The GitHub URL is

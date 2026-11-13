@@ -93,15 +93,13 @@ depends = ["board:install"]
 run = "cd plugins/paseo-awf-board && npm test"
 
 [tasks.'board:test:e2e:deps']
-description = "Install Chromium and its system dependencies"
+description = "Install Chromium and its system libraries when missing (runs automatically before the board e2e tests)"
 depends = ["board:install"]
-# Installing system packages needs the Ubuntu mirrors; when they are unreachable,
-# install the browser alone and rely on the libraries already on the host.
-run = "cd plugins/paseo-awf-board && (npx playwright install --with-deps chromium || { echo 'warning: Chromium system dependencies could not be installed; installing the browser only' >&2; npx playwright install chromium; })"
+run = "./scripts/prepare-board-e2e.sh"
 
 [tasks.'board:test:e2e']
 description = "Run board browser tests"
-depends = ["board:install"]
+depends = ["board:test:e2e:deps"]
 run = "cd plugins/paseo-awf-board && npm run test:e2e --"
 
 [tasks.'board:test:e2e:trace']
@@ -118,7 +116,7 @@ description = "Run Go and board unit tests"
 depends = ["go:test", "board:test"]
 
 [tasks.integration]
-description = "Run containerized AWF, CLI and Paseo mock-provider integration tests"
+description = "Run containerized AWF, CLI and Paseo mock-provider integration tests (all specs; pass Ginkgo flags after --, e.g. --focus retro)"
 run = "./integration/run.sh"
 
 [tasks.e2e]

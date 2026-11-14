@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
+	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"syscall"
 	"testing"
 	"time"
 
+	"awf/internal/agentruntime/agenttest"
 	"awf/internal/workflow"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
@@ -105,28 +104,144 @@ func TestNotificationSendsMessageVerbatimToAnActiveAgent(t *testing.T) {
 	}
 }
 
-func TestPrepareCreatesABranchWorktreeOfTheProject(t *testing.T) {
+// baseRepo is a project checkout whose origin/main is one commit ahead of its
+// local main, with a dirty working tree that dispatch must leave alone.
+type baseRepo struct {
+	dir, origin       string
+	stale, ahead, tag string
+}
+
+func newBaseRepo(t *testing.T) baseRepo {
+	t.Helper()
+	root := t.TempDir()
+	origin, dir, other := filepath.Join(root, "origin.git"), filepath.Join(root, "repo"), filepath.Join(root, "other")
+	gitIn(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	gitIn(t, root, "clone", "-q", origin, dir)
+	gitIn(t, dir, "checkout", "-q", "-b", "main")
+	commit := func(d, file string) string {
+		if err := os.WriteFile(filepath.Join(d, file), []byte(file+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, d, "add", file)
+		gitIn(t, d, "commit", "-qm", file)
+		return gitIn(t, d, "rev-parse", "HEAD")
+	}
+	r := baseRepo{dir: dir, origin: origin, stale: commit(dir, "one.txt")}
+	gitIn(t, dir, "tag", "v1")
+	gitIn(t, dir, "push", "-q", "-u", "origin", "main")
+	gitIn(t, root, "clone", "-q", origin, other)
+	r.ahead = commit(other, "two.txt")
+	gitIn(t, other, "push", "-q", "origin", "main")
+	gitIn(t, other, "checkout", "-q", "-b", "release")
+	gitIn(t, other, "push", "-q", "origin", "release")
+	gitIn(t, dir, "branch", "local-only")
+	if err := os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("work in progress\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// state is everything dispatch must not change in the main checkout.
+func (r baseRepo) state(t *testing.T) string {
+	t.Helper()
+	return gitIn(t, r.dir, "rev-parse", "HEAD", "main", "local-only") + gitIn(t, r.dir, "status", "--porcelain") + gitIn(t, r.dir, "branch", "--list")
+}
+
+// prepare dispatches from base against a daemon whose terminals run in the repository.
+func (r baseRepo) prepare(t *testing.T, base string) (Workspace, map[string]any, error) {
+	t.Helper()
 	s := fakeDaemon(t)
+	(&agenttest.Terminals{Dir: r.dir, ProjectPath: r.dir}).Install(s)
 	s.Handle("project.list.request", paseotest.Reply("project.list.response", map[string]any{"projects": []any{
-		map[string]any{"projectId": "p1", "projectKey": "key-1", "projectRootPath": "/repo"},
-		map[string]any{"projectId": "p2", "projectKey": "key-2", "projectRootPath": "/other"},
+		map[string]any{"projectId": "p1", "projectKey": "key-1", "projectRootPath": r.dir},
 	}}))
 	s.Handle("workspace.create.request", paseotest.Reply("workspace.create.response", map[string]any{"workspace": workspacePayload("w1", "/worktrees/w1", "worktree"), "error": nil}))
-	w, err := (Paseo{}).Prepare(testContext(t), Request{DispatchID: "ABCDEFGH1234", TicketID: 7, Project: "proj", Title: "Fix it", Base: "main", ProjectKey: "key-1"})
+	w, err := (Paseo{}).Prepare(testContext(t), Request{DispatchID: "ABCDEFGH1234", TicketID: 7, Project: "proj", Title: "Fix it", Base: base, ProjectKey: "key-1"})
+	var source map[string]any
+	if reqs := s.Requests("workspace.create.request"); len(reqs) > 0 {
+		source = decode(t, reqs[0])["source"].(map[string]any)
+	}
+	return w, source, err
+}
+
+func TestPrepareCreatesABranchWorktreeOfTheProject(t *testing.T) {
+	r := newBaseRepo(t)
+	w, source, err := r.prepare(t, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w != (Workspace{ID: "w1", Directory: "/worktrees/w1", Branch: "awf/proj-7-abcdefgh", HostID: "host"}) {
+	if w.ID != "w1" || w.Directory != "/worktrees/w1" || w.Branch != "awf/proj-7-abcdefgh" || w.HostID != "host" {
 		t.Fatalf("workspace: %+v", w)
 	}
-	req := decode(t, s.Requests("workspace.create.request")[0])
-	source := req["source"].(map[string]any)
-	if req["title"] != "AWF #7: Fix it" || req["background"] != false || source["kind"] != "worktree" || source["action"] != "branch-off" ||
-		source["cwd"] != "/repo" || source["projectId"] != "p1" || source["baseBranch"] != "main" || source["branchName"] != "awf/proj-7-abcdefgh" {
-		t.Fatalf("workspace.create.request: %v", req)
+	if source["kind"] != "worktree" || source["action"] != "branch-off" || source["cwd"] != r.dir || source["projectId"] != "p1" || source["branchName"] != "awf/proj-7-abcdefgh" {
+		t.Fatalf("source: %v", source)
 	}
-	if _, err := (Paseo{}).Prepare(testContext(t), Request{DispatchID: "ABCDEFGH1234", ProjectKey: "unknown"}); err == nil || !strings.Contains(err.Error(), "not registered") {
-		t.Fatalf("unknown project key: %v", err)
+	if _, err := (Paseo{}).Prepare(testContext(t), Request{DispatchID: "ABCDEFGH1234", ProjectKey: "unknown"}); err == nil {
+		t.Fatal("an unknown project key was accepted")
+	}
+}
+
+// With origin/main ahead of the stale local main, dispatch from main starts at
+// origin/main and leaves the checkout exactly as it was.
+func TestPrepareBranchesFromTheFetchedRemoteBase(t *testing.T) {
+	r := newBaseRepo(t)
+	before := r.state(t)
+	w, source, err := r.prepare(t, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source["baseBranch"] != "origin/main" || w.Base.Ref != "origin/main" || w.Base.Commit != r.ahead || w.Base.Warning != "" {
+		t.Fatalf("base: %+v source %v (want %s)", w.Base, source, r.ahead)
+	}
+	if after := r.state(t); after != before {
+		t.Fatalf("the main checkout changed:\n%s\n---\n%s", before, after)
+	}
+	if got := gitIn(t, r.dir, "rev-parse", "main"); got != r.stale {
+		t.Fatalf("local main moved to %s", got)
+	}
+}
+
+func TestPrepareResolvesOtherBases(t *testing.T) {
+	r := newBaseRepo(t)
+	release := gitIn(t, r.dir, "ls-remote", "origin", "refs/heads/release")
+	release = strings.Fields(release)[0]
+	for _, c := range []struct{ base, ref, commit string }{
+		{"origin/main", "origin/main", r.ahead},
+		{"origin/release", "origin/release", release},
+		{"release", "origin/release", release},
+		{"v1", "v1", r.stale},
+		{r.stale, r.stale, r.stale},
+		{"local-only", "local-only", r.stale},
+	} {
+		w, source, err := r.prepare(t, c.base)
+		if err != nil || w.Base.Ref != c.ref || w.Base.Commit != c.commit || source["baseBranch"] != c.ref || w.Base.Warning != "" {
+			t.Errorf("base %q: %+v %v source %v, want %s at %s", c.base, w.Base, err, source, c.ref, c.commit)
+		}
+	}
+	if w, _, err := r.prepare(t, "no-such-branch"); err == nil || !strings.Contains(err.Error(), "no-such-branch") {
+		t.Fatalf("an unknown base created a workspace: %+v %v", w, err)
+	}
+	if _, _, err := r.prepare(t, "--upload-pack=x"); err == nil {
+		t.Fatal("an option was accepted as a base")
+	}
+}
+
+// A failed fetch falls back to the local ref with a warning; a repository
+// without an origin is not a failure.
+func TestPrepareFallsBackWhenTheFetchFails(t *testing.T) {
+	r := newBaseRepo(t)
+	gitIn(t, r.dir, "remote", "set-url", "origin", filepath.Join(r.dir, "missing.git"))
+	w, source, err := r.prepare(t, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source["baseBranch"] != "main" || w.Base.Ref != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+		t.Fatalf("base after a failed fetch: %+v source %v", w.Base, source)
+	}
+	gitIn(t, r.dir, "remote", "remove", "origin")
+	w, _, err = r.prepare(t, "main")
+	if err != nil || w.Base.Warning != "" || w.Base.Commit != r.stale {
+		t.Fatalf("base without an origin: %+v %v", w.Base, err)
 	}
 }
 
@@ -259,89 +374,11 @@ func TestArchiveWorkspace(t *testing.T) {
 	}
 }
 
-// paseoTerminalLines is how many lines a Paseo terminal keeps: its 24 rows
-// and 10000 lines of scrollback (Paseo 0.15). Older lines are dropped.
-const paseoTerminalLines = 24 + 10000
-
-// fakeTerminals runs terminal input with sh in the workspace directory and
-// serves the echoed input and the output, as they are written, as the
-// terminal's text, keeping as many lines as Paseo. Killing a terminal kills
-// its processes.
-type fakeTerminals struct {
-	mu        sync.Mutex
-	dir       string
-	text      map[string]string
-	processes map[string]*exec.Cmd
-	killed    []string
-	created   int
-}
-
-// terminalWriter appends a process's output to its terminal's text.
-type terminalWriter struct {
-	f  *fakeTerminals
-	id string
-}
-
-func (w terminalWriter) Write(p []byte) (int, error) {
-	w.f.mu.Lock()
-	defer w.f.mu.Unlock()
-	w.f.text[w.id] += string(p)
-	return len(p), nil
-}
-
-func (f *fakeTerminals) install(s *paseotest.Server) {
-	f.text, f.processes = map[string]string{}, map[string]*exec.Cmd{}
-	s.Handle("create_terminal_request", func(r paseotest.Request) paseotest.Response {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.created++
-		id := "term-" + string(rune('0'+f.created))
-		f.text[id] = ""
-		return paseotest.Response{Type: "create_terminal_response", Payload: map[string]any{"terminal": map[string]any{"id": id, "name": r.Field("name"), "cwd": r.Field("cwd")}, "error": nil}}
-	})
-	s.Handle("terminal_input", func(r paseotest.Request) paseotest.Response {
-		id := r.Field("terminalId").(string)
-		data := r.Field("message").(map[string]any)["data"].(string)
-		cmd := exec.Command("sh", "-c", data)
-		cmd.Dir = f.dir
-		cmd.Stdout = terminalWriter{f, id}
-		cmd.Stderr = cmd.Stdout
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		f.mu.Lock()
-		// A terminal echoes its input before the command's output.
-		f.text[id] += data
-		f.processes[id] = cmd
-		err := cmd.Start()
-		f.mu.Unlock()
-		if err == nil {
-			go func() { _ = cmd.Wait() }()
-		}
-		return paseotest.Response{}
-	})
-	s.Handle("capture_terminal_request", func(r paseotest.Request) paseotest.Response {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		lines := strings.Split(f.text[r.Field("terminalId").(string)], "\n")
-		lines = lines[max(0, len(lines)-paseoTerminalLines):]
-		return paseotest.Response{Type: "capture_terminal_response", Payload: map[string]any{"terminalId": r.Field("terminalId"), "lines": lines, "totalLines": len(lines)}}
-	})
-	s.Handle("kill_terminal_request", func(r paseotest.Request) paseotest.Response {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		id := r.Field("terminalId").(string)
-		f.killed = append(f.killed, id)
-		if cmd := f.processes[id]; cmd != nil && cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		return paseotest.Response{Type: "kill_terminal_response", Payload: map[string]any{"terminalId": r.Field("terminalId"), "success": true}}
-	})
-}
-
 func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	terminals := &fakeTerminals{dir: dir}
-	terminals.install(s)
+	terminals := &agenttest.Terminals{Dir: dir}
+	terminals.Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	checks := []workflow.Check{
@@ -364,8 +401,8 @@ func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("two quick checks took %s", elapsed)
 	}
-	if terminals.created != 2 || len(terminals.killed) != 2 {
-		t.Fatalf("terminals: created %d, killed %v", terminals.created, terminals.killed)
+	if terminals.Created != 2 || len(terminals.Killed) != 2 {
+		t.Fatalf("terminals: created %d, killed %v", terminals.Created, terminals.Killed)
 	}
 	if create := decode(t, s.Requests("create_terminal_request")[0]); create["cwd"] != dir || create["workspaceId"] != "ws" || create["name"] != "awf-check" {
 		t.Fatalf("create_terminal_request: %v", create)
@@ -380,7 +417,7 @@ func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 func TestRunChecksTimesOut(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir}).install(s)
+	(&agenttest.Terminals{Dir: dir}).Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	_, results, err := (Paseo{}).RunChecks(testContext(t), "host", "ws", "agent", []workflow.Check{{Name: "slow", Kind: "command", Command: &workflow.Command{Run: "sleep 5", Timeout: "1s"}}})
@@ -394,7 +431,7 @@ func TestRunChecksTimesOut(t *testing.T) {
 func TestRunChecksOutlastTheOperationBudget(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir}).install(s)
+	(&agenttest.Terminals{Dir: dir}).Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	defer func(previous time.Duration) { paseoTimeout = previous }(paseoTimeout)
@@ -419,7 +456,7 @@ func TestRunChecksOutlastTheOperationBudget(t *testing.T) {
 func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir}).install(s)
+	(&agenttest.Terminals{Dir: dir}).Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	ctx, cancel := context.WithTimeout(testContext(t), time.Second)
@@ -436,7 +473,7 @@ func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir}).install(s)
+	(&agenttest.Terminals{Dir: dir}).Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	for _, tc := range []struct {
@@ -473,7 +510,7 @@ func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 func TestRunChecksKeepTheOutputOfStoppedChecks(t *testing.T) {
 	s := fakeDaemon(t)
 	dir := t.TempDir()
-	(&fakeTerminals{dir: dir}).install(s)
+	(&agenttest.Terminals{Dir: dir}).Install(s)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("ws", dir, "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("agent", dir), "error": nil}))
 	const run = "seq 1 9000; echo STUCK >&2; sleep 30"

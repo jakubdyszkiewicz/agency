@@ -163,7 +163,7 @@ workspace through the same Paseo terminal path as command checks:
 | --- | --- |
 | `git status --porcelain` | Must be empty, otherwise the transition fails and the stage agent is told to commit its work. |
 | `git rev-parse HEAD` | Recorded as the round's head commit. |
-| `git merge-base HEAD <base>` | Round 1 only. Recorded as the review's base commit. `<base>` is the dispatch base, which is stored on the dispatch for this purpose. |
+| `git merge-base HEAD <base>` | Round 1 only. Recorded as the review's base commit. `<base>` is the commit the worktree started from, stored on the dispatch for this purpose (after dispatch fetched `origin`, so it can be ahead of the local branch the base names). |
 | `git merge-base --is-ancestor <previous> HEAD` | Round 2 and later. History must not be rewritten, so the incremental diff is meaningful. |
 | `git diff --name-only <previous> HEAD` | Round 2 and later. Recorded as the round's changed files. |
 

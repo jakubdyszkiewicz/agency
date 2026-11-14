@@ -33,6 +33,23 @@ awf ticket dispatch 1 --base main
 
 Dispatch requires an unclaimed backlog ticket. It creates the workspace and agent association but leaves the stage in backlog; the worker enters the first stage. It returns a receipt identifying the runtime, workspace, branch, and agent, without waiting for completion.
 
+### Where the worktree starts
+
+Nobody pulls in the project's main checkout, so its local `main` falls behind `origin/main`. Dispatch therefore runs `git fetch origin` in the project's repository on the Paseo host before it creates the worktree. The fetch only updates remote-tracking refs: it never checks out, resets, pulls or merges, so the checkout's working tree, index, HEAD and local branches stay as they are.
+
+What `--base` branches from:
+
+| `--base` | Worktree starts at |
+| --- | --- |
+| a branch that exists on `origin` (`main`) | the freshly fetched `origin/main`, even when local `main` is behind or ahead |
+| an explicit remote ref (`origin/release`) | that ref, freshly fetched |
+| a tag or a commit | that tag or commit, as before (a tag wins over a same-named branch) |
+| a branch that exists only locally | the local branch, as before |
+
+If `origin` cannot be fetched (network, authentication), dispatch does not fail: it branches from the local ref and reports a warning in the dispatch output and on the ticket's trace, because that ref may be behind the remote. A repository without an `origin` remote has nothing to fetch and no warning.
+
+AWF stores the commit the worktree started from. Reviews compute the merge base against that commit, so a review diff holds only the ticket's own commits, not pull requests already merged on `origin/main` that local `main` lacks. The pull request still targets the branch name you gave (`main`; `origin/main` normalizes to `main`). The dispatch receipt and `-o json` output carry `base` (`requested`, `ref`, `commit`, `warning`). The trace shows the fetch (`paseo.git.fetch`) and the resolved base (`paseo.git.resolve_base`, with `awf.git.base.ref` and `awf.git.base.commit`). Worktrees that are already dispatched are not moved when the base advances later; the pull-request stage's up-to-date handling covers that.
+
 Launch settings default to the first stage's named agent. Optional overrides include `--agent-runtime`, `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`. The base branch defaults to `main`. There is no workspace selector or `--wait` option.
 
 Once AWF has reserved a dispatch it finishes or fails it on its own: an interrupted `awf ticket dispatch` (Ctrl-C, a dropped connection) does not abort the launch, the claim or the delivery of instructions. Preparation failures release the reservation.

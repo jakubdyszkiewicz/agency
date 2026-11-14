@@ -130,7 +130,7 @@ spec:
 Use the ID returned by creation instead of `8`. Runtime settings default to the
 start stage’s named agent configuration. Optional overrides are `--agent-runtime`,
 `--paseo-provider`, `--paseo-model`, `--paseo-thinking`, and `--paseo-mode`.
-`--base` defaults to `main`. The Paseo project, repository directory, workspace,
+`--base` defaults to `main`. Dispatch fetches `origin` first and branches from `origin/<base>` when the branch exists there (see [Workflows](docs/workflows.md#where-the-worktree-starts)). The Paseo project, repository directory, workspace,
 and branch are derived or generated automatically. The server requires Paseo 0.15.0 or later.
 It talks to the daemon over Paseo's WebSocket protocol through the
 [Go Paseo SDK](paseo-go-sdk/README.md) and does not need the `paseo` CLI.

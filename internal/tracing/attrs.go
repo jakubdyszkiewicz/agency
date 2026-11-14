@@ -45,6 +45,9 @@ const (
 	KeyHandoffPurpose   = "awf.handoff.purpose"
 	KeyTransitionFrom   = "awf.transition.from"
 	KeyTransitionTo     = "awf.transition.to"
+	KeyBaseRequested    = "awf.git.base.requested"
+	KeyBaseRef          = "awf.git.base.ref"
+	KeyBaseCommit       = "awf.git.base.commit"
 )
 
 // Ticket is the awf.ticket.id attribute.

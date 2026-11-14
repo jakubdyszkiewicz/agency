@@ -164,6 +164,20 @@ func (s *Store) UpdateDispatch(ctx context.Context, ticketID int64, dispatchID, 
 
 // DispatchLaunching moves a prepared dispatch to launching and records where
 // Paseo placed it, so that its workspace can be found later.
+// RecordDispatchBase stores the commit the dispatch's worktree starts from.
+// Reviews compare against it, not against the base ref, which can name a
+// different commit in the worktree (a local branch behind its remote).
+func (s *Store) RecordDispatchBase(ctx context.Context, ticketID int64, dispatchID, commit string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE ticket_dispatches SET base_commit = ?, updated_at = ? WHERE id = ? AND ticket_id = ? AND status = 'preparing'`, commit, time.Now().UTC().Format(time.RFC3339Nano), dispatchID, ticketID)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: dispatch %s is no longer preparing", ErrDispatchConflict, dispatchID)
+	}
+	return nil
+}
+
 func (s *Store) DispatchLaunching(ctx context.Context, ticketID int64, dispatchID, hostID, workspaceID string) error {
 	return s.updateDispatch(ctx, ticketID, dispatchID, "launching", "", hostID, workspaceID)
 }

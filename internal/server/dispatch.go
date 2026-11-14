@@ -195,6 +195,9 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
 	}
+	if err = s.store.RecordDispatchBase(ctx, id, dispatch.ID, workspace.Base.Commit); err != nil {
+		return nil, err
+	}
 	if err = s.store.DispatchLaunching(ctx, id, dispatch.ID, workspace.HostID, workspace.ID); err != nil {
 		return nil, err
 	}
@@ -232,5 +235,6 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	dspan.SetAttributes(attribute.String(tracing.KeyAgentName, in.AgentName))
 	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
 	receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID
+	receipt.Base.Requested, receipt.Base.Ref, receipt.Base.Commit, receipt.Base.Warning = options.Base, workspace.Base.Ref, workspace.Base.Commit, workspace.Base.Warning
 	return api.LaunchDispatch200JSONResponse(receipt), nil
 }

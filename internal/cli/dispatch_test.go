@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"awf/internal/agentruntime/agenttest"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -46,6 +47,7 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	daemon := paseotest.New(t)
 	daemon.ServerID = "host-test"
 	missingProject, duplicateProject, badLaunch := false, false, false
+	(&agenttest.Terminals{Dir: agenttest.Repo(t), ProjectPath: "/paseo-only/project"}).Install(daemon)
 	daemon.Handle("project.list.request", func(paseotest.Request) paseotest.Response {
 		projects := []any{}
 		if !missingProject {

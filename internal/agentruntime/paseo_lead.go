@@ -34,35 +34,46 @@ func (Paseo) PrepareLead(ctx context.Context, in LeadRequest) (Workspace, error)
 		if err != nil {
 			return err
 		}
-		existing, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{IncludeBackground: true})
+		id, directory, err := projectWorkspace(ctx, c, project, "AWF lead: "+in.Project)
 		if err != nil {
 			return err
 		}
-		var found string
-		for _, e := range existing {
-			if e.Local && samePath(e.Directory, project.Path) && (found == "" || !e.Background) {
-				found = e.ID
-			}
-		}
-		if found != "" {
-			w = Workspace{ID: found, Directory: project.Path, HostID: c.ServerID()}
-			return nil
-		}
-		created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
-			Title:      paseo.Ptr("AWF lead: " + in.Project),
-			Background: paseo.Ptr(false),
-			Source:     paseo.DirectorySource(project.Path, project.ID),
-		})
-		if err != nil {
-			return err
-		}
-		w = Workspace{ID: created.Id, Directory: paseo.Value(created.WorkspaceDirectory), HostID: c.ServerID()}
-		if w.ID == "" || !filepath.IsAbs(w.Directory) {
-			return errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")
-		}
+		w = Workspace{ID: id, Directory: directory, HostID: c.ServerID()}
 		return nil
 	})
 	return w, err
+}
+
+// projectWorkspace returns the project's workspace on its main directory,
+// creating one without isolation when Paseo has none. A terminal opened in it
+// runs in the project's checkout.
+func projectWorkspace(ctx context.Context, c *paseo.Client, project paseoProject, title string) (id, directory string, err error) {
+	existing, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{IncludeBackground: true})
+	if err != nil {
+		return "", "", err
+	}
+	var found string
+	for _, e := range existing {
+		if e.Local && samePath(e.Directory, project.Path) && (found == "" || !e.Background) {
+			found = e.ID
+		}
+	}
+	if found != "" {
+		return found, project.Path, nil
+	}
+	created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
+		Title:      paseo.Ptr(title),
+		Background: paseo.Ptr(false),
+		Source:     paseo.DirectorySource(project.Path, project.ID),
+	})
+	if err != nil {
+		return "", "", err
+	}
+	id, directory = created.Id, paseo.Value(created.WorkspaceDirectory)
+	if id == "" || !filepath.IsAbs(directory) {
+		return "", "", errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")
+	}
+	return id, directory, nil
 }
 
 // LaunchLead starts the lead in the workspace. The lead gets AWF_SERVER and

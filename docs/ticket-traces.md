@@ -36,7 +36,7 @@ Each line shows the start time (UTC), the duration, the status (`ok`, `err` or `
 
 - **Running spans** (a check that is executing now) have no end time and show `▶` with the elapsed time.
 - **Folding.** Consecutive successful polls of one pull request with the same outcome and no children collapse into one `×N` line. `--all` prints each one.
-- **`--errors`** keeps only failed spans and their ancestors.
+- **`--errors`** keeps only failed spans and their ancestors. A span is failed when AWF or something it depends on failed: a failing check, a failed attempt, a 5xx answer, a failed Paseo call, delivery or GitHub request. Routine workflow answers are not failures: a 4xx response, a transition handed to a reviewer or a human, a watched pull request and a transition refused while AWF delivers a message leave the span without a status (or `ok`) and are never listed by `--errors`.
 - **`--since TIME`** takes an RFC 3339 time or a duration such as `2h` or `7d` and keeps the spans that were running at or after it. With `--errors`, the CLI fetches the whole trace of an error span whose ancestors ended before the window.
 - **`-o json`** prints every span with every attribute, event and link, as the API returns them.
 
@@ -44,7 +44,7 @@ A span whose parent is outside the selection is shown as a root with `(parent ou
 
 ## What is recorded
 
-Every span has a trace ID, span ID, parent span ID, name, kind, nanosecond start and end time, status with an error message, typed attributes, events and links, as in OpenTelemetry. Attribute names follow the OpenTelemetry semantic conventions where one exists (`http.request.method`, `process.command_line`, `process.exit.code`, `error.type`); AWF's own use the `awf.` prefix (`awf.ticket.id`, `awf.actor`, `awf.stage`, `awf.paseo.host.id`, ...).
+Every span has a trace ID, span ID, parent span ID, name, kind, nanosecond start and end time, status with an error message, typed attributes, events and links, as in OpenTelemetry. Attribute names follow the OpenTelemetry semantic conventions where one exists (`http.request.method`, `process.command_line`, `process.exit.code`, `error.type`); AWF's own use the `awf.` prefix (`awf.response.message`, the message of a 4xx answer; `awf.transition.outcome`, one of `passed`, `waiting_for_review`, `waiting_for_human`, `waiting_for_pull_request`, `refused` or `failed`; `awf.ticket.id`, `awf.actor`, `awf.stage`, `awf.paseo.host.id`, ...).
 
 | Area | Spans |
 | --- | --- |

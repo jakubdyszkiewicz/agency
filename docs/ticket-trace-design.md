@@ -2255,3 +2255,9 @@ nesting.
   keeps per-operation traces for its life. Observations of an agent between
   its handoff and the next turn are not recorded. Operations after the root
   ended are children of an ended root.
+- (Ticket 43) Only a transition's waiting outcome or an escalated review ends
+  a turn at a human hand-off. An agent that asks a question keeps its turn
+  open while the question waits, also when it is escalated to the admin; no
+  `ticket.wait` opens, and the answer is a `turn.wake` event on that turn.
+  Wait spans whose trace record was dropped are repaired only at the next
+  start, like the other durable spans.

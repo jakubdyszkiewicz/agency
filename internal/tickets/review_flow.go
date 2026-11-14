@@ -21,10 +21,23 @@ type reviewPlan struct {
 	snap agentruntime.GitSnapshot
 }
 
-// dispatchBase is the Git revision the ticket's worktree was branched from.
+// dispatchBase is the revision the dispatch named with --base, as the user wrote
+// it. The pull-request stage derives the branch name from it.
 func dispatchBase(ctx context.Context, db dbq, ticketID int64) string {
 	var base string
 	err := db.QueryRowContext(ctx, `SELECT base_ref FROM ticket_dispatches WHERE ticket_id = ? AND status = 'launched' AND base_ref <> '' ORDER BY created_at DESC, rowid DESC LIMIT 1`, ticketID).Scan(&base)
+	if err != nil {
+		return ""
+	}
+	return base
+}
+
+// dispatchBaseRevision is the revision reviews compare the worktree with: the
+// commit the worktree started from, or the base ref of a dispatch that did not
+// record one.
+func dispatchBaseRevision(ctx context.Context, db dbq, ticketID int64) string {
+	var base string
+	err := db.QueryRowContext(ctx, `SELECT CASE WHEN base_commit <> '' THEN base_commit ELSE base_ref END FROM ticket_dispatches WHERE ticket_id = ? AND status = 'launched' AND base_ref <> '' ORDER BY created_at DESC, rowid DESC LIMIT 1`, ticketID).Scan(&base)
 	if err != nil {
 		return ""
 	}
@@ -48,7 +61,7 @@ func (s *Store) snapshot(ctx context.Context, t Ticket, rev *Review) (agentrunti
 	if t.Agent == nil || t.Agent.Runtime != "paseo" {
 		return agentruntime.GitSnapshot{}, errors.New("review requires a claimed Paseo workspace")
 	}
-	req := agentruntime.GitSnapshotRequest{Base: dispatchBase(ctx, s.db, t.ID)}
+	req := agentruntime.GitSnapshotRequest{Base: dispatchBaseRevision(ctx, s.db, t.ID)}
 	if rev != nil {
 		req.Previous = rev.HeadCommit
 	}

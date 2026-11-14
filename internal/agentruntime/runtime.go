@@ -25,6 +25,8 @@ type Workspace struct {
 	Directory string `json:"directory" yaml:"directory"`
 	Branch    string `json:"branch" yaml:"branch"`
 	HostID    string `json:"host_id" yaml:"host_id"`
+	// Base is where the worktree starts; set by Prepare.
+	Base ResolvedBase `json:"-" yaml:"-"`
 }
 
 type Agent struct {

@@ -383,7 +383,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		fs.StringVar(&dispatch.Model, "paseo-model", "", "override the Paseo model")
 		fs.StringVar(&dispatch.Thinking, "paseo-thinking", "", "override Paseo thinking effort")
 		fs.StringVar(&dispatch.Mode, "paseo-mode", "", "override the Paseo permission mode")
-		fs.StringVar(&dispatch.Base, "base", "main", "Git revision to branch the generated worktree from")
+		fs.StringVar(&dispatch.Base, "base", "main", "Git revision to branch the generated worktree from; a branch that exists on origin is fetched and branched from origin/<base>")
 	}
 	if action == "claim" {
 		claim.DispatchID = os.Getenv("AWF_DISPATCH_ID")

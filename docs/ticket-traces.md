@@ -50,7 +50,7 @@ Every span has a trace ID, span ID, parent span ID, name, kind, nanosecond start
 | --- | --- |
 | API | One server span per authorized mutating request on a ticket, with the OpenAPI operation, the authenticated subject and role, and the status code. Denied requests and reads are not recorded. |
 | Tickets | `ticket.create`, `ticket.edit`, `ticket.archive`, `ticket.delete`, `ticket.claim`. |
-| Dispatch | `dispatch` with `dispatch.reconcile` steps; every Paseo call as `paseo.workspace.create`, `paseo.agent.create`, `paseo.agent.message`, `paseo.agent.list`, `paseo.workspace.archive`, and so on, with the Paseo host, workspace and agent IDs. |
+| Dispatch | `dispatch` with `dispatch.reconcile` steps; every Paseo call as `paseo.git.resolve_base` (with a `paseo.git.fetch` child; `awf.git.base.requested`, `awf.git.base.ref` and `awf.git.base.commit`), `paseo.workspace.create`, `paseo.agent.create`, `paseo.agent.message`, `paseo.agent.list`, `paseo.workspace.archive`, and so on, with the Paseo host, workspace and agent IDs. |
 | Transitions | `ticket.transition`, `transition.attempt`, `git.snapshot`, one `transition.check` per check (command, exit code, duration, status), `review.plan`, `transition.gate`, `gate.accept`. |
 | Handoffs | `handoff.queue`, and one `handoff.deliver` per delivery attempt with its outcome (`sent`, `retry`, `failed`), attempt number and backoff. |
 | Collaboration | `question.ask`, `question.answer`, `question.escalate`, `message.send`, `lead_notification.queue`/`deliver`, `approval.notify`, `retro.request`, `retro.submit`. |

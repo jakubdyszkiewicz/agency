@@ -1,15 +1,5 @@
-FROM golang:1.26 AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-# go.mod replaces the Paseo SDK with this local module.
-COPY paseo-go-sdk/go.mod paseo-go-sdk/go.sum paseo-go-sdk/
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
-# The cache mounts keep compiled packages between builds, so a source change
-# recompiles only what it touches instead of the whole binary.
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -o /awf ./cmd/awf
-
+# The awf binary is built outside Docker by integration/run.sh (with the
+# caller's Go caches, and the docs site embedded) and copied in.
 FROM node:24-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git tini ca-certificates gh && rm -rf /var/lib/apt/lists/*
 ARG PASEO_VERSION=0.15.4
@@ -17,7 +7,8 @@ RUN npm install -g "@getpaseo/cli@${PASEO_VERSION}"
 COPY plugins/paseo-awf-board/package.json plugins/paseo-awf-board/package-lock.json /opt/awf-board/
 RUN cd /opt/awf-board && npm ci
 COPY plugins/paseo-awf-board/ /opt/awf-board/
-COPY --from=build /awf /usr/local/bin/awf
+ARG AWF_BINARY
+COPY ${AWF_BINARY} /usr/local/bin/awf
 COPY integration/runtime.mjs /opt/awf-test/runtime.mjs
 ENV HOME=/test/home PASEO_HOME=/test/paseo XDG_CACHE_HOME=/test/cache \
     AWF_SERVER=http://127.0.0.1:8080 AWF_SERVER_PASEO_HOST=127.0.0.1:6767 \

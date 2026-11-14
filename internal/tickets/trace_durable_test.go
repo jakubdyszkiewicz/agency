@@ -28,11 +28,21 @@ type tracedFixture struct {
 
 func newTracedFixture(t *testing.T) *tracedFixture {
 	t.Helper()
+	return newTracedFixtureWith(t, nil)
+}
+
+// newTracedFixtureWith is newTracedFixture with a change to the workflow
+// (stages design, implement, testing, rework) before it is applied.
+func newTracedFixtureWith(t *testing.T, change func(w *workflow.Workflow)) *tracedFixture {
+	t.Helper()
 	ctx := context.Background()
 	c := definition(t)
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{Model: "test-model"}}, Prompt: "Independent testing instructions."})
 	w := c.Spec.Workflows["feature"]
 	w.Stages = append(w.Stages[:2], append([]workflow.Stage{{Name: "testing", Agent: "tester", Prompt: "Verify the submitted change."}, {Name: "rework", Agent: "developer"}}, w.Stages[2:]...)...)
+	if change != nil {
+		change(&w)
+	}
 	c.Spec.Workflows["feature"] = w
 	path := filepath.Join(t.TempDir(), "traced.db")
 	s, err := tickets.Open(path)

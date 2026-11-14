@@ -110,7 +110,23 @@ func (s *handler) startRequestSpan(ctx context.Context, r *http.Request, operati
 	if p.claims.Role == "project_agent" && len(p.parts) > 5 {
 		kv = append(kv, attribute.String(tracing.KeyAgentName, p.parts[5]))
 	}
-	ctx, span := s.trace.Root(ctx, ticket, name, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(kv...), trace.WithTimestamp(time.Now()))
+	arrival := time.Now()
+	parent := ""
+	if ticket != 0 {
+		// From dispatch on, a ticket has one trace: the first dispatch or claim of
+		// a backlog ticket opens it, and every request hangs under the caller's
+		// open turn or the stage. Without a root the request starts its own trace.
+		switch operation {
+		case "LaunchDispatch", "BeginDispatch", "ClaimTicket", "TransitionTicket":
+			s.store.OpenTicketTrace(ctx, ticket, arrival)
+		}
+		who := tickets.TraceCaller{}
+		if p.claims.Role == "project_agent" && len(p.parts) > 5 {
+			who = tickets.TraceCaller{Agent: p.parts[5], Session: p.claims.SessionID}
+		}
+		parent = s.store.TraceParent(ctx, ticket, who)
+	}
+	ctx, span := s.trace.Continue(ctx, ticket, parent, name, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(kv...), trace.WithTimestamp(arrival))
 	holder.span = span
 	return ctx, holder
 }

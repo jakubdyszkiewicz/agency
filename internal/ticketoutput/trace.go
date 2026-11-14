@@ -68,9 +68,11 @@ func buildTraceTree(spans []tracing.Span) []*traceNode {
 var traceKeys = []struct{ key, label string }{
 	{"awf.operation", ""}, {"awf.actor", ""}, {"awf.actor.role", "()"}, {"http.response.status_code", ""},
 	{"awf.project", "project"}, {"awf.workflow", "workflow"}, {"awf.stage", "stage"},
+	{"awf.stage.end_reason", "end"},
 	{"awf.transition.from", "from"}, {"awf.transition.to", "to"}, {"awf.attempt.status", "status"},
 	{"awf.check.name", "check"}, {"process.exit.code", "exit"}, {"awf.check.status", "status"},
 	{"awf.agent.name", "agent"}, {"awf.paseo.host.id", "host"}, {"awf.paseo.workspace.id", "workspace"}, {"awf.paseo.agent.id", "paseo_agent"},
+	{"awf.turn.start_reason", "start"}, {"awf.turn.end_reason", "end"},
 	{"awf.dispatch.id", "dispatch"}, {"awf.dispatch.status", "status"}, {"awf.dispatch.outcome", "outcome"},
 	{"awf.handoff.purpose", "purpose"}, {"awf.handoff.to", "to"}, {"awf.delivery.attempt", "attempt"}, {"awf.delivery.outcome", "outcome"}, {"awf.delivery.backoff_ms", "backoff_ms"},
 	{"awf.review.round", "round"}, {"awf.review.verdict", "verdict"}, {"awf.finding.number", "finding"},
@@ -82,10 +84,19 @@ var traceKeys = []struct{ key, label string }{
 var longIDKeys = map[string]bool{"awf.paseo.host.id": true, "awf.paseo.workspace.id": true, "awf.paseo.agent.id": true, "awf.dispatch.id": true, "awf.attempt.id": true, "awf.handoff.id": true}
 
 func traceDetail(s tracing.Span) string {
+	if s.Name == "ticket" {
+		title, _ := s.Attr("awf.ticket.title")
+		return strings.TrimSpace("#" + strconv.FormatInt(s.TicketID, 10) + " " + title.String())
+	}
 	// An API request reads "operation · actor (role) · status"; other spans list
 	// key=value pairs.
 	var head, pairs []string
 	for _, k := range traceKeys {
+		// A turn names its agent and what started and ended it; the stage is its
+		// parent and the Paseo IDs are in the JSON output.
+		if s.Name == "agent.turn" && (k.key == "awf.stage" || strings.HasPrefix(k.key, "awf.paseo.")) {
+			continue
+		}
 		a, ok := s.Attr(k.key)
 		if !ok {
 			continue
@@ -173,7 +184,7 @@ func PrintTrace(out io.Writer, id int64, spans []tracing.Span, opts TraceOptions
 			if n.span.EndTime == nil {
 				running++
 			}
-			if n.span.Status == "error" {
+			if isErrorLine(n.span) {
 				errs++
 			}
 			count(n.children)
@@ -188,48 +199,75 @@ func PrintTrace(out io.Writer, id int64, spans []tracing.Span, opts TraceOptions
 		return printMarkdown(out, meta, b.String())
 	}
 	b.WriteString("```text\n")
-	day := ""
-	for i := 0; i < len(roots); i++ {
-		n := roots[i]
-		if d := time.Unix(0, n.span.StartTime).UTC().Format("2006-01-02"); d != day {
-			day = d
-			fmt.Fprintf(&b, "## %s\n", d)
-		}
-		if !opts.All {
-			if j := foldablePolls(roots, i); j > i+1 {
-				first, last := roots[i].span, roots[j-1].span
-				at := time.Unix(0, first.StartTime).UTC()
-				detail := traceDetail(first)
-				fmt.Fprintf(&b, "%s %9s  ok   %s · %s (%s–%s, %d polls)\n", at.Format("15:04:05.000"), "×"+strconv.Itoa(j-i), first.Name, detail, at.Format("15:04"), time.Unix(0, last.StartTime).UTC().Format("15:04"), j-i)
-				i = j - 1
-				continue
-			}
-		}
-		writeTraceNode(&b, n, "", "", opts.Now)
-	}
+	writeTraceSiblings(&b, roots, "", opts, true)
 	b.WriteString("```\n")
 	return printMarkdown(out, meta, b.String())
 }
 
-// foldablePolls returns the end of the run of consecutive root polls of one PR
-// starting at i that are ok, have the same outcome and no children.
-func foldablePolls(roots []*traceNode, i int) int {
-	same := func(a, b *traceNode) bool {
-		return b.span.Name == "pull_request.poll" && b.span.Status == "ok" && b.span.EndTime != nil && len(b.children) == 0 && !b.orphan &&
-			traceDetail(a.span) == traceDetail(b.span)
+// pollFoldKey identifies sibling GitHub polls that fold into one line: the
+// same pull request, status, outcome or error message, and no children.
+func pollFoldKey(n *traceNode) (string, bool) {
+	sp := n.span
+	if sp.Name != "pull_request.poll" || sp.EndTime == nil || len(n.children) > 0 || n.orphan {
+		return "", false
 	}
-	if !same(roots[i], roots[i]) {
-		return i
-	}
-	j := i + 1
-	for j < len(roots) && same(roots[i], roots[j]) {
-		j++
-	}
-	return j
+	repo, _ := sp.Attr("awf.pull_request.repository")
+	num, _ := sp.Attr("awf.pull_request.number")
+	outcome, _ := sp.Attr("awf.pull_request.outcome")
+	return strings.Join([]string{repo.String(), num.String(), sp.Status, outcome.String(), sp.StatusMessage}, "\x00"), true
 }
 
-func writeTraceNode(b *strings.Builder, n *traceNode, indent, branch string, now time.Time) {
+// writeTraceSiblings writes sibling nodes in order. indent is the prefix the
+// parent's branch leaves for its children. Consecutive repetitive GitHub polls
+// fold into one line unless opts.All is set. Roots (top) are grouped under a
+// date line when the UTC day changes.
+func writeTraceSiblings(b *strings.Builder, nodes []*traceNode, indent string, opts TraceOptions, top bool) {
+	day := ""
+	for i := 0; i < len(nodes); i++ {
+		n := nodes[i]
+		if top {
+			if d := time.Unix(0, n.span.StartTime).UTC().Format("2006-01-02"); d != day {
+				day = d
+				fmt.Fprintf(b, "## %s\n", d)
+			}
+		}
+		j := i + 1
+		if !opts.All {
+			if key, ok := pollFoldKey(n); ok {
+				for j < len(nodes) {
+					k, ok := pollFoldKey(nodes[j])
+					if !ok || k != key {
+						break
+					}
+					j++
+				}
+			}
+		}
+		branch, next := "", ""
+		if !top {
+			branch, next = "├─ ", "│  "
+			if j == len(nodes) {
+				branch, next = "└─ ", "   "
+			}
+		}
+		if j > i+1 {
+			first, end := nodes[i].span, nodes[j-1].span
+			at := time.Unix(0, first.StartTime).UTC()
+			fmt.Fprintf(b, "%s %9s  %-3s  %s%s%s · %s (%s–%s, %d polls)\n", at.Format("15:04:05.000"), "×"+strconv.Itoa(j-i), statusLabel(first), indent, branch+first.Name, "", traceDetail(first),
+				at.Format("15:04"), time.Unix(0, end.StartTime).UTC().Format("15:04"), j-i)
+			if first.Status == "error" && first.StatusMessage != "" {
+				fmt.Fprintf(b, "%s %9s  %-3s  %s  ✗ %s\n", strings.Repeat(" ", len("15:04:05.000")), "", "", indent, first.StatusMessage)
+			}
+			i = j - 1
+			continue
+		}
+		writeTraceNode(b, n, indent, branch, next, opts)
+	}
+}
+
+func writeTraceNode(b *strings.Builder, n *traceNode, indent, branch, next string, opts TraceOptions) {
 	s := n.span
+	now := opts.Now
 	dur, _ := traceDuration(s, now)
 	at := time.Unix(0, s.StartTime).UTC().Format("15:04:05.000")
 	line := branch + s.Name
@@ -243,9 +281,13 @@ func writeTraceNode(b *strings.Builder, n *traceNode, indent, branch string, now
 		line += " · running for " + strings.TrimPrefix(dur, "▶ ")
 		dur = strings.TrimPrefix(dur, "▶ ")
 	}
+	blank := strings.Repeat(" ", len(at))
 	fmt.Fprintf(b, "%s %9s  %-3s  %s%s\n", at, dur, statusLabel(s), indent, line)
 	if s.Status == "error" && s.StatusMessage != "" {
-		fmt.Fprintf(b, "%s %9s  %-3s  %s  ✗ %s\n", strings.Repeat(" ", len(at)), "", "", indent, s.StatusMessage)
+		fmt.Fprintf(b, "%s %9s  %-3s  %s  ✗ %s\n", blank, "", "", indent, s.StatusMessage)
+	}
+	if states := turnStates(s, now); states != "" {
+		fmt.Fprintf(b, "%s %9s  %-3s  %s  %s\n", blank, "", "", indent, states)
 	}
 	for _, l := range s.Links {
 		reason := ""
@@ -254,34 +296,92 @@ func writeTraceNode(b *strings.Builder, n *traceNode, indent, branch string, now
 				reason = a.String()
 			}
 		}
-		fmt.Fprintf(b, "%s %9s  %-3s  %s  ↪ link %s (%s)\n", strings.Repeat(" ", len(at)), "", "", indent, l.SpanID, reason)
+		fmt.Fprintf(b, "%s %9s  %-3s  %s  ↪ link %s (%s)\n", blank, "", "", indent, l.SpanID, reason)
 	}
-	for i, c := range n.children {
-		last := i == len(n.children)-1
-		childBranch, next := "├─ ", "│  "
-		if last {
-			childBranch, next = "└─ ", "   "
-		}
-		writeTraceNode(b, c, indent+childPrefix(branch, next), childBranch, now)
-	}
+	writeTraceSiblings(b, n.children, indent+next, opts, false)
 }
 
-// childPrefix keeps the vertical bar of the parent's branch under its children.
-func childPrefix(branch, next string) string {
-	if branch == "" {
+// turnStates summarizes the agent states and wake-ups recorded as events on a
+// turn: each state with how long it lasted until the next event or the turn's
+// end (▶ for the current state of a running turn).
+func turnStates(s tracing.Span, now time.Time) string {
+	if s.Name != "agent.turn" {
 		return ""
 	}
-	if strings.HasPrefix(branch, "└") {
-		return "   "
+	var states []tracing.Event
+	var woken []string
+	for _, e := range s.Events {
+		switch e.Name {
+		case "agent.state":
+			states = append(states, e)
+		case "turn.wake":
+			purpose := "approval"
+			for _, a := range e.Attributes {
+				if a.Key == "awf.handoff.purpose" {
+					purpose = a.String()
+				}
+			}
+			woken = append(woken, purpose)
+		}
 	}
-	return "│  "
+	sort.SliceStable(states, func(i, j int) bool { return states[i].Time < states[j].Time })
+	var parts []string
+	for i, e := range states {
+		name := ""
+		for _, a := range e.Attributes {
+			if a.Key == "awf.agent.state" {
+				name = a.String()
+			}
+		}
+		end := now.UnixNano()
+		if i+1 < len(states) {
+			end = states[i+1].Time
+		} else if s.EndTime != nil {
+			end = *s.EndTime
+		}
+		d := traceDur(time.Duration(max(end-e.Time, 0)))
+		if i+1 == len(states) && s.EndTime == nil {
+			d = "▶ " + d
+		}
+		parts = append(parts, name+" "+d)
+	}
+	var out []string
+	if len(parts) > 0 {
+		out = append(out, "states: "+strings.Join(parts, " · "))
+	}
+	if len(woken) > 0 {
+		out = append(out, "woken: "+strings.Join(woken, ", "))
+	}
+	return strings.Join(out, " · ")
+}
+
+// isErrorLine is a span with status error, or a turn whose agent was observed
+// in state error or missing.
+func isErrorLine(s tracing.Span) bool {
+	if s.Status == "error" {
+		return true
+	}
+	if s.Name != "agent.turn" {
+		return false
+	}
+	for _, e := range s.Events {
+		if e.Name != "agent.state" {
+			continue
+		}
+		for _, a := range e.Attributes {
+			if a.Key == "awf.agent.state" && (a.String() == "error" || a.String() == "missing") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func keepErrors(nodes []*traceNode) []*traceNode {
 	var out []*traceNode
 	for _, n := range nodes {
 		n.children = keepErrors(n.children)
-		if n.span.Status == "error" || len(n.children) > 0 {
+		if isErrorLine(n.span) || len(n.children) > 0 {
 			out = append(out, n)
 		}
 	}

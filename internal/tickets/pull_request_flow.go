@@ -109,7 +109,9 @@ func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket,
 		if err := saveAttempt(ctx, tx, result, false); err != nil {
 			return Ticket{}, err
 		}
-		if err := tx.Commit(); err != nil {
+		// The agent yields: its turn ends and the ticket waits for the PR's human review.
+		traceHumanWait(ctx, tx, t.ID, actor, turnEndWaitingForPullRequest, waitForPullRequest, pullRequestWaitAttrs(w)...)
+		if err := s.commit(ctx, tx); err != nil {
 			return Ticket{}, err
 		}
 		return Ticket{}, &VerificationFailure{Result: result}
@@ -189,6 +191,7 @@ func beginPullRequestAttempt(ctx context.Context, tx *sql.Tx, r VerificationResu
 func (s *Store) finishPullRequestAttempt(ctx context.Context, t Ticket, result VerificationResult, apply func(ctx context.Context, tx *sql.Tx, current Ticket) (*PullRequestSummary, error)) error {
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	finishCtx = s.spanScope(finishCtx)
 	tx, err := s.db.BeginTx(finishCtx, nil)
 	if err != nil {
 		return err
@@ -225,7 +228,15 @@ func (s *Store) finishPullRequestAttempt(ctx context.Context, t Ticket, result V
 	if err := saveAttempt(finishCtx, tx, result, true); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if result.Status == waitingForPullRequest && t.Agent != nil {
+		// The round or the new watch is recorded: the agent yields to the human review.
+		var kv []attribute.KeyValue
+		if result.PullRequest != nil {
+			kv = append(kv, attribute.Int(tracing.KeyWaitPR, result.PullRequest.Number))
+		}
+		traceHumanWait(finishCtx, tx, t.ID, t.Agent.AgentID, turnEndWaitingForPullRequest, waitForPullRequest, kv...)
+	}
+	if err := s.commit(finishCtx, tx); err != nil {
 		return err
 	}
 	return &VerificationFailure{Result: result}
@@ -832,4 +843,12 @@ func pullRequestHandoffCurrent(ctx context.Context, db dbq, j HandoffJob) (bool,
 		return (w.Status == PRWatching || w.Status == PREscalated) && w.RoundOpen, nil
 	}
 	return false, nil
+}
+
+// pullRequestWaitAttrs names the pull request a ticket waits for.
+func pullRequestWaitAttrs(w *prRow) []attribute.KeyValue {
+	if w == nil {
+		return nil
+	}
+	return []attribute.KeyValue{attribute.Int(tracing.KeyWaitPR, w.Number)}
 }

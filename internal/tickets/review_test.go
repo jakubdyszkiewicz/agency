@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"awf/internal/agentruntime"
 	"awf/internal/tickets"
@@ -55,6 +56,13 @@ type reviewFixture struct {
 
 func newReviewFixture(t *testing.T, maxRounds int, gate bool) *reviewFixture {
 	t.Helper()
+	return newReviewFixtureSetup(t, maxRounds, gate, nil)
+}
+
+// newReviewFixtureSetup is newReviewFixture with a hook that configures the
+// store before the ticket is created, for example to set a trace recorder.
+func newReviewFixtureSetup(t *testing.T, maxRounds int, gate bool, setup func(*tickets.Store)) *reviewFixture {
+	t.Helper()
 	ctx := context.Background()
 	c := definition(t)
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "reviewer", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}, Prompt: "You review work."})
@@ -73,6 +81,9 @@ func newReviewFixture(t *testing.T, maxRounds int, gate bool) *reviewFixture {
 	t.Cleanup(func() { s.Close() })
 	g := &fakeGit{snap: agentruntime.GitSnapshot{Clean: true, Head: head1, MergeBase: baseCommit, Ancestor: true}}
 	s.UseGitInspector(g)
+	if setup != nil {
+		setup(s)
+	}
 	if _, err := s.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +91,7 @@ func newReviewFixture(t *testing.T, maxRounds int, gate bool) *reviewFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.OpenTicketTrace(ctx, ticket.ID, time.Now())
 	d, err := s.BeginDispatchWithBase(ctx, ticket.ID, "main")
 	if err != nil {
 		t.Fatal(err)

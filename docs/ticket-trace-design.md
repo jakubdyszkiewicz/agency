@@ -22,13 +22,11 @@ OTLP export.
 ```text
 POST /api/v1/tickets · createTicket                  (own small trace: before dispatch)
 ticket #38                                           (root: dispatch → done or archive)
-├─ ticket.stage backlog
-│  ├─ POST …/dispatch · launchDispatch               (lead request: child of the stage)
-│  │  └─ dispatch → paseo.* calls, ticket.claim
-│  └─ agent.turn developer                           (dispatch → stage ended)
-│     └─ POST …/transitions → ticket.transition
-├─ ticket.stage implement
-│  ├─ agent.turn developer                           (stage → handed on to the reviewer)
+├─ ticket.stage backlog                              (ends at dispatch: end=dispatched)
+│  └─ POST …/dispatch · launchDispatch               (lead request: child of the stage)
+│     └─ dispatch → paseo.* calls, ticket.claim
+├─ ticket.stage implement                            (the dispatch moves the ticket here)
+│  ├─ agent.turn developer                           (dispatch → handed on to the reviewer)
 │  │  ├─ POST …/transitions → ticket.transition → transition.attempt
 │  │  │  ├─ transition.check test, transition.check integration
 │  │  │  └─ review.plan → handoff.queue → handoff.deliver …
@@ -38,10 +36,13 @@ ticket #38                                           (root: dispatch → done or
 │  └─ agent.turn developer                           (handoff review_result → stage ended)
 │     └─ POST …/transitions → … checks reused
 └─ ticket.stage pull-request
-   └─ agent.turn developer                           (stage → stage ended)
-      ├─ POST …/transitions → pull_request.round.submit …
-      ├─ pull_request.poll  round_opened (check K1 failed) → handoff.queue
-      ├─ events: turn.wake pull_request · agent.state …
+   ├─ agent.turn developer                           (stage → waiting_for_pull_request)
+   │  └─ POST …/transitions → pull_request watch starts; the agent yields
+   ├─ ticket.wait pull_request                       (the PR waits for a human; ends: wakeup)
+   │  └─ pull_request.poll  round_opened (check K1 failed) → handoff.queue
+   ├─ agent.turn developer                           (wakeup pull_request_check_failed → waiting_for_pull_request)
+   │  └─ POST …/transitions → pull_request.round.submit …; events: agent.state …
+   └─ ticket.wait pull_request                       (ends with the stage: done)
       └─ pull_request.poll  merged → retro.request; stage and root end
 ```
 
@@ -49,7 +50,7 @@ What changes, and what each part of this document now says:
 
 | Part | Section |
 | --- | --- |
-| One trace per ticket from dispatch: root, stage and turn spans, their start and end rules, and where every operation is parented. | [Ticket trace hierarchy](#ticket-trace-hierarchy) |
+| One trace per ticket from dispatch: root, stage, turn and wait spans, their start and end rules (a turn ends when its agent hands the work to a human, a `ticket.wait` span shows the wait, and a wake-up after it starts a new turn), and where every operation is parented. | [Ticket trace hierarchy](#ticket-trace-hierarchy) |
 | Long-lived ("durable") spans recorded through the storage layer with IDs kept in the main database, so they survive restarts; deferred spans for polls. | [Recording API](#recording-api), [Storage](#storage) |
 | Routine GitHub polls dropped; polls that find something AWF acts on, and failed polls, recorded under the turn. | [Pull-request stage](#pull-request-stage) |
 | Agent state changes as events on the turn. | [Agent state](#agent-state) |
@@ -436,7 +437,8 @@ later process. Everything below them is an ordinary SDK span, as before.
   project and has no root yet. The request middleware calls
   `Store.OpenTicketTrace(ctx, id, arrival)` (one small transaction that
   inserts the root and its first `ticket.stage backlog` span), then starts the
-  request span under that stage. The root's start time is the request's
+  request span under that stage. The dispatch claim then ends the backlog stage
+  (`end=dispatched`) and opens the first working stage. The root's start time is the request's
   arrival, so it covers its first child.
   - A request that then fails (an invalid dispatch, a refused claim) leaves the
     root and its backlog stage open. The next dispatch continues under them,
@@ -466,6 +468,13 @@ later process. Everything below them is an ordinary SDK span, as before.
   and, for a move, `awf.transition.to`.
 - **Opens** with the root (the `backlog` visit of a dispatched ticket), and in
   every transaction that changes the ticket's stage to a non-terminal stage:
+  - the dispatch claim (`Claim` with the dispatch's reservation), which moves a
+    backlog ticket into the workflow's first stage: the backlog span ends with
+    `awf.stage.end_reason=dispatched` and `awf.transition.to=<first stage>`,
+    the first stage opens, and the dispatch turn starts under it. The move
+    runs no checks, gates or review (the `backlog → first` edge has no
+    verification) and queues no handoff, because the dispatched agent is the
+    first stage's agent;
   - a direct transition (`transitionTicket` without verification,
     `workflows.go`);
   - a verified transition when its attempt passes (`runVerification`'s finish
@@ -501,6 +510,7 @@ stage visit. Turns of one ticket never overlap: at most one is open.
 | `claim` | Another session claims the ticket through `claimTicket` (including an explicit `handoff: true` replacement). | `Claim` transaction. |
 | `handoff` | A stage, review (`review_request`, `review_response`, `review_result`) or pull-request (`pull_request`, `pull_request_open`) handoff is delivered and its recipient holds the ticket, unless that same session already has the open turn of the current stage visit. | `executeHandoff`, in the transaction that records the recipient as the ticket's agent (or confirms it), before Paseo is told. |
 | `stage` | The ticket moves to a non-terminal stage and its current agent keeps it, because no stage handoff is queued (the new stage names the same agent, or no agent). | The stage-change transaction, after the new stage span opens. |
+| `wakeup` | AWF tells the ticket's current agent to act again and it has no open turn, because it handed the work to a human or its turn ended. `awf.turn.wake_reason` says why (below). Not started while a turn is open (the wake-up is then a `turn.wake` event), while another agent's turn or an escalated review's wait is open, or while a stage or review handoff is pending for the ticket. | `executeHandoff` for answers, messages and pull-request wake-ups; the transaction that marks an approval wake-up `sending`. A retried delivery finds the turn open. |
 
 A turn's start time is AWF's assignment, not Paseo's confirmation. A handoff
 delivery that fails after its recipient was recorded is retried; the retry
@@ -511,23 +521,41 @@ finds the turn already open and starts nothing.
 | End reason | When |
 | --- | --- |
 | `handed_on` | A handoff away from the turn's agent is queued: its transition's attempt queues a `review_request`, its review submission or the admin's decision that closes an escalation queues `review_result` or `review_response`, or a no-op transition re-queues the stage handoff to the stage's assigned agent. Ended in the transaction that queues the handoff (`queueHandoff`, `queueReviewHandoff`, when the recipient differs from the sender). A project apply that hands a reviewer's ticket back to the stage agent ends the reviewer's turn the same way. A stage handoff queued by a stage change finds the turn already ended (`stage_ended`, below). |
+| `waiting_for_pull_request`, `waiting_for_human`, `waiting_for_review_decision` | The agent that holds the open turn hands the work to a human and its request gets a waiting outcome: `waiting_for_pull_request` when the PR watch starts, a round is submitted, or a request is answered "PR closed", "no round open" or "escalated" (the PR waits for human review and merge); `waiting_for_human` when its transition stops at a pending human approval gate; `waiting_for_review_decision` when the reviewer's submission escalates to an admin. Ended in the transaction that records the outcome, so a failed attempt keeps the turn. A waiting outcome requested by an admin or by an agent that does not hold the open turn ends no turn. `waiting_for_review` (the reviewer is working) is not a human wait. |
 | `replaced` | Another session's turn starts without a handoff from this one (a claim replacement). |
 | `stage_ended` | The stage visit ends. The stage-change transaction ends the turn before it ends the stage, and before `queueHandoff` runs, so a transition that changes the stage always ends the turn with `stage_ended`. |
 | `done`, `archived` | The root ends. |
 
-Wake-ups of the turn's agent in the same stage visit are not turns. These add a
-`turn.wake` event (attributes `awf.handoff.purpose`, `awf.handoff.id` or
-`awf.approval.id`) to the open turn when their delivery is sent to its agent:
+Wake-ups while the turn is open are not turns. These add a `turn.wake` event
+(attributes `awf.handoff.purpose`, `awf.handoff.id` or `awf.approval.id`) to the
+open turn when their delivery is sent to its agent:
 
 - answers and messages (`question`, `message` handoffs);
 - approval wake-ups (`approval.notify`) after a human gate;
 - pull-request rounds and the reminder to open the PR (`pull_request`,
-  `pull_request_open` handoffs), when the same session already has the open
-  turn.
+  `pull_request_open` handoffs).
+
+Once a turn ended at a human hand-off, the same wake-ups start a new turn
+(`start=wakeup`), because the agent was idle and the ticket waited for a person.
+(Ticket 40 treated same-agent wake-ups as part of the current turn; that holds
+only while the turn is open.) `awf.turn.wake_reason` is:
+
+| Wake reason | Source |
+| --- | --- |
+| `pull_request_check_failed` | A round whose items include a failed check. |
+| `pull_request_comment` | A round for a comment, review or review thread. |
+| `pull_request_conflict`, `pull_request_behind` | A round for the branch's conflict or staleness condition. |
+| `pull_request_head_moved` | A round because someone else pushed to the PR branch. |
+| `pull_request_resumed` | An admin granted a round to an escalated PR or asked for a new PR after a closed one. |
+| `pull_request_open` | The reminder to open the pull request. |
+| `message`, `answer` | A message or an answer to the agent's question. |
+| `approval` | A human gate was accepted (`approval.notify`). |
+
+The turn starts in the transaction that records the delivery, so the wait ends
+and the turn begins together, and a retried delivery finds the turn open.
 
 Their delivery spans stay where they are: children of the span that queued
-them. A wake-up whose recipient has no open turn (it handed on a moment ago)
-adds no event.
+them.
 
 Retro requests go to released sessions after the ticket is done. They start no
 turn and add no event; their deliveries are children of `retro.request`.
@@ -542,12 +570,48 @@ ticket.stage implement
 ├─ agent.turn reviewer    start=handoff(review_request) end=handed_on      submit approved → review_result queued
 └─ agent.turn developer   start=handoff(review_result)  end=stage_ended    transition, checks reused, stage moves
 ticket.stage pull-request
-└─ agent.turn developer   start=stage                   end=done           round submit, CI wake-up, merge → done
+├─ agent.turn developer   start=stage                   end=waiting_for_pull_request   opens the PR, yields
+├─ ticket.wait            waiting_for=pull_request      end=wakeup                     CI fails
+├─ agent.turn developer   start=wakeup(pull_request_check_failed) end=waiting_for_pull_request   fixes, submits the round
+└─ ticket.wait            waiting_for=pull_request      end=done                       the merge ends stage and wait
 ```
 
-An escalated review keeps the reviewer's turn open while the admin decides:
-the reviewer still holds the ticket. The decision that closes the escalation
-queues the handoff to the stage agent and ends the reviewer's turn.
+An escalated review ends the reviewer's turn with `waiting_for_review_decision`
+and opens a `ticket.wait review_decision` under the stage, which ends with
+`end=decided` when the last escalated finding is decided. The decision that
+closes the escalation queues the handoff to the stage agent, which starts its
+turn as before. A message or answer to the stage agent during that wait starts
+no turn: the ticket waits for the admin, not for the agent.
+
+### Wait spans
+
+A `ticket.wait` span shows the ticket waiting for a person.
+
+- **Name** `ticket.wait`, kind `internal`, durable (a row in
+  `ticket_trace_spans` with kind `wait`; the kind column has no constraint, so
+  no migration), child of the open `ticket.stage`. Attributes: `awf.stage`,
+  `awf.wait.for` (`pull_request`, `approval` or `review_decision`) and what it
+  waits for: `awf.wait.pull_request` (the PR number), `awf.wait.gates` (the
+  pending gate names) or `awf.wait.review_id`. It ends `ok` with
+  `awf.wait.end_reason`.
+- **Opens** in the same transaction that ends the turn at a human hand-off
+  (the three waiting end reasons above), also when the request came from an
+  admin or an agent without the open turn. At most one is open: a waiting
+  outcome while one is open (an agent asking again with no round to submit)
+  opens nothing.
+- **Ends** at the first of: a turn starting (`wakeup`), the gate being accepted
+  (`approved`), the last escalated finding being decided (`decided`), the stage
+  ending (the stage's end reason: `merged`, `transition`, `done`) or the ticket
+  being archived (`archived`). A PR closed without a merge keeps the wait
+  running until an admin moves the ticket on, archives it, or the PR is reopened
+  and AWF wakes the agent.
+- **Restarts.** The wait and the turns are rows in the main database and every
+  change reads them, so a wait opened before a restart is still open afterwards
+  and ends like any other; the trace file is repaired from the rows
+  (`repairTraceSpans`) as for turns.
+- **Parenting.** An agent's request is a child of its open turn, else of the
+  open wait, else of the stage. Pull request polls and reminders run while the
+  ticket waits and hang under the open wait.
 
 ### Agent state on turns
 
@@ -567,8 +631,8 @@ starts the request span with `Recorder.Continue` under it:
 | Caller | Parent |
 | --- | --- |
 | A ticket agent (`project_agent` token) | Its open turn: the open turn of the ticket whose `awf.agent.name` and auth session match the token's agent name and session. |
-| A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open stage span. |
-| The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes shows on the turn as a `turn.wake` event. |
+| A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open wait while the ticket waits for a human, else the open stage span. |
+| The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open wait while the ticket waits for a human, else the open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes starts a `wakeup` turn, or shows on an open turn as a `turn.wake` event. |
 | Anyone, when no stage span is open (the root ended) | The root. |
 | Anyone, when the ticket has no root (before dispatch, or dispatched before this revision) | None: the request starts its own trace, as in ticket 35. |
 
@@ -577,7 +641,7 @@ the agent they act for:
 
 | Operation | Parent |
 | --- | --- |
-| `pull_request.poll` (recorded polls only, see [Pull-request stage](#pull-request-stage)) | The open turn if its agent is the watch's stage agent, else the open stage, else the root, else its own trace. |
+| `pull_request.poll` (recorded polls only, see [Pull-request stage](#pull-request-stage)) | The open turn if its agent is the watch's stage agent, else the open wait, else the open stage, else the root, else its own trace. |
 | `pull_request.remind` | The same, for the stage agent it reminds. |
 | `agent.state` | An event on the session's open turn (above), not a span. |
 | `dispatch.reconcile` | Unchanged: it continues the `dispatch` span stored on the dispatch row, which is now inside the root. |
@@ -1103,10 +1167,10 @@ operation, which is out of scope, and writes `''`.
 CREATE TABLE ticket_trace_spans (
   span_id TEXT PRIMARY KEY,            -- 16 hex
   ticket_id INTEGER NOT NULL,
-  kind TEXT NOT NULL,                  -- ticket | stage | turn
+  kind TEXT NOT NULL,                  -- ticket | stage | turn | wait (ticket 43)
   trace_id TEXT NOT NULL,              -- the ticket's trace, the same on every row
   parent_span_id TEXT NOT NULL DEFAULT '',
-  name TEXT NOT NULL,                  -- ticket | ticket.stage | agent.turn
+  name TEXT NOT NULL,                  -- ticket | ticket.stage | agent.turn | ticket.wait
   stage TEXT NOT NULL DEFAULT '',      -- stage and turn rows
   agent_name TEXT NOT NULL DEFAULT '', -- turn rows
   agent_id TEXT NOT NULL DEFAULT '',   -- turn rows: Paseo agent ID
@@ -1148,11 +1212,14 @@ never reopened or changed again, except by deletion with its ticket.
 | Change | Transaction | Rows |
 | --- | --- | --- |
 | Open the ticket trace | `OpenTicketTrace` | Insert the root and a `backlog` stage, if the ticket is in the backlog with a project, not archived and has no root row. |
-| Dispatch or claim | `Claim` | End the open turn (`replaced`), insert a turn (`dispatch` or `claim`) under the open stage. |
-| Handoff delivered | `executeHandoff` | If the open turn is not this session's in the open stage: end it (`replaced`) and insert one (`handoff`). Otherwise nothing; the `turn.wake` event goes to the trace file only. |
+| Dispatch or claim | `Claim` | A claim with the dispatch's reservation on a backlog ticket first moves it into the workflow's first stage (ticket 43: the stage change below, with `end_reason=dispatched`). Then end the open turn (`replaced`), insert a turn (`dispatch` or `claim`) under the open stage. |
+| Handoff delivered | `executeHandoff` | A wake-up of the current agent (answer, message, pull-request wake-up, reminder) with no open turn: end the open wait (`wakeup`) and insert a turn (`wakeup`, with `wake_reason`). Otherwise, if the open turn is not this session's in the open stage: end it (`replaced`) and insert one (`handoff`). Otherwise nothing; the `turn.wake` event goes to the trace file only. |
+| Approval wake-up | `DeliverApprovalNotifications` | The same wake-up rule (`wakeup`, reason `approval`), in the transaction that marks the delivery `sending`. |
+| Human hand-off | `finishPullRequestAttempt`, pull-request quick answers, `runVerification`'s finish transaction (gate pending), `SubmitReview` (escalated) | End the open turn (`waiting_for_pull_request`, `waiting_for_human`, `waiting_for_review_decision`) if the requesting agent holds it, and insert a `wait` row under the open stage unless one is open. |
+| Wait ended | `Accept`, the last `DecideFinding`, a turn start, a stage change, archive | End the open wait (`approved`, `decided`, `wakeup`, the stage's end reason, `archived`). |
 | Handoff queued away | `queueHandoff`, `queueReviewHandoff` (when the recipient differs from the sender) | End the open turn (`handed_on`). |
-| Stage change | direct transition, passed attempt, `moveTicket` | End the open turn (`stage_ended` or `done`), end the open stage, then either end the root (terminal stage) or insert the next stage and, if the current agent keeps the ticket, a turn (`stage`). |
-| Archive | `archive` | End the open turn, stage and root (`archived`). |
+| Stage change | direct transition, passed attempt, `moveTicket` | End the open turn (`stage_ended` or `done`), end the open wait, end the open stage, then either end the root (terminal stage) or insert the next stage and, if the current agent keeps the ticket, a turn (`stage`). |
+| Archive | `archive` | End the open turn, wait, stage and root (`archived`). |
 | Delete | `Delete` | Delete the ticket's rows. |
 
 Every change does nothing when the ticket has no root row, so tickets
@@ -1257,7 +1324,8 @@ Conventions in the tables:
 | --- | --- | --- | --- |
 | `ticket` | internal | Durable root of the ticket's trace (ticket 40) | `awf.ticket.title`, `awf.project`, `awf.workflow`, `awf.ticket.end_reason`. |
 | `ticket.stage` | internal | Durable, child of `ticket` | `awf.stage`, `awf.stage.agent`, `awf.stage.end_reason`, `awf.transition.to`. |
-| `agent.turn` | internal | Durable, child of `ticket.stage` | `awf.agent.name`, `awf.paseo.*`, `awf.stage`, `awf.turn.start_reason`, `awf.turn.end_reason`, `awf.handoff.id`, `awf.handoff.purpose`; link `started_by`; events `agent.state` and `turn.wake`. |
+| `agent.turn` | internal | Durable, child of `ticket.stage` | `awf.agent.name`, `awf.paseo.*`, `awf.stage`, `awf.turn.start_reason`, `awf.turn.wake_reason`, `awf.turn.end_reason`, `awf.handoff.id`, `awf.handoff.purpose`; link `started_by`; events `agent.state` and `turn.wake`. |
+| `ticket.wait` | internal | Durable, child of `ticket.stage` (ticket 43) | `awf.stage`, `awf.wait.for`, `awf.wait.pull_request`, `awf.wait.gates`, `awf.wait.review_id`, `awf.wait.end_reason`. |
 | `{METHOD} {route}`, for example `POST /api/v1/tickets/{id}/transitions` | server | P (ticket 35: R) | `http.request.method`, `http.route`, `url.path`, `http.response.status_code`, `awf.operation`, `awf.actor`, `awf.actor.role`; for a worker also `awf.agent.name`. |
 
 What is recorded:
@@ -2048,8 +2116,9 @@ Unit tests, `internal/tickets` (recorder in a temp directory, existing fakes):
   undispatched backlog ticket once; it does nothing for a ticket with a root,
   past the backlog, archived or without a project.
 - **Turn rules**, each asserting rows and published spans:
-  - a dispatch claim opens a `dispatch` turn under the backlog stage, linked
-    to `ticket.claim`;
+  - a dispatch claim moves the ticket into its first stage (the backlog stage
+    ends `dispatched`) and opens a `dispatch` turn under that stage, linked to
+    `ticket.claim`;
   - a transition to a stage with the same agent ends the turn
     (`stage_ended`) and the stage (`transition`, `to`), and opens the next
     stage and a `stage` turn for the same session;
@@ -2061,7 +2130,17 @@ Unit tests, `internal/tickets` (recorder in a temp directory, existing fakes):
     submission ends it; the `review_result` delivery opens the developer's
     next turn;
   - a pull-request wake-up, an answer, a message and an approval wake-up to
-    the turn's agent add `turn.wake` and open no turn;
+    the agent of an open turn add `turn.wake` and open no turn;
+  - a waiting outcome (the PR watch or a round, a pending human gate, an
+    escalated review) ends the requesting agent's turn with
+    `waiting_for_pull_request`, `waiting_for_human` or
+    `waiting_for_review_decision` and opens one `ticket.wait`; a repeated
+    outcome opens none; an admin's request ends no turn;
+  - the next wake-up (check failure, message, approval) ends the wait
+    (`wakeup`) and opens a `wakeup` turn with its reason; the gate decision
+    ends an approval wait (`approved`), the last finding decision a review wait
+    (`decided`); the merge, a transition and archiving end the wait with the
+    stage or ticket;
   - a claim replacement ends the turn with `replaced`;
   - a transition into the terminal stage ends turn, stage and root (`done`);
     archiving ends them (`archived`); deleting removes the rows.
@@ -2072,7 +2151,7 @@ Unit tests, `internal/tickets` (recorder in a temp directory, existing fakes):
   turn of the agent, records nothing for a session without a turn on a rooted
   ticket, and records the legacy root span for a ticket without a root.
 - **Polls.** With the fake GitHub host: an unchanged poll stores nothing; a
-  failing check stores a `pull_request.poll` under the stage agent's turn with
+  failing check stores a `pull_request.poll` under the open wait with
   a `pull_request.item` event and, when the round opens, a
   `pull_request.round_opened` event and the wake-up's `handoff.queue` child;
   a failing host stores an error poll; a merge stores a poll with
@@ -2176,3 +2255,9 @@ nesting.
   keeps per-operation traces for its life. Observations of an agent between
   its handoff and the next turn are not recorded. Operations after the root
   ended are children of an ended root.
+- (Ticket 43) Only a transition's waiting outcome or an escalated review ends
+  a turn at a human hand-off. An agent that asks a question keeps its turn
+  open while the question waits, also when it is escalated to the admin; no
+  `ticket.wait` opens, and the answer is a `turn.wake` event on that turn.
+  Wait spans whose trace record was dropped are repaired only at the next
+  start, like the other durable spans.

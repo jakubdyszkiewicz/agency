@@ -409,7 +409,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(output).To(ContainSubstring("403"))
 		command("ticket", "transition", id)
 		command("ticket", "transition", id)
-		command("ticket", "transition", id)
 		var assigned api.Ticket
 		Eventually(func() bool {
 			assigned = getTicket(id)
@@ -533,7 +532,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		id := strconv.FormatInt(ticket.Id, 10)
 		command("ticket", "dispatch", id, "-o", "json")
 		command("ticket", "transition", id)
-		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
 		// An agent's shell tool times out and kills the CLI 3 seconds into the check.
 		code, output, err := execInContainer(ctx, container, "timeout", "-s", "KILL", "3", "awf", "ticket", "transition", id)
@@ -569,7 +567,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Verifying", "-o", "json")), &ticket)).To(Succeed())
 		id := strconv.FormatInt(ticket.Id, 10)
 		command("ticket", "dispatch", id, "-o", "json")
-		command("ticket", "transition", id)
 		// The mock agent ends its turn in design without moving the ticket.
 		Eventually(func() api.TicketStatus { return getTicket(id).Status }, 60*time.Second, 500*time.Millisecond).Should(Equal(api.TicketStatusAwaitingInput))
 		var cwd string
@@ -767,7 +764,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		developer := initial.Agent.AgentId
 		command("ticket", "transition", id)
 		command("ticket", "transition", id)
-		command("ticket", "transition", id)
 		var tester string
 		Eventually(func() bool {
 			current := getTicket(id)
@@ -790,7 +786,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	})
 	It("reports when the current Paseo agent stops, then archives and deletes the unfinished ticket", func() {
 		id := dispatchRuntime()
-		command("ticket", "transition", id)
 		// The mock agent finishes its turn without moving the ticket.
 		var waiting api.Ticket
 		Eventually(func() api.TicketStatus {
@@ -842,7 +837,6 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(source.Cwd).NotTo(Equal("/test/project"))
 		code, _ := run("ticket", "dispatch", id)
 		Expect(code).NotTo(Equal(0))
-		command("ticket", "transition", id)
 		command("ticket", "transition", id)
 		Expect(getTicket(id).Agent.AgentId).To(Equal(developer))
 		var output string
@@ -991,7 +985,6 @@ spec:
 		id := strconv.FormatInt(ticket.Id, 10)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
 		return reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId), check: "/tmp/checks-" + strings.TrimPrefix(runtimeName, "runtime-") + ".log"}
 	}
@@ -1065,7 +1058,6 @@ spec:
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		worker := agentEnv(id, "developer", receipt.DispatchId)
-		command("ticket", "transition", id)
 		command("ticket", "transition", id)
 		// The worker sees what leaving the stage verifies without reading the project.
 		Expect(agentCommand(worker, "ticket", "show", id)).To(And(
@@ -1163,7 +1155,6 @@ spec:
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		worker := agentEnv(id, "developer", receipt.DispatchId)
-		command("ticket", "transition", id)
 		command("ticket", "transition", id)
 		// About 44 KB that the Paseo terminal keeps whole, then 20000 lines
 		// whose start leaves its scrollback: both keep the error at the end.
@@ -1548,7 +1539,6 @@ spec:
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		pt.gh.publish()
-		command("ticket", "transition", id)
 		agentCommand(pt.developer, "ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("pull-request")))
 		return pt
@@ -2068,7 +2058,6 @@ spec:
 	})
 	It("retains its real Paseo assignment and workspace across a dependency container restart", Label("restart"), func() {
 		id := dispatchRuntime()
-		command("ticket", "transition", id)
 		before := getTicket(id)
 		Expect(container.Stop(ctx, nil)).To(Succeed())
 		Expect(container.Start(ctx)).To(Succeed())
@@ -2446,7 +2435,6 @@ spec:
 		id = strconv.FormatInt(created.Id, 10)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
 		return id, agentEnv(id, "developer", receipt.DispatchId), receipt.AgentId
 	}
@@ -2642,7 +2630,6 @@ spec:
 		id := strconv.FormatInt(ticket.Id, 10)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		rt := reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)}
 		commitWork(rt, "design.md", "# Design")
 		requestTransition(rt.developer, id)
@@ -3153,7 +3140,6 @@ spec:
 		id := strconv.FormatInt(created.Id, 10)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		worker := agentEnv(id, "developer", receipt.DispatchId)
 		current := getTicket(id)
 		Expect(*current.Prompt).To(ContainSubstring("Ask the admin"))
@@ -3179,7 +3165,6 @@ spec:
 		id := strconv.FormatInt(created.Id, 10)
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		worker := agentEnv(id, "developer", receipt.DispatchId)
 		Expect(*getTicket(id).Prompt).To(ContainSubstring("Ask the project lead"))
 		askQuestion(worker, id, "Anyone there?")
@@ -3366,7 +3351,6 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		worker := agentEnv(id, "developer", receipt.DispatchId)
 		command("ticket", "transition", id)
-		command("ticket", "transition", id)
 		askQuestion(worker, id, "Which wins?")
 		command("ticket", "question", "answer", id, "Q1", "-m", "The design.")
 		Eventually(func() string { return agentTimeline(receipt.AgentId) }, 60*time.Second, 500*time.Millisecond).Should(ContainSubstring("answered by an admin"))
@@ -3550,7 +3534,6 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		command("ticket", "transition", id)
-		command("ticket", "transition", id)
 		// Paseo becomes unreachable while the handoff to the tester is delivered.
 		proxyMode("drop-down")
 		command("ticket", "transition", id)
@@ -3609,7 +3592,7 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(traceAttr(failed, "awf.pull_request.next_poll_at")).NotTo(BeNil())
 		Expect(traceAttr(failed, "server.address")).To(Equal("api.github.com"))
 		Expect(failed.ParentSpanId).NotTo(BeNil())
-		Expect(spanByID(traceOf(id), *failed.ParentSpanId).Name).To(Equal("agent.turn"), "a failed poll is under the stage agent's turn")
+		Expect(spanByID(traceOf(id), *failed.ParentSpanId).Name).To(Equal("ticket.wait"), "a failed poll is under the wait: the agent yielded to the PR's human review")
 		// Polls that succeeded before the failure are folded in the Markdown output.
 		Expect(command("ticket", "trace", id, "--errors")).To(ContainSubstring("pull_request.poll"))
 	})
@@ -3701,8 +3684,7 @@ spec:
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		pt.gh.publish()
-		// The admin moves the ticket into the first stage; the developer keeps it.
-		command("ticket", "transition", id)
+		// The dispatch moves the ticket into the first stage; the developer works there.
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
 
 		// Review loop: a failing finding, a fix, an approval.
@@ -3770,7 +3752,7 @@ spec:
 			reasons = append(reasons, fmt.Sprint(traceAttr(st, "awf.stage.end_reason")))
 		}
 		Expect(names).To(Equal([]string{"backlog", "implement", "pull-request"}))
-		Expect(reasons).To(Equal([]string{"transition", "transition", "done"}))
+		Expect(reasons).To(Equal([]string{"dispatched", "transition", "done"}))
 		Expect(traceAttr(stages[0], "awf.transition.to")).To(Equal("implement"))
 		Expect(traceAttr(stages[1], "awf.transition.to")).To(Equal("pull-request"))
 
@@ -3786,13 +3768,14 @@ spec:
 			shapes = append(shapes, turnShape{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(tn, "awf.agent.name")), fmt.Sprint(traceAttr(tn, "awf.turn.start_reason")), fmt.Sprint(traceAttr(tn, "awf.turn.end_reason"))})
 		}
 		Expect(shapes).To(Equal([]turnShape{
-			{"backlog", "developer", "dispatch", "stage_ended"},
-			{"implement", "developer", "stage", "handed_on"},
+			{"implement", "developer", "dispatch", "handed_on"},
 			{"implement", "reviewer", "handoff", "handed_on"},
 			{"implement", "developer", "handoff", "handed_on"},
 			{"implement", "reviewer", "handoff", "handed_on"},
 			{"implement", "developer", "handoff", "stage_ended"},
-			{"pull-request", "developer", "stage", "done"},
+			// The agent yields at the PR: its turn ends, the ticket waits, and the failed check starts a new turn.
+			{"pull-request", "developer", "stage", "waiting_for_pull_request"},
+			{"pull-request", "developer", "wakeup", "waiting_for_pull_request"},
 		}))
 		for _, tn := range turns {
 			Expect(traceAttr(tn, "awf.paseo.host.id")).NotTo(BeNil())
@@ -3860,7 +3843,7 @@ spec:
 		var itemEvent, merged bool
 		for _, poll := range spansNamed(trace, "pull_request.poll") {
 			Expect(traceAttr(poll, "awf.pull_request.outcome")).NotTo(Equal("unchanged"), "routine polls are not recorded")
-			Expect(parentOf(trace, poll).Name).To(Equal("agent.turn"))
+			Expect(parentOf(trace, poll).Name).To(Equal("ticket.wait"), "polls run while the ticket waits for the PR's human review")
 			if poll.Events != nil {
 				for _, e := range *poll.Events {
 					if e.Name == "pull_request.item" {
@@ -3891,7 +3874,7 @@ spec:
 		}
 		Expect(states).To(BeNumerically(">", 0))
 		text := command("ticket", "trace", id)
-		Expect(text).To(And(ContainSubstring("ticket · #"+id+" One hierarchy"), ContainSubstring("ticket.stage · stage=pull-request"), ContainSubstring("agent.turn · agent=reviewer start=handoff"), ContainSubstring("states: ")))
+		Expect(text).To(And(ContainSubstring("ticket · #"+id+" One hierarchy"), ContainSubstring("ticket.stage · stage=pull-request"), ContainSubstring("agent.turn · agent=reviewer start=handoff"), ContainSubstring("ticket.wait · waiting_for=pull_request"), ContainSubstring("reason=pull_request_check_failed"), ContainSubstring("states: ")))
 		Expect(text).NotTo(ContainSubstring("outcome=unchanged"))
 	})
 	It("keeps a ticket's root, stage and turn open across a server restart and ends them afterwards", Label("restart"), func() {
@@ -3924,7 +3907,6 @@ spec:
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		worker := agentEnv(id, "developer", receipt.DispatchId)
-		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
 		DeferCleanup(func() {
 			if CurrentSpecReport().Failed() {
@@ -3994,6 +3976,215 @@ spec:
 			}
 		}
 	})
+	// Ticket 43: a turn ends when its agent hands the work to a human, a
+	// ticket.wait span shows the wait, and the next wake-up starts a new turn. A
+	// dispatched ticket works in its first stage.
+	type turnShape43 struct{ stage, agent, start, end string }
+	turnShapes := func(trace api.TicketTrace) []turnShape43 {
+		var shapes []turnShape43
+		for _, tn := range spansNamed(trace, "agent.turn") {
+			parent := parentOf(trace, tn)
+			Expect(parent).NotTo(BeNil())
+			Expect(parent.Name).To(Equal("ticket.stage"))
+			end := "running"
+			if tn.EndTime != nil {
+				end = fmt.Sprint(traceAttr(tn, "awf.turn.end_reason"))
+			}
+			start := fmt.Sprint(traceAttr(tn, "awf.turn.start_reason"))
+			if reason := traceAttr(tn, "awf.turn.wake_reason"); reason != nil {
+				start += ":" + fmt.Sprint(reason)
+			}
+			shapes = append(shapes, turnShape43{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(tn, "awf.agent.name")), start, end})
+		}
+		return shapes
+	}
+	type waitShape43 struct{ stage, waitingFor, end string }
+	waitShapes := func(trace api.TicketTrace) []waitShape43 {
+		var shapes []waitShape43
+		for _, w := range spansNamed(trace, "ticket.wait") {
+			parent := parentOf(trace, w)
+			Expect(parent).NotTo(BeNil())
+			Expect(parent.Name).To(Equal("ticket.stage"))
+			end := "running"
+			if w.EndTime != nil {
+				end = fmt.Sprint(traceAttr(w, "awf.wait.end_reason"))
+			}
+			shapes = append(shapes, waitShape43{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(w, "awf.wait.for")), end})
+		}
+		return shapes
+	}
+	It("ends the agent's turn while a pull request waits for a human, wakes it into a new turn for a failed check and ends the wait at the merge", func() {
+		suffix := strings.TrimPrefix(runtimeName, "runtime-")
+		repoName := "pr-" + suffix
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/%s
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+  workflows:
+    task:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+        - name: pull-request
+          agent: developer
+          prompt: PR-STAGE-PROMPT open the pull request.
+          pullRequest: {maxRounds: 5}
+`, repoName, projectKey)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "task", "--title", "Wait for a human", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		origin := testDir + "/origin.git"
+		runtimeCommand("git", "init", "-q", "--bare", origin)
+		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
+		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
+			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
+		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		pt.gh.publish()
+
+		// The dispatch moves the ticket into its first stage: the agent works there, not in backlog.
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")), "a dispatched ticket starts in its first stage")
+		trace := traceOf(id)
+		Expect(turnShapes(trace)).To(Equal([]turnShape43{{"implement", "developer", "dispatch", "running"}}))
+		backlog := spansNamed(trace, "ticket.stage")[0]
+		Expect(traceAttr(backlog, "awf.stage")).To(Equal("backlog"))
+		Expect(backlog.EndTime).NotTo(BeNil(), "the backlog stage ends at dispatch")
+		Expect(traceAttr(backlog, "awf.stage.end_reason")).To(Equal("dispatched"))
+		commitWork(pt.reviewTicket, "change.md", "# Change")
+		Expect(agentCommand(pt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"pull-request"`))
+
+		// The agent opens the PR and yields: its turn ends and the ticket waits for the PR.
+		pr := startWatch(pt)
+		trace = traceOf(id)
+		Expect(turnShapes(trace)).To(Equal([]turnShape43{
+			{"implement", "developer", "dispatch", "stage_ended"},
+			{"pull-request", "developer", "stage", "waiting_for_pull_request"},
+		}))
+		Expect(waitShapes(trace)).To(Equal([]waitShape43{{"pull-request", "pull_request", "running"}}))
+
+		// CI fails: AWF wakes the agent into a new turn and the wait ends.
+		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "FAILURE", Run: 101}}
+		pt.gh.publish()
+		waitForRound(id, 1)
+		Eventually(func() []turnShape43 { return turnShapes(traceOf(id)) }, 30*time.Second, 300*time.Millisecond).Should(Equal([]turnShape43{
+			{"implement", "developer", "dispatch", "stage_ended"},
+			{"pull-request", "developer", "stage", "waiting_for_pull_request"},
+			{"pull-request", "developer", "wakeup:pull_request_check_failed", "running"},
+		}))
+		Expect(waitShapes(traceOf(id))).To(Equal([]waitShape43{{"pull-request", "pull_request", "wakeup"}}))
+
+		// The agent fixes CI and submits the round: the turn ends and the ticket waits again.
+		head := pushWork(pt, "change.md", "fix CI")
+		pr.Head, pr.Checks = head, []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 102}}
+		pt.gh.publish()
+		Expect(requestTransition(pt.developer, id).Verification.Status).To(Equal("waiting_for_pull_request"))
+		trace = traceOf(id)
+		Expect(turnShapes(trace)[2].end).To(Equal("waiting_for_pull_request"))
+		Expect(waitShapes(trace)).To(Equal([]waitShape43{{"pull-request", "pull_request", "wakeup"}, {"pull-request", "pull_request", "running"}}))
+
+		// The merge ends the wait with the stage and the ticket.
+		pr.State, pr.Merged, pr.MergedBy, pr.MergeCommit = "MERGED", true, "alice", strings.Repeat("d", 40)
+		pt.gh.publish()
+		eventuallyTicket(id, "done", func(t api.Ticket) bool { return t.Stage != nil && *t.Stage == "done" })
+		trace = traceOf(id)
+		Expect(waitShapes(trace)).To(Equal([]waitShape43{{"pull-request", "pull_request", "wakeup"}, {"pull-request", "pull_request", "done"}}))
+		Expect(turnShapes(trace)).To(Equal([]turnShape43{
+			{"implement", "developer", "dispatch", "stage_ended"},
+			{"pull-request", "developer", "stage", "waiting_for_pull_request"},
+			{"pull-request", "developer", "wakeup:pull_request_check_failed", "waiting_for_pull_request"},
+		}))
+		text := command("ticket", "trace", id)
+		Expect(text).To(And(ContainSubstring("ticket.wait"), ContainSubstring("end=waiting_for_pull_request"), ContainSubstring("start=wakeup")))
+	})
+	It("ends the agent's turn at a human gate, keeps the wait across a restart and wakes the agent into a new turn after the approval", Label("restart"), func() {
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/project
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Design the change.
+          verification:
+            gates:
+              - name: acceptance
+`, projectKey)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Wait for approval", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")), "a dispatched ticket starts in its first stage")
+
+		// The agent asks to leave the stage and the gate makes it wait for a human.
+		Expect(requestTransition(worker, id).Verification.Status).To(Equal("waiting_for_human"))
+		before := traceOf(id)
+		Expect(turnShapes(before)).To(Equal([]turnShape43{{"design", "developer", "dispatch", "waiting_for_human"}}))
+		Expect(waitShapes(before)).To(Equal([]waitShape43{{"design", "approval", "running"}}))
+		wait := spansNamed(before, "ticket.wait")[0]
+
+		// The wait survives a restart with the same span.
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+		after := spanByID(traceOf(id), wait.SpanId)
+		Expect(after).NotTo(BeNil())
+		Expect(after.EndTime).To(BeNil(), "the wait stays open across the restart")
+		Expect(traceAttr(*after, "awf.interrupted")).To(BeNil())
+
+		// The admin accepts: the wait ends, and the approval wake-up starts a new turn.
+		gates := getTicket(id).HumanGates
+		Expect(gates).NotTo(BeNil())
+		command("ticket", "accept", "--approval", (*gates)[0].Id, id)
+		Eventually(func() []turnShape43 { return turnShapes(traceOf(id)) }, 60*time.Second, 300*time.Millisecond).Should(Equal([]turnShape43{
+			{"design", "developer", "dispatch", "waiting_for_human"},
+			{"design", "developer", "wakeup:approval", "running"},
+		}))
+		Expect(waitShapes(traceOf(id))).To(Equal([]waitShape43{{"design", "approval", "approved"}}))
+
+		// The retried transition passes and finishes the ticket in the woken turn.
+		agentCommand(worker, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("done")))
+		Expect(turnShapes(traceOf(id))).To(Equal([]turnShape43{
+			{"design", "developer", "dispatch", "waiting_for_human"},
+			{"design", "developer", "wakeup:approval", "done"},
+		}))
+	})
 	It("shows a running check as running until it finishes", func() {
 		Expect(copyData([]byte(checkWorkflow("while [ ! -f check-marker ]; do sleep 0.2; done")), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
@@ -4001,7 +4192,6 @@ spec:
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Running check", "-o", "json")), &ticket)).To(Succeed())
 		id := strconv.FormatInt(ticket.Id, 10)
 		command("ticket", "dispatch", id, "-o", "json")
-		command("ticket", "transition", id)
 		command("ticket", "transition", id)
 		finished := make(chan struct{})
 		go func() {
@@ -4092,7 +4282,6 @@ spec:
 		id := createRuntimeTicket("No trace")
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
-		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
 		code, output = run("ticket", "trace", id)
 		Expect(code).NotTo(Equal(0))

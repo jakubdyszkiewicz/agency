@@ -130,16 +130,13 @@ func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.Unco
 			return unconfirmed("find the workspace of agent %s: %v", agent.ID, err)
 		}
 	}
-	dispatch, err := store.LoadDispatch(step, d.Ref.TicketID, d.Ref.DispatchID)
+	claimed, err := store.Claim(step, d.Ref.TicketID, tickets.ClaimInput{Runtime: "paseo", HostID: host, WorkspaceID: workspace, AgentID: agent.ID, DispatchID: d.Ref.DispatchID, AuthSessionID: d.Ref.DispatchID})
 	if err != nil {
-		return unconfirmed("load the dispatch: %v", err)
+		return unconfirmed("agent %s was found but not assigned: %v", agent.ID, err)
 	}
-	instructions, err := dispatchInstructions(dispatch)
+	instructions, err := dispatchInstructions(claimed)
 	if err != nil {
 		return unconfirmed("build the agent's instructions: %v", err)
-	}
-	if _, err := store.Claim(step, d.Ref.TicketID, tickets.ClaimInput{Runtime: "paseo", HostID: host, WorkspaceID: workspace, AgentID: agent.ID, DispatchID: d.Ref.DispatchID, AuthSessionID: d.Ref.DispatchID}); err != nil {
-		return unconfirmed("agent %s was found but not assigned: %v", agent.ID, err)
 	}
 	// The dispatch is launched. Delivery gets its own budget, as in a request.
 	notify, notifyCancel := context.WithTimeout(ctx, 60*time.Second)

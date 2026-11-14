@@ -27,6 +27,7 @@ const (
 	spanKindTicket = "ticket"
 	spanKindStage  = "stage"
 	spanKindTurn   = "turn"
+	spanKindWait   = "wait"
 )
 
 // Turn start reasons and end reasons.
@@ -35,10 +36,23 @@ const (
 	turnStartClaim    = "claim"
 	turnStartHandoff  = "handoff"
 	turnStartStage    = "stage"
+	turnStartWakeup   = "wakeup"
 
 	turnEndHandedOn   = "handed_on"
 	turnEndReplaced   = "replaced"
 	turnEndStageEnded = "stage_ended"
+
+	// A turn ends with one of these when its agent hands the work to a human.
+	turnEndWaitingForPullRequest    = "waiting_for_pull_request"
+	turnEndWaitingForHuman          = "waiting_for_human"
+	turnEndWaitingForReviewDecision = "waiting_for_review_decision"
+)
+
+// What a ticket.wait span waits for (awf.wait.for).
+const (
+	waitForPullRequest    = "pull_request"
+	waitForApproval       = "approval"
+	waitForReviewDecision = "review_decision"
 )
 
 // spanLog collects the durable span changes of one transaction.
@@ -278,6 +292,7 @@ func traceStageChange(ctx context.Context, db dbq, t Ticket, c workflow.Config, 
 		turnReason, stageReason = "done", "done"
 	}
 	endTraceRow(ctx, db, log, turn, now, attribute.String(tracing.KeyTurnEnd, turnReason))
+	endOpenWait(ctx, db, log, t.ID, stageReason, now)
 	endTraceRow(ctx, db, log, stage, now, attribute.String(tracing.KeyStageEnd, stageReason), attribute.String(tracing.KeyTransitionTo, to))
 	if !root.open() {
 		return
@@ -299,9 +314,7 @@ func traceStageTurn(ctx context.Context, db dbq, t Ticket, c workflow.Config, no
 	if _, _, queued := stageHandoffRecipient(t, c); queued {
 		return
 	}
-	var session string
-	_ = db.QueryRowContext(ctx, `SELECT auth_session_id FROM ticket_agents WHERE ticket_id = ? AND agent_id = ? AND released_at IS NULL ORDER BY id DESC LIMIT 1`, t.ID, t.Agent.AgentID).Scan(&session)
-	traceTurnStart(ctx, db, turnStart{Ticket: t.ID, Agent: *t.Agent, Session: session, Reason: turnStartStage, StartedBy: tracing.SpanContext(ctx)})
+	traceTurnStart(ctx, db, turnStart{Ticket: t.ID, Agent: *t.Agent, Session: agentSessionOf(ctx, db, t.ID, t.Agent.AgentID), Reason: turnStartStage, StartedBy: tracing.SpanContext(ctx)})
 }
 
 // turnStart describes the start of an agent turn.
@@ -312,7 +325,9 @@ type turnStart struct {
 	Reason    string
 	HandoffID string
 	Purpose   string
-	StartedBy trace.SpanContext
+	// WakeReason is why AWF woke the agent, for a wakeup turn.
+	WakeReason string
+	StartedBy  trace.SpanContext
 }
 
 // traceTurnStart opens a turn under the open stage and ends the open turn of
@@ -333,13 +348,30 @@ func traceTurnStart(ctx context.Context, db dbq, in turnStart) (started bool) {
 		return false
 	}
 	now := time.Now()
+	wait, err := openWait(ctx, db, in.Ticket)
+	if err != nil {
+		traceFailed("start turn", err)
+		return false
+	}
+	if in.Reason == turnStartWakeup {
+		// A wake-up starts a turn only for a ticket nobody is working on. An
+		// escalated review's wait belongs to the admin's decision, not to the
+		// stage agent.
+		if turn != nil || (wait != nil && waitFor(wait) == waitForReviewDecision) {
+			return false
+		}
+	}
 	if turn != nil {
 		if turn.AgentID == in.Agent.AgentID && turn.ParentSpanID == stage.SpanID && in.Reason == turnStartHandoff {
 			return false
 		}
 		endTraceRow(ctx, db, log, turn, now, attribute.String(tracing.KeyTurnEnd, turnEndReplaced))
 	}
+	endTraceRow(ctx, db, log, wait, now, attribute.String(tracing.KeyWaitEnd, "wakeup"))
 	kv := []attribute.KeyValue{attribute.String(tracing.KeyStage, stage.Stage), attribute.String(tracing.KeyTurnStart, in.Reason)}
+	if in.WakeReason != "" {
+		kv = append(kv, attribute.String(tracing.KeyTurnWake, in.WakeReason))
+	}
 	if in.Agent.Name != "" {
 		kv = append(kv, attribute.String(tracing.KeyAgentName, in.Agent.Name))
 	}
@@ -365,6 +397,7 @@ func traceArchive(ctx context.Context, db dbq, ticketID int64, now time.Time) {
 		return
 	}
 	endTraceRow(ctx, db, log, turn, now, attribute.String(tracing.KeyTurnEnd, "archived"))
+	endOpenWait(ctx, db, log, ticketID, "archived", now)
 	endTraceRow(ctx, db, log, stage, now, attribute.String(tracing.KeyStageEnd, "archived"))
 	endTraceRow(ctx, db, log, root, now, attribute.String(tracing.KeyTicketEnd, "archived"))
 }
@@ -400,7 +433,7 @@ type TraceCaller struct {
 }
 
 // TraceParent returns the W3C traceparent a request's span hangs under: the
-// caller's open turn, else the open stage, else the root. It is empty for a
+// caller's open turn, else the open wait, else the open stage, else the root. It is empty for a
 // ticket without a root.
 func (s *Store) TraceParent(ctx context.Context, ticketID int64, who TraceCaller) string {
 	if s.trace == nil {
@@ -418,7 +451,7 @@ func traceParent(ctx context.Context, db dbq, ticketID int64, who TraceCaller) s
 		return ""
 	}
 	defer rows.Close()
-	var root, stage, turn *traceRow
+	var root, stage, turn, wait *traceRow
 	for rows.Next() {
 		r, scanErr := scanTraceRow(rows)
 		if scanErr != nil {
@@ -429,6 +462,8 @@ func traceParent(ctx context.Context, db dbq, ticketID int64, who TraceCaller) s
 			root = &r
 		case r.Kind == spanKindStage && r.open():
 			stage = &r
+		case r.Kind == spanKindWait && r.open():
+			wait = &r
 		case r.Kind == spanKindTurn && r.open() && who.Agent != "" && r.AgentName == who.Agent && (who.Session == "" || r.AuthSession == who.Session):
 			turn = &r
 		}
@@ -436,6 +471,8 @@ func traceParent(ctx context.Context, db dbq, ticketID int64, who TraceCaller) s
 	switch {
 	case turn != nil:
 		return turn.Traceparent()
+	case wait != nil:
+		return wait.Traceparent()
 	case stage != nil:
 		return stage.Traceparent()
 	case root != nil:
@@ -599,4 +636,79 @@ func (s *Store) parentWithin(ctx context.Context, tx dbq, ticketID int64, who Tr
 		return ""
 	}
 	return traceParent(ctx, tx, ticketID, who)
+}
+
+func waitFor(r *traceRow) string {
+	for _, a := range r.Attributes {
+		if a.Key == tracing.KeyWaitFor {
+			if v, ok := a.Value.(string); ok {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+// openWait returns the ticket's open ticket.wait row, if any.
+func openWait(ctx context.Context, db dbq, ticketID int64) (*traceRow, error) {
+	r, err := scanTraceRow(db.QueryRowContext(ctx, `SELECT `+traceRowColumns+` FROM ticket_trace_spans WHERE ticket_id = ? AND kind = 'wait' AND end_time IS NULL ORDER BY start_time DESC, rowid DESC LIMIT 1`, ticketID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func endOpenWait(ctx context.Context, db dbq, log *spanLog, ticketID int64, reason string, now time.Time) {
+	wait, err := openWait(ctx, db, ticketID)
+	if err != nil {
+		traceFailed("end wait", err)
+		return
+	}
+	endTraceRow(ctx, db, log, wait, now, attribute.String(tracing.KeyWaitEnd, reason))
+}
+
+// traceWaitEnd ends the ticket's open wait: a gate was accepted, or the last
+// finding of an escalated review was decided.
+func traceWaitEnd(ctx context.Context, db dbq, ticketID int64, reason string) {
+	if log := spanLogOf(ctx); log != nil {
+		endOpenWait(ctx, db, log, ticketID, reason, time.Now())
+	}
+}
+
+// traceHumanWait records that the work went to a human: the turn of the agent
+// whose request got the waiting outcome ends with endReason (only if that agent
+// holds the open turn, so an admin's request ends none), and a ticket.wait span
+// opens under the stage unless the ticket already waits. actorAgentID is the
+// requesting agent's session, empty for an admin.
+func traceHumanWait(ctx context.Context, db dbq, ticketID int64, actorAgentID, endReason, waitingFor string, kv ...attribute.KeyValue) {
+	log := spanLogOf(ctx)
+	if log == nil {
+		return
+	}
+	root, stage, turn, err := ticketSpans(ctx, db, ticketID)
+	if err != nil {
+		traceFailed("start wait", err)
+		return
+	}
+	if root == nil || stage == nil {
+		return
+	}
+	now := time.Now()
+	if turn != nil && actorAgentID != "" && turn.AgentID == actorAgentID {
+		endTraceRow(ctx, db, log, turn, now, attribute.String(tracing.KeyTurnEnd, endReason))
+	}
+	wait, err := openWait(ctx, db, ticketID)
+	if err != nil {
+		traceFailed("start wait", err)
+		return
+	}
+	if wait != nil {
+		return
+	}
+	kv = append([]attribute.KeyValue{attribute.String(tracing.KeyStage, stage.Stage), attribute.String(tracing.KeyWaitFor, waitingFor)}, kv...)
+	d := stage.DurableSpan.Child("ticket.wait", now, kv...)
+	insertTraceRow(ctx, db, log, traceRow{DurableSpan: d, Kind: spanKindWait, Stage: stage.Stage})
 }

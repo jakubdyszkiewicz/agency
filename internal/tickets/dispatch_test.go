@@ -82,11 +82,12 @@ func TestDispatchReservationLifecycle(t *testing.T) {
 	if _, err := s.Claim(ctx, ticket.ID, in); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BeginDispatch(ctx, ticket.ID); !errors.Is(err, tickets.ErrDispatchConflict) {
-		t.Fatalf("dispatched claimed ticket: %v", err)
+	// The claim moved the dispatched ticket into its first stage.
+	if moved, err := s.Get(ctx, ticket.ID); err != nil || moved.Stage != "design" {
+		t.Fatalf("claimed ticket: %+v %v", moved, err)
 	}
-	if _, err := s.Transition(ctx, ticket.ID, "design"); err != nil {
-		t.Fatal(err)
+	if _, err := s.BeginDispatch(ctx, ticket.ID); !errors.Is(err, tickets.ErrInvalid) {
+		t.Fatalf("dispatched claimed ticket: %v", err)
 	}
 	if err := s.Delete(ctx, ticket.ID); err != nil {
 		t.Fatal(err)

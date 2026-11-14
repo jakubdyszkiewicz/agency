@@ -102,7 +102,6 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
       "-o",
       "json",
     );
-  await transition("design");
   await transition("implement");
   let waiting = "";
   try {
@@ -382,7 +381,6 @@ test("automatically creates a second agent and resumes both named sessions", asy
   const initial=(await harness.api(`/api/v1/tickets/${ticket.id}`)).body;
   const developer=initial.agent.agent_id;
   const transition=async(to:string)=>JSON.parse((await harness.command("ticket","transition",String(ticket.id),"-o","json")).stdout);
-  expect((await transition("design")).next_action).toBeUndefined();
   expect((await transition("implement")).agent.agent_id).toBe(developer);
   const source=await harness.paseo("inspect",developer);
   const yielded=await transition("testing");
@@ -460,7 +458,6 @@ async function asAgentRefused(harness: Harness, token: string, ...args: string[]
 async function escalatedTicket(harness: Harness, project: string, title: string, findings: string[]) {
   const ticket = JSON.parse((await harness.command("ticket", "create", "--project", project, "--workflow", "feature", "--title", title, "-o", "json")).stdout);
   const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
-  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
   const developer = harness.agentToken(ticket.id, project, "developer", receipt.dispatch_id);
   expect(await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
@@ -592,7 +589,6 @@ test("shows the stage agent's decisions on the suggestions of an approved review
   await harness.command("apply", "-f", configFile);
   const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "decision-e2e", "--workflow", "feature", "--title", "Decided suggestions", "-o", "json")).stdout);
   const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
-  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   await harness.exec("sh", "-c", `cd "$0" && printf '# Design\\n' > design.md && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm design`, receipt.workspace.directory);
   const developer = harness.agentToken(ticket.id, "decision-e2e", "developer", receipt.dispatch_id);
   expect(await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id))).toContain("waiting for review");
@@ -664,7 +660,6 @@ test("starts and stops a project lead, shows its conversation with a worker, and
   // The lead grooms and dispatches a ticket; the worker asks it a question and it escalates.
   const ticket = JSON.parse(await asAgent(lead, "ticket", "create", "--workflow", "feature", "--title", "Export saved reports", "--description", "Export as a file.", "-o", "json"));
   const receipt = JSON.parse(await asAgent(lead, "ticket", "dispatch", String(ticket.id), "-o", "json"));
-  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   const worker = harness.agentToken(ticket.id, "lead-e2e", "developer", receipt.dispatch_id);
   await asAgent(worker, "ticket", "question", "ask", String(ticket.id), "-m", "CSV or JSON lines?");
   await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.status === "awaiting_lead");
@@ -735,7 +730,7 @@ test("shows a ticket's retros oldest first with author and stage, and hides the 
   await expect(retros.getByText("admin board-e2e", { exact: true })).toBeVisible();
   await expect(retros.getByText("The design prompt hides where docs live.", { exact: true })).toBeVisible();
   await expect(retros.getByText("Operator view: the stage was fine.", { exact: true })).toBeVisible();
-  await expect(retros.getByText("stage backlog", { exact: true })).toHaveCount(2);
+  await expect(retros.getByText("stage design", { exact: true })).toHaveCount(2);
   const text = await retros.innerText();
   expect(text.indexOf("R1")).toBeGreaterThanOrEqual(0);
   expect(text.indexOf("R1")).toBeLessThan(text.indexOf("R2"));
@@ -760,7 +755,6 @@ test("shows the retro requests of a done ticket, warns about a failed one and as
   await harness.command("apply", "-f", configFile);
   const created = JSON.parse((await harness.command("ticket", "create", "--project", "retro-ask-e2e", "--workflow", "feature", "--title", "Ticket with retro requests", "-o", "json")).stdout);
   const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(created.id), "-o", "json")).stdout);
-  await harness.command("ticket", "transition", String(created.id));
   await harness.command("ticket", "transition", String(created.id));
   const handed = await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.handoff?.status === "sent" && r.body.agent?.name === "tester", 60_000);
   const testerId = handed.body.agent.agent_id;
@@ -812,7 +806,6 @@ test("blocks archiving a done ticket while its retros are collected and archives
   const finish = async (title: string) => {
     const created = JSON.parse((await harness.command("ticket", "create", "--project", "retro-archive-e2e", "--workflow", "feature", "--title", title, "-o", "json")).stdout);
     const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(created.id), "-o", "json")).stdout);
-    await harness.command("ticket", "transition", String(created.id));
     await harness.command("ticket", "transition", String(created.id));
     await poll(() => harness.api(`/api/v1/tickets/${created.id}`), r => r.body.stage === "done" && r.body.retro_pending === 1, 60_000);
     return { created, receipt };
@@ -928,7 +921,6 @@ test("shows a ticket's trace with nesting, a failed check linked to its output a
   ]);
   const ticket = JSON.parse((await harness.command("ticket", "create", "--project", "trace-e2e", "--workflow", "feature", "--title", "Traced ticket", "-o", "json")).stdout);
   const receipt = JSON.parse((await harness.command("ticket", "dispatch", String(ticket.id), "-o", "json")).stdout);
-  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   // Leaving design runs the check, which fails without check-pass.
   await harness.command("ticket", "transition", String(ticket.id), "-o", "json").then(() => { throw new Error("the check should fail"); }, () => {});
 
@@ -987,7 +979,6 @@ test("opens a dispatched ticket's trace as its stages and agent turns, with no r
   await harness.exec("git", "-C", dir, "remote", "add", "origin", origin);
   await harness.publishGitHub("acme", "trace-pr", { pullRequests: {} });
   const developer = harness.agentToken(ticket.id, "pr-trace-e2e", "developer", receipt.dispatch_id);
-  await harness.command("ticket", "transition", String(ticket.id), "-o", "json");
   await asAgent(harness, developer, "ticket", "transition", String(ticket.id), "-o", "json");
 
   const git = (...args: string[]) => harness.exec("git", "-C", dir, "-c", "user.name=AWF-Test", "-c", "user.email=awf-test@example.invalid", ...args);
@@ -1009,11 +1000,13 @@ test("opens a dispatched ticket's trace as its stages and agent turns, with no r
   const details = await openTicketTrace(page, harness, ticket);
   // The ticket, its stages and the agent's turn show without a click: the ticket and its stages open by themselves.
   await expect(details.getByRole("button", { name: /^ticket · Watched pull request, running for / })).toBeVisible();
-  await expect(details.getByRole("button", { name: /^ticket\.stage · stage=backlog end=transition to=implement, ok, / })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^ticket\.stage · stage=backlog end=dispatched to=implement, ok, / })).toBeVisible();
   await expect(details.getByRole("button", { name: /^ticket\.stage · stage=implement end=transition to=pull-request, ok, / })).toBeVisible();
   await expect(details.getByRole("button", { name: /^ticket\.stage · stage=pull-request, running for / })).toBeVisible();
-  const turn = details.getByRole("button", { name: /^agent\.turn · agent=developer start=stage, running for / });
+  // The agent yielded to the pull request's human review: its turn ended and the ticket waits.
+  const turn = details.getByRole("button", { name: /^agent\.turn · agent=developer start=stage end=waiting_for_pull_request, ok, / });
   await expect(turn.first()).toBeVisible();
+  await expect(details.getByRole("button", { name: /^ticket\.wait · waiting_for=pull_request pr=7, running for / })).toBeVisible();
   // Operations stay below their turns until opened; the routine polls are not rows at all.
   await expect(details.getByRole("button", { name: /^pull_request\.poll/ })).toHaveCount(0);
   await expect(details.getByText(/pull_request\.poll ×\d+/)).toHaveCount(0);

@@ -20,7 +20,7 @@ An example workflow with a developer and a tester shows both stage progression a
 
 Agents are named project definitions, with a provider and optional standing prompt. A stage references an agent by name and adds its own prompt. Providers include Codex, Claude, OpenCode, and the development mock provider; `provider.name` selects a named Paseo provider.
 
-Dispatch reserves an unclaimed backlog ticket, resolves the configured Paseo project, creates a Git worktree, launches an independent worker, and records its association. The worker makes the first stage transition. Concurrent dispatches cannot launch the same ticket twice.
+Dispatch reserves an unclaimed backlog ticket, resolves the configured Paseo project, creates a Git worktree, launches an independent worker, and records its association. The ticket moves into the workflow's first stage when the agent is recorded, so the worker starts working there. Concurrent dispatches cannot launch the same ticket twice.
 
 When adjacent stages use the same named agent, its session continues. A change of agent records a durable handoff and launches or resumes that ticket's destination session in the same workspace. The outgoing agent receives `next_action: yield` and must end its turn. Session history remains linked to the ticket.
 

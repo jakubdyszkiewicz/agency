@@ -597,6 +597,14 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 			}
 		}
 	}
+	if verdict == ReviewEscalated {
+		// The reviewer hands the decision to an admin: its turn ends and the ticket waits.
+		actorAgent := ""
+		if rt.t.Agent != nil {
+			actorAgent = rt.t.Agent.AgentID
+		}
+		traceHumanWait(rt.scope(ctx), rt.tx, ticketID, actorAgent, turnEndWaitingForReviewDecision, waitForReviewDecision, attribute.String(tracing.KeyWaitReview, rt.r.ID))
+	}
 	finished := any(nil)
 	approved := any(nil)
 	if verdict == ReviewApproved {
@@ -661,6 +669,7 @@ func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID stri
 	if err := pendingHandoff(ctx, rt.tx, ticketID); err != nil {
 		return Review{}, err
 	}
+	traceWaitEnd(rt.scope(ctx), rt.tx, ticketID, "decided")
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if rt.r.count("", "upheld") == 0 {
 		if _, err := rt.tx.ExecContext(ctx, `UPDATE reviews SET status = 'approved', approved_commit = ?, finished_at = ? WHERE id = ?`, rt.r.HeadCommit, now, rt.r.ID); err != nil {

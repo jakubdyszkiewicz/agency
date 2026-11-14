@@ -13,3 +13,4 @@ test-results/
 /internal/docsite/dist/*
 !/internal/docsite/dist/.gitkeep
 *.test
+/integration/.build/

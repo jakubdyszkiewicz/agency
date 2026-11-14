@@ -1,7 +1,7 @@
 # Ticket trace design
 
-Status: implemented (ticket 35). Revised by ticket 40 (designed, not yet
-implemented): a ticket's trace is one hierarchy, the ticket, its stages, the
+Status: implemented (ticket 35). Revised and implemented by ticket 40: a
+ticket's trace is one hierarchy, the ticket, its stages, the
 agent turns in each stage and the operations of each turn, instead of one
 trace per operation. This document describes how AWF records a trace of
 everything it does for a ticket, in an OpenTelemetry-compatible span model
@@ -83,7 +83,27 @@ the rest of the dispatch.
 
 ## Implementation notes
 
-Differences between this design and what shipped:
+Differences between this design and what shipped in ticket 40:
+
+- **Deferred and discarded spans** are marked by internal attributes
+  (`awf.trace.deferred`, `awf.trace.discard`, `awf.trace.prev_error`) that the
+  processor reads and never stores, instead of IDs kept in memory, so
+  `Discard(span)` needs no recorder.
+- **Scoping durable changes.** Rows of `ticket_trace_spans` are written only
+  inside a span scope that a store with a recorder opens
+  (`Store.spanScope`) in the functions that own a transaction, and are
+  published by `Store.commit`. A store without a recorder writes no rows, and a
+  helper called outside a scope does nothing.
+- **Item events.** `pull_request.item` events are added by `syncItems` for every
+  item status change it makes (including `rerun`), and the poll is recorded when
+  any was added.
+- **Last stage of a ticket.** The stage that ends with the merge into done has
+  `end_reason=done`, not `merged`; `merged` is used when the merge moves the
+  ticket to another stage.
+- **No separate `ticket` ID on the board's root row.** The API's span has no
+  ticket ID, so the board shows the root's title only; the CLI shows `#ID`.
+
+Differences between this design and what shipped in ticket 35:
 
 - **Ticket propagation.** `tracing.Start` copies `awf.ticket.id` from the parent
   span's attributes instead of a context value; the processor reads it from

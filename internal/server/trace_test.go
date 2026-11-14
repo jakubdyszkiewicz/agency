@@ -43,6 +43,16 @@ func readTrace(t *testing.T, h *leadHarness, token, path string) api.TicketTrace
 	return trace
 }
 
+// traceAttr returns the value of an attribute of s, or nil.
+func traceAttr(s api.TraceSpan, key string) any {
+	for _, a := range s.Attributes {
+		if a.Key == key {
+			return a.Value
+		}
+	}
+	return nil
+}
+
 func TestTraceEndpointAuthorization(t *testing.T) {
 	h, _ := traceHarness(t)
 	own := fmt.Sprintf("/api/v1/tickets/%d/trace", h.own.ID)
@@ -112,15 +122,7 @@ func TestTraceRecordsMutationsOnly(t *testing.T) {
 			req = s
 		}
 	}
-	attr := func(s api.TraceSpan, key string) any {
-		for _, a := range s.Attributes {
-			if a.Key == key {
-				return a.Value
-			}
-		}
-		return nil
-	}
-	if !strings.HasPrefix(req.Name, "PATCH ") || req.Kind != "server" || req.Status != "ok" || attr(req, "awf.actor") != "project/example-project/lead/lead" || attr(req, "awf.actor.role") != "project_lead" || attr(req, "http.response.status_code") != float64(200) || attr(req, "awf.operation") != "editTicket" {
+	if !strings.HasPrefix(req.Name, "PATCH ") || req.Kind != "server" || req.Status != "ok" || traceAttr(req, "awf.actor") != "project/example-project/lead/lead" || traceAttr(req, "awf.actor.role") != "project_lead" || traceAttr(req, "http.response.status_code") != float64(200) || traceAttr(req, "awf.operation") != "editTicket" {
 		t.Fatalf("request span: %+v", req)
 	}
 	if edit.ParentSpanId == nil || *edit.ParentSpanId != req.SpanId || edit.TraceId != req.TraceId {
@@ -137,21 +139,11 @@ func TestTraceRecordsMutationsOnly(t *testing.T) {
 		if s.Kind != "server" {
 			continue
 		}
-		msg, _ := attr(s, "awf.response.message").(string)
-		if s.Status != "unset" || attr(s, "http.response.status_code") != float64(409) || attr(s, "error.type") != nil || !strings.Contains(msg, "backlog") {
+		msg, _ := traceAttr(s, "awf.response.message").(string)
+		if s.Status != "unset" || traceAttr(s, "http.response.status_code") != float64(409) || traceAttr(s, "error.type") != nil || !strings.Contains(msg, "backlog") {
 			t.Fatalf("refused request span should be unset with the message: %+v", s)
 		}
 	}
-}
-
-// traceAttr returns the value of an attribute of s, or nil.
-func traceAttr(s api.TraceSpan, key string) any {
-	for _, a := range s.Attributes {
-		if a.Key == key {
-			return a.Value
-		}
-	}
-	return nil
 }
 
 // TestTraceTransitionRefusedForDeliveryIsNotAnError is the regression test
@@ -189,7 +181,7 @@ func TestTraceTransitionRefusedForDeliveryIsNotAnError(t *testing.T) {
 	if msg, _ := traceAttr(*req, "awf.response.message").(string); traceAttr(*req, "http.response.status_code") != float64(409) || !strings.Contains(msg, "delivering a message") {
 		t.Errorf("request span keeps the status code and the message: %+v", *req)
 	}
-	if traceAttr(*transition, "awf.transition.outcome") != "refused" {
+	if traceAttr(*transition, "awf.transition.outcome") != "refused" || traceAttr(*transition, "error.type") != nil || traceAttr(*req, "error.type") != nil {
 		t.Errorf("ticket.transition records the outcome: %+v", *transition)
 	}
 }
@@ -252,11 +244,11 @@ func TestTraceTransitionWaitingForHumanIsNotAnError(t *testing.T) {
 	if req == nil {
 		t.Fatalf("no request span: %+v", spans)
 	}
-	if msg, _ := traceAttr(*req, "awf.response.message").(string); traceAttr(*req, "http.response.status_code") != float64(422) || !strings.Contains(msg, "human approval required") {
+	if msg, _ := traceAttr(*req, "awf.response.message").(string); traceAttr(*req, "error.type") != nil || traceAttr(*req, "http.response.status_code") != float64(422) || !strings.Contains(msg, "human approval required") {
 		t.Errorf("request span keeps the status code and the message: %+v", *req)
 	}
 	for _, s := range spans {
-		if s.Name == "ticket.transition" && traceAttr(s, "awf.transition.outcome") != "waiting_for_human" {
+		if s.Name == "ticket.transition" && (traceAttr(s, "awf.transition.outcome") != "waiting_for_human" || traceAttr(s, "error.type") != nil) {
 			t.Errorf("ticket.transition records the outcome: %+v", s)
 		}
 	}

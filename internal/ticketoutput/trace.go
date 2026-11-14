@@ -172,6 +172,13 @@ func PrintTrace(out io.Writer, id int64, spans []tracing.Span, opts TraceOptions
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
 	}
+	// The API does not repeat the ticket on every span.
+	spans = append([]tracing.Span(nil), spans...)
+	for i := range spans {
+		if spans[i].TicketID == 0 {
+			spans[i].TicketID = id
+		}
+	}
 	roots := buildTraceTree(spans)
 	if opts.Errors {
 		roots = keepErrors(roots)

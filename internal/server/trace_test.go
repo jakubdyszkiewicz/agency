@@ -154,3 +154,51 @@ func TestTraceCreateTicketGetsNewID(t *testing.T) {
 		t.Fatalf("spans: %v", names)
 	}
 }
+
+func TestTraceOpensTheTicketTraceAndParentsRequests(t *testing.T) {
+	h, _ := traceHarness(t)
+	path := fmt.Sprintf("/api/v1/tickets/%d", h.backlog.ID)
+	// Before the first dispatch or transition a ticket has no root: the edit starts its own small trace.
+	if code, body := h.do(h.leadToken, "PATCH", path, `{"title":"Renamed"}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	// The lead moves the undispatched ticket out of the backlog: that request opens the ticket's trace.
+	if code, body := h.do(h.adminToken, "POST", path+"/transitions", `{}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	spans := readTrace(t, h, h.adminToken, path+"/trace").Spans
+	var root, backlog, next api.TraceSpan
+	for _, s := range spans {
+		switch s.Name {
+		case "ticket":
+			root = s
+		case "ticket.stage":
+			if backlog.SpanId == "" {
+				backlog = s
+			} else {
+				next = s
+			}
+		}
+	}
+	if root.SpanId == "" || root.ParentSpanId != nil || backlog.SpanId == "" || next.SpanId == "" {
+		t.Fatalf("expected a root and two stages: %+v", spans)
+	}
+	if backlog.ParentSpanId == nil || *backlog.ParentSpanId != root.SpanId || next.ParentSpanId == nil || *next.ParentSpanId != root.SpanId || backlog.EndTime == nil {
+		t.Fatalf("backlog %+v next %+v", backlog, next)
+	}
+	var edit, transition api.TraceSpan
+	for _, s := range spans {
+		if strings.HasPrefix(s.Name, "PATCH ") {
+			edit = s
+		}
+		if strings.HasSuffix(s.Name, "/transitions") {
+			transition = s
+		}
+	}
+	if edit.TraceId == root.TraceId {
+		t.Fatal("the edit before dispatch keeps its own trace")
+	}
+	if transition.ParentSpanId == nil || *transition.ParentSpanId != backlog.SpanId || transition.TraceId != root.TraceId {
+		t.Fatalf("the transition must hang under the backlog stage that was open when it arrived: %+v", transition)
+	}
+}

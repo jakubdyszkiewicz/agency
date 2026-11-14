@@ -360,6 +360,20 @@ func End(span trace.Span, err error, opts ...trace.SpanEndOption) {
 	span.End(opts...)
 }
 
+// EndRefused ends span without a status: a routine refusal such as a 4xx answer
+// is the caller's problem, not a failure of AWF. msg stays visible as
+// awf.response.message.
+func EndRefused(span trace.Span, msg string, opts ...trace.SpanEndOption) {
+	if span == nil {
+		return
+	}
+	if len(msg) > 4096 {
+		msg = msg[:4096]
+	}
+	span.SetAttributes(attribute.String(KeyResponseMessage, msg))
+	span.End(opts...)
+}
+
 // Fail marks span as an error without ending it.
 func Fail(span trace.Span, class, msg string) {
 	span.SetAttributes(attribute.String(KeyErrorType, class))

@@ -3314,6 +3314,48 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(receipt.Base.Warning).To(ContainSubstring("could not fetch origin"))
 		Expect(receipt.Base.Ref).To(Equal("main"))
 	})
+	It("does not trace a transition handed to review or a refused transition as an error", func() {
+		rt := setupReview(1)
+		id := rt.id
+		commitWork(rt, "design.md", "# Design")
+		Expect(requestTransition(rt.developer, id).Verification.Status).To(Equal("waiting_for_review"))
+		turn := waitForTurn(id, "reviewer", "review_request")
+		// The reviewer holds the turn, so a transition from it is refused with 409.
+		code, output := asAgent(agentEnv(id, "reviewer", turn.Handoff.Id), "ticket", "transition", id)
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("409"))
+
+		trace := traceOf(id)
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		var statuses []any
+		for _, s := range spansNamed(trace, "POST /api/v1/tickets/{id}/transitions") {
+			statuses = append(statuses, traceAttr(s, "http.response.status_code"))
+			Expect(s.Status).NotTo(Equal(api.TraceSpanStatus("error")), "%v", traceAttr(s, "awf.response.message"))
+			if code, _ := traceAttr(s, "http.response.status_code").(float64); code >= 400 {
+				Expect(traceAttr(s, "awf.response.message")).NotTo(BeNil())
+			}
+		}
+		Expect(statuses).To(ContainElements(BeNumerically("==", 422), BeNumerically("==", 409)))
+		var outcomes []any
+		for _, s := range spansNamed(trace, "ticket.transition") {
+			outcomes = append(outcomes, traceAttr(s, "awf.transition.outcome"))
+		}
+		Expect(outcomes).To(ContainElements("waiting_for_review", "refused"))
+		for _, s := range trace.Spans {
+			if s.Status == api.TraceSpanStatus("error") {
+				msg := ""
+				if s.StatusMessage != nil {
+					msg = *s.StatusMessage
+				}
+				Fail(fmt.Sprintf("span %s ended with status error: %s", s.Name, msg))
+			}
+		}
+		Expect(command("ticket", "trace", id, "--errors")).NotTo(ContainSubstring("transitions"))
+	})
 	It("traces a ticket from creation through dispatch, a check, a question and the archive", func() {
 		Expect(copyData([]byte(checkWorkflow("test -f check-pass")), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")

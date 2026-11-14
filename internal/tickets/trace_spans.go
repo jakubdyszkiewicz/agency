@@ -406,7 +406,13 @@ func (s *Store) TraceParent(ctx context.Context, ticketID int64, who TraceCaller
 	if s.trace == nil {
 		return ""
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+traceRowColumns+` FROM ticket_trace_spans WHERE ticket_id = ? AND (end_time IS NULL OR kind = 'ticket') ORDER BY start_time, rowid`, ticketID)
+	return traceParent(ctx, s.db, ticketID, who)
+}
+
+// traceParent is TraceParent on a given connection or transaction: the store
+// has one connection, so code inside a transaction must not use s.db.
+func traceParent(ctx context.Context, db dbq, ticketID int64, who TraceCaller) string {
+	rows, err := db.QueryContext(ctx, `SELECT `+traceRowColumns+` FROM ticket_trace_spans WHERE ticket_id = ? AND (end_time IS NULL OR kind = 'ticket') ORDER BY start_time, rowid`, ticketID)
 	if err != nil {
 		traceFailed("trace parent", err)
 		return ""
@@ -585,4 +591,12 @@ func (s *Store) recordLegacyAgentState(ctx context.Context, c agentstate.Change,
 		}
 		tracing.End(span, spanErr, trace.WithTimestamp(o.ObservedAt))
 	}
+}
+
+// parentWithin is TraceParent for code that holds a transaction.
+func (s *Store) parentWithin(ctx context.Context, tx dbq, ticketID int64, who TraceCaller) string {
+	if s.trace == nil {
+		return ""
+	}
+	return traceParent(ctx, tx, ticketID, who)
 }

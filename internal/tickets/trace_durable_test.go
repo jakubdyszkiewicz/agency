@@ -764,3 +764,53 @@ func TestTraceRepeatedDeliveryFailuresAreDeferred(t *testing.T) {
 		}
 	}
 }
+
+// The store has one connection: the reminder pass must not read the ticket's
+// trace rows while it holds its transaction.
+func TestTraceReminderUnderTheTurnDoesNotDeadlock(t *testing.T) {
+	f, rec := newTracedPRFixture(t)
+	idle := observeDeveloper(agentstate.Idle, time.Now().Add(-time.Hour))
+	f.store.SetAgentObserver(idle)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.poll()
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the reminder pass hangs with tracing enabled")
+	}
+	spans := traceSpans(t, rec, f.id)
+	remind := byName(spans, "pull_request.remind")
+	if len(remind) != 1 {
+		t.Fatalf("remind spans: %d", len(remind))
+	}
+	var turn tracing.Span
+	for _, tr := range byName(spans, "agent.turn") {
+		if tr.EndTime == nil {
+			turn = tr
+		}
+	}
+	if remind[0].ParentSpanID != turn.SpanID {
+		t.Fatalf("the reminder is under %s, want the developer's open turn %s", remind[0].ParentSpanID, turn.SpanID)
+	}
+	f.deliver()
+	if len(f.rt.messages) != 1 {
+		t.Fatalf("messages %d", len(f.rt.messages))
+	}
+	// The reminder's delivery wakes the same turn.
+	var woke bool
+	for _, tr := range byName(traceSpans(t, rec, f.id), "agent.turn") {
+		if tr.SpanID == turn.SpanID {
+			for _, e := range tr.Events {
+				if e.Name == "turn.wake" && attrOf(e.Attributes, tracing.KeyHandoffPurpose) == "pull_request_open" {
+					woke = true
+				}
+			}
+		}
+	}
+	if !woke {
+		t.Fatal("no turn.wake event for the reminder")
+	}
+}

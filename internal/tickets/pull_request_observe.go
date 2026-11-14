@@ -118,6 +118,7 @@ func (s *Store) syncItems(ctx context.Context, tx dbq, w *prRow, o *github.Obser
 		if it.Status == status {
 			return nil
 		}
+		notePollEvent(ctx, "pull_request.item", attribute.String("awf.pull_request.item.kind", it.Kind), attribute.String("awf.pull_request.item.label", it.Label), attribute.String("awf.pull_request.item.status", status))
 		it.Status = status
 		_, err := tx.ExecContext(ctx, `UPDATE pull_request_items SET status = ? WHERE id = ?`, status, it.id)
 		return err
@@ -137,6 +138,7 @@ func (s *Store) syncItems(ctx context.Context, tx dbq, w *prRow, o *github.Obser
 			return err
 		}
 		id, _ := res.LastInsertId()
+		notePollEvent(ctx, "pull_request.item", attribute.String("awf.pull_request.item.kind", kind), attribute.String("awf.pull_request.item.label", label), attribute.String("awf.pull_request.item.status", status))
 		items = append(items, PullRequestItem{Label: label, Kind: kind, URL: url, Author: author, Path: path, Line: line, Excerpt: excerpt, RunID: runID, ReplyTo: replyTo, Status: status, id: id, externalID: external, lastExternalAt: lastExternal, lastAgentAt: lastAgent})
 		return nil
 	}
@@ -532,6 +534,11 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 	if err := cancelQuestions(ctx, tx, t.ID, "ticket moved to "+target); err != nil {
 		return err
 	}
+	moveReason := "transition"
+	if w != nil && w.Status == PRMerged {
+		moveReason = "merged"
+	}
+	traceStageChange(ctx, tx, t, c, target, moveReason, now)
 	result := VerificationResult{ID: rand.Text(), TicketID: t.ID, From: t.Stage, To: target, Status: "passed", WorkflowDigest: configDigest(c), Agent: t.Agent, Actor: actor, PullRequest: summary,
 		Checks: []verification.CheckResult{}, StartedAt: now, FinishedAt: &now}
 	data, err := json.Marshal(result)
@@ -546,6 +553,7 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 	if err := queueHandoff(ctx, tx, &t, c); err != nil {
 		return err
 	}
+	traceStageTurn(ctx, tx, t, c, now)
 	merged := w != nil && w.Status == PRMerged
 	pending := 0
 	if merged {
@@ -618,6 +626,7 @@ func (s *Store) WakePullRequests() {
 // applyAndAdvance applies one observation in its own transaction, then opens a
 // round or moves the ticket on a merge.
 func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observation) error {
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -646,7 +655,7 @@ func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observ
 		if err := abandonWatch(ctx, tx, w, "The ticket left the pull request stage or the stage no longer has a pullRequest block"); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return s.commit(ctx, tx)
 	}
 	if err := s.applyObservation(ctx, tx, w, o, time.Now().UTC()); err != nil {
 		return err
@@ -660,7 +669,7 @@ func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observ
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return s.commit(ctx, tx)
 }
 
 // PollPullRequests observes every watch that is due, in batches.
@@ -669,7 +678,7 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		slog.Error("pull request reminders", "error", err)
 	}
 	now := time.Now().UTC()
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.repository, p.number, p.stage, p.head_branch, t.project, t.workflow, p.ticket_id FROM pull_requests p JOIN tickets t ON t.id = p.ticket_id
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.repository, p.number, p.stage, p.head_branch, t.project, t.workflow, p.ticket_id, p.stage_agent FROM pull_requests p JOIN tickets t ON t.id = p.ticket_id
  WHERE p.status IN (`+activePRStatuses+`) AND t.archived_at IS NULL AND (p.next_poll_at IS NULL OR p.next_poll_at <= ?) ORDER BY p.created_at, p.rowid`, timeText(now))
 	if err != nil {
 		return err
@@ -679,6 +688,7 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		ref                            github.Ref
 		project, workflow, stage, head string
 		ticketID                       int64
+		stageAgent                     string
 	}
 	var targets []target
 	type brokenWatch struct {
@@ -686,22 +696,23 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		ticketID   int64
 		repository string
 		number     int
+		stageAgent string
 	}
 	var broken []brokenWatch
 	for rows.Next() {
-		var id, repository, stage, head, project, workflowName string
+		var id, repository, stage, head, project, workflowName, stageAgent string
 		var number int
 		var ticketID int64
-		if err := rows.Scan(&id, &repository, &number, &stage, &head, &project, &workflowName, &ticketID); err != nil {
+		if err := rows.Scan(&id, &repository, &number, &stage, &head, &project, &workflowName, &ticketID, &stageAgent); err != nil {
 			rows.Close()
 			return err
 		}
 		repo, err := github.ParseRepository(repository)
 		if err != nil {
-			broken = append(broken, brokenWatch{id, ticketID, repository, number})
+			broken = append(broken, brokenWatch{id, ticketID, repository, number, stageAgent})
 			continue
 		}
-		targets = append(targets, target{id, github.Ref{Repo: repo, Number: number}, project, workflowName, stage, head, ticketID})
+		targets = append(targets, target{id, github.Ref{Repo: repo, Number: number}, project, workflowName, stage, head, ticketID, stageAgent})
 	}
 	err = rows.Err()
 	rows.Close()
@@ -727,7 +738,7 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		}
 	}
 	for _, b := range broken {
-		pollCtx, span := s.pollSpan(ctx, b.ticketID, b.id, b.repository, b.number, time.Now())
+		pollCtx, span := s.pollSpan(ctx, b.ticketID, b.stageAgent, b.id, b.repository, b.number, time.Now())
 		failure := tracing.ErrorType(errors.New("the watch has no github.com repository"), "no_repository")
 		err := s.recordPollFailure(pollCtx, b.id, failure, time.Minute)
 		tracing.End(span, failure)
@@ -758,7 +769,7 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		} else {
 			result.Err = errors.New("GitHub returned no result")
 		}
-		pollCtx, span := s.pollSpan(ctx, t.ticketID, t.id, t.ref.Repo.Owner+"/"+t.ref.Repo.Name, t.ref.Number, polledAt)
+		pollCtx, span := s.pollSpan(ctx, t.ticketID, t.stageAgent, t.id, t.ref.Repo.Owner+"/"+t.ref.Repo.Name, t.ref.Number, polledAt)
 		span.SetAttributes(attribute.Int("awf.github.batch_size", len(targets)), attribute.Int("awf.github.requests", result.Requests))
 		if rl := result.RateLimit; rl != nil {
 			span.SetAttributes(attribute.Int("awf.github.rate_limit.remaining", rl.Remaining), attribute.Int("awf.github.rate_limit.cost", rl.Cost),
@@ -774,7 +785,12 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		}
 		before, _ := loadPullRequest(pollCtx, s.db, `id = ?`, t.id)
 		err := s.applyAndAdvance(pollCtx, t.id, result.Observation)
-		span.SetAttributes(attribute.String("awf.pull_request.outcome", pollOutcome(pollCtx, s.db, t.id, before, result.Observation)))
+		outcome := s.notePollOutcome(pollCtx, t.id, before, result.Observation)
+		span.SetAttributes(attribute.String("awf.pull_request.outcome", outcome))
+		if n, _ := pollCtx.Value(pollNotesKey{}).(*pollNotes); err == nil && outcome == "unchanged" && (n == nil || n.events == 0) {
+			// A routine poll found nothing AWF acts on: it is not recorded.
+			tracing.Discard(span)
+		}
 		tracing.End(span, err)
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("pull request %s: %w", t.ref, err)
@@ -806,10 +822,27 @@ func (s *Store) RunPullRequests(ctx context.Context, interval time.Duration) {
 
 // pollSpan starts the root span of one poll of one watched pull request. All
 // pull requests of a batch share its start time.
-func (s *Store) pollSpan(ctx context.Context, ticketID int64, id, repository string, number int, start time.Time) (context.Context, trace.Span) {
-	return s.trace.Root(ctx, ticketID, "pull_request.poll", trace.WithSpanKind(trace.SpanKindClient), trace.WithTimestamp(start), trace.WithAttributes(
+func (s *Store) pollSpan(ctx context.Context, ticketID int64, stageAgent, id, repository string, number int, start time.Time) (context.Context, trace.Span) {
+	// A deferred span: only a poll that finds something AWF acts on, or that
+	// fails, is recorded. It hangs under the stage agent's turn.
+	parent := s.TraceParent(ctx, ticketID, TraceCaller{Agent: stageAgent})
+	ctx, span := s.trace.StartDeferred(ctx, ticketID, parent, "pull_request.poll", trace.WithSpanKind(trace.SpanKindClient), trace.WithTimestamp(start), trace.WithAttributes(
 		attribute.String("awf.pull_request.id", id), attribute.String("awf.pull_request.repository", repository), attribute.Int("awf.pull_request.number", number),
 		attribute.String(tracing.KeyServerAddress, "api.github.com"), attribute.String("graphql.operation.type", "query")))
+	return context.WithValue(ctx, pollNotesKey{}, &pollNotes{}), span
+}
+
+type pollNotesKey struct{}
+
+// pollNotes counts what a poll found, so that a poll that found nothing is discarded.
+type pollNotes struct{ events int }
+
+// notePollEvent records something a poll found as an event on the poll's span.
+func notePollEvent(ctx context.Context, name string, kv ...attribute.KeyValue) {
+	if n, ok := ctx.Value(pollNotesKey{}).(*pollNotes); ok {
+		n.events++
+	}
+	trace.SpanFromContext(ctx).AddEvent(name, trace.WithAttributes(kv...))
 }
 
 func pollErrorClass(err error) string {
@@ -823,18 +856,43 @@ func pollErrorClass(err error) string {
 	return "gh_failed"
 }
 
-// pollOutcome says what a successful poll did to the watch.
-func pollOutcome(ctx context.Context, db dbq, id string, before *prRow, o *github.Observation) string {
-	after, err := loadPullRequest(ctx, db, `id = ?`, id)
+// notePollOutcome says what a successful poll did to the watch and records
+// it as events on the poll's span. "unchanged" means nothing AWF acts on.
+func (s *Store) notePollOutcome(ctx context.Context, id string, before *prRow, o *github.Observation) string {
+	after, err := loadPullRequest(ctx, s.db, `id = ?`, id)
+	if err != nil || before == nil || after == nil {
+		if o != nil && o.Merged {
+			notePollEvent(ctx, "pull_request.merged")
+			return "merged"
+		}
+		return "unchanged"
+	}
+	pr := attribute.Int("awf.pull_request.number", after.Number)
 	switch {
 	case o != nil && o.Merged:
+		notePollEvent(ctx, "pull_request.merged", pr, attribute.String("awf.pull_request.merged_by", after.MergedBy), attribute.String("awf.git.merge_commit", after.MergeCommit))
 		return "merged"
-	case err != nil || before == nil || after == nil:
-		return "unchanged"
 	case before.Status != after.Status:
+		switch {
+		case after.Status == PRWatching && before.Status == PRClosed:
+			notePollEvent(ctx, "pull_request.reopened", pr)
+			return "reopened"
+		case after.Status == PREscalated:
+			notePollEvent(ctx, "pull_request.escalated", pr)
+		case after.Status == PRClosed:
+			notePollEvent(ctx, "pull_request.closed", pr)
+		}
 		return string(after.Status)
 	case !before.RoundOpen && after.RoundOpen:
+		kv := []attribute.KeyValue{pr, attribute.Int("awf.pull_request.round", after.Round)}
+		if round, err := currentRound(ctx, s.db, after); err == nil && round != nil {
+			kv = append(kv, attribute.StringSlice("awf.pull_request.items", append([]string{}, round.Items...)), attribute.StringSlice("awf.pull_request.conditions", append([]string{}, round.Conditions...)))
+		}
+		notePollEvent(ctx, "pull_request.round_opened", kv...)
 		return "round_opened"
+	}
+	if n, ok := ctx.Value(pollNotesKey{}).(*pollNotes); ok && n.events > 0 {
+		return "items_changed"
 	}
 	return "unchanged"
 }

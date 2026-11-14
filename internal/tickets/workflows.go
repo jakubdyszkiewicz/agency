@@ -41,6 +41,7 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 		return ApplyResult{}, err
 	}
 	result := ApplyResult{Project: config.Metadata.Project}
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err
@@ -133,7 +134,7 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 		}
 	}
 	result.Changed = true
-	return result, tx.Commit()
+	return result, s.commit(ctx, tx)
 }
 
 type querier interface {
@@ -317,6 +318,7 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 	if t, ok, err := s.attachAttempt(ctx, id, target, actor, session); ok {
 		return t, err
 	}
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -402,7 +404,7 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 		if err := loadExecution(ctx, tx, &t); err != nil {
 			return Ticket{}, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := s.commit(ctx, tx); err != nil {
 			return Ticket{}, err
 		}
 		return t, nil
@@ -444,10 +446,12 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 	if err := cancelQuestions(ctx, tx, id, "ticket moved to "+target); err != nil {
 		return Ticket{}, err
 	}
+	traceStageChange(ctx, tx, t, config, target, "transition", now)
 	t.Stage, t.UpdatedAt = target, now
 	if err := queueHandoff(ctx, tx, &t, config); err != nil {
 		return Ticket{}, err
 	}
+	traceStageTurn(ctx, tx, t, config, now)
 	if enteredDone(config, t, target) {
 		if _, err := queueRetros(ctx, tx, t, config, nil); err != nil {
 			return Ticket{}, err
@@ -457,7 +461,7 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}
-	return t, tx.Commit()
+	return t, s.commit(ctx, tx)
 }
 
 // addGuidance sets the stage guidance of a ticket in a project: the stage and

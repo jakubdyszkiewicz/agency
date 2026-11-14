@@ -48,7 +48,7 @@ type Span struct {
 func attrsFrom(kvs []attribute.KeyValue) []Attr {
 	out := make([]Attr, 0, len(kvs))
 	for _, kv := range kvs {
-		if string(kv.Key) == KeyTicketID {
+		if string(kv.Key) == KeyTicketID || string(kv.Key) == KeyDeferred || string(kv.Key) == KeyDiscard || string(kv.Key) == KeyPrevError {
 			continue
 		}
 		out = append(out, attrFrom(kv))

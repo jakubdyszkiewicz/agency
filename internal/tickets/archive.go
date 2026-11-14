@@ -40,6 +40,7 @@ func (s *Store) Archive(ctx context.Context, id int64, force bool) (ArchiveResul
 }
 
 func (s *Store) archive(ctx context.Context, id int64, force bool) (ArchiveResult, error) {
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ArchiveResult{}, err
@@ -94,6 +95,7 @@ func (s *Store) archive(ctx context.Context, id int64, force bool) (ArchiveResul
 		if _, err := tx.ExecContext(ctx, `UPDATE tickets SET archived_at = ?, updated_at = ? WHERE id = ?`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), id); err != nil {
 			return ArchiveResult{}, err
 		}
+		traceArchive(ctx, tx, id, now)
 		// Queued work for an abandoned ticket must not reach an agent.
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'canceled', last_error = 'Ticket archived' WHERE ticket_id = ? AND status IN ('pending', 'failed')`, id); err != nil {
 			return ArchiveResult{}, err
@@ -116,7 +118,7 @@ func (s *Store) archive(ctx context.Context, id int64, force bool) (ArchiveResul
 			return ArchiveResult{}, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := s.commit(ctx, tx); err != nil {
 		return ArchiveResult{}, err
 	}
 	if t.Project != "" {

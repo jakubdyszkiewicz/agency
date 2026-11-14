@@ -37,11 +37,22 @@ const (
 const InterruptedMessage = "AWF stopped before the operation finished"
 
 type record struct {
-	seq    uint64
-	end    bool
-	span   Span
-	delete int64 // ticket ID to delete when span is empty and delete != 0
+	seq       uint64
+	end       bool
+	durable   bool
+	span      Span
+	delete    int64 // ticket ID to delete when span is empty and delete != 0
+	event     *eventRecord
+	interrupt *SpanRef
 }
+
+type eventRecord struct {
+	traceID, spanID string
+	ev              Event
+}
+
+// maxEvents bounds the events of one span.
+const maxEvents = 512
 
 // Recorder owns the trace database, its writer and the TracerProvider.
 // A nil or disabled Recorder records nothing.
@@ -412,9 +423,18 @@ func toSpan(s sdktrace.ReadOnlySpan, ticket int64, ended bool) Span {
 	return out
 }
 
+func hasAttr(kvs []attribute.KeyValue, key string) bool {
+	for _, kv := range kvs {
+		if string(kv.Key) == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *processor) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 	ticket, ok := ticketFromAttrs(s.Attributes())
-	if !ok {
+	if !ok || hasAttr(s.Attributes(), KeyDeferred) {
 		return
 	}
 	if _, gone := p.r.deleted.Load(ticket); gone {
@@ -425,7 +445,7 @@ func (p *processor) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 
 func (p *processor) OnEnd(s sdktrace.ReadOnlySpan) {
 	ticket, ok := ticketFromAttrs(s.Attributes())
-	if !ok {
+	if !ok || hasAttr(s.Attributes(), KeyDiscard) {
 		return
 	}
 	if _, gone := p.r.deleted.Load(ticket); gone {

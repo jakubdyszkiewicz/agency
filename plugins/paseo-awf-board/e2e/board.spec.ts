@@ -974,7 +974,7 @@ test("shows a ticket's trace with nesting, a failed check linked to its output a
   await finishing;
 });
 
-test("folds unchanged pull request polls into one row that expands", async ({ page, harness }) => {
+test("opens a dispatched ticket's trace as its stages and agent turns, with no routine pull request polls", async ({ page, harness }) => {
   await applyTraceProject(harness, "pr-trace-e2e", "github.com/acme/trace-pr", [
     { name: "implement", agent: "developer", prompt: "Implement it." },
     { name: "pull-request", agent: "developer", prompt: "Open the pull request.", pullRequest: { maxRounds: 3 } },
@@ -1000,25 +1000,30 @@ test("folds unchanged pull request polls into one row that expands", async ({ pa
   // Opening the watch is reported as a refused transition: the ticket now waits for the pull request.
   await asAgentRefused(harness, developer, "ticket", "transition", String(ticket.id), "-o", "json");
   await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.pull_request?.number === 7, 60_000);
-  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}/trace?limit=5000`),
-    r => r.body.spans.filter((sp: any) => sp.name === "pull_request.poll" && sp.attributes.some((a: any) => a.key === "awf.pull_request.outcome" && a.value === "unchanged")).length >= 4, 60_000);
+  // Let the watch poll a few times: the trace must record none of them.
+  await poll(() => harness.api(`/api/v1/tickets/${ticket.id}`), r => r.body.pull_request?.observed_at !== undefined, 60_000);
+  await new Promise(resolve => setTimeout(resolve, 3_000));
+  const trace = (await harness.api(`/api/v1/tickets/${ticket.id}/trace?limit=5000`)).body;
+  expect(trace.spans.filter((sp: any) => sp.name === "pull_request.poll")).toHaveLength(0);
 
   const details = await openTicketTrace(page, harness, ticket);
-  const folded = details.getByText(/pull_request\.poll ×\d+/).first();
-  await expect(folded).toBeVisible();
-  const polls = Number(/×(\d+)/.exec(await folded.innerText())![1]);
-  expect(polls).toBeGreaterThanOrEqual(2);
-  await expect(details.getByText(/repo=acme\/trace-pr pr=7 outcome=unchanged/).first()).toBeVisible();
-  const poll1 = details.getByRole("button", { name: /^pull_request\.poll · repo=acme\/trace-pr pr=7 outcome=unchanged, ok, / });
-  await expect(poll1).toHaveCount(0);
-  await details.getByRole("button", { name: /^Expand \d+ polls of acme\/trace-pr#7$/ }).first().click();
-  await expect(poll1.first()).toBeVisible();
-  await expect(poll1).toHaveCount(polls);
-  await poll1.first().click();
+  // The ticket, its stages and the agent's turn show without a click: the ticket and its stages open by themselves.
+  await expect(details.getByRole("button", { name: /^ticket · Watched pull request, running for / })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^ticket\.stage · stage=backlog end=transition to=implement, ok, / })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^ticket\.stage · stage=implement end=transition to=pull-request, ok, / })).toBeVisible();
+  await expect(details.getByRole("button", { name: /^ticket\.stage · stage=pull-request, running for / })).toBeVisible();
+  const turn = details.getByRole("button", { name: /^agent\.turn · agent=developer start=stage, running for / });
+  await expect(turn.first()).toBeVisible();
+  // Operations stay below their turns until opened; the routine polls are not rows at all.
+  await expect(details.getByRole("button", { name: /^pull_request\.poll/ })).toHaveCount(0);
+  await expect(details.getByText(/pull_request\.poll ×\d+/)).toHaveCount(0);
+
+  // A turn's details list its attributes and its events, and the PR links stay available from the request spans.
+  await turn.first().click();
   const spanDetails = details.getByLabel("Span details");
-  await expect(spanDetails.getByRole("button", { name: "Open on GitHub", exact: true })).toBeVisible();
-  await spanDetails.getByRole("button", { name: "Show pull request", exact: true }).click();
-  await expect(details.getByRole("link", { name: "github.com/acme/trace-pr#7", exact: true })).toBeVisible();
+  await expect(spanDetails.getByText("awf.turn.start_reason", { exact: true })).toBeVisible();
+  await expect(spanDetails.getByText("awf.agent.name", { exact: true })).toBeVisible();
+  await expect(spanDetails.getByText("awf.paseo.agent.id", { exact: true })).toBeVisible();
 });
 
 /** The fake gh's node for an open, mergeable pull request with one passing check. */

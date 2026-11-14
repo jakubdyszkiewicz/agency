@@ -193,3 +193,89 @@ func TestTraceUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+func event(name string, at time.Time, attrs ...api.TraceAttribute) api.TraceEvent {
+	return api.TraceEvent{Name: name, Time: at, Attributes: &attrs}
+}
+
+// ticketSpans is one ticket's trace: a root, a finished stage and a running one
+// with a turn that has agent states, a wake-up, a request with an error below
+// it and repeated failed polls.
+func ticketSpans(now time.Time) []api.TraceSpan {
+	t0 := now.Add(-3 * time.Hour).Truncate(time.Second)
+	root := span("t1", "root", "", "ticket", "unset", t0, -1, str("awf.ticket.title", "Trace everything"))
+	backlog := span("t1", "st0", "root", "ticket.stage", "ok", t0, time.Minute, str("awf.stage", "backlog"), str("awf.stage.end_reason", "transition"), str("awf.transition.to", "implement"))
+	stage := span("t1", "st1", "root", "ticket.stage", "unset", t0.Add(time.Minute), -1, str("awf.stage", "implement"))
+	turn := span("t1", "turn1", "st1", "agent.turn", "unset", t0.Add(time.Minute), -1, str("awf.agent.name", "developer"), str("awf.turn.start_reason", "stage"), str("awf.stage", "implement"), str("awf.paseo.agent.id", "619ca22d-1111-2222"))
+	turn.Events = &[]api.TraceEvent{
+		event("agent.state", t0.Add(time.Minute), str("awf.agent.state", "running")),
+		event("agent.state", t0.Add(11*time.Minute), str("awf.agent.state", "idle")),
+		event("agent.state", t0.Add(12*time.Minute), str("awf.agent.state", "running")),
+		event("turn.wake", t0.Add(13*time.Minute), str("awf.handoff.purpose", "question")),
+	}
+	closed := span("t1", "turn0", "st0", "agent.turn", "ok", t0, time.Minute, str("awf.agent.name", "developer"), str("awf.turn.start_reason", "dispatch"), str("awf.turn.end_reason", "stage_ended"))
+	request := span("t1", "req", "turn1", "POST /api/v1/tickets/{id}/transitions", "error", t0.Add(30*time.Minute), time.Minute, str("awf.operation", "transitionTicket"))
+	check := span("t1", "chk", "req", "transition.check", "error", t0.Add(31*time.Minute), time.Second, str("awf.check.name", "integration"))
+	spans := []api.TraceSpan{span("c1", "create", "", "POST /api/v1/tickets", "ok", t0.Add(-time.Hour), time.Millisecond), root, backlog, closed, stage, turn, request, check}
+	for i := 0; i < 3; i++ {
+		p := span(fmt.Sprintf("t1"), fmt.Sprintf("poll%d", i), "turn1", "pull_request.poll", "error", t0.Add(time.Hour+time.Duration(i)*time.Minute), time.Second,
+			str("awf.pull_request.repository", "example/repo"), str("awf.pull_request.number", "7"))
+		msg := "gh: rate limited"
+		p.StatusMessage = &msg
+		spans = append(spans, p)
+	}
+	return spans
+}
+
+func TestTraceTreeOfOneTicketTrace(t *testing.T) {
+	out := runTrace(t, &traceStub{spans: ticketSpans(time.Now())}, "35")
+	for _, want := range []string{
+		"ticket · #35 Trace everything", "├─ ticket.stage · stage=backlog end=transition to=implement", "└─ ticket.stage · stage=implement",
+		"agent.turn · agent=developer start=dispatch end=stage_ended", "agent.turn · agent=developer start=stage",
+		"states: running 10m0s · idle 1m0s · running ▶ ", "woken: question",
+		"POST /api/v1/tickets/{id}/transitions · transitionTicket", "transition.check · check=integration",
+		"×3", "pull_request.poll", "gh: rate limited",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+	// The turn names its agent and what started it, not its stage or Paseo IDs.
+	if strings.Contains(out, "paseo_agent=") || strings.Contains(out, "agent.turn · stage=") {
+		t.Fatalf("turn details:\n%s", out)
+	}
+	// The pre-dispatch request and the ticket root both print, in start order.
+	if strings.Index(out, "POST /api/v1/tickets") > strings.Index(out, "ticket · #35") {
+		t.Fatalf("roots out of order:\n%s", out)
+	}
+	// Repeated failed polls fold under the turn; --all prints each.
+	if strings.Count(out, "pull_request.poll") != 1 {
+		t.Fatalf("failed polls should fold into one line:\n%s", out)
+	}
+	if all := runTrace(t, &traceStub{spans: ticketSpans(time.Now())}, "35", "--all"); strings.Count(all, "pull_request.poll") != 3 {
+		t.Fatalf("--all:\n%s", all)
+	}
+}
+
+func TestTraceErrorsKeepTicketStageAndTurn(t *testing.T) {
+	out := runTrace(t, &traceStub{spans: ticketSpans(time.Now())}, "35", "--errors")
+	for _, want := range []string{"ticket · #35", "ticket.stage · stage=implement", "agent.turn · agent=developer start=stage", "transition.check · check=integration"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "stage=backlog") || strings.Contains(out, "createTicket") {
+		t.Fatalf("--errors kept spans without an error:\n%s", out)
+	}
+	// A turn whose agent was observed in state error is an error line.
+	spans := ticketSpans(time.Now())
+	for i := range spans {
+		if spans[i].Name == "agent.turn" && spans[i].SpanId == "turn0" {
+			spans[i].Events = &[]api.TraceEvent{event("agent.state", spans[i].StartTime, str("awf.agent.state", "missing"))}
+		}
+	}
+	out = runTrace(t, &traceStub{spans: spans}, "35", "--errors")
+	if !strings.Contains(out, "start=dispatch") || !strings.Contains(out, "states: missing") || !strings.Contains(out, "stage=backlog") {
+		t.Fatalf("--errors should keep a turn with an error state and its ancestors:\n%s", out)
+	}
+}

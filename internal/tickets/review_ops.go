@@ -80,6 +80,8 @@ func validateFinding(severity, file string, line int, title, body string) error 
 }
 
 type reviewTx struct {
+	s    *Store
+	log  *spanLog
 	tx   *sql.Tx
 	t    Ticket
 	c    workflow.Config
@@ -95,7 +97,10 @@ func (s *Store) beginReview(ctx context.Context, ticketID int64, reviewID string
 	if err != nil {
 		return nil, err
 	}
-	rt := &reviewTx{tx: tx}
+	rt := &reviewTx{tx: tx, s: s}
+	if s.trace != nil {
+		rt.log = &spanLog{}
+	}
 	fail := func(err error) (*reviewTx, error) { tx.Rollback(); return nil, err }
 	if rt.t, err = readTicket(ctx, tx, ticketID); err != nil {
 		return fail(err)
@@ -124,6 +129,25 @@ func (s *Store) beginReview(ctx context.Context, ticketID int64, reviewID string
 		rt.role = "stage_agent"
 	}
 	return rt, nil
+}
+
+// scope makes durable span changes of this transaction collect in rt's log.
+func (rt *reviewTx) scope(ctx context.Context) context.Context {
+	if rt.log == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, spanLogKey{}, rt.log)
+}
+
+// commitTx commits and publishes the durable span changes made in the transaction.
+func (rt *reviewTx) commitTx() error {
+	if err := rt.tx.Commit(); err != nil {
+		return err
+	}
+	if rt.log != nil {
+		rt.s.trace.Publish(rt.log.take()...)
+	}
+	return nil
 }
 
 func (rt *reviewTx) requireRole(role, what string) error {
@@ -203,7 +227,7 @@ func (rt *reviewTx) commit(ctx context.Context) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	return r, rt.tx.Commit()
+	return r, rt.commitTx()
 }
 
 func (s *Store) CreateFinding(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, in FindingInput) (traceRes Finding, retErr error) {
@@ -255,7 +279,7 @@ func (rt *reviewTx) commitFinding(ctx context.Context, number int64) (Finding, e
 	if !ok {
 		return Finding{}, ErrNotFound
 	}
-	return *f, rt.tx.Commit()
+	return *f, rt.commitTx()
 }
 
 func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, patch FindingPatch) (traceRes Finding, retErr error) {
@@ -345,7 +369,7 @@ func (s *Store) DeleteFinding(ctx context.Context, ticketID int64, reviewID stri
 	if _, err := rt.tx.ExecContext(ctx, `DELETE FROM review_findings WHERE id = ?`, f.id); err != nil {
 		return err
 	}
-	return rt.tx.Commit()
+	return rt.commitTx()
 }
 
 type ReplyInput struct{ Action, Message string }
@@ -582,7 +606,7 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 		return Review{}, err
 	}
 	if purpose != "" {
-		if err := queueReviewHandoff(ctx, rt.tx, &rt.t, rt.c, to, purpose, rt.r.ID); err != nil {
+		if err := queueReviewHandoff(rt.scope(ctx), rt.tx, &rt.t, rt.c, to, purpose, rt.r.ID); err != nil {
 			return Review{}, err
 		}
 	}
@@ -642,7 +666,7 @@ func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID stri
 		if _, err := rt.tx.ExecContext(ctx, `UPDATE reviews SET status = 'approved', approved_commit = ?, finished_at = ? WHERE id = ?`, rt.r.HeadCommit, now, rt.r.ID); err != nil {
 			return Review{}, err
 		}
-		if err := queueReviewHandoff(ctx, rt.tx, &rt.t, rt.c, rt.r.StageAgent, "review_result", rt.r.ID); err != nil {
+		if err := queueReviewHandoff(rt.scope(ctx), rt.tx, &rt.t, rt.c, rt.r.StageAgent, "review_result", rt.r.ID); err != nil {
 			return Review{}, err
 		}
 		return rt.commit(ctx)
@@ -650,7 +674,7 @@ func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID stri
 	if _, err := rt.tx.ExecContext(ctx, `UPDATE reviews SET status = 'changes_requested', max_rounds = max_rounds + 1 WHERE id = ?`, rt.r.ID); err != nil {
 		return Review{}, err
 	}
-	if err := queueReviewHandoff(ctx, rt.tx, &rt.t, rt.c, rt.r.StageAgent, "review_response", rt.r.ID); err != nil {
+	if err := queueReviewHandoff(rt.scope(ctx), rt.tx, &rt.t, rt.c, rt.r.StageAgent, "review_response", rt.r.ID); err != nil {
 		return Review{}, err
 	}
 	return rt.commit(ctx)
@@ -676,6 +700,8 @@ func queueReviewHandoff(ctx context.Context, db dbq, t *Ticket, c workflow.Confi
  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), purpose, reviewID, now, now)
 	if err == nil {
 		stampHandoffQueue(ctx, db, res, id, purpose, from, to, t.Stage)
+		// The agent holding the ticket hands it to the other one: its turn ends.
+		traceTurnEnd(ctx, db, t.ID, turnEndHandedOn, time.Now())
 	}
 	return err
 }

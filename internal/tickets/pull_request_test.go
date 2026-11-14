@@ -124,6 +124,13 @@ func newPRFixture(t *testing.T, maxRounds int) *prFixture {
 // runs command checks with it instead of a Paseo workspace.
 func newPRFixtureWith(t *testing.T, c workflow.Config, runner tickets.CheckRunner) *prFixture {
 	t.Helper()
+	return newPRFixtureSetup(t, c, runner, nil)
+}
+
+// newPRFixtureSetup is newPRFixtureWith with a hook that configures the store
+// before the ticket is created, for example to set a trace recorder.
+func newPRFixtureSetup(t *testing.T, c workflow.Config, runner tickets.CheckRunner, setup func(*tickets.Store)) *prFixture {
+	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "pr.db")
 	s, err := tickets.Open(path)
@@ -135,6 +142,9 @@ func newPRFixtureWith(t *testing.T, c workflow.Config, runner tickets.CheckRunne
 	host := &fakeHost{found: map[string][]github.Found{}, prs: map[int]*github.Observation{}, errs: map[int]error{}}
 	s.UseGitInspector(g)
 	s.UsePullRequestHost(host)
+	if setup != nil {
+		setup(s)
+	}
 	if runner != nil {
 		s.UseCheckRunner(runner)
 	}
@@ -145,6 +155,7 @@ func newPRFixtureWith(t *testing.T, c workflow.Config, runner tickets.CheckRunne
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.OpenTicketTrace(ctx, ticket.ID, time.Now())
 	d, err := s.BeginDispatchWithBase(ctx, ticket.ID, "main")
 	if err != nil {
 		t.Fatal(err)

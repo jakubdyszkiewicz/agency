@@ -82,6 +82,9 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 	}
 	sendErr := notify(sendCtx, *g.agent, message)
 	cancel()
+	if sendErr == nil {
+		s.traceWake(ctx, g.TicketID, g.agent.AgentID, attribute.String("awf.approval.id", g.ID))
+	}
 	status, detail := "sent", ""
 	if sendErr != nil {
 		status, detail = "failed", sendErr.Error()

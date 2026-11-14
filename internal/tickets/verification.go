@@ -417,6 +417,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 	// Persist even when shutdown canceled the checks. Cancellation never permits a move.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
+	finishCtx = s.spanScope(finishCtx)
 	finish, err := s.db.BeginTx(finishCtx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -480,12 +481,14 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 		if err := cancelQuestions(finishCtx, finish, ticket.ID, "ticket moved to "+target); err != nil {
 			return Ticket{}, err
 		}
+		traceStageChange(finishCtx, finish, ticket, config, target, "transition", now)
 	}
 	if result.Status == "passed" {
 		ticket.PreviousStage, ticket.Stage, ticket.UpdatedAt, ticket.Verification = ticket.Stage, target, now, &result
 		if err := queueHandoff(finishCtx, finish, &ticket, config); err != nil {
 			return Ticket{}, err
 		}
+		traceStageTurn(finishCtx, finish, ticket, config, now)
 		if enteredDone(config, ticket, target) {
 			if _, err := queueRetros(finishCtx, finish, ticket, config, nil); err != nil {
 				return Ticket{}, err
@@ -496,7 +499,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 			return Ticket{}, err
 		}
 	}
-	if err := finish.Commit(); err != nil {
+	if err := s.commit(finishCtx, finish); err != nil {
 		return Ticket{}, err
 	}
 	if result.Status != "passed" {

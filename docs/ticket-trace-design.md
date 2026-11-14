@@ -179,17 +179,30 @@ A stored span has these fields:
 Status rules:
 
 - A span ends with `ok` when its operation succeeded. It ends with `error`
-  and the error message when the operation failed or was refused. AWF is the
-  application here, so it sets `ok` itself, as the OTel specification allows
-  for applications.
-- HTTP server spans end with `error` for every response with status 400 or
-  above, including 4xx. This deliberately differs from the HTTP semantic
-  conventions, which leave 4xx server spans unset. A refused transition (409)
-  or a failed verification (422) is exactly what a ticket's trace has to
-  show.
-- A span for an outcome that is not a failure (a transition waiting for a
-  human, a delivery skipped because the handoff became stale) ends `ok`, with
-  the outcome in an attribute.
+  and the error message only when AWF or something it depends on failed: a
+  failing check, a failed verification attempt, a 5xx answer, a failed Paseo
+  call, delivery or GitHub request. AWF is the application here, so it sets
+  `ok` itself, as the OTel specification allows for applications.
+- HTTP server spans follow the HTTP semantic conventions: 5xx answers end with
+  `error` and `error.type` set to the status code; 4xx answers leave the
+  status unset, set no `error.type` and keep `http.response.status_code`. The
+  response message is recorded as `awf.response.message`, so the reason stays
+  visible. This covers 400, 403 and 404 too: they are the caller's problem,
+  not a failure of AWF. A transition answers 422 while it waits for review, a
+  human or a pull request and 409 when it is refused (for example while AWF is
+  delivering a message to the agent); these are routine outcomes of the
+  workflow, not failures.
+- `ticket.transition` records its outcome in `awf.transition.outcome`:
+  `passed`, `waiting_for_review`, `waiting_for_human`,
+  `waiting_for_pull_request`, `refused` or `failed`. Waiting ends `ok`, a
+  refusal (an error the API maps to 4xx) ends with the status unset and
+  `awf.response.message`, and `failed` ends `error`.
+- A span for any other outcome that is not a failure (a delivery skipped
+  because the handoff became stale) ends `ok`, with the outcome in an
+  attribute.
+- Other request-driven domain spans (`ticket.edit`, `message.send`,
+  `question.*`, `review.*`, ...) still end `error` when the store refuses with
+  a 4xx error; only transitions use the refusal rule so far.
 
 ### Attribute conventions
 

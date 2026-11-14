@@ -274,23 +274,43 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	}
 	t, err := s.transitionTicket(ctx, id, target, actor, project, name, session)
 	var failure *VerificationFailure
+	outcome := "passed"
 	switch {
 	case err == nil:
 		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, t.PreviousStage), attribute.String(tracing.KeyTransitionTo, t.Stage))
 	case errors.As(err, &failure):
 		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, failure.Result.From), attribute.String(tracing.KeyTransitionTo, failure.Result.To), attribute.String("awf.attempt.status", failure.Result.Status))
+		outcome = "failed"
 		if strings.HasPrefix(failure.Result.Status, "waiting_for_") {
-			err = nil
+			outcome = failure.Result.Status
 		}
-	case errors.Is(err, ErrVerificationBusy):
-		err = tracing.ErrorType(err, "conflict")
+	case isRefusal(err):
+		outcome = "refused"
+	default:
+		outcome = "failed"
 	}
-	if err == nil && failure != nil {
+	span.SetAttributes(attribute.String(tracing.KeyTransitionResult, outcome))
+	switch {
+	case failure != nil && outcome != "failed":
 		tracing.End(span, nil)
 		return t, &VerificationFailure{Result: failure.Result}
+	case outcome == "refused":
+		tracing.EndRefused(span, err.Error())
+	default:
+		tracing.End(span, err)
 	}
-	tracing.End(span, err)
 	return t, err
+}
+
+// isRefusal reports whether err is a routine refusal that the API answers with
+// a 4xx status: the caller must act on it, AWF did not fail.
+func isRefusal(err error) bool {
+	for _, target := range []error{ErrInvalid, ErrForbidden, ErrNotFound, ErrProjectNotFound, ErrNoLead, ErrConflict, ErrAgentConflict, ErrDispatchConflict, ErrVerificationBusy, ErrLeadConflict, ErrRetrosPending} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, project, name, session string) (Ticket, error) {

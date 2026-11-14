@@ -2251,10 +2251,19 @@ components:
         mode: {type: string}
     LaunchDispatchReceipt:
       type: object
-      required: [ticket_id, dispatch_id, agent_runtime, status, agent_id, workspace]
+      required: [ticket_id, dispatch_id, agent_runtime, status, agent_id, workspace, base]
       properties:
         ticket_id: {type: integer, format: int64}
         dispatch_id: {type: string}
+        base:
+          type: object
+          description: Where the worktree starts. AWF fetches origin first, so ref can be origin/<requested>.
+          required: [requested, ref, commit, warning]
+          properties:
+            requested: {type: string, description: The --base value}
+            ref: {type: string, description: The revision Paseo branched from}
+            commit: {type: string, description: The commit the worktree started at; reviews compare against it}
+            warning: {type: string, description: Set when origin could not be fetched and the local ref was used}
         agent_runtime: {type: string}
         status: {type: string}
         agent_id: {type: string}

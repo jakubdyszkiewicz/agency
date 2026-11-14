@@ -16,9 +16,12 @@ import (
 type fakeGit struct {
 	snap agentruntime.GitSnapshot
 	err  error
+	// base is the Base of the last request.
+	base string
 }
 
 func (g *fakeGit) Snapshot(_ context.Context, _ tickets.Agent, req agentruntime.GitSnapshotRequest) (agentruntime.GitSnapshot, error) {
+	g.base = req.Base
 	s := g.snap
 	if req.Base == "" {
 		s.MergeBase = ""
@@ -629,5 +632,28 @@ func TestReviewRecordFailureFinishesTheAttempt(t *testing.T) {
 	}
 	if r := f.open(head1); r.Round != 1 || r.Status != tickets.ReviewReviewing {
 		t.Fatalf("a later request must open the review: %+v", r)
+	}
+}
+
+// A review compares the worktree with the commit it started from, which the
+// dispatch recorded, not with the ref --base named.
+func TestReviewComparesWithTheRecordedBaseCommit(t *testing.T) {
+	f := newReviewFixture(t, 2, false)
+	f.request(head1)
+	if f.git.base != "main" {
+		t.Fatalf("a dispatch without a recorded commit compares with %q, want the base ref", f.git.base)
+	}
+	g := newReviewFixture(t, 2, false)
+	db, err := sql.Open("sqlite", g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE ticket_dispatches SET base_commit = ?`, baseCommit); err != nil {
+		t.Fatal(err)
+	}
+	g.request(head1)
+	if g.git.base != baseCommit {
+		t.Fatalf("review compares with %q, want the recorded commit %s", g.git.base, baseCommit)
 	}
 }

@@ -394,7 +394,7 @@ Usage of ticket dispatch:
   -agent-runtime string
         agent runtime (defaults to project configuration)
   -base string
-        Git revision to branch the generated worktree from (default "main")
+        Git revision to branch the generated worktree from; a branch that exists on origin is fetched and branched from origin/<base> (default "main")
   -o value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value

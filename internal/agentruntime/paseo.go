@@ -212,15 +212,23 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 			return err
 		}
 		branch := fmt.Sprintf("awf/%s-%d-%s", in.Project, in.TicketID, strings.ToLower(in.DispatchID[:8]))
+		checkoutID, _, err := projectWorkspace(ctx, c, project, "AWF: "+project.Key)
+		if err != nil {
+			return err
+		}
+		base, err := resolveBase(ctx, c, checkoutID, project.Path, in.Base)
+		if err != nil {
+			return err
+		}
 		created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
 			Title:      paseo.Ptr(fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title)),
 			Background: paseo.Ptr(false),
-			Source:     paseo.WorktreeSource(project.Path, project.ID, in.Base, branch),
+			Source:     paseo.WorktreeSource(project.Path, project.ID, base.Ref, branch),
 		})
 		if err != nil {
 			return err
 		}
-		w = Workspace{ID: created.Id, Directory: paseo.Value(created.WorkspaceDirectory), Branch: branch, HostID: c.ServerID()}
+		w = Workspace{ID: created.Id, Directory: paseo.Value(created.WorkspaceDirectory), Branch: branch, HostID: c.ServerID(), Base: base}
 		tracePaseoIDs(ctx, w.HostID, w.ID, "")
 		if w.ID == "" || !filepath.IsAbs(w.Directory) {
 			return errors.New("Paseo returned an incomplete workspace; inspect the created workspace before retrying")

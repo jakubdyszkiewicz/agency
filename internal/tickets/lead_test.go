@@ -1126,7 +1126,7 @@ ALTER TABLE ticket_dispatches DROP COLUMN host_id;
 ALTER TABLE ticket_dispatches DROP COLUMN workspace_id;
 ALTER TABLE agent_handoffs DROP COLUMN trace_parent;
 ALTER TABLE approval_notifications DROP COLUMN trace_parent;
-ALTER TABLE ticket_dispatches DROP COLUMN trace_parent;
+ALTER TABLE ticket_dispatches DROP COLUMN trace_parent; ALTER TABLE ticket_dispatches DROP COLUMN base_commit;
 CREATE UNIQUE INDEX agent_handoffs_active ON agent_handoffs(ticket_id) WHERE status IN ('pending','delivering','failed');
 INSERT INTO agent_handoffs (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, next_attempt_at, created_at)
  VALUES ('stage-handoff', ?, 'developer', 'reviewer', 'design', 'v', 'd', '{}', '2000-01-01T00:00:00Z', '2000-01-01T00:00:00Z');
@@ -1148,7 +1148,7 @@ PRAGMA user_version = 10;`, f.ticket.ID)
 	var version int
 	var purpose, behavior, createdBy string
 	var questionID sql.NullInt64
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 18 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 19 {
 		t.Fatalf("version %d %v", version, err)
 	}
 	var dueIndex int

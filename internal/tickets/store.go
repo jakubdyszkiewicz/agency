@@ -352,7 +352,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 18 {
+	if version > 19 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -627,6 +627,15 @@ ALTER TABLE approval_notifications ADD COLUMN trace_parent TEXT NOT NULL DEFAULT
 ALTER TABLE lead_notifications ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
 ALTER TABLE ticket_dispatches ADD COLUMN trace_parent TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 18;`); err != nil {
+			return err
+		}
+		version = 18
+	}
+	if version == 18 {
+		// The commit the worktree actually started from, which can differ from
+		// what base_ref names once dispatch fetches the remote.
+		if _, err := tx.Exec(`ALTER TABLE ticket_dispatches ADD COLUMN base_commit TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 19;`); err != nil {
 			return err
 		}
 	}

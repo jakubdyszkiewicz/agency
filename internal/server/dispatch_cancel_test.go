@@ -1,6 +1,7 @@
 package server
 
 import (
+	"awf/internal/agentruntime/agenttest"
 	"bytes"
 	"context"
 	"os"
@@ -50,6 +51,7 @@ func TestDispatchFinishesWhenTheClientGoesAwayDuringLaunch(t *testing.T) {
 	daemon := paseotest.New(t)
 	daemon.ServerID = "host"
 	t.Setenv("AWF_SERVER_PASEO_HOST", daemon.Endpoint())
+	(&agenttest.Terminals{Dir: agenttest.Repo(t), ProjectPath: "/repo"}).Install(daemon)
 	daemon.Handle("project.list.request", paseotest.Reply("project.list.response", map[string]any{"projects": []any{
 		map[string]any{"projectId": "prj", "projectKey": config.PaseoProjectKey(), "projectRootPath": "/repo"},
 	}}))

@@ -3251,6 +3251,69 @@ spec:
 		Fail("the ticket's workspace is not active")
 		return ""
 	}
+	// remoteAhead gives the project checkout an origin whose main is one commit
+	// ahead of the checkout's stale local main, and leaves work in progress in
+	// the checkout. It returns the commit on origin/main.
+	remoteAhead := func() string {
+		script := `set -eu; p="$1/project"; git init -q --bare -b main "$1/origin.git"; git -C "$p" remote add origin "$1/origin.git"; git -C "$p" push -q origin main
+git clone -q "$1/origin.git" "$1/other"; printf 'landed\n' > "$1/other/landed.txt"; git -C "$1/other" add landed.txt
+git -C "$1/other" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm landed; git -C "$1/other" push -q origin main; git -C "$1/other" rev-parse HEAD
+printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
+		return strings.TrimSpace(runtimeCommand("sh", "-c", script, "sh", testDir))
+	}
+	checkoutState := func() string {
+		return runtimeCommand("sh", "-c", `cd "$1/project" && git rev-parse HEAD main && git status --porcelain && git symbolic-ref HEAD && git stash list && git diff`, "sh", testDir)
+	}
+	It("branches a dispatched worktree from the fetched remote base and reviews against it", func() {
+		ahead := remoteAhead()
+		before := checkoutState()
+		rt := setupReview(1)
+		Expect(strings.TrimSpace(runtimeCommand("git", "-C", rt.dir, "rev-parse", "HEAD"))).To(Equal(ahead), "the worktree must start at origin/main, not the stale local main")
+		Expect(checkoutState()).To(Equal(before), "dispatch changed the main checkout")
+		own := commitWork(rt, "design.md", "# Design")
+		failure := requestTransition(rt.developer, rt.id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
+		turn := waitForTurn(rt.id, "reviewer", "review_request")
+		reviewer := agentEnv(rt.id, "reviewer", turn.Handoff.Id)
+		round := showReview(reviewer, rt.id)
+		Expect(round.BaseCommit).To(Equal(ahead), "the review must compare with the commit the worktree started from")
+		Expect(round.HeadCommit).To(Equal(own))
+		Expect(strings.Fields(runtimeCommand("git", "-C", rt.dir, "diff", "--name-only", round.BaseCommit, round.HeadCommit))).To(Equal([]string{"design.md"}))
+		trace := traceOf(rt.id)
+		Expect(spansNamed(trace, "paseo.git.fetch")).To(HaveLen(1))
+		resolved := spansNamed(trace, "paseo.git.resolve_base")
+		Expect(resolved).To(HaveLen(1))
+		Expect(traceAttr(resolved[0], "awf.git.base.commit")).To(Equal(ahead))
+		Expect(traceAttr(resolved[0], "awf.git.base.ref")).To(Equal("origin/main"))
+	})
+	It("dispatches from a commit, a tag, an explicit remote ref and a local-only branch, and warns when the fetch fails", func() {
+		ahead := remoteAhead()
+		stale := strings.TrimSpace(runtimeCommand("git", "-C", testDir+"/project", "rev-parse", "main"))
+		runtimeCommand("sh", "-c", `cd "$1/project" && git tag v1 && git branch local-only`, "sh", testDir)
+		fixture, err := os.ReadFile("testdata/runtime.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(copyData([]byte(strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		dispatch := func(base string) api.LaunchDispatchReceipt {
+			var ticket api.Ticket
+			Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Base "+base, "-o", "json")), &ticket)).To(Succeed())
+			var receipt api.LaunchDispatchReceipt
+			Expect(json.Unmarshal([]byte(command("ticket", "dispatch", strconv.FormatInt(ticket.Id, 10), "--base", base, "-o", "json")), &receipt)).To(Succeed())
+			Expect(strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "HEAD"))).To(Equal(receipt.Base.Commit))
+			return receipt
+		}
+		for _, c := range []struct{ base, commit string }{{stale, stale}, {"v1", stale}, {"origin/main", ahead}, {"local-only", stale}, {"main", ahead}} {
+			receipt := dispatch(c.base)
+			Expect(receipt.Base.Commit).To(Equal(c.commit), "base %s", c.base)
+			Expect(receipt.Base.Warning).To(BeEmpty(), "base %s", c.base)
+		}
+		// An unreachable origin falls back to the local ref with a warning.
+		runtimeCommand("git", "-C", testDir+"/project", "remote", "set-url", "origin", testDir+"/missing.git")
+		receipt := dispatch("main")
+		Expect(receipt.Base.Commit).To(Equal(stale))
+		Expect(receipt.Base.Warning).To(ContainSubstring("could not fetch origin"))
+		Expect(receipt.Base.Ref).To(Equal("main"))
+	})
 	It("traces a ticket from creation through dispatch, a check, a question and the archive", func() {
 		Expect(copyData([]byte(checkWorkflow("test -f check-pass")), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")

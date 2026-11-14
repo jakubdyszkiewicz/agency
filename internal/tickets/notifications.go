@@ -66,8 +66,14 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 		return err
 	}
 	// The decision wakes the agent that waited for it: a new turn, unless one is open.
-	startedTurn := traceTurnStart(ctx, tx, turnStart{Ticket: g.TicketID, Agent: *g.agent, Session: agentSessionOf(ctx, tx, g.TicketID, g.agent.AgentID),
-		Reason: turnStartWakeup, WakeReason: "approval", StartedBy: tracing.SpanContext(ctx)})
+	// A stage or review handoff pending for the ticket means another agent is about to hold it.
+	startedTurn := false
+	var pending int
+	_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes+notReminder, g.TicketID).Scan(&pending)
+	if pending == 0 {
+		startedTurn = traceTurnStart(ctx, tx, turnStart{Ticket: g.TicketID, Agent: *g.agent, Session: agentSessionOf(ctx, tx, g.TicketID, g.agent.AgentID),
+			Reason: turnStartWakeup, WakeReason: "approval", StartedBy: tracing.SpanContext(ctx)})
+	}
 	if err := s.commit(ctx, tx); err != nil {
 		return err
 	}

@@ -631,8 +631,8 @@ starts the request span with `Recorder.Continue` under it:
 | Caller | Parent |
 | --- | --- |
 | A ticket agent (`project_agent` token) | Its open turn: the open turn of the ticket whose `awf.agent.name` and auth session match the token's agent name and session. |
-| A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open stage span. |
-| The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes shows on the turn as a `turn.wake` event. |
+| A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open wait while the ticket waits for a human, else the open stage span. |
+| The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open wait while the ticket waits for a human, else the open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes starts a `wakeup` turn, or shows on an open turn as a `turn.wake` event. |
 | Anyone, when no stage span is open (the root ended) | The root. |
 | Anyone, when the ticket has no root (before dispatch, or dispatched before this revision) | None: the request starts its own trace, as in ticket 35. |
 

@@ -234,6 +234,15 @@ test("a ticket's root and stage spans expand by default so stages and turns show
   assert.equal(keyDetail(ended), "stage=backlog end=transition to=implement");
 });
 
+test("a wait span names what the ticket waits for and a woken turn its reason", () => {
+  const wait = span({ name: "ticket.wait", start: 3, end: null, attrs: { "awf.stage": "pull-request", "awf.wait.for": "pull_request", "awf.wait.pull_request": 7 } });
+  assert.equal(keyDetail(wait), "waiting_for=pull_request pr=7");
+  const ended = span({ name: "ticket.wait", attrs: { "awf.stage": "pull-request", "awf.wait.for": "approval", "awf.wait.end_reason": "approved" } });
+  assert.equal(keyDetail(ended), "waiting_for=approval end=approved");
+  const woken = span({ name: "agent.turn", attrs: { "awf.agent.name": "developer", "awf.turn.start_reason": "wakeup", "awf.turn.wake_reason": "pull_request_check_failed", "awf.turn.end_reason": "waiting_for_pull_request" } });
+  assert.equal(keyDetail(woken), "agent=developer start=wakeup reason=pull_request_check_failed end=waiting_for_pull_request");
+});
+
 test("a turn with no running or error span below it stays collapsed", () => {
   const root = span({ name: "ticket", start: 0, end: 100 });
   const stage = span({ name: "ticket.stage", start: 1, end: 90, parent_span_id: root.span_id });

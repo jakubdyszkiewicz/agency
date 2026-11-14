@@ -6,12 +6,11 @@ AWF records a trace of everything it does for a ticket: API requests that change
 
 ```text
 ticket · #38 Make a ticket's trace one hierarchy                    (opens at dispatch, ends at done or archive)
-├─ ticket.stage · stage=backlog end=transition to=implement
-│  ├─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · admin/alice (admin) · 200
-│  │  └─ dispatch → paseo.workspace.create, paseo.agent.create, ticket.claim …
-│  └─ agent.turn · agent=developer start=dispatch end=stage_ended
+├─ ticket.stage · stage=backlog end=dispatched to=implement
+│  └─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · admin/alice (admin) · 200
+│     └─ dispatch → paseo.workspace.create, paseo.agent.create, ticket.claim …
 ├─ ticket.stage · stage=implement end=transition to=pull-request
-│  ├─ agent.turn · agent=developer start=stage end=handed_on
+│  ├─ agent.turn · agent=developer start=dispatch end=handed_on
 │  │  │  states: running 12m · idle 5s · running 3m
 │  │  └─ POST …/transitions · transitionTicket · …/agent/developer (project_agent) · 422
 │  │     └─ ticket.transition → transition.attempt → transition.check test, review.plan → handoff.queue → handoff.deliver
@@ -19,19 +18,25 @@ ticket · #38 Make a ticket's trace one hierarchy                    (opens at d
 │  │  ├─ POST …/findings · createFinding        └─ POST …/submit · submitReview
 │  └─ agent.turn · agent=developer start=handoff end=stage_ended
 └─ ticket.stage · stage=pull-request end=done
-   └─ agent.turn · agent=developer start=stage end=done
-      ├─ POST …/questions … (the agent's own requests)
-      ├─ pull_request.poll · repo=example/repo pr=7 outcome=round_opened   (events: CI check K1 failed)
-      └─ pull_request.poll · outcome=merged                                (event: pull_request.merged)
+   ├─ agent.turn · agent=developer start=stage end=waiting_for_pull_request     (the agent opened the PR and yielded)
+   │  └─ POST …/questions … (the agent's own requests)
+   ├─ ticket.wait · waiting_for=pull_request pr=7 end=wakeup                    (the ticket waits for the PR's human review)
+   │  └─ pull_request.poll · repo=example/repo pr=7 outcome=round_opened        (events: CI check K1 failed)
+   ├─ agent.turn · agent=developer start=wakeup reason=pull_request_check_failed end=waiting_for_pull_request
+   └─ ticket.wait · waiting_for=pull_request pr=7 end=done
+      └─ pull_request.poll · outcome=merged                                     (event: pull_request.merged)
 ```
 
 - **`ticket`** is the root. It opens when the ticket is first dispatched (or claimed, or moved out of the backlog by hand) and ends when the ticket reaches done (`awf.ticket.end_reason=done`) or is archived (`archived`).
-- **`ticket.stage`** is one visit to a stage. It opens when the ticket enters the stage and ends when it leaves it (`transition`, `done`, `archived`). A stage visited twice has two spans.
-- **`agent.turn`** is one period in which one agent session holds the ticket's work in one stage visit. It carries the agent name and the Paseo host, workspace and agent IDs. It **starts** when AWF hands work to an agent: the dispatch (`dispatch`), a claim by another session (`claim`), a stage or review handoff that is delivered (`handoff`), or the ticket entering a stage that its current agent keeps (`stage`). It **ends** when the agent hands on (`handed_on`: its transition queued a review or a stage handoff, or its review was submitted), when another session takes over (`replaced`), when the stage ends (`stage_ended`), or with the ticket (`done`, `archived`). A turn links to the span that started it (`started_by`).
-- **Wake-ups of the agent that already holds the ticket** (an answer, a message, an approval, a pull request round or reminder) are not new turns: they appear as `turn.wake` events on its turn.
+- **`ticket.stage`** is one visit to a stage. It opens when the ticket enters the stage and ends when it leaves it (`transition`, `merged`, `done`, `archived`). Dispatch ends the `backlog` visit with `end=dispatched`: the dispatched agent works in the workflow's first stage, so its first turn is under that stage. A stage visited twice has two spans.
+- **`agent.turn`** is one period in which one agent session is working on the ticket in one stage visit. It carries the agent name and the Paseo host, workspace and agent IDs. It **starts** when AWF hands work to an agent: the dispatch (`dispatch`), a claim by another session (`claim`), a stage or review handoff that is delivered (`handoff`), the ticket entering a stage that its current agent keeps (`stage`), or AWF waking the agent that has no open turn (`wakeup`, with `reason=`). It **ends** when the agent hands on (`handed_on`: its transition queued a review or a stage handoff, or its review was submitted), **when the agent hands the work to a human** (`waiting_for_pull_request`: its transition started or advanced the pull request watch, so the PR waits for human review and merge; `waiting_for_human`: its transition stopped at a human approval gate; `waiting_for_review_decision`: the reviewer's escalated submission waits for an admin), when another session takes over (`replaced`), when the stage ends (`stage_ended`), or with the ticket (`done`, `archived`). A turn links to the span that started it (`started_by`).
+- **`ticket.wait`** shows the ticket waiting for a person, not an agent. It opens under the stage when a turn ends at a human hand-off and carries `waiting_for=pull_request` (`pr=`), `approval` (`gates=`) or `review_decision` (`review=`). It runs until AWF acts again and ends with `end=wakeup` (a new turn started), `approved` (the gate was accepted), `decided` (the last escalated finding was decided), the end of the stage (`merged`, `transition`, `done`) or `archived`. At most one wait is open. A time-axis view reads the waits as the time a ticket sat with a human.
+- **Wake-ups.** When AWF wakes an agent whose turn is open (an answer or message while it works), the wake-up is a `turn.wake` event on that turn. When the agent has no open turn because it handed the work to a human, the wake-up starts a **new turn** (`start=wakeup`) and ends the wait. `reason=` names the wake-up: `pull_request_check_failed`, `pull_request_comment` (a comment, review or thread), `pull_request_conflict`, `pull_request_behind`, `pull_request_head_moved` (someone else pushed), `pull_request_resumed` (an admin granted another round or restarted a closed PR), `pull_request_open` (the reminder to open the PR), `message`, `answer` or `approval`. A wake-up never starts a turn while another agent holds the ticket or a handoff to another agent is pending.
 - **Agent state** (running, idle, waiting for permission, ...) is recorded as `agent.state` events on the turn, not as spans. The CLI prints them as one `states:` line under the turn, each state with how long it lasted; a turn whose agent was observed in state `error` or `missing` counts as an error line for `--errors`.
 
-**Where operations go.** An API request by the ticket's agent hangs under that agent's open turn, so its transition, the attempt and the checks sit under the agent. A request by the admin or the project lead (a message, an answer, a gate approval, a review decision, an edit, the dispatch) hangs under the open stage. Work AWF queued (a handoff delivery, a lead notification, an approval wake-up) continues the span that queued it, so it stays under whatever caused it. After the ticket is done, late operations hang under the ended root.
+The waits and turns are rows in AWF's database, so an open wait survives a restart of AWF like the other long-lived spans.
+
+**Where operations go.** An API request by the ticket's agent hangs under that agent's open turn, so its transition, the attempt and the checks sit under the agent. A request by the admin or the project lead (a message, an answer, a gate approval, a review decision, an edit, the dispatch) hangs under the open `ticket.wait` when the ticket waits for a human, else under the open stage. Pull request polls and reminders run while the ticket waits, so they hang under the open `ticket.wait`. Work AWF queued (a handoff delivery, a lead notification, an approval wake-up) continues the span that queued it, so it stays under whatever caused it. After the ticket is done, late operations hang under the ended root.
 
 **Before dispatch and old tickets.** Creating, editing and uploading to a backlog ticket keep their own small traces: they show as roots before the ticket root. A ticket that was already dispatched when this version arrived keeps one trace per operation for its whole life: the CLI and the board show both shapes.
 

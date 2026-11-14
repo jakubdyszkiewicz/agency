@@ -20,6 +20,7 @@ type ApprovalNotifier func(context.Context, Agent, string) error
 // DeliverApprovalNotifications leases one durable delivery. Failed or interrupted
 // sends are retried; approval IDs in messages let workers tolerate duplicates.
 func (s *Store) DeliverApprovalNotifications(ctx context.Context, notify ApprovalNotifier) error {
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -64,7 +65,16 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	// The decision wakes the agent that waited for it: a new turn, unless one is open.
+	// A stage or review handoff pending for the ticket means another agent is about to hold it.
+	startedTurn := false
+	var pending int
+	_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes+notReminder, g.TicketID).Scan(&pending)
+	if pending == 0 {
+		startedTurn = traceTurnStart(ctx, tx, turnStart{Ticket: g.TicketID, Agent: *g.agent, Session: agentSessionOf(ctx, tx, g.TicketID, g.agent.AgentID),
+			Reason: turnStartWakeup, WakeReason: "approval", StartedBy: tracing.SpanContext(ctx)})
+	}
+	if err := s.commit(ctx, tx); err != nil {
 		return err
 	}
 
@@ -82,7 +92,7 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 	}
 	sendErr := notify(sendCtx, *g.agent, message)
 	cancel()
-	if sendErr == nil {
+	if sendErr == nil && !startedTurn {
 		s.traceWake(ctx, g.TicketID, g.agent.AgentID, attribute.String("awf.approval.id", g.ID))
 	}
 	status, detail := "sent", ""

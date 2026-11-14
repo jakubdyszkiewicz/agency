@@ -618,6 +618,7 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		return errors.New("ticket or assignment changed during handoff; destination will not be activated")
 	}
 	now := time.Now().UTC()
+	sameAgent := t.Agent != nil && t.Agent.AgentID == j.AgentID
 	if !j.collaboration() && t.Agent.AgentID != j.AgentID {
 		if _, err := tx.ExecContext(ctx, `UPDATE ticket_agents SET released_at=? WHERE ticket_id=? AND released_at IS NULL`, now.Format(time.RFC3339Nano), t.ID); err != nil {
 			return err
@@ -637,9 +638,26 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	// The recipient now holds the ticket: its turn starts, unless it already has
 	// the open turn of this stage visit (a wake-up of the same agent).
 	startedTurn := false
-	if !j.collaboration() && t.Agent != nil {
-		startedTurn = traceTurnStart(ctx, tx, turnStart{Ticket: t.ID, Agent: *t.Agent, Session: j.authSessionID, Reason: turnStartHandoff,
-			HandoffID: j.ID, Purpose: j.purposeName(), StartedBy: tracing.SpanContext(ctx)})
+	if t.Agent != nil {
+		in := turnStart{Ticket: t.ID, Agent: *t.Agent, Session: j.authSessionID, Reason: turnStartHandoff,
+			HandoffID: j.ID, Purpose: j.purposeName(), StartedBy: tracing.SpanContext(ctx)}
+		start := !j.collaboration()
+		if wake := wakeReason(ctx, tx, *j, t, c, sameAgent); wake != "" {
+			// The agent is told to act again, perhaps after the ticket waited for a
+			// human: a new turn, unless one is open or a handoff to another agent is
+			// pending for the ticket.
+			in.Reason, in.WakeReason = turnStartWakeup, wake
+			in.Session = agentSessionOf(ctx, tx, t.ID, t.Agent.AgentID)
+			if j.collaboration() {
+				in.HandoffID, in.Purpose = "", ""
+			}
+			var others int
+			_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM agent_handoffs WHERE ticket_id=? AND id<>? AND status IN ('pending','delivering','failed') AND `+stageHandoffPurposes+notReminder, t.ID, j.ID).Scan(&others)
+			start = others == 0
+		}
+		if start {
+			startedTurn = traceTurnStart(ctx, tx, in)
+		}
 	}
 	if err := s.commit(ctx, tx); err != nil {
 		return err
@@ -697,7 +715,7 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	}
 	// Answers, messages and pull request rounds wake the agent that already
 	// holds the ticket: an event on its turn, not a new turn.
-	if j.collaboration() || (!startedTurn && strings.HasPrefix(j.Purpose, "pull_request")) {
+	if !startedTurn && (j.collaboration() || strings.HasPrefix(j.Purpose, "pull_request")) {
 		s.traceWake(ctx, t.ID, t.Agent.AgentID, attribute.String(tracing.KeyHandoffPurpose, j.purposeName()), attribute.String(tracing.KeyHandoffID, j.ID))
 	}
 	return nil
@@ -788,4 +806,61 @@ func (s *Store) RunHandoffs(ctx context.Context, serverURL string, executor Hand
 		case <-finished:
 		}
 	}
+}
+
+// wakeReason says why a delivery to the ticket's current agent is a wake-up
+// that starts a turn when none is open: an answer, a message, a reminder or a
+// pull request event. It is empty for stage and review handoffs, the merge
+// notice and deliveries to another session.
+func wakeReason(ctx context.Context, db dbq, j HandoffJob, t Ticket, c workflow.Config, sameAgent bool) string {
+	switch {
+	case j.Purpose == purposeQuestion:
+		return "answer"
+	case j.Purpose == purposeMessage:
+		return "message"
+	case !sameAgent:
+		return ""
+	case j.Purpose == purposePullRequestOpen:
+		return "pull_request_open"
+	case j.Purpose == "pull_request":
+		return pullRequestWakeReason(ctx, db, j, t, c)
+	}
+	return ""
+}
+
+// pullRequestWakeReason names what a pull request wake-up is about, from the
+// round it opened.
+func pullRequestWakeReason(ctx context.Context, db dbq, j HandoffJob, t Ticket, c workflow.Config) string {
+	w, err := loadPullRequest(ctx, db, `id = ?`, j.PullRequestID)
+	if err != nil {
+		return "pull_request"
+	}
+	round, err := currentRound(ctx, db, w)
+	if err != nil || round == nil || w.Status == PRAbandoned {
+		return "pull_request_resumed"
+	}
+	if round.GrantedBy != "" {
+		return "pull_request_resumed"
+	}
+	for _, label := range round.Items {
+		if strings.HasPrefix(label, "K") {
+			return "pull_request_check_failed"
+		}
+	}
+	if len(round.Items) > 0 {
+		return "pull_request_comment"
+	}
+	for _, cond := range []struct{ name, reason string }{{ConditionConflict, "pull_request_conflict"}, {ConditionBehind, "pull_request_behind"}, {ConditionHeadMoved, "pull_request_head_moved"}} {
+		if hasCondition(round.Conditions, cond.name) {
+			return cond.reason
+		}
+	}
+	return "pull_request"
+}
+
+// agentSessionOf returns the auth session of an agent's current association.
+func agentSessionOf(ctx context.Context, db dbq, ticketID int64, agentID string) string {
+	var session string
+	_ = db.QueryRowContext(ctx, `SELECT auth_session_id FROM ticket_agents WHERE ticket_id = ? AND agent_id = ? AND released_at IS NULL ORDER BY id DESC LIMIT 1`, ticketID, agentID).Scan(&session)
+	return session
 }

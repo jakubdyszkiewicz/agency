@@ -109,17 +109,16 @@ func (s *handler) dispatchServerURL(ctx context.Context, requested string) (stri
 }
 
 // dispatchInstructions is what the dispatched agent is told to do.
-func dispatchInstructions(dispatch tickets.Dispatch) (string, error) {
+//
+// claimed is the ticket as Claim returned it: already in the workflow's first
+// stage, so its guidance holds that stage's prompts (the agent's standing
+// prompt first).
+func dispatchInstructions(claimed tickets.Ticket) (string, error) {
 	var instructions bytes.Buffer
-	if err := ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", dispatch.Ticket); err != nil {
+	if err := ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", claimed); err != nil {
 		return "", err
 	}
-	prompt := instructions.String()
-	w := dispatch.Project.Spec.Workflows[dispatch.Ticket.Workflow]
-	if a, ok := dispatch.Project.Agent(w.StageDefinition(w.StartStage).Agent); ok && a.Prompt != "" {
-		prompt = a.Prompt + "\n\n" + prompt
-	}
-	return prompt, nil
+	return instructions.String(), nil
 }
 
 func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (resp api.LaunchDispatchResponseObject, retErr error) {
@@ -187,10 +186,6 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, dispatchFailure("issue agent credential: %v", err)
 	}
-	in.Prompt, err = dispatchInstructions(dispatch)
-	if err != nil {
-		return nil, err
-	}
 	workspace, err := runtime.Prepare(ctx, in)
 	if err != nil {
 		return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
@@ -202,7 +197,6 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, err
 	}
 	preparing = false
-	instructionsForAgent := in.Prompt
 	in.Prompt = "AWF is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for AWF to send your assignment."
 	agent, err := runtime.Launch(ctx, in, workspace)
 	if err != nil {
@@ -214,7 +208,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	}
 	claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_, err = s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
+	claimed, err := s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
 	if err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stopCancel()
@@ -222,6 +216,10 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", "agent association was not confirmed: "+err.Error())
 		dispatchStatus = "unconfirmed"
 		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
+	}
+	instructionsForAgent, err := dispatchInstructions(claimed)
+	if err != nil {
+		return nil, dispatchFailure("agent %s was assigned but its instructions could not be built: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
 	}
 	// Delivery runs several Paseo CLI commands and is not retried, so it gets its
 	// own budget instead of what is left of the claim's.

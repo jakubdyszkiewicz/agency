@@ -72,7 +72,8 @@ var traceKeys = []struct{ key, label string }{
 	{"awf.transition.from", "from"}, {"awf.transition.to", "to"}, {"awf.attempt.status", "status"},
 	{"awf.check.name", "check"}, {"process.exit.code", "exit"}, {"awf.check.status", "status"},
 	{"awf.agent.name", "agent"}, {"awf.paseo.host.id", "host"}, {"awf.paseo.workspace.id", "workspace"}, {"awf.paseo.agent.id", "paseo_agent"},
-	{"awf.turn.start_reason", "start"}, {"awf.turn.end_reason", "end"},
+	{"awf.turn.start_reason", "start"}, {"awf.turn.wake_reason", "reason"}, {"awf.turn.end_reason", "end"},
+	{"awf.wait.for", "waiting_for"}, {"awf.wait.pull_request", "pr"}, {"awf.wait.gates", "gates"}, {"awf.wait.review_id", "review"}, {"awf.wait.end_reason", "end"},
 	{"awf.dispatch.id", "dispatch"}, {"awf.dispatch.status", "status"}, {"awf.dispatch.outcome", "outcome"},
 	{"awf.handoff.purpose", "purpose"}, {"awf.handoff.to", "to"}, {"awf.delivery.attempt", "attempt"}, {"awf.delivery.outcome", "outcome"}, {"awf.delivery.backoff_ms", "backoff_ms"},
 	{"awf.review.round", "round"}, {"awf.review.verdict", "verdict"}, {"awf.finding.number", "finding"},
@@ -94,7 +95,7 @@ func traceDetail(s tracing.Span) string {
 	for _, k := range traceKeys {
 		// A turn names its agent and what started and ended it; the stage is its
 		// parent and the Paseo IDs are in the JSON output.
-		if s.Name == "agent.turn" && (k.key == "awf.stage" || strings.HasPrefix(k.key, "awf.paseo.")) {
+		if (s.Name == "agent.turn" || s.Name == "ticket.wait") && (k.key == "awf.stage" || strings.HasPrefix(k.key, "awf.paseo.")) {
 			continue
 		}
 		a, ok := s.Attr(k.key)

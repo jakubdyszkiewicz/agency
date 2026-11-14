@@ -881,9 +881,9 @@ verified against Paseo 0.14.0:
 - **Write deadlines.** Lead start, stop and `apply` (which may stop the lead's
   agent) extend the server's 15 s write timeout, as dispatch and archive do; the
   board waits as long.
-- **Claimed backlog window.** A dispatched worker is claimed while its ticket is
-  still in backlog. In that window the ticket takes questions and messages
-  like a working stage; only unclaimed backlog tickets are edited.
+- **Dispatch moves the ticket out of backlog.** Dispatch records the worker and
+  moves the ticket into the workflow's first stage in one step, so there is no
+  claimed backlog window; only unclaimed backlog tickets are edited.
 - **Delivery errors seen by workers.** The raw error of a failing delivery to
   the lead can name the lead's runtime session. Requests made with a worker
   token see a generic reason in the question and the ticket status; admins and

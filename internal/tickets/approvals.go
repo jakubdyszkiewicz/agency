@@ -146,6 +146,7 @@ func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (
 	if approvalID == "" {
 		return Acceptance{}, invalid("approval_id is required; refresh the ticket to get its pending human gate")
 	}
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Acceptance{}, err
@@ -194,5 +195,6 @@ func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (
 		stampTraceParent(ctx, tx, "approval_notifications", res)
 		g.Wakeup.Status = "pending"
 	}
-	return Acceptance{Approval: g, Changed: true}, tx.Commit()
+	traceWaitEnd(ctx, tx, ticketID, "approved")
+	return Acceptance{Approval: g, Changed: true}, s.commit(ctx, tx)
 }

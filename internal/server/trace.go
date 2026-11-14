@@ -50,6 +50,28 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 }
 func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+type spanOutcome int
+
+const (
+	spanOK spanOutcome = iota
+	spanUnset
+	spanError
+)
+
+// requestSpanStatus follows the OpenTelemetry HTTP server conventions: 5xx
+// answers are errors, 4xx answers (including 400, 403, 404, 409 and the 422 of a
+// transition waiting for review, a human or a pull request) leave the status
+// unset because they are routine outcomes the caller must act on.
+func requestSpanStatus(status int) spanOutcome {
+	switch {
+	case status >= 500:
+		return spanError
+	case status >= 400:
+		return spanUnset
+	}
+	return spanOK
+}
+
 // traceRequests ends the request spans started by startRequestSpan.
 func traceRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,15 +86,18 @@ func traceRequests(next http.Handler) http.Handler {
 			status = http.StatusOK
 		}
 		holder.span.SetAttributes(attribute.Int(tracing.KeyHTTPStatus, status))
-		var err error
-		if status >= 400 {
-			msg := fmt.Sprintf("HTTP %d", status)
-			if holder.err != nil {
-				msg = holder.err.Error()
-			}
-			err = tracing.ErrorType(errors.New(msg), strconv.Itoa(status))
+		msg := fmt.Sprintf("HTTP %d", status)
+		if holder.err != nil {
+			msg = holder.err.Error()
 		}
-		tracing.End(holder.span, err)
+		switch requestSpanStatus(status) {
+		case spanError:
+			tracing.End(holder.span, tracing.ErrorType(errors.New(msg), strconv.Itoa(status)))
+		case spanUnset:
+			tracing.EndRefused(holder.span, msg)
+		default:
+			tracing.End(holder.span, nil)
+		}
 	})
 }
 

@@ -45,6 +45,8 @@ const (
 	KeyHandoffPurpose   = "awf.handoff.purpose"
 	KeyTransitionFrom   = "awf.transition.from"
 	KeyTransitionTo     = "awf.transition.to"
+	KeyTransitionResult = "awf.transition.outcome"
+	KeyResponseMessage  = "awf.response.message"
 	KeyBaseRequested    = "awf.git.base.requested"
 	KeyBaseRef          = "awf.git.base.ref"
 	KeyBaseCommit       = "awf.git.base.commit"

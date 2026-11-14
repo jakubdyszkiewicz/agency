@@ -1,9 +1,85 @@
 # Ticket trace design
 
-Status: implemented. This document describes how AWF records a trace of
+Status: implemented (ticket 35). Revised by ticket 40 (designed, not yet
+implemented): a ticket's trace is one hierarchy, the ticket, its stages, the
+agent turns in each stage and the operations of each turn, instead of one
+trace per operation. This document describes how AWF records a trace of
 everything it does for a ticket, in an OpenTelemetry-compatible span model
 stored in SQLite. The admin, the ticket's project lead and the ticket's own
-worker read it as one ordered tree with `awf ticket trace ID`.
+worker read it as one tree with `awf ticket trace ID`.
+
+## Revision: one trace per ticket (ticket 40)
+
+Ticket 35 started a new trace for every API request, background delivery,
+GitHub poll and agent state change, so a ticket's trace reads as a flat,
+time-ordered list of roots. It rejected one trace per ticket because tickets
+were assumed to last days and a pull request stage to add about 1,440 polls a
+day. The admin decided otherwise: tickets usually finish within ten minutes
+to a few hours, and routine GitHub polls are no longer recorded. One trace
+per ticket then stays at a few hundred spans, which suits SQLite and a later
+OTLP export.
+
+```text
+POST /api/v1/tickets · createTicket                  (own small trace: before dispatch)
+ticket #38                                           (root: dispatch → done or archive)
+├─ ticket.stage backlog
+│  ├─ POST …/dispatch · launchDispatch               (lead request: child of the stage)
+│  │  └─ dispatch → paseo.* calls, ticket.claim
+│  └─ agent.turn developer                           (dispatch → stage ended)
+│     └─ POST …/transitions → ticket.transition
+├─ ticket.stage implement
+│  ├─ agent.turn developer                           (stage → handed on to the reviewer)
+│  │  ├─ POST …/transitions → ticket.transition → transition.attempt
+│  │  │  ├─ transition.check test, transition.check integration
+│  │  │  └─ review.plan → handoff.queue → handoff.deliver …
+│  │  └─ events: agent.state running · idle · running
+│  ├─ agent.turn reviewer                            (handoff review_request → handed on)
+│  │  └─ POST findings, POST …/submit → review.submit → handoff.queue
+│  └─ agent.turn developer                           (handoff review_result → stage ended)
+│     └─ POST …/transitions → … checks reused
+└─ ticket.stage pull-request
+   └─ agent.turn developer                           (stage → stage ended)
+      ├─ POST …/transitions → pull_request.round.submit …
+      ├─ pull_request.poll  round_opened (check K1 failed) → handoff.queue
+      ├─ events: turn.wake pull_request · agent.state …
+      └─ pull_request.poll  merged → retro.request; stage and root end
+```
+
+What changes, and what each part of this document now says:
+
+| Part | Section |
+| --- | --- |
+| One trace per ticket from dispatch: root, stage and turn spans, their start and end rules, and where every operation is parented. | [Ticket trace hierarchy](#ticket-trace-hierarchy) |
+| Long-lived ("durable") spans recorded through the storage layer with IDs kept in the main database, so they survive restarts; deferred spans for polls. | [Recording API](#recording-api), [Storage](#storage) |
+| Routine GitHub polls dropped; polls that find something AWF acts on, and failed polls, recorded under the turn. | [Pull-request stage](#pull-request-stage) |
+| Agent state changes as events on the turn. | [Agent state](#agent-state) |
+| OTLP mapping for one trace per ticket. | [OTLP mapping](#otlp-mapping-for-a-future-exporter) |
+| CLI tree, board expansion, docs, tests. | [CLI](#cli), [Board](#board), [Test plan](#test-plan) |
+
+**Required for acceptance:** everything in the sections above marked
+"(ticket 40)" or described as the current rule, including the trace and main
+database migrations, the restart handling, the CLI tree and the board's
+automatic expansion of the ticket and its stages.
+
+**Follow-ups, not part of ticket 40:**
+
+- links from the root to the ticket's pre-dispatch traces (create, edit,
+  upload), which readers already show as earlier roots of the same ticket;
+- the board's time-axis view that draws turns and their agent state segments
+  (ticket 41), and folding repeated failed polls on the board;
+- the agent's Paseo timeline under its turns (ticket 37);
+- the OTLP exporter itself, retention and pruning;
+- a periodic, not only startup, repair of durable spans whose trace record
+  was dropped;
+- updating the root's `awf.ticket.title` when the ticket is edited.
+
+Coordination: ticket 39 changes the HTTP status rule in
+`internal/server/trace.go` (4xx and workflow outcomes no longer errors). This
+revision changes only how that file picks the request span's parent, so the
+two merge without overlap; whichever lands second rebases onto the other.
+Ticket 38 (merged as #36) added `paseo.git.resolve_base` and
+`paseo.git.fetch` under `dispatch`; they now sit inside the ticket's root with
+the rest of the dispatch.
 
 ## Implementation notes
 
@@ -76,6 +152,9 @@ A lot is not recorded at all:
 - `GET /api/v1/tickets/{id}/trace` and `awf ticket trace ID` show the trace
   to the admin, the project's lead and the ticket's worker.
 - Deleting a ticket deletes its trace. Archiving keeps it.
+- (Ticket 40) From dispatch on, a ticket's spans form one trace: the ticket,
+  its stages, the agent turns in each stage and what each turn did. The
+  long-lived ticket, stage and turn spans survive restarts with the same IDs.
 
 Out of scope (the board view is described in
 [board-ticket-trace-design.md](board-ticket-trace-design.md); the rest are separate tickets): fetching an
@@ -93,30 +172,65 @@ existing tables.
    `SpanProcessor` of our own. It writes a span when it starts (as running)
    and again when it ends. The processor hands records to a single writer
    goroutine that batches them into a separate SQLite file.
-2. **One trace per operation, keyed by ticket.** Every span belongs to exactly
-   one ticket (`ticket_id` column, `awf.ticket.id` attribute). Each API
-   request, background delivery, poll or state change starts a trace. Work
-   queued in a durable row (a handoff, an approval wake-up, a lead
-   notification, a dispatch) stores the W3C `traceparent` of the span that
-   queued it. Its later deliveries continue that trace as children, so a
-   transition and the handoff deliveries it caused stay one subtree. The
-   ticket's trace is all its spans, ordered by start time.
-3. **Read API and CLI.** A flat, paged list of spans with parent IDs, ordered
-   by start time. The CLI builds the tree, folds repetitive GitHub polls, and
-   can filter by time and errors.
+2. **One trace per ticket from dispatch (ticket 40).** Every span belongs to
+   exactly one ticket (`ticket_id` column, `awf.ticket.id` attribute). From
+   dispatch until the ticket is done or archived, its spans form one trace
+   under a `ticket` root span, with a `ticket.stage` span per stage visit and
+   an `agent.turn` span per agent turn (see
+   [Ticket trace hierarchy](#ticket-trace-hierarchy)). An API request becomes
+   a child of the caller's turn or of the current stage. Work queued in a
+   durable row (a handoff, an approval wake-up, a lead notification, a
+   dispatch) stores the W3C `traceparent` of the span that queued it, and its
+   later deliveries continue that trace as children. Operations before
+   dispatch, and every operation of a ticket dispatched before this revision,
+   still start their own small traces keyed by the ticket.
+3. **Durable spans for what lives long (ticket 40).** The root, stage and turn
+   spans stay open for minutes to hours and across restarts, which an
+   in-process SDK span cannot. They are written through the storage layer:
+   their identity and attributes are a row in the main database, changed in
+   the same transaction as the ticket state that opens or ends them, and the
+   recorder mirrors each change into the trace file after the commit.
+4. **Read API and CLI.** A flat, paged list of spans with parent IDs, ordered
+   by start time. The CLI builds the tree and can filter by time and errors.
 
 ### Alternatives considered
 
-- **One trace per ticket under a root ticket span.** The tree would come for
-  free: every span would descend from one root. But the root lives for days
-  and stays open across restarts. Trace backends expect traces of seconds to
-  minutes: Jaeger and Tempo show a trace only once its root arrives, and
-  their search and retention windows are per trace. A PR stage open for a
-  week would add about 10,000 polls to one trace. The open root would also
-  have to survive restarts, which no in-process span does. Grouping by
-  `awf.ticket.id`, an indexed column here and a searchable attribute in every
-  backend, gives the same "everything for this ticket" view with short
-  traces.
+- **One trace per operation (ticket 35's design, replaced by ticket 40).**
+  Short traces suit backends, and grouping by the indexed `awf.ticket.id`
+  gives "everything for this ticket". But the trace reads as a flat list of
+  roots: which agent did what in which stage has to be pieced together from
+  attributes and timestamps, and agent state changes and polls are hundreds of
+  unrelated roots. Ticket 35 rejected a ticket root because it assumed tickets
+  lasting days and a PR stage adding about 1,440 polls a day. Tickets usually
+  finish within ten minutes to a few hours, and routine polls are no longer
+  recorded, so a ticket's trace stays at a few hundred spans. Jaeger and
+  Tempo show such a trace as incomplete until its root ends, which the admin
+  accepted.
+- **Long-lived spans as SDK spans with stored IDs.** A custom `IDGenerator`
+  could recreate a span with a known ID after a restart, but an SDK span
+  that started in another process cannot be ended in this one: its start
+  time and attributes are gone, and `OnEnd` would write a new span. Writing
+  the few long-lived spans directly through the storage layer keeps them
+  exact across restarts, and their children are ordinary SDK spans with a
+  remote parent, which the SDK supports.
+- **Span context in columns on `tickets`.** Three span ID columns (root,
+  stage, turn) are enough to parent new spans, but they keep no history: a
+  span ended just before a crash, whose end record was still queued, could
+  not be ended after the restart with its real end time. A small table with
+  one row per durable span keeps start, end and attributes, so the startup
+  repair rewrites exactly what happened.
+- **A turn per `ticket_agents` row.** A row exists while one session holds the
+  ticket, but the same session keeps its row across a stage change (no handoff
+  when both stages name the same agent), and a turn per stage is what the
+  hierarchy needs. Turns are their own rows.
+- **Agent state as child spans of the turn.** Zero-length child spans would
+  draw as dots, not segments, and would add 50–300 spans per ticket. Events
+  on the turn cost no rows, keep their order and time, and a time-axis view
+  draws each state from its event to the next.
+- **The trace file for durable span state.** It is written asynchronously and
+  may drop records, so it cannot be the source of truth for which spans are
+  open; the main database already serializes every state change that opens
+  or ends one.
 - **One trace per operation with span links instead of parent/child for
   queued work.** OpenTelemetry's messaging conventions allow either. Links
   would split a transition from the handoff deliveries it caused into separate
@@ -223,6 +337,10 @@ AWF-specific attributes use the `awf.` prefix:
 | `awf.github.requests`, `awf.github.batch_size`, `awf.github.rate_limit.remaining`, `awf.github.rate_limit.cost`, `awf.github.rate_limit.reset` | int, string | Cost of a poll: `gh` invocations serving this PR's batch, PRs per batch, rate limit after the batch. |
 | `awf.agent.state`, `awf.agent.previous_state`, `awf.agent.permissions_pending`, `awf.agent.state_detail` | string, bool | Observed agent state change. |
 | `awf.interrupted` | bool | Set when AWF closed a span left running by a stopped process. |
+| `awf.ticket.title`, `awf.ticket.end_reason` | string | (Ticket 40) On the `ticket` root: the title when the root opened, and why it ended (`done`, `archived`). |
+| `awf.stage.agent`, `awf.stage.end_reason` | string | (Ticket 40) On a `ticket.stage` span: the agent the stage assigns, and why the visit ended (`transition`, `merged`, `done`, `archived`). With `transition` and `merged`, `awf.transition.to` names the next stage. |
+| `awf.turn.start_reason`, `awf.turn.end_reason` | string | (Ticket 40) On an `agent.turn` span: what started it (`dispatch`, `claim`, `handoff`, `stage`) and what ended it (`handed_on`, `replaced`, `stage_ended`, `done`, `archived`). A turn started by a handoff also has `awf.handoff.id` and `awf.handoff.purpose`. |
+| `awf.pull_request.item.kind`, `awf.pull_request.item.label`, `awf.pull_request.item.status`, `awf.pull_request.conditions`, `awf.pull_request.items` | string, string array | (Ticket 40) On `pull_request.poll` events and spans: a PR item that opened, reopened or was resolved (`check`, `thread`, `comment`; its label such as `K1`; `open`, `answered`, `resolved`), and the conditions and item labels of an opened round. Never comment bodies. |
 
 Never recorded: tokens, signing material, message, question, answer, retro
 and finding bodies, prompts, check output, attachment content. A check span
@@ -241,42 +359,235 @@ The model and the API carry links. This change records one kind:
   `SpanContext` for this, with the link attribute
   `awf.link.reason=attached_to_attempt`.
 
-- A delivery attempt after the tenth (see the next section) starts its own
-  trace. It links to the span that queued the work, with
-  `awf.link.reason=retry`.
+- (Ticket 40) An `agent.turn` span links to the span that started it, with
+  `awf.link.reason=started_by`: the `handoff.deliver` attempt that made the
+  agent the ticket's agent, the `ticket.claim` of a dispatch or claim, or the
+  `ticket.transition` or `transition.attempt` that moved the ticket into a
+  stage the same agent continues in. The delivery sits in the subtree of the
+  operation that queued it, usually in the previous turn or stage, so the
+  link is how a reader gets from the new turn back to its cause.
 
 Other queued work continues its producer's trace as a child, so it needs no
-link. A future exporter maps links unchanged.
+link. A future exporter maps links unchanged. Ticket 35's
+`awf.link.reason=retry` link from an eleventh delivery attempt's own trace is
+gone (see [Queued work and delivery retries](#queued-work-and-delivery-retries)).
 
-## Ticket-to-trace mapping
+## Ticket trace hierarchy
 
-A trace is one operation and everything it causes. Each of these starts a
-new trace (a root span):
+(Ticket 40; this replaces ticket 35's "Ticket-to-trace mapping", one trace per
+operation.)
 
-- an API request that changes a ticket;
-- a background step that is not a continuation of stored work: a GitHub poll
-  of one PR, a PR reminder pass's decision for one ticket, a dispatch
-  reconciler step for one dispatch, an observed agent state change;
-- a delivery of stored work whose row has no stored trace context (rows
-  queued before this change or by an operation outside the ticket scope,
-  such as a lead replacement that re-queues open questions);
-- the eleventh and every later attempt of a delivery, linked to its producer
-  (see below).
-
-Work queued in a durable row continues the trace of the span that queued it:
+From dispatch on, a ticket has one trace. Its spans form this tree:
 
 ```text
-POST /api/v1/tickets/35/transitions          (trace A, root, server)
-└─ ticket.transition                          implement → review
-   └─ transition.attempt                      attempt 6NH2…  (outlives the request)
-      ├─ git.snapshot
-      ├─ transition.check  test               exit 0
-      ├─ review.round.open round 1
-      └─ handoff.queue     → reviewer         (producer; context stored on agent_handoffs.trace_parent)
-         ├─ handoff.deliver attempt 1         error: Paseo is unavailable   (consumer, minutes later)
-         └─ handoff.deliver attempt 2         sent
-            ├─ paseo.agent.create
-            └─ paseo.agent.message
+ticket                      root: dispatch → done or archive
+└─ ticket.stage             one per stage visit
+   ├─ agent.turn            one per agent turn in the visit
+   │  └─ operations of the agent: its requests, polls and reminders for it
+   └─ operations of the admin and the lead, and of agents without a turn
+```
+
+The `ticket`, `ticket.stage` and `agent.turn` spans are durable spans (see
+[Durable spans](#durable-spans)): they stay open for minutes to hours, survive
+restarts with the same IDs and are ended by whatever ends them, possibly in a
+later process. Everything below them is an ordinary SDK span, as before.
+
+### Ticket root
+
+- **Name** `ticket`, kind `internal`, attributes `awf.ticket.title` (the
+  title when the root opens), `awf.project`, `awf.workflow`, and the ticket ID
+  in its column. It ends `ok` with `awf.ticket.end_reason`.
+- **Opens** when the ticket is first dispatched or claimed from the backlog:
+  before the request span of `launchDispatch`, `beginDispatch`, `claimTicket`
+  or `transitionTicket` on a ticket that is in `backlog`, not archived, has a
+  project and has no root yet. The request middleware calls
+  `Store.OpenTicketTrace(ctx, id, arrival)` (one small transaction that
+  inserts the root and its first `ticket.stage backlog` span), then starts the
+  request span under that stage. The root's start time is the request's
+  arrival, so it covers its first child.
+  - A request that then fails (an invalid dispatch, a refused claim) leaves the
+    root and its backlog stage open. The next dispatch continues under them,
+    and archiving ends them. This costs one durable pair for a ticket whose
+    dispatch never succeeds, which is cheaper than undoing it.
+  - `transitionTicket` is included so that an admin who moves an undispatched
+    ticket out of the backlog by hand also gets the hierarchy (without turns,
+    because no agent holds the ticket).
+  - Code that changes tickets without a request (the dispatch reconciler,
+    tests that call the store) relies on the root opened by the request that
+    began the dispatch. A ticket whose root could not be opened (tracing
+    disabled at the time, a failed statement) keeps ticket 35's per-operation
+    traces for its whole life; nothing else opens a root later.
+- **Ends** in the transaction that moves the ticket into a terminal stage
+  (`awf.ticket.end_reason=done`), or in the archive transaction of a ticket
+  whose root is still open (`archived`). Its open stage and turn end with it.
+- **After the root ends** (a done ticket's retro submissions, its archive,
+  late deliveries), new operations become children of the ended root. A child
+  that starts after its parent ended is valid OpenTelemetry, as for any
+  asynchronous work. A stage change after the root ended (an admin moving a
+  done ticket elsewhere, if a workflow allows it) opens no new stage span.
+
+### Stage spans
+
+- **Name** `ticket.stage`, attributes `awf.stage` and `awf.stage.agent` (the
+  agent the stage assigns, if any). It ends `ok` with `awf.stage.end_reason`
+  and, for a move, `awf.transition.to`.
+- **Opens** with the root (the `backlog` visit of a dispatched ticket), and in
+  every transaction that changes the ticket's stage to a non-terminal stage:
+  - a direct transition (`transitionTicket` without verification,
+    `workflows.go`);
+  - a verified transition when its attempt passes (`runVerification`'s finish
+    transaction, `verification.go`);
+  - the move after a merge (`moveTicket`, `pull_request_observe.go`).
+  Re-entering a stage visited before (`review → implement`) opens a new span:
+  each visit is its own span.
+- **Ends** in the same transaction, before the new one opens:
+  `end_reason=transition` (a request or a passed attempt), `merged` (moved by
+  the pull request), `done` (the next stage is terminal: no span opens for it,
+  and the root ends) or `archived`.
+- A stage visit's span is the parent of the admin's and the lead's operations
+  on the ticket while it lasts (see [Parenting](#parenting-of-operations)).
+
+### Agent turns
+
+A turn is one period in which one agent session holds the ticket's work in one
+stage visit. Turns of one ticket never overlap: at most one is open.
+
+- **Name** `agent.turn`, attributes `awf.agent.name`, `awf.paseo.host.id`,
+  `awf.paseo.workspace.id`, `awf.paseo.agent.id` (ticket 37 attaches the
+  agent's Paseo timeline under the turn by these), `awf.stage`,
+  `awf.turn.start_reason`, and `awf.handoff.id` and `awf.handoff.purpose` when
+  a handoff started it. It ends `ok` with `awf.turn.end_reason`. It links to
+  the span that started it (see [Links](#links)).
+- Its parent is the stage span that was open when it started.
+
+**A turn starts** when AWF hands the ticket's work to an agent:
+
+| Start reason | When | Where |
+| --- | --- | --- |
+| `dispatch` | The dispatched agent becomes the ticket's agent: the `ticket.claim` with the dispatch's reservation succeeds (the dispatch request, or the reconciler adopting the agent). | `Claim` transaction. |
+| `claim` | Another session claims the ticket through `claimTicket` (including an explicit `handoff: true` replacement). | `Claim` transaction. |
+| `handoff` | A stage, review (`review_request`, `review_response`, `review_result`) or pull-request (`pull_request`, `pull_request_open`) handoff is delivered and its recipient holds the ticket, unless that same session already has the open turn of the current stage visit. | `executeHandoff`, in the transaction that records the recipient as the ticket's agent (or confirms it), before Paseo is told. |
+| `stage` | The ticket moves to a non-terminal stage and its current agent keeps it, because no stage handoff is queued (the new stage names the same agent, or no agent). | The stage-change transaction, after the new stage span opens. |
+
+A turn's start time is AWF's assignment, not Paseo's confirmation. A handoff
+delivery that fails after its recipient was recorded is retried; the retry
+finds the turn already open and starts nothing.
+
+**A turn ends** at the first of:
+
+| End reason | When |
+| --- | --- |
+| `handed_on` | A handoff away from the turn's agent is queued: its transition's attempt queues a `review_request`, its review submission or the admin's decision that closes an escalation queues `review_result` or `review_response`, or a no-op transition re-queues the stage handoff to the stage's assigned agent. Ended in the transaction that queues the handoff (`queueHandoff`, `queueReviewHandoff`, when the recipient differs from the sender). A project apply that hands a reviewer's ticket back to the stage agent ends the reviewer's turn the same way. A stage handoff queued by a stage change finds the turn already ended (`stage_ended`, below). |
+| `replaced` | Another session's turn starts without a handoff from this one (a claim replacement). |
+| `stage_ended` | The stage visit ends. The stage-change transaction ends the turn before it ends the stage, and before `queueHandoff` runs, so a transition that changes the stage always ends the turn with `stage_ended`. |
+| `done`, `archived` | The root ends. |
+
+Wake-ups of the turn's agent in the same stage visit are not turns. These add a
+`turn.wake` event (attributes `awf.handoff.purpose`, `awf.handoff.id` or
+`awf.approval.id`) to the open turn when their delivery is sent to its agent:
+
+- answers and messages (`question`, `message` handoffs);
+- approval wake-ups (`approval.notify`) after a human gate;
+- pull-request rounds and the reminder to open the PR (`pull_request`,
+  `pull_request_open` handoffs), when the same session already has the open
+  turn.
+
+Their delivery spans stay where they are: children of the span that queued
+them. A wake-up whose recipient has no open turn (it handed on a moment ago)
+adds no event.
+
+Retro requests go to released sessions after the ticket is done. They start no
+turn and add no event; their deliveries are children of `retro.request`.
+
+How the review loop and a pull request read with these rules:
+
+```text
+ticket.stage implement
+├─ agent.turn developer   start=handoff(stage)          end=handed_on      transition → checks → review_request queued
+├─ agent.turn reviewer    start=handoff(review_request) end=handed_on      findings, submit → review_response queued
+├─ agent.turn developer   start=handoff(review_response) end=handed_on     fixes, transition → review_request queued
+├─ agent.turn reviewer    start=handoff(review_request) end=handed_on      submit approved → review_result queued
+└─ agent.turn developer   start=handoff(review_result)  end=stage_ended    transition, checks reused, stage moves
+ticket.stage pull-request
+└─ agent.turn developer   start=stage                   end=done           round submit, CI wake-up, merge → done
+```
+
+An escalated review keeps the reviewer's turn open while the admin decides:
+the reviewer still holds the ticket. The decision that closes the escalation
+queues the handoff to the stage agent and ends the reviewer's turn.
+
+### Agent state on turns
+
+Observed agent state changes become `agent.state` events on the open turn of
+the observed session (see [Agent state](#agent-state) under Traced
+operations). An observation of a session that has no open turn on a ticket with
+a root is not recorded: the monitor observes only current ticket agents, and
+the gap is the moment between a handoff and the next turn. Tickets without a
+root keep ticket 35's `agent.state` root spans.
+
+### Parenting of operations
+
+The request middleware asks the store for the parent of each recorded request
+(`Store.TraceParent`, one indexed read of the ticket's durable span rows) and
+starts the request span with `Recorder.Continue` under it:
+
+| Caller | Parent |
+| --- | --- |
+| A ticket agent (`project_agent` token) | Its open turn: the open turn of the ticket whose `awf.agent.name` and auth session match the token's agent name and session. |
+| A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open stage span. |
+| The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes shows on the turn as a `turn.wake` event. |
+| Anyone, when no stage span is open (the root ended) | The root. |
+| Anyone, when the ticket has no root (before dispatch, or dispatched before this revision) | None: the request starts its own trace, as in ticket 35. |
+
+Background operations that ticket 35 started as roots use the same lookup with
+the agent they act for:
+
+| Operation | Parent |
+| --- | --- |
+| `pull_request.poll` (recorded polls only, see [Pull-request stage](#pull-request-stage)) | The open turn if its agent is the watch's stage agent, else the open stage, else the root, else its own trace. |
+| `pull_request.remind` | The same, for the stage agent it reminds. |
+| `agent.state` | An event on the session's open turn (above), not a span. |
+| `dispatch.reconcile` | Unchanged: it continues the `dispatch` span stored on the dispatch row, which is now inside the root. |
+
+Every child created inside an operation keeps following its parent, as
+before: a transition, its attempt and its checks sit under the agent's turn;
+a reviewer's findings and submission under the reviewer's turn.
+
+The parent is chosen when the request starts. A request that ends its own turn
+or stage (a transition) stays under the turn it was made in, and the attempt it
+starts stays under it even when the attempt passes minutes later and opens the
+next stage.
+
+### Before dispatch and old tickets
+
+- Operations on a ticket without a root (create, edit, attachment upload on a
+  backlog ticket) keep their own small traces keyed by the ticket, as in
+  ticket 35. Readers show them as earlier roots next to the ticket root.
+- Tickets dispatched before this revision never get a root: they are past the
+  backlog, and nothing opens a root later. Their operations keep starting
+  their own traces until they are done. Readers handle both shapes, because
+  both are a flat list of spans with parent IDs. There is no backfill.
+
+### Queued work and delivery retries
+
+Work queued in a durable row continues the trace of the span that queued it,
+unchanged from ticket 35. Because that span is now inside the ticket's trace,
+so is the work:
+
+```text
+agent.turn developer
+└─ POST /api/v1/tickets/35/transitions        (server)
+   └─ ticket.transition                        implement → review
+      └─ transition.attempt                    attempt 6NH2…  (outlives the request)
+         ├─ git.snapshot
+         ├─ transition.check  test             exit 0
+         └─ review.plan       open
+            └─ handoff.queue  → reviewer       (producer; context stored on agent_handoffs.trace_parent)
+               ├─ handoff.deliver attempt 1    error: Paseo is unavailable   (consumer, minutes later)
+               └─ handoff.deliver attempt 2    sent
+                  ├─ paseo.agent.create
+                  └─ paseo.agent.message
+agent.turn reviewer                            link started_by → handoff.deliver attempt 2
 ```
 
 The queued row stores the producer span's context as a W3C `traceparent`
@@ -285,28 +596,25 @@ becomes a child of the producer span through
 `trace.ContextWithRemoteSpanContext`. That is the pattern OpenTelemetry's
 messaging conventions describe for single-message processing. A child that
 starts after its parent ended is valid OTel and common for asynchronous work.
-The same holds within one process: a `transition.attempt` ends after the
-request span that started it whenever the client disconnects.
 
-The ticket's trace is every span with its `ticket_id`, ordered by start
-time. The CLI shows the roots in start order under the ticket, and each
-root's subtree below it.
+Ticket 35 started the eleventh and later attempts of a delivery as their own
+traces, so that work retrying forever (questions, messages and approval
+wake-ups retry with backoff capped at 64 s) did not grow one trace forever.
+With one trace per ticket, separate roots would break the hierarchy, so the
+rule is now:
 
-A trace's length is bounded by its work chain: a request, its verification
-(at most `workflow.MaxVerificationDuration`), and the deliveries it queued.
-Most deliveries end within three attempts. Question, message and approval
-wake-up deliveries are the exception: they retry forever, with backoff capped
-at 64 s. An `admin_answer` notice that no lead ever reads would add one
-attempt about every 64 s, indefinitely. To bound such traces:
+- **Attempts 1 to 10** are recorded, as before.
+- **Attempt 11 and later** are deferred spans (see
+  [Deferred spans](#deferred-spans)) in the producer's subtree. Each is
+  recorded only when it differs from the previous attempt: its outcome is not
+  `retry`, or its error message differs from the row's `last_error` before the
+  attempt. An attempt that repeats the previous failure is discarded. Each
+  recorded attempt keeps `awf.delivery.attempt`, so a jump from attempt 11 to
+  attempt 48 shows how many identical failures were left out.
 
-- **Attempts 1 to 10** continue the producer's trace as children. With the
-  backoff of 2, 4, 8, ... 64 s, that covers about the first six minutes.
-- **Attempt 11 and later** each start a new root trace for the same ticket.
-  The root links to the producer span with `awf.link.reason=retry`.
-
-The decision depends only on the row's `attempts` counter, so it holds across
-restarts. The CLI shows such a root next to its other roots. Its link line
-names the operation that queued the delivery.
+The rule depends only on the row (`attempts`, `last_error`), so it holds across
+restarts. A delivery failing the same way for an hour adds one span instead of
+about fifty.
 
 ## Recording API
 
@@ -421,6 +729,120 @@ The `Store` gets the Recorder with `store.SetTrace(rec)`, like
 The server handler gets it with `server.WithTrace(rec)`. `tickets.Open` does
 not change, so existing tests keep working without tracing.
 
+### Durable spans
+
+(Ticket 40.) The `ticket`, `ticket.stage` and `agent.turn` spans are not SDK
+spans. An SDK span lives in one process: after a restart its start time and
+attributes are gone, and nothing could end it. These spans are values written
+through the storage layer, with the same model as every other span, so the
+recording API stays one package and the reader sees one kind of row:
+
+```go
+package tracing
+
+// DurableSpan is a long-lived span whose identity the caller keeps in its own
+// database, so that another process can end it. The fields are those of Span.
+type DurableSpan struct {
+	TraceID, SpanID, ParentSpanID string
+	TicketID                      int64
+	Name                          string
+	StartTime                     int64  // Unix ns
+	EndTime                       *int64 // nil while open
+	Status, StatusMessage         string
+	Attributes                    []Attr
+	Links                         []Link
+}
+
+// NewTicketTrace returns the root of a new trace for a ticket, with random IDs.
+func NewTicketTrace(ticketID int64, name string, start time.Time, kv ...attribute.KeyValue) DurableSpan
+
+// Child returns a durable child of d with a new random span ID.
+func (d DurableSpan) Child(name string, start time.Time, kv ...attribute.KeyValue) DurableSpan
+
+// Traceparent is d's W3C traceparent, for Continue and for queued rows.
+func (d DurableSpan) Traceparent() string
+
+// Publish writes the current state of durable spans to the trace: running
+// ones as started (an insert that keeps an existing row), ended ones as ended
+// (an upsert of everything but the events). It never blocks or fails.
+func (r *Recorder) Publish(spans ...DurableSpan)
+
+// AddEvent appends an event to a running durable span. It is dropped when the
+// span has ended or already holds 512 events.
+func (r *Recorder) AddEvent(ticketID int64, traceID, spanID string, ev Event)
+
+// SpanRef identifies a stored span.
+type SpanRef struct {
+	TicketID        int64
+	TraceID, SpanID string
+}
+
+// RunningDurable lists the durable spans the trace file still shows as running.
+func (r *Recorder) RunningDurable(ctx context.Context) ([]SpanRef, error)
+
+// Interrupt ends running durable spans that no longer exist in the caller's
+// database, as interrupted.
+func (r *Recorder) Interrupt(refs ...SpanRef)
+```
+
+- **Children** of a durable span are ordinary SDK spans:
+  `Continue(ctx, ticketID, d.Traceparent(), name)` starts them with a remote
+  parent, which the SDK supports. Nothing else changes for callers below the
+  request middleware.
+- **Who owns the truth.** The `tickets` package keeps each durable span as a
+  row of `ticket_trace_spans` in the main database (see
+  [Durable span rows](#durable-span-rows-main-database-version-20)). The row is
+  written in the transaction that changes the ticket state that opens or ends
+  the span. After that transaction commits, the store passes the changed spans
+  to `Publish`. A transaction that rolls back publishes nothing.
+  - The store collects the changes of one transaction in a span log carried by
+    the context (`withSpanLog(ctx)`); the functions that open and end durable
+    spans append to it, and the function that owns the transaction publishes
+    the log after `Commit`. Durable span changes made in a transaction whose
+    owner never publishes would be repaired at the next start (below).
+- **Writer records.** `Publish` and `AddEvent` enqueue records on the same
+  queue as SDK spans, numbered for `Flush` and dropped when it is full, so
+  they keep their order with the SDK records:
+  - a running durable span: `INSERT ... (durable = 1) ON CONFLICT DO NOTHING`;
+  - an ended one: `INSERT ... ON CONFLICT(trace_id, span_id) DO UPDATE SET
+    end_time, status, status_message, attributes, links`, leaving `events` as
+    they are, so a lost start still yields a complete row and events survive
+    the end;
+  - an event: `UPDATE spans SET events = json_insert(events, '$[#]', json(?))
+    WHERE trace_id = ? AND span_id = ? AND end_time IS NULL AND
+    json_array_length(events) < 512`.
+  Records for a deleted ticket are dropped, as for SDK spans.
+- **Status.** Durable spans end `ok`. Why they ended is in their
+  `end_reason` attribute; they are never interrupted (see
+  [Restarts](#restarts)).
+- **Events** are written to the trace file only. The main database row has no
+  events, so the end upsert leaves them alone, and an event lost with a full
+  queue stays lost, like any other record.
+
+### Deferred spans
+
+(Ticket 40.) Some operations are worth recording only when they turn out to
+matter: a GitHub poll that finds nothing, or a delivery attempt that fails
+exactly like the previous one. Their children (a queued wake-up, a ticket
+move) need a parent while the operation runs, so the span must exist from the
+start:
+
+```go
+// StartDeferred starts a span like Start (or under parent like Continue when
+// parent is not empty) whose start is not written. Its end is written unless
+// Discard was called first.
+func (r *Recorder) StartDeferred(ctx context.Context, ticketID int64, parent, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span)
+
+// Discard marks a deferred span so that ending it writes nothing.
+func Discard(span trace.Span)
+```
+
+The processor keeps the IDs of deferred spans in memory: `OnStart` skips
+them, and `OnEnd` writes the whole span unless it was discarded. A deferred
+span is short (a poll, one delivery attempt), so not seeing it as running
+costs nothing. Callers discard a span only when nothing below it happened,
+so no stored child refers to a discarded parent.
+
 ## Storage
 
 ### File and configuration
@@ -484,6 +906,19 @@ The read path uses `spans_ticket_start`. `spans_running` keeps the startup
 interrupt sweep cheap. Later migrations follow the main store's pattern (a
 `version > N` guard, one branch per version).
 
+**Version 2 (ticket 40)** marks durable spans, so the interrupt sweep can skip
+them:
+
+```sql
+ALTER TABLE spans ADD COLUMN durable INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 2;
+```
+
+The guard becomes `version > 2`, the `version == 0` branch ends at version 1
+and assigns it, and a `version == 1` branch adds the column. Existing rows are
+SDK spans and keep `durable = 0`. The API does not return the column: readers
+recognize the durable spans by name.
+
 ### Span row states
 
 ```text
@@ -516,13 +951,21 @@ interrupt sweep cheap. Later migrations follow the main store's pattern (a
 - **A span whose end record was dropped** (queue full) stays running until the
   next restart interrupts it. Drops are logged, and the queue is sized so they
   should not happen in normal operation.
+- **Durable spans (ticket 40)** are never interrupted. The sweep becomes
+  `... WHERE end_time IS NULL AND durable = 0`: it still closes every ordinary
+  operation span left running by the stopped process, and leaves the open
+  ticket, stage and turn spans running, because the next process ends them
+  when their end condition happens. A durable row is ended by its end upsert,
+  by the startup repair (see [Restarts](#restarts)), or deleted with its
+  ticket. Once ended, a durable row accepts no more events.
 
 ### Concurrency
 
 - Only the writer goroutine writes. Reads use other connections of the same
   `*sql.DB` (WAL readers do not block the writer, nor the writer them).
 - The main database is never touched by tracing, except for the
-  `trace_parent` strings below, written in the caller's own transactions.
+  `trace_parent` strings below and the durable span rows (ticket 40), both
+  written in the caller's own transactions.
 - Records of one span are ordered: `OnStart` happens before `OnEnd` in the
   span's own control flow, and the channel is FIFO. Records of different
   spans may interleave freely.
@@ -563,8 +1006,10 @@ wait.
   distinct `ticket_id`s from `spans`, checks them against `tickets`, and
   deletes the missing ones through the writer. Until then they are invisible,
   because the endpoint returns 404 for a ticket that does not exist.
-- Archiving does nothing to the trace. An archived ticket's trace stays
-  readable.
+- Archiving keeps the trace readable. Since ticket 40 it ends the ticket's
+  open root, stage and turn spans (`end_reason=archived`).
+- `Store.Delete` also deletes the ticket's `ticket_trace_spans` rows in its
+  transaction (ticket 40).
 
 ### Main database migration (version 18)
 
@@ -604,26 +1049,144 @@ them. Rows written before the migration keep `''`, and their deliveries
 start their own traces. `ActivateLead` re-queues notifications under a lead
 operation, which is out of scope, and writes `''`.
 
+### Durable span rows (main database version 20)
+
+(Ticket 40.) The main database keeps one row per durable span:
+
+```sql
+CREATE TABLE ticket_trace_spans (
+  span_id TEXT PRIMARY KEY,            -- 16 hex
+  ticket_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,                  -- ticket | stage | turn
+  trace_id TEXT NOT NULL,              -- the ticket's trace, the same on every row
+  parent_span_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,                  -- ticket | ticket.stage | agent.turn
+  stage TEXT NOT NULL DEFAULT '',      -- stage and turn rows
+  agent_name TEXT NOT NULL DEFAULT '', -- turn rows
+  agent_id TEXT NOT NULL DEFAULT '',   -- turn rows: Paseo agent ID
+  auth_session_id TEXT NOT NULL DEFAULT '', -- turn rows: the session the agent's token names
+  start_time INTEGER NOT NULL,         -- Unix ns
+  end_time INTEGER,                    -- NULL while open
+  attributes TEXT NOT NULL DEFAULT '[]', -- tracing.Attr JSON, start and end attributes
+  links TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX ticket_trace_spans_ticket ON ticket_trace_spans(ticket_id, kind, end_time);
+PRAGMA user_version = 20;
+```
+
+Following "Schema migrations" in `AGENTS.md`:
+
+- raise the guard to `version > 20` (today `version > 19`);
+- end the `version == 18` branch with `version = 19` (today it does not
+  assign the variable);
+- add a `version == 19` branch with the statements above;
+- update the migration tests that drop and re-add columns or rebuild older
+  schemas, so they still end at version 20.
+
+The columns `stage`, `agent_name`, `agent_id` and `auth_session_id` repeat
+attributes so that the lookups below are plain indexed reads. `status` is not
+stored: durable spans always end `ok`.
+
+**Row states.** A row is open (`end_time IS NULL`) or ended. An ended row is
+never reopened or changed again, except by deletion with its ticket.
+
+```text
+             open (in the transaction that changes the ticket)      end
+  (none) ──────────────────────────────────────────────▶ open ──────────▶ ended
+                                                            │
+                                                            └── ticket deleted: row deleted
+```
+
+| Change | Transaction | Rows |
+| --- | --- | --- |
+| Open the ticket trace | `OpenTicketTrace` | Insert the root and a `backlog` stage, if the ticket is in the backlog with a project, not archived and has no root row. |
+| Dispatch or claim | `Claim` | End the open turn (`replaced`), insert a turn (`dispatch` or `claim`) under the open stage. |
+| Handoff delivered | `executeHandoff` | If the open turn is not this session's in the open stage: end it (`replaced`) and insert one (`handoff`). Otherwise nothing; the `turn.wake` event goes to the trace file only. |
+| Handoff queued away | `queueHandoff`, `queueReviewHandoff` (when the recipient differs from the sender) | End the open turn (`handed_on`). |
+| Stage change | direct transition, passed attempt, `moveTicket` | End the open turn (`stage_ended` or `done`), end the open stage, then either end the root (terminal stage) or insert the next stage and, if the current agent keeps the ticket, a turn (`stage`). |
+| Archive | `archive` | End the open turn, stage and root (`archived`). |
+| Delete | `Delete` | Delete the ticket's rows. |
+
+Every change does nothing when the ticket has no root row, so tickets
+dispatched before this revision never gain rows.
+
+**Concurrency.** Every change runs inside a main database transaction that
+also changes the ticket, and the store's single connection serializes them.
+Opening a row of a kind always ends the open row of that kind first, in the
+same transaction, so at most one root, stage and turn is open per ticket.
+There is no unique index enforcing this, on purpose: a constraint violation
+would fail the ticket operation, and recording must never do that. Readers
+take the most recently started open row of a kind if a bug ever left two.
+
+**Failure.** A statement on `ticket_trace_spans` that fails is logged
+(`record ticket trace`) and ignored; the ticket operation commits without it.
+The trace then misses that change; parenting falls back to the next open
+ancestor.
+
+**Writing without a working trace file.** Rows are written whenever the store
+has a recorder, enabled or not, so the next start with a working trace file
+publishes the spans that are still open. A store without a recorder (most unit
+tests) writes no rows.
+
+**Lookups.**
+
+- `TraceParent(ctx, ticketID, who)` reads the ticket's root, open stage and
+  open turn rows (one indexed query) and applies the
+  [parenting rules](#parenting-of-operations). It returns a traceparent, or
+  `''` for a ticket without a root.
+- `RecordAgentStates` finds open turn rows by `agent_id`.
+
+### Restarts
+
+(Ticket 40.) Durable spans keep their IDs because the IDs are in the main
+database. A restart in the middle of a stage changes nothing a reader can see:
+
+1. `tracing.Open` interrupts the running ordinary spans and leaves running
+   durable spans alone (`durable = 0` in the sweep).
+2. `store.SetTrace(rec)`, after `KeepTickets`, repairs durable spans whose
+   records the stopped process had queued but not written:
+   - every open row in `ticket_trace_spans` is published as running (an insert
+     that keeps an existing row), so a root, stage or turn whose start record
+     was lost appears;
+   - every span from `rec.RunningDurable` whose row is ended is published as
+     ended, with the row's end time, so a span whose end record was lost ends
+     at the right time;
+   - every running durable span without a row (its ticket was deleted, or the
+     main database was restored from an older backup) is interrupted like an
+     ordinary span.
+   The repair reads at most the open rows plus the running durable spans, a
+   few per open ticket.
+3. Requests after the restart find the same open turn and stage through
+   `TraceParent`, and the transactions that end them run in the new process,
+   so the spans end when their end condition happens.
+
+The agent session keeps running across the restart. Its state events continue
+on the same turn once the monitor observes it again.
+
 ## Volume
 
-Estimated rows, at roughly 0.5–0.7 KB per row including the index:
+(Updated by ticket 40.) Estimated rows, at roughly 0.5–0.7 KB per row
+including the index:
 
 | Source | Spans |
 | --- | --- |
+| Ticket, stages and turns | 1 root, one span per stage visit (about 3–10) and one per turn (about 5–20): 10–30 per ticket. Each is also a row of about 0.3 KB in the main database. |
 | API mutations | About 40–100 per ticket. Each transition, finding, reply, submit, question, message and upload is one request span with 1–5 children. |
 | Verification | Per attempt: 1 attempt + 1 snapshot + one per check + review and gate spans. About 10–60 per ticket. |
-| Handoffs and deliveries | 2–3 per handoff (queue, delivery, Paseo calls). About 20–60 per ticket. |
-| Agent state changes | One per change, typically 2 per agent turn (running → idle). 50–300 per ticket. |
+| Handoffs and deliveries | 2–3 per handoff (queue, delivery, Paseo calls). About 20–60 per ticket. Attempts after the tenth only when their outcome changes. |
+| Agent state changes | No spans: events on the turn, typically 2–6 per turn, 50–300 per ticket (about 0.1 KB each, at most 512 per turn). |
 | Dispatch | About 10 per dispatch, plus reconciler steps while a launch is unconfirmed (at most one per 5 s, backing off to 2 min). |
-| GitHub polls | One per watched PR per poll, plus children only when something changed: about 1,440 a day per open PR at the default 60 s interval. |
+| GitHub polls | Only polls that find something AWF acts on (a round opens, an item opens or is resolved, the PR merges, closes, reopens or escalates) and failed polls: a handful per PR round, plus at most one per backoff step while GitHub fails (the backoff reaches 15 min, so at most about 100 a day). |
 
-A ticket without a PR stage: a few hundred spans, about 0.2–0.5 MB. Each day
-a PR stays open adds about 1 MB. For a project finishing 10 tickets a day
-with PRs open for a day on average, the trace file grows by about 15 MB a
-day, about 5 GB a year. Nothing is pruned in this change: retention is a
+A ticket, with or without a PR stage, is about 150–500 spans, 0.1–0.4 MB, in
+one trace. A PR open for a day adds a few spans instead of 1,440. For a
+project finishing 10 tickets a day, the trace file grows by about 2–4 MB a
+day, about 1 GB a year. Nothing is pruned in this change: retention is a
 separate ticket, and the separate file makes it a self-contained `DELETE` and
 `VACUUM` later. `docs/operations.md` states the growth and that the trace
-file can be deleted while AWF is stopped without affecting tickets.
+file can be deleted while AWF is stopped without affecting tickets (the main
+database's durable span rows then publish the open spans again at the next
+start; ended spans of deleted history stay gone).
 
 ## Traced operations
 
@@ -631,6 +1194,11 @@ Conventions in the tables:
 
 - **Parent** is the span or trace the operation hangs under.
 - **R** marks a root (new trace).
+- **P** (ticket 40) marks a parent chosen by the
+  [parenting rules](#parenting-of-operations): the caller's turn, the stage,
+  the root, or a new trace for a ticket without a root.
+- **Durable** (ticket 40) marks a durable span (see
+  [Durable spans](#durable-spans)).
 - **C(row)** marks a continuation of the context stored on that row.
 - Kinds are `internal` unless stated otherwise.
 - Every span ends `error` with the error message when its operation fails.
@@ -639,7 +1207,10 @@ Conventions in the tables:
 
 | Span | Kind | Parent | Attributes |
 | --- | --- | --- | --- |
-| `{METHOD} {route}`, for example `POST /api/v1/tickets/{id}/transitions` | server | R | `http.request.method`, `http.route`, `url.path`, `http.response.status_code`, `awf.operation`, `awf.actor`, `awf.actor.role`; for a worker also `awf.agent.name`. |
+| `ticket` | internal | Durable root of the ticket's trace (ticket 40) | `awf.ticket.title`, `awf.project`, `awf.workflow`, `awf.ticket.end_reason`. |
+| `ticket.stage` | internal | Durable, child of `ticket` | `awf.stage`, `awf.stage.agent`, `awf.stage.end_reason`, `awf.transition.to`. |
+| `agent.turn` | internal | Durable, child of `ticket.stage` | `awf.agent.name`, `awf.paseo.*`, `awf.stage`, `awf.turn.start_reason`, `awf.turn.end_reason`, `awf.handoff.id`, `awf.handoff.purpose`; link `started_by`; events `agent.state` and `turn.wake`. |
+| `{METHOD} {route}`, for example `POST /api/v1/tickets/{id}/transitions` | server | P (ticket 35: R) | `http.request.method`, `http.route`, `url.path`, `http.response.status_code`, `awf.operation`, `awf.actor`, `awf.actor.role`; for a worker also `awf.agent.name`. |
 
 What is recorded:
 
@@ -656,7 +1227,12 @@ How the span is built:
 - A thin `net/http` middleware inside `authenticate` notes the arrival time
   and wraps the `ResponseWriter` to capture the status code.
 - The strict middleware, after `authorize`, starts the span with that
-  timestamp, and the handler runs in its context.
+  timestamp, and the handler runs in its context. (Ticket 40) For
+  `launchDispatch`, `beginDispatch`, `claimTicket` and `transitionTicket` it
+  first calls `Store.OpenTicketTrace` (see [Ticket root](#ticket-root)). It
+  then asks `Store.TraceParent` for the parent, passing the role and, for a
+  ticket agent, the agent name and the token's session ID, and starts the span
+  with `Recorder.Continue`, which starts a new trace when the parent is empty.
 - The outer middleware ends the span with the status code and, for an error,
   the handler's error message.
 - For `createTicket` the outer middleware sets `awf.ticket.id` from the
@@ -762,12 +1338,12 @@ not traced.
 | --- | --- | --- |
 | `pull_request.watch.start` | `ticket.transition` | Children `git.snapshot` and `github.find_pull_request`. Attributes `awf.pull_request.id`, repository, number. |
 | `github.find_pull_request` | `pull_request.watch.start` | Client kind. `server.address=api.github.com`, `graphql.operation.type=query`, `process.exit.code` of `gh`, `awf.github.requests`. |
-| `pull_request.poll` | R | One per watched PR per poll pass. All PRs of a batch share the start time, taken before `Observe`. Attributes:<br>• `awf.pull_request.id`, repository, number;<br>• `server.address`, `graphql.operation.type`;<br>• `awf.github.batch_size`, `awf.github.requests`, `awf.github.rate_limit.*`;<br>• `awf.pull_request.outcome`: `unchanged`, `items_changed`, `round_opened`, `waiting_busy`, `escalated`, `closed`, `reopened`, `merged`, `abandoned`.<br>On failure, status `error` with the message, `error.type` (`rate_limited`, `not_found`, `gh_failed`, `no_repository`), `awf.pull_request.poll_failures`, `awf.pull_request.next_poll_at` and `awf.pull_request.backoff_ms`.<br>Children only when the poll changed something: `pull_request.round.open` (with `handoff.queue`), `pull_request.escalate`, `pull_request.merged`. |
+| `pull_request.poll` | P for the stage agent (ticket 35: R) | (Ticket 40) A deferred span per watched PR per poll pass, recorded only when the poll matters (below). All PRs of a batch share the start time, taken before `Observe`. Attributes:<br>• `awf.pull_request.id`, repository, number;<br>• `server.address`, `graphql.operation.type`;<br>• `awf.github.batch_size`, `awf.github.requests`, `awf.github.rate_limit.*`;<br>• `awf.pull_request.outcome`: `items_changed`, `round_opened`, `escalated`, `closed`, `reopened`, `merged`, `abandoned`.<br>Events, one per finding: `pull_request.item` (`awf.pull_request.item.kind`, `.label`, `.status`) for each item that opened, reopened or was resolved; `pull_request.round_opened` (`awf.pull_request.round`, `awf.pull_request.items`, `awf.pull_request.conditions` such as `conflict`, `behind`, `head_moved`); `pull_request.merged`, `pull_request.closed`, `pull_request.reopened`, `pull_request.escalated`.<br>On failure, status `error` with the message, `error.type` (`rate_limited`, `not_found`, `gh_failed`, `no_repository`), `awf.pull_request.poll_failures`, `awf.pull_request.next_poll_at` and `awf.pull_request.backoff_ms`.<br>Children only when the poll changed something: the `handoff.queue` of a round's wake-up, and on a merge the stage change's `handoff.queue` and `retro.request`. |
 | `pull_request.merged` | poll | `awf.pull_request.merged_by`, `awf.git.merge_commit`. Children: `ticket.move` (stage change with actor `awf/pull-request`), `handoff.queue`, `retro.request`. |
 | `pull_request.round.submit` | `ticket.transition` | `awf.pull_request.round`. Children: `github.observe` (the re-observation of this PR, client kind, the same attributes as a poll), `transition.attempt` for update checks. |
 | `pull_request.escalate` | request (agent) or poll (round limit) | `awf.pull_request.escalation`. |
 | `pull_request.resume` | request (admin) | `awf.pull_request.resume_action` (`resumed`, `abandoned`). Child `handoff.queue`. |
-| `pull_request.remind` | R | One per ticket that the reminder pass reminds. `awf.stage`, `awf.agent.name`. Child `handoff.queue` (purpose `pull_request_open`). The pass's per-ticket errors are recorded on a `pull_request.remind` span with status error, not only the first one in `slog`. |
+| `pull_request.remind` | P for the stage agent (ticket 35: R) | One per ticket that the reminder pass reminds. `awf.stage`, `awf.agent.name`. Child `handoff.queue` (purpose `pull_request_open`). The pass's per-ticket errors are recorded on a `pull_request.remind` span with status error, not only the first one in `slog`. |
 
 `github.Result` gains `Requests int` (the `gh` invocations of the batch and
 of this PR's pages) and `RateLimit *RateLimit` (`Limit`, `Remaining`, `Cost`,
@@ -777,11 +1353,38 @@ resetAt }`, a free field in GitHub GraphQL. On a rate-limit error,
 every per-PR error on its span. The loop still returns the first one to
 `slog` as today.
 
+**Which polls are recorded (ticket 40).** Routine polls are not recorded: a
+poll whose observation changes nothing AWF acts on is a discarded deferred
+span. A poll is recorded when:
+
+- `Observe` returned an error for the PR, or the watch has no repository
+  (status `error`): request failures, rate limiting, a PR that cannot be
+  found. While GitHub keeps failing, the poll backoff (up to 15 minutes)
+  bounds how many are recorded;
+- applying the observation failed (status `error`);
+- its outcome is not `unchanged`: a round opened (a failing check, a review
+  comment or thread needing an answer, a conflict, the base moving under
+  `requireUpToDate`, someone else pushing), the watch escalated, the PR
+  closed, reopened or merged, or the watch was abandoned;
+- an item opened, reopened or was resolved, which `syncItems` now reports
+  (`items_changed` when nothing else happened), so a check that fails while a
+  round is already open is recorded too.
+
+The merge's stage change shows as the stage span ending with
+`end_reason=merged` and the root ending when the next stage is terminal. The
+spans ticket 35 planned but never recorded (`pull_request.merged`,
+`pull_request.round.open`, `ticket.move`) are not added: the poll's events
+carry the same facts.
+
+`pull_request.round.submit`'s re-observation (`github.observe`) is part of an
+agent's request and stays recorded as before.
+
 ### Agent state
 
 | Span | Parent | Attributes |
 | --- | --- | --- |
-| `agent.state` | R | `awf.agent.state`, `awf.agent.previous_state` (absent for the first observation after a restart or after the agent became a target), `awf.agent.permissions_pending`, `awf.agent.state_detail` (for `unknown`), `awf.agent.name`, `awf.paseo.*`. Start time equals end time, the observation time. Status `ok`, or `error` for `error` and `missing` states with the detail. |
+| Event `agent.state` on the open `agent.turn` (ticket 40; ticket 35: root span) | The turn of the observed session | `awf.agent.state`, `awf.agent.previous_state` (absent for the first observation after a restart or after the agent became a target), `awf.agent.permissions_pending`, `awf.agent.state_detail` (for `unknown`, `error` and `missing`). The event time is the observation time. The agent name and Paseo IDs are on the turn. |
+| `agent.state` span (legacy) | R | Only for tickets without a root: as in ticket 35, a zero-length span with the attributes above plus `awf.agent.name` and `awf.paseo.*`, status `error` for `error` and `missing`. |
 
 How changes reach the trace:
 
@@ -789,10 +1392,14 @@ How changes reach the trace:
   there was no previous observation.
 - After releasing its lock, it calls an `OnChange(ctx, []Change)` callback
   set with `Monitor.OnChange`.
-- `Store.RecordAgentStates` maps each agent ID to the tickets that have that
-  agent in `ticket_agents`, released or not, so a released retro recipient
-  still counts. It records one span per ticket. Lead agents map to no ticket
-  and record nothing.
+- `Store.RecordAgentStates` finds the open turns whose `agent_id` is the
+  observed agent and appends one `agent.state` event to each through
+  `Recorder.AddEvent`. For tickets without a root that have the agent in
+  `ticket_agents`, it records the legacy root span. Observations of a session
+  without an open turn on a ticket with a root are not recorded. Lead agents
+  map to no ticket and record nothing.
+- A time-axis view draws each state from its event to the next event or the
+  turn's end; a turn without events was not observed in a state change.
 - Monitor ticks that see no change record nothing.
 - `slog.Error("agent state targets")` has no ticket and stays as it is.
 
@@ -834,6 +1441,15 @@ after it ends. A row that is still running is held back and picked up when
 `end_time` is set (an export cursor on `end_time`, or the live processor's
 `OnEnd`).
 
+**Durable spans (ticket 40)** export like any other row, once they end: a
+turn when its agent hands on, a stage when the ticket leaves it, the root when
+the ticket is done or archived. Their children end earlier and are exported
+earlier, so a backend receives a ticket's trace bottom-up over minutes to
+hours: Jaeger shows it with missing parents and Tempo as an incomplete trace
+until the root arrives. The admin accepted that. The `durable` column is not
+exported. Events (agent states, wake-ups) export as `Span.Event` with the
+turn.
+
 **Interrupted spans** export as ended errors with `awf.interrupted=true`.
 
 **Live and backfill paths.**
@@ -841,13 +1457,23 @@ after it ends. A row that is still running is held back and picked up when
 - The live path adds an OTLP `BatchSpanProcessor` next to the SQLite one in
   `tracing.Open`. It sees `awf.ticket.id` only if `Start` also sets the
   attribute on each span when an exporter is configured, which is a
-  one-line choice in `tracing.Start`.
+  one-line choice in `tracing.Start`. Durable spans never pass through the
+  SDK, so the live path also hands each ended durable span from `Publish` to
+  the exporter as a `tracetest.SpanStub` snapshot (with the events read back
+  from the trace file), or leaves durable spans to the backfill cursor.
+- Deferred spans reach the live processor only when they are recorded, like
+  the SQLite processor: a discarded poll is exported nowhere.
 - The backfill path reads rows ordered by `end_time`, converts them to
   `tracetest.SpanStub` and calls an `sdktrace.SpanExporter`.
 
-**Trace length in a backend** is one request plus its work chain (see
-[Ticket-to-trace mapping](#ticket-to-trace-mapping)). A whole ticket is the
-backend query `awf.ticket.id = N`.
+**Trace length and size in a backend (ticket 40).** One trace per ticket from
+dispatch to done or archive: usually ten minutes to a few hours, longer for a
+ticket left open. About 150–500 spans, 0.1–0.4 MB of OTLP protobuf, which is
+far below the per-trace limits of Jaeger and Tempo (Tempo's default
+`max_bytes_per_trace` is 5 MB). Spans of one trace arriving over hours are
+merged by trace ID at query time. Operations before dispatch, and tickets
+dispatched before ticket 40, are separate short traces of the same ticket;
+the backend query `awf.ticket.id = N` still finds everything for a ticket.
 
 ## OpenAPI
 
@@ -1001,18 +1627,20 @@ roots, marked `(parent outside the selection)`.
   parent is missing, the CLI fetches that span's whole trace with
   `trace_id=...` and no `since`, and takes the ancestors from it.
   - Each trace is fetched once.
-  - Traces are short (see
-    [Ticket-to-trace mapping](#ticket-to-trace-mapping)).
+  - Since ticket 40 that trace is usually the whole ticket's, a few hundred
+    spans; for older tickets it is one short operation.
   - Without `--errors`, spans whose parent is missing are shown as roots,
     as described above.
-- `--all` disables folding (below).
+- `--all` disables folding (below). Flags do not change in ticket 40;
+  `docs/cli.md` is regenerated only if the help text changes.
 - `-o json` prints one `TicketTrace` with every page's spans and no
   `next_page_token`. Markdown is the default, as for other commands.
 
 **Markdown output.** YAML front matter (`kind: ticket_trace`, `ticket_id`,
 `spans`, `running`, `errors`), then a heading and one fenced `text` block with
 the tree. Lines are grouped under a date line when the UTC day changes.
-Example:
+Ticket 35's example, one trace per operation (still what tickets dispatched
+before ticket 40 print):
 
 ```text
 ## 2026-11-13
@@ -1035,20 +1663,91 @@ Example:
 21:38:00.010      1.9s  ▶    transition.check · integration · running for 1.9s
 ```
 
+With one trace per ticket (ticket 40), the same ticket prints as the
+ticket, its stages and turns, with each turn's agent states on one line under
+it:
+
+```text
+## 2026-11-13
+20:06:56.045      14ms  ok   POST /api/v1/tickets · createTicket · project/awf/lead/lead (project_lead) · 201
+20:06:56.047       9ms  ok   └─ ticket.create · project=awf workflow=feature stage=backlog
+20:07:02.300  ▶ 1h31m   ▶    ticket · #35 Record a trace of everything AWF does for a ticket
+20:07:02.300     51.4s  ok   ├─ ticket.stage · stage=backlog end=transition to=implement
+20:07:02.310     38.2s  ok   │  ├─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · project/awf/lead/lead (project_lead) · 200
+20:07:02.312     37.9s  ok   │  │  └─ dispatch · dispatch=6NH2KQ agent=ticket-owner status=launched
+20:07:02.400      1.2s  ok   │  │     ├─ paseo.workspace.create · host=srv_N9Ki workspace=wks_fc74
+20:07:03.650     35.1s  ok   │  │     ├─ paseo.agent.create · agent=619ca22d
+20:07:38.800      40ms  ok   │  │     ├─ ticket.claim · agent=ticket-owner
+20:07:38.850     1.41s  ok   │  │     └─ paseo.agent.message · agent=619ca22d behavior=steer
+20:07:38.810     14.9s  ok   │  └─ agent.turn · agent=ticket-owner start=dispatch end=stage_ended
+20:07:38.810                 │     │  states: initializing 2.1s · running 12.8s
+20:07:53.600      30ms  ok   │     └─ POST /api/v1/tickets/{id}/transitions · transitionTicket · …/agent/ticket-owner (project_agent) · 200
+20:07:53.700  ▶ 1h30m   ▶    └─ ticket.stage · stage=implement
+20:07:53.700  ▶ 1h30m   ▶       └─ agent.turn · agent=ticket-owner start=stage
+20:07:53.700                       │  states: running 23m40s · idle 5s · running ▶ 1h06m
+20:31:40.120    4m02s   err        ├─ POST /api/v1/tickets/{id}/transitions · transitionTicket · …/agent/ticket-owner (project_agent) · 422
+20:31:40.125    4m02s   err        │  └─ ticket.transition · implement → review
+20:31:40.130    4m02s   err        │     └─ transition.attempt · attempt=6NH2KQ status=failed
+20:31:41.020     3.40s  ok         │        ├─ transition.check · test · exit 0
+20:31:44.420    3m58s   err        │        └─ transition.check · integration · exit 1
+                                   │           ✗ check "integration" failed: exit code 1
+21:38:00.010      1.9s  ▶          └─ transition.check · integration · running for 1.9s
+```
+
 How each line is built:
 
 - The duration column shows `▶` and the elapsed time for running spans. A
   failed span shows its message on the next line, prefixed `✗`.
 - After the name come the span's key attributes, chosen per span name from a
   fixed display list, with long IDs shortened. JSON output has everything.
-- **Folding.** Consecutive root `pull_request.poll` spans of the same PR, with
-  status `ok`, the same outcome and no children, fold into one `×N` line with
-  their time range. `--all` prints each.
+  (Ticket 40) The display list gains `ticket` (`#ID` and the title),
+  `ticket.stage` (`stage`, `end`, `to`) and `agent.turn` (`agent`, `start`,
+  `end`, and the handoff purpose when a handoff started it).
+- (Ticket 40) **Agent states.** A turn with `agent.state` events prints one
+  `states:` line under it: each state with how long it lasted until the next
+  event (or the turn's end; `▶` for the current state of a running turn).
+  `turn.wake` events print as `woken: question, pull_request` on the same
+  line. JSON output has each event.
+- (Ticket 40) **`--errors`** keeps error spans with all their ancestors, which
+  are now the ticket, the stage and the turn. A turn with an `agent.state`
+  event in state `error` or `missing` counts as an error line: it is kept,
+  with its `states:` line.
+- **Folding.** (Adapted by ticket 40.) Consecutive sibling `pull_request.poll`
+  spans of the same PR, under the same parent (roots, or one turn or stage),
+  with the same status, the same outcome or error message and no children,
+  fold into one `×N` line with their time range. That folds ticket 35's
+  routine polls of old tickets, and repeated failed polls under a turn while
+  GitHub is down. `--all` prints each.
 
 `awf ticket show` does not change. The stage guidance agents receive does not
 mention the trace: the CLI reference and the docs do. Changing what agents
 are told would need the real-model E2E suite. A later ticket can add the
 mention if workers turn out to need it.
+
+## Board
+
+(Ticket 40.) The board's Trace section
+([board-ticket-trace-design.md](board-ticket-trace-design.md),
+`plugins/paseo-awf-board/client/trace.tsx`, `shared/trace.ts`) already builds
+the tree from parent IDs, so nested data needs no new data path. Small changes
+keep it usable when a ticket is one root instead of one row per operation:
+
+- **Expansion.** `autoExpanded` also opens every `ticket` and `ticket.stage`
+  span, so the section shows the ticket, its stages and their turns at once
+  instead of a single collapsed row. Turns stay collapsed unless an error or a
+  running span lies below them, as before. The reader's own choice still wins.
+- **Key details.** The key attribute list gains the same entries as the CLI
+  (`ticket`, `ticket.stage`, `agent.turn`).
+- **Bars** are already scaled to the root's extent, which is now the ticket's
+  lifetime from dispatch: a turn's bar shows where it lies in the ticket.
+- **Events.** Turn events (agent states, wake-ups) appear in the span details,
+  which already list events. Drawing them as segments of the turn's bar is the
+  time-axis view of ticket 41.
+- **Folding** of routine polls stays for old tickets' root polls; new traces
+  have none. Repeated failed polls under a turn are not folded on the board
+  (follow-up).
+- **Agent thread links** already match spans that carry a ticket agent's
+  Paseo IDs, which turn spans do.
 
 ## Affected components
 
@@ -1069,6 +1768,18 @@ mention if workers turn out to need it.
 | `internal/apimapping` | Span mapping. |
 | `integration/testdata/fake-gh` | Answer `rateLimit` when asked. |
 
+Ticket 40 changes:
+
+| Component | Change |
+| --- | --- |
+| `internal/tracing` | Trace schema version 2 (`durable`); the interrupt sweep skips durable spans; `DurableSpan`, `NewTicketTrace`, `Child`, `Publish`, `AddEvent`, `RunningDurable`, `Interrupt`; `StartDeferred` and `Discard` in the processor; writer records for durable starts, ends and events. Unit tests. |
+| `internal/tickets` (new `trace_spans.go`) | Migration 20 (`ticket_trace_spans`); the span log carried in the context and published after commit; `OpenTicketTrace`, `TraceParent`; durable span changes in `Claim`, `executeHandoff`, `queueHandoff`, `queueReviewHandoff`, the three stage-change sites, `archive` and `Delete`; `turn.wake` events in collaboration, approval and pull-request deliveries; `RecordAgentStates` writes events; the startup repair in `SetTrace`; deferred delivery spans after the tenth attempt; `pull_request.poll` as a deferred span under the stage agent's turn with item and round events (`syncItems` reports item changes); `pull_request.remind` under the turn. |
+| `internal/server/trace.go` | The middleware opens the ticket trace for the four operations and starts request spans under `TraceParent` with `Continue`. Merged with ticket 39's status rule. |
+| `internal/ticketoutput/trace.go` | Display list for the new spans, the `states:` line, `--errors` with turn error states, sibling folding of polls. |
+| `plugins/paseo-awf-board/shared/trace.ts` | `autoExpanded` opens `ticket` and `ticket.stage`; key details for the new spans. |
+| `openapi/openapi.yaml` | No change: the trace stays a flat list with parent IDs, and the new spans and events use the existing schema. |
+| Project YAML, environment variables, CLI flags | No change. |
+
 ## Documentation
 
 - `docs/ticket-traces.md` (new guide, added to `docs/site/build.mjs` under
@@ -1086,6 +1797,23 @@ mention if workers turn out to need it.
 - `docs/api.md`: the endpoint index is generated from the spec; check that
   the build picks it up.
 - `docs/workflows.md`: a short "Inspect what AWF did" pointer.
+
+Ticket 40 updates:
+
+- `docs/ticket-traces.md`: the hierarchy (ticket, stages, turns, operations)
+  with an example tree, turn start and end in plain words, agent states on
+  turns, which polls are recorded, parenting of the admin's and lead's
+  operations, restarts, old tickets, and the new growth numbers; the board
+  paragraph on expansion and folding.
+- `docs/operations.md`: the growth numbers (about 150–500 spans per ticket,
+  no daily poll growth) and that deleting the trace file loses history but
+  the open spans reappear from the main database.
+- `docs/features.md`: the "Ticket trace" paragraph (one tree per ticket, no
+  routine polls, about 1 MB per open PR per day removed).
+- `docs/board-ticket-trace-design.md`: a note that ticket 40 expands the
+  ticket and its stages by default.
+- `docs/cli.md`: regenerated with `mise run docs:generate` only if the help
+  text of `awf ticket trace` changes (for example its mention of folding).
 
 `mise run docs:check` validates links.
 
@@ -1241,6 +1969,148 @@ These use a recorder in the test's temp directory and the existing fakes
 Board: `mise run board:test:e2e` runs because the regenerated client
 changes, though no board code changes.
 
+### Ticket 40 tests
+
+Unit tests, `internal/tracing`:
+
+- **Durable spans.** `Publish` of an open span stores a running row with
+  `durable = 1`; publishing it ended fills `end_time`, status and end
+  attributes and keeps its events; an end published without a stored start
+  creates the complete row; publishing the same state twice is harmless.
+- **Events.** `AddEvent` appends in order to a running durable span, is
+  refused after the span ended and beyond 512 events, and is dropped for a
+  deleted ticket.
+- **Restart.** Reopening the file interrupts running ordinary spans and leaves
+  running durable spans running. `RunningDurable` lists them; `Interrupt`
+  ends one as interrupted.
+- **Deferred spans.** A deferred span is not stored while running; ending it
+  stores the whole span; a discarded one stores nothing; children of a
+  recorded deferred span keep their parent ID.
+- **Migration.** A version 1 file gains `durable` with 0 on existing rows; a
+  version 3 file is refused.
+- **Concurrency.** Durable records, events and SDK spans from many goroutines
+  under `-race`, and `Flush` covers durable records.
+
+Unit tests, `internal/tickets` (recorder in a temp directory, existing fakes):
+
+- **Migration 19 → 20** creates `ticket_trace_spans`; the tests that rebuild
+  older schemas still reach 20; a version 21 database is refused.
+- **Opening.** `OpenTicketTrace` opens a root and a backlog stage for an
+  undispatched backlog ticket once; it does nothing for a ticket with a root,
+  past the backlog, archived or without a project.
+- **Turn rules**, each asserting rows and published spans:
+  - a dispatch claim opens a `dispatch` turn under the backlog stage, linked
+    to `ticket.claim`;
+  - a transition to a stage with the same agent ends the turn
+    (`stage_ended`) and the stage (`transition`, `to`), and opens the next
+    stage and a `stage` turn for the same session;
+  - a transition to a stage with another agent opens the stage without a
+    turn; delivering the handoff opens a `handoff` turn linked to the
+    `handoff.deliver` span; a failed then retried delivery opens one turn;
+  - a `review_request` queued by the stage agent's attempt ends its turn
+    (`handed_on`); the reviewer's delivery opens the reviewer's turn; its
+    submission ends it; the `review_result` delivery opens the developer's
+    next turn;
+  - a pull-request wake-up, an answer, a message and an approval wake-up to
+    the turn's agent add `turn.wake` and open no turn;
+  - a claim replacement ends the turn with `replaced`;
+  - a transition into the terminal stage ends turn, stage and root (`done`);
+    archiving ends them (`archived`); deleting removes the rows.
+- **Parenting.** `TraceParent` returns the turn for the agent with a matching
+  name and session, the stage for a stale session, the admin and the lead,
+  the root after done, and `''` for a ticket without a root.
+- **Agent state.** `RecordAgentStates` adds an `agent.state` event to the open
+  turn of the agent, records nothing for a session without a turn on a rooted
+  ticket, and records the legacy root span for a ticket without a root.
+- **Polls.** With the fake GitHub host: an unchanged poll stores nothing; a
+  failing check stores a `pull_request.poll` under the stage agent's turn with
+  a `pull_request.item` event and, when the round opens, a
+  `pull_request.round_opened` event and the wake-up's `handoff.queue` child;
+  a failing host stores an error poll; a merge stores a poll with
+  `pull_request.merged` and ends the stage (`merged`) and the root.
+- **Delivery retries.** Attempts 11 and later of a failing question delivery
+  are stored only when the error message changes, under the producer.
+- **Restart repair.** With a recorder whose writer is stopped before the end
+  records of a stage change are written: after reopening, the old stage and
+  turn end with the row's end time and the new ones are running. A running
+  durable span without a row is interrupted.
+- **Failure.** With a trigger that aborts inserts into `ticket_trace_spans`,
+  dispatch claims, transitions and archives still succeed.
+
+Unit tests, `internal/server`: the middleware opens the ticket trace for
+`launchDispatch` on an undispatched backlog ticket and parents the request
+under the backlog stage; an agent's request is a child of its turn, an admin's
+and a lead's of the stage; a ticket without a root still gets a root request
+span.
+
+Unit tests, `internal/ticketoutput` and `internal/cli`: the tree of a ticket
+with stages and turns, the `states:` line with durations and a running state,
+`turn.wake` on it, `--errors` keeping the ticket, stage and turn above an
+error and a turn with an `error` state, sibling folding of repeated failed
+polls under a turn, and a mixed trace (pre-dispatch roots and the ticket root)
+in start order.
+
+Board unit tests (`shared/trace.test.ts`): `autoExpanded` opens `ticket` and
+`ticket.stage` spans; key details of the new spans; folding still works on
+old root polls.
+
+Integration specs (`integration/`):
+
+1. **One hierarchy from dispatch to done.** A project whose workflow has a
+   stage with a command check and an agent reviewer, then a pull-request
+   stage (the setup of "looks after a pull request through failed CI …",
+   extended with the reviewed stage), then done. The ticket is dispatched,
+   the developer transitions with the check passing, the reviewer files a
+   finding and submits changes requested, the developer replies and
+   transitions again, the reviewer approves, the developer transitions into
+   the pull-request stage, opens the PR, the fake `gh` reports a failing CI
+   check, the developer pushes a fix and submits the round, and the fake `gh`
+   merges the PR. `awf ticket trace ID -o json` asserts:
+   - exactly one span named `ticket`, with no parent, and every span from the
+     dispatch request on in its trace; the create request is an earlier,
+     separate trace;
+   - `ticket.stage` children of the root for `backlog`, the reviewed stage and
+     the pull-request stage, in order, all ended, with `end_reason` and `to`;
+     no stage span for done;
+   - `agent.turn` children of each stage with the agent names and
+     `start_reason`s of the rules (`dispatch`, `stage` or `handoff`,
+     `review_request`, …) and the Paseo IDs of the ticket's agents;
+   - the developer's `POST …/transitions`, its `ticket.transition`,
+     `transition.attempt` and `transition.check` under the developer's turn;
+     the reviewer's finding and submit requests under the reviewer's turn;
+   - the admin's or lead's requests (the dispatch, and an answer to a question
+     the developer asks during the pull-request stage) under the stage span;
+   - no `pull_request.poll` with outcome `unchanged`, and no root
+     `pull_request.poll` or `agent.state` spans; a `pull_request.poll` under
+     the developer's pull-request turn with a `pull_request.item` event for the
+     failing check, and one with `pull_request.merged`;
+   - `agent.state` events on turns;
+   - the root, every stage and every turn ended, the root with
+     `end_reason=done`.
+   The Markdown output contains the `ticket`, `ticket.stage` and `agent.turn`
+   lines and a `states:` line.
+2. **Restart in the middle of a stage** (`Label("restart")`). Dispatch a
+   ticket, transition into a stage, read the trace and note the root, stage
+   and turn span IDs (running). Restart AWF. The same IDs are still running and
+   not interrupted. The agent's next request is a child of the same turn.
+   Transition on: the old stage and turn end with `stage_ended` and
+   `transition`, a new stage opens under the same root. Take the ticket to done:
+   the root ends.
+3. **Existing trace specs**, updated: "traces a ticket from creation through
+   dispatch, a check, a question and the archive" now asserts the root, the
+   stages and the turn, the question under the agent's turn and the admin's
+   answer under the stage, `agent.state` events instead of roots, and the
+   archive ending the root (`archived`); "traces a failed GitHub poll" finds
+   the error poll under the stage agent's turn; "keeps the trace across a
+   server restart …" also checks that the open durable spans are not
+   interrupted while a running check is.
+
+Board browser tests (`mise run board:test:e2e`): the folded-polls spec is
+replaced by one that opens a dispatched ticket's trace and sees the ticket,
+its stage and the agent's turn expanded without clicking; the existing trace
+spec still finds the failed check and the running check through the deeper
+nesting.
+
 ## Known gaps
 
 - Busy-recipient skips of deliveries and agent-state monitor ticks without a
@@ -1252,3 +2122,8 @@ changes, though no board code changes.
   span running until the next restart interrupts it.
 - An interrupted span's duration includes the downtime.
 - There is no backfill for activity before this change, and no retention.
+- (Ticket 40) A durable span change whose trace record is dropped (full queue)
+  is repaired only at the next start. A ticket whose root could not be opened
+  keeps per-operation traces for its life. Observations of an agent between
+  its handoff and the next turn are not recorded. Operations after the root
+  ended are children of an ended root.

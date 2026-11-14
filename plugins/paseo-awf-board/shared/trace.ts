@@ -161,9 +161,11 @@ export const attrValue = (span: TraceSpan, key: string) => { const a = attr(span
 const keyAttributes: { key: string; label: string }[] = [
   { key: "awf.operation", label: "" }, { key: "awf.actor", label: "" }, { key: "awf.actor.role", label: "()" }, { key: "http.response.status_code", label: "" },
   { key: "awf.project", label: "project" }, { key: "awf.workflow", label: "workflow" }, { key: "awf.stage", label: "stage" },
+  { key: "awf.stage.end_reason", label: "end" },
   { key: "awf.transition.from", label: "from" }, { key: "awf.transition.to", label: "to" }, { key: "awf.attempt.status", label: "status" },
   { key: "awf.check.name", label: "check" }, { key: "process.exit.code", label: "exit" }, { key: "awf.check.status", label: "status" },
   { key: "awf.agent.name", label: "agent" }, { key: "awf.paseo.host.id", label: "host" }, { key: "awf.paseo.workspace.id", label: "workspace" }, { key: "awf.paseo.agent.id", label: "paseo_agent" },
+  { key: "awf.turn.start_reason", label: "start" }, { key: "awf.turn.end_reason", label: "end" },
   { key: "awf.dispatch.id", label: "dispatch" }, { key: "awf.dispatch.status", label: "status" }, { key: "awf.dispatch.outcome", label: "outcome" },
   { key: "awf.handoff.purpose", label: "purpose" }, { key: "awf.handoff.to", label: "to" }, { key: "awf.delivery.attempt", label: "attempt" }, { key: "awf.delivery.outcome", label: "outcome" }, { key: "awf.delivery.backoff_ms", label: "backoff_ms" },
   { key: "awf.review.round", label: "round" }, { key: "awf.review.verdict", label: "verdict" }, { key: "awf.finding.number", label: "finding" },
@@ -175,8 +177,12 @@ const longIdKeys = new Set(["awf.paseo.host.id", "awf.paseo.workspace.id", "awf.
 
 /** The attributes shown after a span's name: "operation · actor (role) · status" then label=value pairs. */
 export function keyDetail(span: TraceSpan): string {
+  // The ticket root shows its title; the ticket's ID is the page's.
+  if (span.name === "ticket") return attrValue(span, "awf.ticket.title") ?? "";
   const head: string[] = [], pairs: string[] = [];
   for (const { key, label } of keyAttributes) {
+    // A turn names its agent and what started and ended it; its stage is its parent.
+    if (span.name === "agent.turn" && (key === "awf.stage" || key.startsWith("awf.paseo."))) continue;
     const a = attr(span, key);
     if (!a) continue;
     let v = attrText(a);
@@ -228,14 +234,17 @@ export function barGeometry(root: TraceNode, span: TraceSpan, nowMs: number, min
 
 // --- Expansion ---------------------------------------------------------------
 
-/** Keys of the ancestors of every error and running span. */
+/**
+ * Keys of the ancestors of every error and running span, and of every ticket
+ * root and stage span, so that a ticket's trace opens as its stages and turns.
+ */
 export function autoExpanded(roots: TraceNode[]): string[] {
   const out: string[] = [];
   const walk = (node: TraceNode): boolean => {
     let hot = node.span.status === "error" || isRunning(node.span);
     let below = false;
     for (const child of node.children) if (walk(child)) below = true;
-    if (below) out.push(node.key);
+    if (below || ((node.span.name === "ticket" || node.span.name === "ticket.stage") && node.children.length)) out.push(node.key);
     return hot || below;
   };
   roots.forEach(walk);

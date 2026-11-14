@@ -3488,8 +3488,51 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 			}
 		}
 		Expect(answerDelivered).To(BeTrue(), "the answer's delivery continues the answer's trace")
-		// Agent state changes and the archive with its workspace cleanup.
-		Expect(spansNamed(trace, "agent.state")).NotTo(BeEmpty())
+		// One trace per ticket from dispatch: the root, its stages and the agent's
+		// turn. The question is under the agent's turn, the admin's answer under
+		// the stage, and agent state changes are events on turns, not spans.
+		roots := spansNamed(trace, "ticket")
+		Expect(roots).To(HaveLen(1))
+		Expect(roots[0].ParentSpanId).To(BeNil())
+		Expect(roots[0].TraceId).To(Equal(dispatch[0].TraceId))
+		Expect(roots[0].TraceId).NotTo(Equal(create[0].TraceId), "the create request is an earlier trace of its own")
+		Expect(traceAttr(roots[0], "awf.ticket.end_reason")).To(Equal("archived"), "archiving ends the root")
+		Expect(roots[0].EndTime).NotTo(BeNil())
+		for _, name := range []string{"ticket.stage", "agent.turn"} {
+			for _, s := range spansNamed(trace, name) {
+				Expect(s.EndTime).NotTo(BeNil(), name+" must end with the archive")
+			}
+		}
+		turns := spansNamed(trace, "agent.turn")
+		Expect(turns).NotTo(BeEmpty())
+		Expect(traceAttr(turns[0], "awf.agent.name")).To(Equal("developer"))
+		Expect(traceAttr(turns[0], "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(traceAttr(turns[0], "awf.turn.start_reason")).To(Equal("dispatch"))
+		var asked api.TraceSpan
+		for _, s := range trace.Spans {
+			if s.ParentSpanId != nil && traceAttr(s, "awf.operation") == "askQuestion" {
+				asked = s
+			}
+		}
+		Expect(asked.SpanId).NotTo(BeEmpty())
+		Expect(spanByID(trace, *asked.ParentSpanId).Name).To(Equal("agent.turn"), "the agent's request is under its turn")
+		// The question's turn is a turn of the developer in the stage it asked in.
+		Expect(isDescendant(trace, ask[0], asked)).To(BeTrue())
+		answered := spansNamed(trace, "POST /api/v1/tickets/{id}/questions/{number}/answer")
+		Expect(answered).To(HaveLen(1))
+		Expect(spanByID(trace, *answered[0].ParentSpanId).Name).To(Equal("ticket.stage"), "the admin's answer is under the stage")
+		Expect(spansNamed(trace, "agent.state")).To(BeEmpty(), "agent state changes are events on turns")
+		var stateEvents int
+		for _, turn := range turns {
+			if turn.Events != nil {
+				for _, e := range *turn.Events {
+					if e.Name == "agent.state" {
+						stateEvents++
+					}
+				}
+			}
+		}
+		Expect(stateEvents).To(BeNumerically(">", 0))
 		archive := spansNamed(trace, "ticket.archive")
 		Expect(archive).To(HaveLen(1))
 		workspaceArchive := spansNamed(trace, "paseo.workspace.archive")
@@ -3498,8 +3541,8 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		// Failed spans carry their message, and the markdown shows the tree.
 		Expect(failedCheck.StatusMessage).To(HaveValue(ContainSubstring("exit code 1")))
 		text := command("ticket", "trace", id)
-		Expect(text).To(And(ContainSubstring("kind: ticket_trace"), ContainSubstring("└─ ticket.create"), ContainSubstring("transition.check · check=tests"), ContainSubstring("✗ check \"tests\" failed: exit code 1")))
-		Expect(command("ticket", "trace", id, "--errors")).To(And(ContainSubstring("transition.check"), Not(ContainSubstring("agent.state"))))
+		Expect(text).To(And(ContainSubstring("kind: ticket_trace"), ContainSubstring("└─ ticket.create"), ContainSubstring("ticket · #"+id), ContainSubstring("ticket.stage · stage=backlog"), ContainSubstring("agent.turn · agent=developer start=dispatch"), ContainSubstring("transition.check · check=tests"), ContainSubstring("✗ check \"tests\" failed: exit code 1")))
+		Expect(command("ticket", "trace", id, "--errors")).To(And(ContainSubstring("transition.check"), ContainSubstring("ticket.stage"), Not(ContainSubstring("ticket.create"))))
 	})
 	It("traces a failed handoff delivery with its retry", Label("paseo-proxy"), func() {
 		id := createRuntimeTicket("Retried handoff")
@@ -3565,8 +3608,391 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(traceAttr(failed, "awf.pull_request.poll_failures")).To(BeNumerically(">=", 1))
 		Expect(traceAttr(failed, "awf.pull_request.next_poll_at")).NotTo(BeNil())
 		Expect(traceAttr(failed, "server.address")).To(Equal("api.github.com"))
+		Expect(failed.ParentSpanId).NotTo(BeNil())
+		Expect(spanByID(traceOf(id), *failed.ParentSpanId).Name).To(Equal("agent.turn"), "a failed poll is under the stage agent's turn")
 		// Polls that succeeded before the failure are folded in the Markdown output.
 		Expect(command("ticket", "trace", id, "--errors")).To(ContainSubstring("pull_request.poll"))
+	})
+	// turnOf is the agent.turn that a span lies under, if any.
+	turnOf := func(trace api.TicketTrace, span api.TraceSpan) *api.TraceSpan {
+		for cur := &span; cur != nil && cur.ParentSpanId != nil; {
+			cur = spanByID(trace, *cur.ParentSpanId)
+			if cur != nil && cur.Name == "agent.turn" {
+				return cur
+			}
+		}
+		return nil
+	}
+	parentOf := func(trace api.TicketTrace, span api.TraceSpan) *api.TraceSpan {
+		if span.ParentSpanId == nil {
+			return nil
+		}
+		return spanByID(trace, *span.ParentSpanId)
+	}
+	// requestOf finds the request spans with an API operation, in start order.
+	requestsOf := func(trace api.TicketTrace, operation string) []api.TraceSpan {
+		var out []api.TraceSpan
+		for _, s := range trace.Spans {
+			if traceAttr(s, "awf.operation") == operation {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	It("traces a ticket as one hierarchy from dispatch to done: stages, agent turns and their operations", func() {
+		suffix := strings.TrimPrefix(runtimeName, "runtime-")
+		repoName := "pr-" + suffix
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/%s
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+    - name: reviewer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Reviewer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: count
+                kind: command
+                command: {run: 'true', timeout: 20s}
+            review:
+              maxRounds: 3
+              reviewers:
+                - name: change-review
+                  agent: reviewer
+                  prompt: REVIEW-INSTRUCTIONS check the change.
+        - name: pull-request
+          agent: developer
+          prompt: PR-STAGE-PROMPT open the pull request.
+          pullRequest: {maxRounds: 5}
+`, repoName, projectKey)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "One hierarchy", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		origin := testDir + "/origin.git"
+		runtimeCommand("git", "init", "-q", "--bare", origin)
+		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
+		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
+			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
+		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(code).To(Equal(0), output)
+		pt.gh.publish()
+		// The admin moves the ticket into the first stage; the developer keeps it.
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+
+		// Review loop: a failing finding, a fix, an approval.
+		commitWork(pt.reviewTicket, "change.md", "# Change")
+		Expect(requestTransition(pt.developer, id).Verification.Status).To(Equal("waiting_for_review"))
+		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
+		addFinding(reviewer, id, "blocking", "change.md", "Missing section")
+		agentCommand(reviewer, "ticket", "review", "submit", id, "-m", "One blocker")
+		waitForTurn(id, "developer", "review_response")
+		agentCommand(pt.developer, "ticket", "review", "reply", id, "F1", "--fixed", "-m", "Added it")
+		commitWork(pt.reviewTicket, "change.md", "## Section")
+		Expect(requestTransition(pt.developer, id).Verification.Status).To(Equal("waiting_for_review"))
+		// The reviewer's session keeps its original token for the second round.
+		waitForTurn(id, "reviewer", "review_request")
+		agentCommand(reviewer, "ticket", "review", "reply", id, "F1", "--resolve")
+		agentCommand(reviewer, "ticket", "review", "submit", id)
+		waitForTurn(id, "developer", "review_result")
+		Expect(agentCommand(pt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"pull-request"`))
+
+		// The agent asks a question in the pull-request stage and the admin answers.
+		askQuestion(pt.developer, id, "Which base?")
+		command("ticket", "question", "answer", id, "Q1", "-m", "Main.")
+		Eventually(func() string { return agentTimeline(receipt.AgentId) }, 60*time.Second, 500*time.Millisecond).Should(ContainSubstring("answered by an admin"))
+
+		// CI fails once, the agent fixes it, then the PR is merged.
+		pr := startWatch(pt)
+		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "FAILURE", Run: 101}}
+		pt.gh.publish()
+		waitForRound(id, 1)
+		head := pushWork(pt, "change.md", "fix CI")
+		pr.Head, pr.Checks = head, []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "SUCCESS", Run: 102}}
+		pt.gh.publish()
+		Expect(requestTransition(pt.developer, id).Verification.Status).To(Equal("waiting_for_pull_request"))
+		pr.State, pr.Merged, pr.MergedBy, pr.MergeCommit = "MERGED", true, "alice", strings.Repeat("d", 40)
+		pt.gh.publish()
+		eventuallyTicket(id, "done", func(t api.Ticket) bool { return t.Stage != nil && *t.Stage == "done" })
+
+		var trace api.TicketTrace
+		Eventually(func() bool {
+			trace = traceOf(id)
+			roots := spansNamed(trace, "ticket")
+			return len(roots) == 1 && roots[0].EndTime != nil
+		}, 30*time.Second, 300*time.Millisecond).Should(BeTrue(), "the root ends when the ticket is done")
+
+		// One root, with every span from the dispatch request on in its trace.
+		root := spansNamed(trace, "ticket")[0]
+		Expect(root.ParentSpanId).To(BeNil())
+		Expect(traceAttr(root, "awf.ticket.end_reason")).To(Equal("done"))
+		Expect(traceAttr(root, "awf.ticket.title")).To(Equal("One hierarchy"))
+		for _, s := range trace.Spans {
+			if s.TraceId != root.TraceId {
+				Expect([]string{"POST /api/v1/tickets", "ticket.create"}).To(ContainElement(s.Name), "only the create request is outside the ticket's trace")
+			}
+		}
+		Expect(spansNamed(trace, "agent.state")).To(BeEmpty())
+		Expect(spansNamed(trace, "dispatch")[0].TraceId).To(Equal(root.TraceId))
+
+		// Stages: children of the root, in order, all ended; none for done.
+		stages := spansNamed(trace, "ticket.stage")
+		var names, reasons []string
+		for _, st := range stages {
+			Expect(st.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
+			Expect(st.EndTime).NotTo(BeNil())
+			names = append(names, fmt.Sprint(traceAttr(st, "awf.stage")))
+			reasons = append(reasons, fmt.Sprint(traceAttr(st, "awf.stage.end_reason")))
+		}
+		Expect(names).To(Equal([]string{"backlog", "implement", "pull-request"}))
+		Expect(reasons).To(Equal([]string{"transition", "transition", "done"}))
+		Expect(traceAttr(stages[0], "awf.transition.to")).To(Equal("implement"))
+		Expect(traceAttr(stages[1], "awf.transition.to")).To(Equal("pull-request"))
+
+		// Turns: each under the stage it started in, with the rules' start and end reasons.
+		type turnShape struct{ stage, agent, start, end string }
+		var shapes []turnShape
+		turns := spansNamed(trace, "agent.turn")
+		for _, tn := range turns {
+			Expect(tn.EndTime).NotTo(BeNil())
+			parent := parentOf(trace, tn)
+			Expect(parent).NotTo(BeNil())
+			Expect(parent.Name).To(Equal("ticket.stage"))
+			shapes = append(shapes, turnShape{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(tn, "awf.agent.name")), fmt.Sprint(traceAttr(tn, "awf.turn.start_reason")), fmt.Sprint(traceAttr(tn, "awf.turn.end_reason"))})
+		}
+		Expect(shapes).To(Equal([]turnShape{
+			{"backlog", "developer", "dispatch", "stage_ended"},
+			{"implement", "developer", "stage", "handed_on"},
+			{"implement", "reviewer", "handoff", "handed_on"},
+			{"implement", "developer", "handoff", "handed_on"},
+			{"implement", "reviewer", "handoff", "handed_on"},
+			{"implement", "developer", "handoff", "stage_ended"},
+			{"pull-request", "developer", "stage", "done"},
+		}))
+		for _, tn := range turns {
+			Expect(traceAttr(tn, "awf.paseo.host.id")).NotTo(BeNil())
+			Expect(traceAttr(tn, "awf.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
+			if traceAttr(tn, "awf.agent.name") == "developer" {
+				Expect(traceAttr(tn, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+			}
+			Expect(tn.Links).NotTo(BeNil())
+			Expect(*tn.Links).NotTo(BeEmpty(), "a turn links to what started it")
+		}
+
+		// The developer's transitions, attempts and checks are under developer turns.
+		transitions := requestsOf(trace, "transitionTicket")
+		var agentTransitions int
+		for _, req := range transitions {
+			if traceAttr(req, "awf.actor.role") != "project_agent" {
+				continue
+			}
+			agentTransitions++
+			parent := parentOf(trace, req)
+			Expect(parent.Name).To(Equal("agent.turn"))
+			Expect(traceAttr(*parent, "awf.agent.name")).To(Equal("developer"))
+		}
+		Expect(agentTransitions).To(BeNumerically(">=", 3))
+		for _, name := range []string{"ticket.transition", "transition.attempt"} {
+			for _, s := range spansNamed(trace, name) {
+				tn := turnOf(trace, s)
+				if traceAttr(*parentOf(trace, s), "awf.actor.role") == "project_agent" || name == "transition.attempt" {
+					Expect(tn).NotTo(BeNil(), name)
+					Expect(traceAttr(*tn, "awf.agent.name")).To(Equal("developer"), name)
+				}
+			}
+		}
+		var counted int
+		for _, c := range spansNamed(trace, "transition.check") {
+			tn := turnOf(trace, c)
+			Expect(tn).NotTo(BeNil(), "a check is under an agent's turn")
+			if traceAttr(c, "awf.check.name") == "count" {
+				counted++
+				Expect(traceAttr(*tn, "awf.agent.name")).To(Equal("developer"), "the stage's check runs under the developer's turn")
+			}
+		}
+		Expect(counted).To(Equal(2))
+		// The reviewer's findings and submissions are under the reviewer's turns.
+		for _, op := range []string{"createFinding", "submitReview"} {
+			reqs := requestsOf(trace, op)
+			Expect(reqs).NotTo(BeEmpty(), op)
+			for _, req := range reqs {
+				parent := parentOf(trace, req)
+				Expect(parent.Name).To(Equal("agent.turn"), op)
+				Expect(traceAttr(*parent, "awf.agent.name")).To(Equal("reviewer"), op)
+			}
+		}
+		// The admin's requests are under the stage: the dispatch, and the answer.
+		stageOf := func(req api.TraceSpan) string {
+			parent := parentOf(trace, req)
+			Expect(parent.Name).To(Equal("ticket.stage"))
+			return fmt.Sprint(traceAttr(*parent, "awf.stage"))
+		}
+		Expect(stageOf(requestsOf(trace, "launchDispatch")[0])).To(Equal("backlog"))
+		Expect(stageOf(requestsOf(trace, "answerQuestion")[0])).To(Equal("pull-request"))
+		Expect(parentOf(trace, requestsOf(trace, "askQuestion")[0]).Name).To(Equal("agent.turn"))
+
+		// Polls: none routine; the failing CI check and the merge are recorded under the turn.
+		var itemEvent, merged bool
+		for _, poll := range spansNamed(trace, "pull_request.poll") {
+			Expect(traceAttr(poll, "awf.pull_request.outcome")).NotTo(Equal("unchanged"), "routine polls are not recorded")
+			Expect(parentOf(trace, poll).Name).To(Equal("agent.turn"))
+			if poll.Events != nil {
+				for _, e := range *poll.Events {
+					if e.Name == "pull_request.item" {
+						for _, a := range *e.Attributes {
+							if a.Key == "awf.pull_request.item.label" && a.Value == "K1" {
+								itemEvent = true
+							}
+						}
+					}
+					if e.Name == "pull_request.merged" {
+						merged = true
+					}
+				}
+			}
+		}
+		Expect(itemEvent).To(BeTrue(), "the failing CI check is a pull_request.item event")
+		Expect(merged).To(BeTrue(), "the merge is a pull_request.merged event")
+		// Agent state changes are events on the turns.
+		var states int
+		for _, tn := range turns {
+			if tn.Events != nil {
+				for _, e := range *tn.Events {
+					if e.Name == "agent.state" {
+						states++
+					}
+				}
+			}
+		}
+		Expect(states).To(BeNumerically(">", 0))
+		text := command("ticket", "trace", id)
+		Expect(text).To(And(ContainSubstring("ticket · #"+id+" One hierarchy"), ContainSubstring("ticket.stage · stage=pull-request"), ContainSubstring("agent.turn · agent=reviewer start=handoff"), ContainSubstring("states: ")))
+		Expect(text).NotTo(ContainSubstring("outcome=unchanged"))
+	})
+	It("keeps a ticket's root, stage and turn open across a server restart and ends them afterwards", Label("restart"), func() {
+		workflow := fmt.Sprintf(`apiVersion: awf/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/project
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Design the change.
+        - name: implement
+          agent: developer
+          prompt: Implement the change.
+`, projectKey)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Restart in a stage", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		command("ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("design")))
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				fmt.Fprintf(GinkgoWriter, "TICKET TRACE:\n%s\n", command("ticket", "trace", id, "--all"))
+			}
+		})
+		openSpan := func(trace api.TicketTrace, name string) api.TraceSpan {
+			var open []api.TraceSpan
+			for _, s := range spansNamed(trace, name) {
+				if s.EndTime == nil {
+					open = append(open, s)
+				}
+			}
+			Expect(open).To(HaveLen(1), "open "+name)
+			return open[0]
+		}
+		before := traceOf(id)
+		root, stage, turn := openSpan(before, "ticket"), openSpan(before, "ticket.stage"), openSpan(before, "agent.turn")
+		Expect(traceAttr(stage, "awf.stage")).To(Equal("design"))
+		Expect(stage.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
+		Expect(turn.ParentSpanId).To(HaveValue(Equal(stage.SpanId)))
+
+		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(awfContainer.Start(ctx)).To(Succeed())
+
+		after := traceOf(id)
+		for _, want := range []api.TraceSpan{root, stage, turn} {
+			got := spanByID(after, want.SpanId)
+			Expect(got).NotTo(BeNil(), want.Name)
+			Expect(got.EndTime).To(BeNil(), want.Name+" must still be open after the restart")
+			Expect(got.Status).NotTo(Equal(api.TraceSpanStatus("error")), want.Name)
+			Expect(traceAttr(*got, "awf.interrupted")).To(BeNil(), want.Name)
+		}
+		// The agent's next request is a child of the same turn.
+		agentCommand(worker, "ticket", "message", "send", id, "-m", "Anything to know?")
+		after = traceOf(id)
+		sent := requestsOf(after, "sendMessage")
+		Expect(sent).To(HaveLen(1))
+		Expect(sent[0].ParentSpanId).To(HaveValue(Equal(turn.SpanId)))
+
+		// The agent moves on: the old stage and turn end, a new stage opens under the same root.
+		agentCommand(worker, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
+		after = traceOf(id)
+		oldStage, oldTurn := spanByID(after, stage.SpanId), spanByID(after, turn.SpanId)
+		Expect(oldStage.EndTime).NotTo(BeNil())
+		Expect(traceAttr(*oldStage, "awf.stage.end_reason")).To(Equal("transition"))
+		Expect(traceAttr(*oldStage, "awf.transition.to")).To(Equal("implement"))
+		Expect(oldTurn.EndTime).NotTo(BeNil())
+		Expect(traceAttr(*oldTurn, "awf.turn.end_reason")).To(Equal("stage_ended"))
+		next := openSpan(after, "ticket.stage")
+		Expect(traceAttr(next, "awf.stage")).To(Equal("implement"))
+		Expect(next.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
+		Expect(openSpan(after, "ticket").SpanId).To(Equal(root.SpanId))
+		Expect(openSpan(after, "agent.turn").ParentSpanId).To(HaveValue(Equal(next.SpanId)))
+
+		// Taking the ticket to done ends the root.
+		agentCommand(worker, "ticket", "transition", id)
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("done")))
+		after = traceOf(id)
+		ended := spanByID(after, root.SpanId)
+		Expect(ended.EndTime).NotTo(BeNil())
+		Expect(traceAttr(*ended, "awf.ticket.end_reason")).To(Equal("done"))
+		for _, name := range []string{"ticket.stage", "agent.turn"} {
+			for _, s := range spansNamed(after, name) {
+				Expect(s.EndTime).NotTo(BeNil(), name)
+			}
+		}
 	})
 	It("shows a running check as running until it finishes", func() {
 		Expect(copyData([]byte(checkWorkflow("while [ ! -f check-marker ]; do sleep 0.2; done")), "/test/runtime.yaml", 0644)).To(Succeed())
@@ -3633,6 +4059,9 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		before := traceOf(id)
 		Expect(spansNamed(before, "dispatch")).To(HaveLen(1))
+		for _, name := range []string{"ticket", "ticket.stage", "agent.turn"} {
+			Expect(spansNamed(before, name)).NotTo(BeEmpty(), name)
+		}
 		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
 		Expect(awfContainer.Start(ctx)).To(Succeed())
 		after := traceOf(id)
@@ -3640,6 +4069,12 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 			found := spanByID(after, s.SpanId)
 			Expect(found).NotTo(BeNil(), s.Name)
 			Expect(found.Name).To(Equal(s.Name))
+			// The open ticket, stage and turn are not interrupted by the restart.
+			if s.EndTime == nil && (s.Name == "ticket" || s.Name == "ticket.stage" || s.Name == "agent.turn") {
+				Expect(found.EndTime).To(BeNil(), s.Name+" must stay open across the restart")
+				Expect(found.Status).NotTo(Equal(api.TraceSpanStatus("error")), s.Name)
+				Expect(traceAttr(*found, "awf.interrupted")).To(BeNil(), s.Name)
+			}
 		}
 		command("ticket", "archive", id)
 		Expect(spansNamed(traceOf(id), "ticket.archive")).To(HaveLen(1), "archiving keeps the trace")

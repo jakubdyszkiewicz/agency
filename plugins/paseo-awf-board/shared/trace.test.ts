@@ -215,3 +215,30 @@ test("day separators start each local day", () => {
   const node = (r.find(x => x.kind === "span") as { node: TraceNode }).node;
   assert.ok(node);
 });
+
+test("a ticket's root and stage spans expand by default so stages and turns show at once", () => {
+  const root = span({ name: "ticket", start: 0, end: null, attrs: { "awf.ticket.title": "Trace everything" } });
+  const stage = span({ name: "ticket.stage", start: 1, end: null, parent_span_id: root.span_id, attrs: { "awf.stage": "implement" } });
+  const turn = span({ name: "agent.turn", start: 2, end: null, parent_span_id: stage.span_id, attrs: { "awf.agent.name": "developer", "awf.turn.start_reason": "stage", "awf.stage": "implement", "awf.paseo.agent.id": "619ca22d-1111-2222" } });
+  const request = span({ start: 3, parent_span_id: turn.span_id });
+  const leaf = span({ name: "ticket.stage", start: 4, end: 5, parent_span_id: root.span_id });
+  const roots = buildTree([root, stage, turn, request, leaf]);
+  const auto = new Set(autoExpanded(roots));
+  // The ticket and its stage with children open; the turn opens only because it is running and has a child.
+  assert.ok(auto.has(spanKey(root)) && auto.has(spanKey(stage)));
+  assert.ok(!auto.has(spanKey(leaf)));
+  assert.equal(keyDetail(root), "Trace everything");
+  assert.equal(keyDetail(stage), "stage=implement");
+  assert.equal(keyDetail(turn), "agent=developer start=stage");
+  const ended = span({ name: "ticket.stage", attrs: { "awf.stage": "backlog", "awf.stage.end_reason": "transition", "awf.transition.to": "implement" } });
+  assert.equal(keyDetail(ended), "stage=backlog end=transition to=implement");
+});
+
+test("a turn with no running or error span below it stays collapsed", () => {
+  const root = span({ name: "ticket", start: 0, end: 100 });
+  const stage = span({ name: "ticket.stage", start: 1, end: 90, parent_span_id: root.span_id });
+  const turn = span({ name: "agent.turn", start: 2, end: 80, parent_span_id: stage.span_id });
+  const request = span({ start: 3, end: 4, parent_span_id: turn.span_id });
+  const auto = new Set(autoExpanded(buildTree([root, stage, turn, request])));
+  assert.ok(auto.has(spanKey(root)) && auto.has(spanKey(stage)) && !auto.has(spanKey(turn)));
+});

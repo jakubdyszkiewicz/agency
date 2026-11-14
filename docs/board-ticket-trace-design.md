@@ -616,3 +616,21 @@ implementation touches anything outside the board.
 - Scrolling to a linked check, review or pull request works on the web board;
   native platforms open the target without scrolling.
 - The trace cannot be searched; the board's search filters tickets only.
+
+## Update: one trace per ticket (ticket 40)
+
+From dispatch on, a ticket's spans form one trace: a `ticket` root, a
+`ticket.stage` span per stage visit and an `agent.turn` span per agent turn,
+with the operations below them. The section needs no new data path, because it
+already builds the tree from parent IDs. Two small changes keep it usable:
+
+- `autoExpanded` also opens every `ticket` root and `ticket.stage` span that has
+  children, so the section shows the ticket, its stages and their turns at once.
+  Turns stay collapsed unless a running span or an error lies below them.
+- The key details gain the same entries as the CLI: the ticket's title, a
+  stage's end reason and a turn's agent and start and end reasons.
+
+Bars are scaled to the root's extent, which is now the ticket's lifetime. Turn
+events (agent states, wake-ups) are listed in the span details; drawing them as
+segments of the turn's bar is the time-axis view of ticket 41. Folding of routine
+polls stays for tickets traced per operation.

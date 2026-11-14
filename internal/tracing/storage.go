@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 func migrate(db *sql.DB) error {
 	db.SetMaxOpenConns(4)
@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS spans (
 CREATE INDEX IF NOT EXISTS spans_ticket_start ON spans(ticket_id, start_time, trace_id, span_id);
 CREATE INDEX IF NOT EXISTS spans_running ON spans(end_time) WHERE end_time IS NULL;
 PRAGMA user_version = 1;`)
+		if err != nil {
+			return err
+		}
+		version = 1
+	}
+	if version == 1 {
+		// Version 2 marks durable spans, which the startup sweep must not close.
+		_, err := db.Exec(`ALTER TABLE spans ADD COLUMN durable INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2;`)
 		return err
 	}
 	return nil
@@ -55,7 +63,7 @@ PRAGMA user_version = 1;`)
 func interruptRunning(db *sql.DB) error {
 	_, err := db.Exec(`UPDATE spans SET end_time = ?, status = 'error', status_message = ?,
 		attributes = json_insert(attributes, '$[#]', json('{"key":"awf.interrupted","type":"bool","value":true}'))
-		WHERE end_time IS NULL`, time.Now().UnixNano(), InterruptedMessage)
+		WHERE end_time IS NULL AND durable = 0`, time.Now().UnixNano(), InterruptedMessage)
 	return err
 }
 
@@ -71,6 +79,28 @@ func (r *Recorder) store(batch []record) error {
 		switch {
 		case rec.delete != 0:
 			_, err = tx.Exec(`DELETE FROM spans WHERE ticket_id = ?`, rec.delete)
+		case rec.event != nil:
+			e := rec.event
+			_, err = tx.Exec(`UPDATE spans SET events = json_insert(events, '$[#]', json(?))
+				WHERE trace_id = ? AND span_id = ? AND (end_time IS NULL OR end_time >= ?) AND json_array_length(events) < ?`,
+				mustJSON(e.ev), e.traceID, e.spanID, e.ev.Time, maxEvents)
+		case rec.interrupt != nil:
+			_, err = tx.Exec(`UPDATE spans SET end_time = ?, status = 'error', status_message = ?,
+				attributes = json_insert(attributes, '$[#]', json('{"key":"awf.interrupted","type":"bool","value":true}'))
+				WHERE trace_id = ? AND span_id = ? AND end_time IS NULL`, time.Now().UnixNano(), InterruptedMessage, rec.interrupt.TraceID, rec.interrupt.SpanID)
+		case rec.durable && rec.end:
+			// The end of a durable span keeps the events written since it started.
+			s := rec.span
+			_, err = tx.Exec(`INSERT INTO spans (trace_id, span_id, parent_span_id, ticket_id, name, kind, start_time, end_time, status, status_message, attributes, events, links, durable)
+				VALUES (?,?,?,?,?,?,?,?,?,?,?,'[]',?,1)
+				ON CONFLICT(trace_id, span_id) DO UPDATE SET end_time=excluded.end_time, status=excluded.status, status_message=excluded.status_message,
+				attributes=excluded.attributes, links=excluded.links`,
+				s.TraceID, s.SpanID, s.ParentSpanID, s.TicketID, s.Name, s.Kind, s.StartTime, s.EndTime, s.Status, s.StatusMessage, mustJSON(nonNil(s.Attributes)), mustJSON(nonNilL(s.Links)))
+		case rec.durable:
+			s := rec.span
+			_, err = tx.Exec(`INSERT INTO spans (trace_id, span_id, parent_span_id, ticket_id, name, kind, start_time, end_time, status, status_message, attributes, events, links, durable)
+				VALUES (?,?,?,?,?,?,?,NULL,'unset','',?,'[]',?,1) ON CONFLICT DO NOTHING`,
+				s.TraceID, s.SpanID, s.ParentSpanID, s.TicketID, s.Name, s.Kind, s.StartTime, mustJSON(nonNil(s.Attributes)), mustJSON(nonNilL(s.Links)))
 		case rec.end:
 			s := rec.span
 			_, err = tx.Exec(`INSERT INTO spans (trace_id, span_id, parent_span_id, ticket_id, name, kind, start_time, end_time, status, status_message, attributes, events, links)
@@ -236,3 +266,25 @@ func (r *Recorder) ticketIDs(ctx context.Context) ([]int64, error) {
 }
 
 var _ = strconv.Itoa
+
+// RunningDurable lists the durable spans the trace file still shows as running.
+func (r *Recorder) RunningDurable(ctx context.Context) ([]SpanRef, error) {
+	if !r.Enabled() {
+		return nil, nil
+	}
+	_ = r.Flush(ctx)
+	rows, err := r.db.QueryContext(ctx, `SELECT ticket_id, trace_id, span_id FROM spans WHERE end_time IS NULL AND durable = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SpanRef
+	for rows.Next() {
+		var ref SpanRef
+		if err := rows.Scan(&ref.TicketID, &ref.TraceID, &ref.SpanID); err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
+	}
+	return out, rows.Err()
+}

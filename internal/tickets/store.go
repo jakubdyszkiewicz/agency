@@ -311,6 +311,7 @@ func (s *Store) deleteTicket(ctx context.Context, id int64) error {
 		`DELETE FROM review_verdicts WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
 		`DELETE FROM review_rounds WHERE review_id IN (SELECT id FROM reviews WHERE ticket_id = ?)`,
 		`DELETE FROM reviews WHERE ticket_id = ?`,
+		`DELETE FROM ticket_trace_spans WHERE ticket_id = ?`,
 	} {
 		args := []any{id}
 		if strings.Count(statement, "?") == 2 {
@@ -352,7 +353,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 19 {
+	if version > 20 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -636,6 +637,31 @@ PRAGMA user_version = 18;`); err != nil {
 		// what base_ref names once dispatch fetches the remote.
 		if _, err := tx.Exec(`ALTER TABLE ticket_dispatches ADD COLUMN base_commit TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 19;`); err != nil {
+			return err
+		}
+		version = 19
+	}
+	if version == 19 {
+		// The ticket's trace: one durable span per ticket, stage visit and agent
+		// turn, kept here so a restart can end them with the same IDs.
+		if _, err := tx.Exec(`CREATE TABLE ticket_trace_spans (
+  span_id TEXT PRIMARY KEY,
+  ticket_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  trace_id TEXT NOT NULL,
+  parent_span_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT '',
+  agent_name TEXT NOT NULL DEFAULT '',
+  agent_id TEXT NOT NULL DEFAULT '',
+  auth_session_id TEXT NOT NULL DEFAULT '',
+  start_time INTEGER NOT NULL,
+  end_time INTEGER,
+  attributes TEXT NOT NULL DEFAULT '[]',
+  links TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX ticket_trace_spans_ticket ON ticket_trace_spans(ticket_id, kind, end_time);
+PRAGMA user_version = 20;`); err != nil {
 			return err
 		}
 	}

@@ -1,6 +1,39 @@
 # Ticket traces
 
-AWF records a trace of everything it does for a ticket: API requests that change it, dispatch and every Paseo call, transitions and each check, reviews, handoffs and every delivery attempt, questions and messages, pull request polls, and agent state changes. `awf ticket trace ID` prints it as one ordered tree: who did what, when, how long it took and what failed. The design is in the ticket trace design (`docs/ticket-trace-design.md` in the repository).
+AWF records a trace of everything it does for a ticket: API requests that change it, dispatch and every Paseo call, transitions and each check, reviews, handoffs and every delivery attempt, questions and messages, the pull request events it acts on, and agent state changes. From dispatch on, a ticket has **one trace** that reads as a hierarchy: the ticket, its stages, the agent turns in each stage and what each turn did. `awf ticket trace ID` prints it as one tree: who did what, when, how long it took and what failed. The design is in the ticket trace design (`docs/ticket-trace-design.md` in the repository).
+
+## The hierarchy
+
+```text
+ticket · #38 Make a ticket's trace one hierarchy                    (opens at dispatch, ends at done or archive)
+├─ ticket.stage · stage=backlog end=transition to=implement
+│  ├─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · admin/alice (admin) · 200
+│  │  └─ dispatch → paseo.workspace.create, paseo.agent.create, ticket.claim …
+│  └─ agent.turn · agent=developer start=dispatch end=stage_ended
+├─ ticket.stage · stage=implement end=transition to=pull-request
+│  ├─ agent.turn · agent=developer start=stage end=handed_on
+│  │  │  states: running 12m · idle 5s · running 3m
+│  │  └─ POST …/transitions · transitionTicket · …/agent/developer (project_agent) · 422
+│  │     └─ ticket.transition → transition.attempt → transition.check test, review.plan → handoff.queue → handoff.deliver
+│  ├─ agent.turn · agent=reviewer start=handoff end=handed_on
+│  │  ├─ POST …/findings · createFinding        └─ POST …/submit · submitReview
+│  └─ agent.turn · agent=developer start=handoff end=stage_ended
+└─ ticket.stage · stage=pull-request end=done
+   └─ agent.turn · agent=developer start=stage end=done
+      ├─ POST …/questions … (the agent's own requests)
+      ├─ pull_request.poll · repo=example/repo pr=7 outcome=round_opened   (events: CI check K1 failed)
+      └─ pull_request.poll · outcome=merged                                (event: pull_request.merged)
+```
+
+- **`ticket`** is the root. It opens when the ticket is first dispatched (or claimed, or moved out of the backlog by hand) and ends when the ticket reaches done (`awf.ticket.end_reason=done`) or is archived (`archived`).
+- **`ticket.stage`** is one visit to a stage. It opens when the ticket enters the stage and ends when it leaves it (`transition`, `done`, `archived`). A stage visited twice has two spans.
+- **`agent.turn`** is one period in which one agent session holds the ticket's work in one stage visit. It carries the agent name and the Paseo host, workspace and agent IDs. It **starts** when AWF hands work to an agent: the dispatch (`dispatch`), a claim by another session (`claim`), a stage or review handoff that is delivered (`handoff`), or the ticket entering a stage that its current agent keeps (`stage`). It **ends** when the agent hands on (`handed_on`: its transition queued a review or a stage handoff, or its review was submitted), when another session takes over (`replaced`), when the stage ends (`stage_ended`), or with the ticket (`done`, `archived`). A turn links to the span that started it (`started_by`).
+- **Wake-ups of the agent that already holds the ticket** (an answer, a message, an approval, a pull request round or reminder) are not new turns: they appear as `turn.wake` events on its turn.
+- **Agent state** (running, idle, waiting for permission, ...) is recorded as `agent.state` events on the turn, not as spans. The CLI prints them as one `states:` line under the turn, each state with how long it lasted; a turn whose agent was observed in state `error` or `missing` counts as an error line for `--errors`.
+
+**Where operations go.** An API request by the ticket's agent hangs under that agent's open turn, so its transition, the attempt and the checks sit under the agent. A request by the admin or the project lead (a message, an answer, a gate approval, a review decision, an edit, the dispatch) hangs under the open stage. Work AWF queued (a handoff delivery, a lead notification, an approval wake-up) continues the span that queued it, so it stays under whatever caused it. After the ticket is done, late operations hang under the ended root.
+
+**Before dispatch and old tickets.** Creating, editing and uploading to a backlog ticket keep their own small traces: they show as roots before the ticket root. A ticket that was already dispatched when this version arrived keeps one trace per operation for its whole life: the CLI and the board show both shapes.
 
 ```sh
 awf ticket trace 35
@@ -25,18 +58,21 @@ Each line shows the start time (UTC), the duration, the status (`ok`, `err` or `
 
 ```text
 ## 2026-11-13
-20:31:40.120    4m02s  err  POST /api/v1/tickets/{id}/transitions · transitionTicket · project/awf/ticket/35/agent/developer (project_agent) · 422
-20:31:40.125    4m02s  err  └─ ticket.transition · from=implement to=review
-20:31:41.020     3.4s  ok         ├─ transition.check · check=test exit=0
-20:31:44.420    3m58s  err        └─ transition.check · check=integration exit=1
-                                     ✗ check "integration" failed: exit code 1
-20:40:00.000       ×58  ok  pull_request.poll · repo=example/repo outcome=unchanged (20:40–21:37, 58 polls)
-21:38:00.010   ▶ 1.9s  ▶   transition.check · check=integration · running for 1.9s
+20:07:02.300  ▶ 1h31m   ▶    ticket · #35 Record a trace of everything AWF does for a ticket
+20:07:53.700  ▶ 1h30m   ▶    └─ ticket.stage · stage=implement
+20:07:53.700  ▶ 1h30m   ▶       └─ agent.turn · agent=developer start=stage · running for 1h30m
+                                   │  states: running 23m40s · idle 5s · running ▶ 1h06m
+20:31:40.120    4m02s   err        ├─ POST /api/v1/tickets/{id}/transitions · transitionTicket · project/awf/ticket/35/agent/developer (project_agent) · 422
+20:31:40.125    4m02s   err        │  └─ ticket.transition · from=implement to=review
+20:31:41.020     3.4s   ok         │     ├─ transition.check · check=test exit=0
+20:31:44.420    3m58s   err        │     └─ transition.check · check=integration exit=1
+                                   │        ✗ check "integration" failed: exit code 1
+21:38:00.010   ▶ 1.9s   ▶          └─ transition.check · check=integration · running for 1.9s
 ```
 
 - **Running spans** (a check that is executing now) have no end time and show `▶` with the elapsed time.
-- **Folding.** Consecutive successful polls of one pull request with the same outcome and no children collapse into one `×N` line. `--all` prints each one.
-- **`--errors`** keeps only failed spans and their ancestors. A span is failed when AWF or something it depends on failed: a failing check, a failed attempt, a 5xx answer, a failed Paseo call, delivery or GitHub request. Routine workflow answers are not failures: a 4xx response, a transition handed to a reviewer or a human, a watched pull request and a transition refused while AWF delivers a message leave the span without a status (or `ok`) and are never listed by `--errors`.
+- **Folding.** Consecutive sibling `pull_request.poll` spans of one pull request with the same status, outcome or error message and no children collapse into one `×N` line: the routine polls of a ticket traced before one trace per ticket, and repeated failed polls while GitHub is down. `--all` prints each one.
+- **`--errors`** keeps only failed spans and their ancestors: the ticket, the stage and the turn above a failed check. A span is failed when AWF or something it depends on failed: a failing check, a failed attempt, a 5xx answer, a failed Paseo call, delivery or GitHub request. Routine workflow answers are not failures: a 4xx response, a transition handed to a reviewer or a human, a watched pull request and a transition refused while AWF delivers a message leave the span without a status (or `ok`) and are never listed by `--errors`.
 - **`--since TIME`** takes an RFC 3339 time or a duration such as `2h` or `7d` and keeps the spans that were running at or after it. With `--errors`, the CLI fetches the whole trace of an error span whose ancestors ended before the window.
 - **`-o json`** prints every span with every attribute, event and link, as the API returns them.
 
@@ -55,10 +91,11 @@ Every span has a trace ID, span ID, parent span ID, name, kind, nanosecond start
 | Handoffs | `handoff.queue`, and one `handoff.deliver` per delivery attempt with its outcome (`sent`, `retry`, `failed`), attempt number and backoff. |
 | Collaboration | `question.ask`, `question.answer`, `question.escalate`, `message.send`, `lead_notification.queue`/`deliver`, `approval.notify`, `retro.request`, `retro.submit`. |
 | Reviews | `review.finding.*`, `review.submit`. |
-| Pull requests | `pull_request.poll` for every GitHub poll (batch size, requests, rate limit, failure and backoff), `pull_request.escalate`, `pull_request.resume`. |
-| Agent state | `agent.state` for each observed state change (not every monitor tick). |
+| Ticket, stages, turns | `ticket`, `ticket.stage` and `agent.turn`, described above. They stay open for minutes to hours and survive AWF restarts with the same IDs. |
+| Pull requests | `pull_request.poll` only when a poll finds something AWF acts on or fails: a round opens (a failing check, a review comment or thread needing an answer, a conflict, the base moving under `requireUpToDate`, someone else pushing), an item opens or is resolved, the watch escalates, the PR closes, reopens or merges, or GitHub errors (rate limits, request failures, a PR that cannot be found). The poll carries `pull_request.item`, `pull_request.round_opened` and `pull_request.merged` events, and hangs under the stage agent's turn. Routine polls that find nothing are not recorded. Also `pull_request.escalate`, `pull_request.resume`. |
+| Agent state | `agent.state` events on the turn, for each observed state change (not every monitor tick). Tickets without a trace root keep `agent.state` root spans. |
 
-Work that AWF queues in a database row (a handoff, an approval wake-up, a lead notification, a dispatch) continues the trace of the operation that queued it, so a transition and the deliveries it caused stay one tree. The eleventh and later delivery attempts start their own traces, linked to the queuing span.
+Work that AWF queues in a database row (a handoff, an approval wake-up, a lead notification, a dispatch) continues the trace of the operation that queued it, so a transition and the deliveries it caused stay one tree. The first ten delivery attempts are always recorded; later attempts of work that retries forever (answers, messages, wake-ups) are recorded only when their outcome or error differs from the previous attempt, so a failure that repeats for an hour adds one span instead of fifty.
 
 Recording never fails or slows the operation it traces: a tracing error is logged and dropped. Operations that belong to no ticket (project apply, lead sessions) are not traced.
 
@@ -66,11 +103,11 @@ Recording never fails or slows the operation it traces: a tracing error is logge
 
 The board's ticket details show the same trace in a **Trace** section below the stage panel. It covers the whole ticket (the stage selection does not filter it), starts collapsed and loads nothing until you expand it.
 
-**Rows.** Each row is one span, in start order: local start time, the span name with its key attributes (the same list and order as `awf ticket trace`), the status, the duration and a bar. The status is ok (check), error (cross), running (dashed circle) or a muted dot for a span that ended without a status. A failed span repeats its error message under the row. Each operation is its own trace, so roots are listed in start order with a separator at each new day, and a bar is scaled to its root's extent rather than the ticket's lifetime. A running span shows `▶` and its elapsed time, which ticks every second. Narrow layouts wrap the row and drop the bar.
+**Rows.** Each row is one span, in start order: local start time, the span name with its key attributes (the same list and order as `awf ticket trace`), the status, the duration and a bar. The status is ok (check), error (cross), running (dashed circle) or a muted dot for a span that ended without a status. A failed span repeats its error message under the row. Roots are listed in start order with a separator at each new day. A ticket dispatched with one trace per ticket has one root, `ticket`, whose bar spans the ticket's lifetime from dispatch, so a turn's bar shows where it lies in the ticket; the create, edit and upload requests before dispatch, and tickets traced per operation, have a root per operation. A running span shows `▶` and its elapsed time, which ticks every second. Narrow layouts wrap the row and drop the bar.
 
-**Expansion.** Roots start collapsed, so a ticket reads as one row per operation. The ancestors of every error and every running span open by themselves and stay open when the span finishes. Use a row's chevron to open or close its children; your choice is kept across refreshes.
+**Expansion.** The `ticket` root and its `ticket.stage` spans open by themselves, so the section shows the ticket, its stages and their turns at once; turns and operations start collapsed. The ancestors of every error and every running span also open by themselves and stay open when the span finishes. Use a row's chevron to open or close its children; your choice is kept across refreshes. Turn events (agent states, wake-ups) are listed in the span details.
 
-**Folded polls.** Consecutive successful `pull_request.poll` spans of one pull request with the same outcome and no children fold into one row, `pull_request.poll ×N`, with the time range of the run. Its chevron ("Expand N polls of owner/repo#number") shows the individual polls, 100 at a time (**Show 100 more**).
+**Folded polls.** Consecutive successful `pull_request.poll` spans of one pull request with the same outcome and no children fold into one row (routine polls of tickets traced per operation; a ticket with one trace has none), `pull_request.poll ×N`, with the time range of the run. Its chevron ("Expand N polls of owner/repo#number") shows the individual polls, 100 at a time (**Show 100 more**).
 
 **Errors only** keeps the spans with status error and their ancestors, with every kept span open. It is disabled while there are no errors. The window chips **All**, **24 h** and **1 h** narrow what is loaded; a span whose parent falls outside the window is a root marked "parent not loaded" with a **Load whole trace** action, and **Errors only** then loads the whole trace of each such error span by itself.
 
@@ -86,10 +123,11 @@ The board's ticket details show the same trace in a **Trace** section below the 
 
 Spans are stored in a separate SQLite file, `AWF_SERVER_TRACE_DB_PATH`, which defaults to the ticket database path with `.db` replaced by `-trace.db` (`awf.db` becomes `awf-trace.db`). A writer batches spans, so tracing does not take part in ticket transactions. If the file cannot be opened, AWF logs `ticket trace disabled` and keeps working; `GET /api/v1/tickets/{id}/trace` answers `503`.
 
-- The trace survives restarts. A span still running when AWF stopped is closed as an error with `awf.interrupted=true`.
-- Archiving a ticket keeps its trace; deleting the ticket deletes it.
-- The trace starts with the version that introduced it; older tickets have none.
-- **Growth and retention.** A ticket without a pull request stage adds a few hundred spans (about 0.2–0.5 MB). Each day a pull request stays open adds about 1,440 poll spans (about 1 MB at the default 60 s interval). Nothing is pruned yet. The trace file may be removed while AWF is stopped without affecting tickets.
+- The trace survives restarts. An ordinary span (a request, a check, a delivery) still running when AWF stopped is closed as an error with `awf.interrupted=true`. The ticket, stage and turn spans are not: they keep their IDs in the ticket database and end when their end condition happens, in whichever AWF process that is. The next start also republishes any of them that the stopped process had not yet written.
+- Archiving a ticket ends its open root, stage and turn (`archived`) and keeps its trace; deleting the ticket deletes it.
+- The trace starts with the version that introduced it; older tickets have none. Tickets dispatched before one trace per ticket keep a trace per operation.
+- **Growth and retention.** A ticket, with or without a pull request stage, is about 150–500 spans (0.1–0.4 MB) in one trace, however long its pull request stays open: only polls that matter are recorded, so an open PR adds a few spans a day, not 1,440. Nothing is pruned yet. The trace file may be removed while AWF is stopped without affecting tickets: the open ticket, stage and turn spans reappear from the ticket database at the next start.
+- **OTLP.** The model is exportable later: a span exports once, when it ends, so a backend receives a ticket's trace bottom-up over minutes to hours and shows it as in progress until the root ends. See the OTLP mapping in the design.
 
 ## API
 

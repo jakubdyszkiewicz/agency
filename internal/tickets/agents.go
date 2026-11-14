@@ -55,6 +55,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (traceRes Ti
 	if err := in.Validate(); err != nil {
 		return Ticket{}, err
 	}
+	ctx = s.spanScope(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Ticket{}, err
@@ -137,6 +138,11 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (traceRes Ti
 			return Ticket{}, err
 		}
 	}
+	turnReason := turnStartClaim
+	if reservation != "" {
+		turnReason = turnStartDispatch
+	}
+	traceTurnStart(ctx, tx, turnStart{Ticket: id, Agent: *t.Agent, Session: in.AuthSessionID, Reason: turnReason, StartedBy: tracing.SpanContext(ctx)})
 	if t.Project != "" {
 		c, err := projectConfig(ctx, tx, t.Project)
 		if err != nil {
@@ -144,7 +150,7 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (traceRes Ti
 		}
 		addGuidance(&t, c)
 	}
-	return t, tx.Commit()
+	return t, s.commit(ctx, tx)
 }
 
 const ticketColumns = `t.id, t.title, t.description, t.project, t.workflow, t.stage, t.created_at, t.updated_at, t.archived_at,

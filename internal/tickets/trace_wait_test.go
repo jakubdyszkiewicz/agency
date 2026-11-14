@@ -129,7 +129,12 @@ func TestTraceDispatchedTicketWorksInItsFirstStage(t *testing.T) {
 		t.Fatalf("the first turn is not the dispatch turn under the first stage: %+v", turns[0])
 	}
 	// An agent that still follows the old instruction asks for the first stage: a no-op.
-	moved := f.transition("design")
+	var moved tickets.Ticket
+	f.request(tickets.TraceCaller{Agent: "developer", Session: d.ID}, func(ctx context.Context) {
+		if moved, err = f.store.TransitionAsBound(ctx, f.ticket.ID, "design", "developer-session", f.config.Metadata.Project, "developer", d.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if moved.Stage != "design" || len(byName(f.spans(t), "agent.turn")) != 1 {
 		t.Fatalf("a request for the current stage changed the ticket: %+v", moved)
 	}

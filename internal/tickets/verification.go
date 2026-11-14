@@ -184,7 +184,7 @@ func (s *Store) verifiedTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 		span.SetAttributes(tracing.PaseoAgent(ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID)...)
 	}
 	return s.detachAttempt(ctx, ticket.ID, target, actor, session, span.SpanContext(), func(detached context.Context) (Ticket, error) {
-		t, err := s.runVerification(detached, ticket, target, config, spec, result)
+		t, err := s.runVerification(detached, ticket, target, actor, config, spec, result)
 		endAttemptSpan(span, err)
 		return t, err
 	})
@@ -324,7 +324,7 @@ func interruptedAttempts(db *sql.DB) error {
 	return nil
 }
 
-func (s *Store) runVerification(ctx context.Context, ticket Ticket, target string, config workflow.Config, spec workflow.Verification, result VerificationResult) (Ticket, error) {
+func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, actor string, config workflow.Config, spec workflow.Verification, result VerificationResult) (Ticket, error) {
 	var err error
 	base, stop := context.WithCancel(ctx)
 	defer stop()
@@ -482,6 +482,16 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target strin
 			return Ticket{}, err
 		}
 		traceStageChange(finishCtx, finish, ticket, config, target, "transition", now)
+	}
+	if result.Status == "waiting_for_human" {
+		var names []string
+		for _, g := range result.Gates {
+			if g.Status != "accepted" {
+				names = append(names, g.Name)
+			}
+		}
+		traceHumanWait(finishCtx, finish, ticket.ID, actor, turnEndWaitingForHuman, waitForApproval,
+			attribute.StringSlice(tracing.KeyWaitGates, names))
 	}
 	if result.Status == "passed" {
 		ticket.PreviousStage, ticket.Stage, ticket.UpdatedAt, ticket.Verification = ticket.Stage, target, now, &result

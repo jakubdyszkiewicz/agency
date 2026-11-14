@@ -88,8 +88,10 @@ in a fenced YAML block; apply and delete include a short confirmation.
 ## Dispatch a ticket
 
 New workflow tickets always start in **backlog**. Dispatch launches an independent
-agent in a new worktree; the agent claims the ticket and transitions it to the
-workflow's first listed stage before doing that stage's work.
+agent in a new worktree and moves the ticket into the workflow's first listed
+stage when it records the agent, so the agent's work happens, and is traced, in
+that stage. The first stage's instructions are the agent's assignment; the move
+runs no checks, gates or review.
 
 Name the project's repository in the applied workflow. `spec.repository` is
 required and has the form `HOST/OWNER/NAME`. AWF infers the Paseo project key
@@ -151,7 +153,9 @@ Dispatch returns after launch and association, without waiting for completion.
 The Markdown receipt (or `-o json`) identifies the ticket, runtime, generated
 workspace, branch, and agent. The AWF server performs the runtime launch and remains authoritative for ticket data.
 The board's agent-thread link is available as soon as the association is stored.
-The launcher leaves the stage in backlog; the agent makes the first transition.
+The launcher moves the ticket from backlog into the first stage; the agent starts there.
+A later `awf ticket transition` (by the agent, or by an admin) leaves that first
+stage and runs its checks.
 
 An unclaimed backlog ticket is required. A server-side reservation prevents
 concurrent or repeated launches. Preparation failures release that reservation.
@@ -269,7 +273,6 @@ server is running:
 ./bin/awf ticket create --project example-project --workflow feature --title "Add dark mode"
 # The returned ticket starts in backlog.
 ./bin/awf ticket dispatch 2
-./bin/awf ticket transition 2
 ./bin/awf ticket transition 2
 ./bin/awf ticket show 2
 ./bin/awf ticket transition 2

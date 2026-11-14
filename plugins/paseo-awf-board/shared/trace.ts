@@ -165,7 +165,8 @@ const keyAttributes: { key: string; label: string }[] = [
   { key: "awf.transition.from", label: "from" }, { key: "awf.transition.to", label: "to" }, { key: "awf.attempt.status", label: "status" },
   { key: "awf.check.name", label: "check" }, { key: "process.exit.code", label: "exit" }, { key: "awf.check.status", label: "status" },
   { key: "awf.agent.name", label: "agent" }, { key: "awf.paseo.host.id", label: "host" }, { key: "awf.paseo.workspace.id", label: "workspace" }, { key: "awf.paseo.agent.id", label: "paseo_agent" },
-  { key: "awf.turn.start_reason", label: "start" }, { key: "awf.turn.end_reason", label: "end" },
+  { key: "awf.turn.start_reason", label: "start" }, { key: "awf.turn.wake_reason", label: "reason" }, { key: "awf.turn.end_reason", label: "end" },
+  { key: "awf.wait.for", label: "waiting_for" }, { key: "awf.wait.pull_request", label: "pr" }, { key: "awf.wait.gates", label: "gates" }, { key: "awf.wait.review_id", label: "review" }, { key: "awf.wait.end_reason", label: "end" },
   { key: "awf.dispatch.id", label: "dispatch" }, { key: "awf.dispatch.status", label: "status" }, { key: "awf.dispatch.outcome", label: "outcome" },
   { key: "awf.handoff.purpose", label: "purpose" }, { key: "awf.handoff.to", label: "to" }, { key: "awf.delivery.attempt", label: "attempt" }, { key: "awf.delivery.outcome", label: "outcome" }, { key: "awf.delivery.backoff_ms", label: "backoff_ms" },
   { key: "awf.review.round", label: "round" }, { key: "awf.review.verdict", label: "verdict" }, { key: "awf.finding.number", label: "finding" },
@@ -181,8 +182,8 @@ export function keyDetail(span: TraceSpan): string {
   if (span.name === "ticket") return attrValue(span, "awf.ticket.title") ?? "";
   const head: string[] = [], pairs: string[] = [];
   for (const { key, label } of keyAttributes) {
-    // A turn names its agent and what started and ended it; its stage is its parent.
-    if (span.name === "agent.turn" && (key === "awf.stage" || key.startsWith("awf.paseo."))) continue;
+    // A turn names its agent and what started and ended it; a wait what it waits for. The stage is their parent.
+    if ((span.name === "agent.turn" || span.name === "ticket.wait") && (key === "awf.stage" || key.startsWith("awf.paseo."))) continue;
     const a = attr(span, key);
     if (!a) continue;
     let v = attrText(a);

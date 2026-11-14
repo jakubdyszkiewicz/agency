@@ -592,14 +592,10 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 	if attrString(poll, "awf.pull_request.outcome") != "round_opened" {
 		t.Fatalf("outcome: %+v", poll.Attributes)
 	}
-	var turn tracing.Span
-	for _, tr := range byName(spans, "agent.turn") {
-		if tr.EndTime == nil {
-			turn = tr
-		}
-	}
-	if turn.SpanID == "" || attrString(turn, tracing.KeyStage) != "pull-request" || poll.ParentSpanID != turn.SpanID {
-		t.Fatalf("poll %s is not under the developer's open pull-request turn %+v", poll.ParentSpanID, turn)
+	// The agent yielded after opening the PR: its turn ended and the poll hangs under the wait.
+	waits := openWaits(spans)
+	if len(waits) != 1 || attrString(waits[0], tracing.KeyStage) != "pull-request" || poll.ParentSpanID != waits[0].SpanID {
+		t.Fatalf("poll %s is not under the open pull-request wait %+v", poll.ParentSpanID, waits)
 	}
 	var events []string
 	for _, e := range poll.Events {
@@ -612,21 +608,12 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 		t.Fatalf("the round's wake-up is not under the poll: %+v", q)
 	}
 
-	// The wake-up delivery adds a turn.wake event to the same turn, and starts no turn.
+	// The wake-up delivery ends the wait and starts a new turn.
 	f.deliver()
 	spans = traceSpans(t, rec, f.id)
-	var woke int
-	for _, tr := range byName(spans, "agent.turn") {
-		if tr.SpanID == turn.SpanID {
-			for _, e := range tr.Events {
-				if e.Name == "turn.wake" && attrOf(e.Attributes, tracing.KeyHandoffPurpose) == "pull_request" {
-					woke++
-				}
-			}
-		}
-	}
-	if woke != 1 || len(openSpans(byName(spans, "agent.turn"))) != 1 {
-		t.Fatalf("wake events %d, open turns %d", woke, len(openSpans(byName(spans, "agent.turn"))))
+	open := openSpans(byName(spans, "agent.turn"))
+	if len(open) != 1 || attrString(open[0], tracing.KeyTurnStart) != "wakeup" || len(openWaits(spans)) != 0 {
+		t.Fatalf("open turns %+v, open waits %+v", open, openWaits(spans))
 	}
 
 	// The merge is recorded and ends the stage with reason merged.
@@ -656,12 +643,12 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 	if prStage.EndTime == nil || attrString(prStage, tracing.KeyStageEnd) != "merged" || attrString(prStage, tracing.KeyTransitionTo) != "testing" {
 		t.Fatalf("pull-request stage: %+v", prStage)
 	}
-	if turn := byName(spans, "agent.turn"); attrString(turn[len(turn)-2], tracing.KeyTurnEnd) != "stage_ended" {
+	if turn := byName(spans, "agent.turn"); attrString(turn[len(turn)-1], tracing.KeyTurnEnd) != "stage_ended" {
 		t.Fatalf("turns: %+v", turn)
 	}
 }
 
-func TestTraceFailedPollIsRecordedUnderTheTurn(t *testing.T) {
+func TestTraceFailedPollIsRecordedUnderTheWait(t *testing.T) {
 	f, rec := newTracedPRFixture(t)
 	f.open()
 	f.start()
@@ -669,14 +656,9 @@ func TestTraceFailedPollIsRecordedUnderTheTurn(t *testing.T) {
 	f.poll()
 	spans := traceSpans(t, rec, f.id)
 	polls := byName(spans, "pull_request.poll")
-	var turn tracing.Span
-	for _, tr := range byName(spans, "agent.turn") {
-		if tr.EndTime == nil {
-			turn = tr
-		}
-	}
-	if len(polls) != 1 || polls[0].Status != "error" || polls[0].ParentSpanID != turn.SpanID {
-		t.Fatalf("polls %+v turn %+v", polls, turn)
+	waits := openWaits(spans)
+	if len(polls) != 1 || polls[0].Status != "error" || len(waits) != 1 || polls[0].ParentSpanID != waits[0].SpanID {
+		t.Fatalf("polls %+v waits %+v", polls, waits)
 	}
 }
 

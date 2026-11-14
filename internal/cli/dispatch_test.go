@@ -107,8 +107,8 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 		t.Fatalf("launch receipt: %s", output)
 	}
 	saved, err := store.Get(context.Background(), first.ID)
-	if err != nil || saved.Stage != "backlog" || saved.Agent == nil || saved.Agent.AgentID != "agent-test" {
-		t.Fatalf("launcher must link without transitioning: %+v %v", saved, err)
+	if err != nil || saved.Stage != "design" || saved.Agent == nil || saved.Agent.AgentID != "agent-test" {
+		t.Fatalf("launcher must link and enter the first stage: %+v %v", saved, err)
 	}
 	var workspace map[string]any
 	if err := daemon.Requests("workspace.create.request")[0].Decode(&workspace); err != nil {

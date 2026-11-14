@@ -141,6 +141,26 @@ func (s *Store) Claim(ctx context.Context, id int64, in ClaimInput) (traceRes Ti
 	turnReason := turnStartClaim
 	if reservation != "" {
 		turnReason = turnStartDispatch
+		// A dispatched agent works in the workflow's first stage, not in backlog.
+		// The backlog -> first transition runs no checks, gates or review, and the
+		// start stage's agent is the one dispatched, so no handoff is queued.
+		if t.Project != "" {
+			c, err := projectConfig(ctx, tx, t.Project)
+			if err != nil {
+				return Ticket{}, err
+			}
+			if first := c.Spec.Workflows[t.Workflow].StartStage; first != "" && first != t.Stage {
+				if _, err := tx.ExecContext(ctx, `UPDATE tickets SET stage = ? WHERE id = ?`, first, id); err != nil {
+					return Ticket{}, err
+				}
+				if _, err := tx.ExecContext(ctx, `INSERT INTO ticket_transitions (ticket_id, from_stage, to_stage, created_at) VALUES (?, ?, ?, ?)`, id, t.Stage, first, now.Format(time.RFC3339Nano)); err != nil {
+					return Ticket{}, err
+				}
+				t.PreviousStage = t.Stage
+				traceStageChange(ctx, tx, t, c, first, "dispatched", now)
+				t.Stage = first
+			}
+		}
 	}
 	traceTurnStart(ctx, tx, turnStart{Ticket: id, Agent: *t.Agent, Session: in.AuthSessionID, Reason: turnReason, StartedBy: tracing.SpanContext(ctx)})
 	if t.Project != "" {

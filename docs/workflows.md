@@ -31,7 +31,7 @@ Set `spec.repository` before applying; AWF infers the Paseo project key unless e
 awf ticket dispatch 1 --base main
 ```
 
-Dispatch requires an unclaimed backlog ticket. It creates the workspace and agent association but leaves the stage in backlog; the worker enters the first stage. It returns a receipt identifying the runtime, workspace, branch, and agent, without waiting for completion.
+Dispatch requires an unclaimed backlog ticket. It creates the workspace and agent association and moves the ticket from backlog into the workflow's first stage, so the worker starts in that stage with its instructions and its work is shown there (the ticket trace ends the `backlog` stage with `end=dispatched`). The move runs no checks, gates or review. An admin's `awf ticket transition` right after dispatch therefore leaves the first stage and runs its checks; an agent that still asks for the first stage gets that stage's instructions and nothing changes. It returns a receipt identifying the runtime, workspace, branch, and agent, without waiting for completion.
 
 ### Where the worktree starts
 

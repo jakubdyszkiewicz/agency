@@ -767,8 +767,8 @@ func (d DurableSpan) Traceparent() string
 // (an upsert of everything but the events). It never blocks or fails.
 func (r *Recorder) Publish(spans ...DurableSpan)
 
-// AddEvent appends an event to a running durable span. It is dropped when the
-// span has ended or already holds 512 events.
+// AddEvent appends an event to a durable span. It is dropped when the span
+// ended before the event's time or already holds 512 events.
 func (r *Recorder) AddEvent(ticketID int64, traceID, spanID string, ev Event)
 
 // SpanRef identifies a stored span.
@@ -809,8 +809,14 @@ func (r *Recorder) Interrupt(refs ...SpanRef)
     they are, so a lost start still yields a complete row and events survive
     the end;
   - an event: `UPDATE spans SET events = json_insert(events, '$[#]', json(?))
-    WHERE trace_id = ? AND span_id = ? AND end_time IS NULL AND
-    json_array_length(events) < 512`.
+    WHERE trace_id = ? AND span_id = ? AND (end_time IS NULL OR end_time >= ?)
+    AND json_array_length(events) < 512`, with the event's time as the last
+    argument. An event is accepted while the span runs and, after it ended, if
+    it happened before the end. The ticket transaction that ends a turn and an
+    observation that happened just before it are independent, so the end
+    record can reach the writer first. Without the time condition an agent
+    state observed a moment before a handoff would be lost. Events that happened
+    after the end are refused.
   Records for a deleted ticket are dropped, as for SDK spans.
 - **Status.** Durable spans end `ok`. Why they ended is in their
   `end_reason` attribute; they are never interrupted (see
@@ -957,7 +963,8 @@ recognize the durable spans by name.
   ticket, stage and turn spans running, because the next process ends them
   when their end condition happens. A durable row is ended by its end upsert,
   by the startup repair (see [Restarts](#restarts)), or deleted with its
-  ticket. Once ended, a durable row accepts no more events.
+  ticket. Once ended, a durable row accepts only events from before its end
+  (see [Durable spans](#durable-spans)).
 
 ### Concurrency
 
@@ -1009,7 +1016,13 @@ wait.
 - Archiving keeps the trace readable. Since ticket 40 it ends the ticket's
   open root, stage and turn spans (`end_reason=archived`).
 - `Store.Delete` also deletes the ticket's `ticket_trace_spans` rows in its
-  transaction (ticket 40).
+  transaction (ticket 40). The trace file's copies need nothing new:
+  `DeleteTicket`'s `DELETE FROM spans WHERE ticket_id = ?` removes every span
+  of the ticket, durable ones included, whether running or ended. `Publish`
+  and `AddEvent` records queued after it are dropped like any other record of
+  a deleted ticket. So a deleted ticket never shows a running root, and if the
+  process stops before the delete is written, `KeepTickets` removes the
+  ticket's spans at the next start, before the durable span repair.
 
 ### Main database migration (version 18)
 
@@ -1077,8 +1090,10 @@ PRAGMA user_version = 20;
 Following "Schema migrations" in `AGENTS.md`:
 
 - raise the guard to `version > 20` (today `version > 19`);
-- end the `version == 18` branch with `version = 19` (today it does not
-  assign the variable);
+- end the `version == 18` branch with the Go assignment `version = 19`.
+  Today that branch runs `PRAGMA user_version = 19` but does not assign the
+  `version` variable, so without the assignment a fresh or version 18
+  database would skip the new `version == 19` branch;
 - add a `version == 19` branch with the statements above;
 - update the migration tests that drop and re-add columns or rebuild older
   schemas, so they still end at version 20.
@@ -1977,9 +1992,10 @@ Unit tests, `internal/tracing`:
   `durable = 1`; publishing it ended fills `end_time`, status and end
   attributes and keeps its events; an end published without a stored start
   creates the complete row; publishing the same state twice is harmless.
-- **Events.** `AddEvent` appends in order to a running durable span, is
-  refused after the span ended and beyond 512 events, and is dropped for a
-  deleted ticket.
+- **Events.** `AddEvent` appends in order to a running durable span; an event
+  enqueued after the end record but timed before the end is kept, one timed
+  after it is refused; events beyond 512 and events for a deleted ticket are
+  dropped.
 - **Restart.** Reopening the file interrupts running ordinary spans and leaves
   running durable spans running. `RunningDurable` lists them; `Interrupt`
   ends one as interrupted.

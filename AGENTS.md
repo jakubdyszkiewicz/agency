@@ -41,6 +41,9 @@ handoff, reviewer token reuse) are documented at `agentEnv` in
 `integration/integration_test.go`: wait for the handoff with `waitForTurn`
 before acting as the next agent. Go tests use `internal/testenv` in a
 `TestMain`, so none reaches a real Paseo daemon or AWF server.
+`TestEveryTestPackageUsesTestenv` in `internal/testenv/guard_test.go` enforces
+it for every package with tests and lists the exempt ones with reasons; add
+a `main_test.go` like `internal/server/main_test.go` to a new package.
 
 `mise run e2e` runs on-demand E2E tests in `e2e/` with real OpenCode agents
 (see `e2e/README.md`). They are not deterministic and call a paid model, so

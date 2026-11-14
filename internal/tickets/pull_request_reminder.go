@@ -148,7 +148,7 @@ func (s *Store) remindPullRequests(ctx context.Context) error {
 		}
 		if err := s.remindPullRequest(ctx, id); err != nil {
 			// Failed reminders are otherwise only in slog, and only the first.
-			_, span := s.trace.Root(ctx, id, "pull_request.remind")
+			_, span := s.trace.Continue(ctx, id, s.TraceParent(ctx, id, TraceCaller{}), "pull_request.remind")
 			tracing.End(span, err)
 			if firstErr == nil {
 				firstErr = fmt.Errorf("ticket %d: %w", id, err)
@@ -225,7 +225,7 @@ func (s *Store) remindPullRequest(ctx context.Context, id int64) (retErr error) 
 	now := timeText(time.Now().UTC())
 	handoffID := rand.Text()
 	// The pass records a span only for a ticket it reminds.
-	ctx, remind := s.trace.Root(ctx, id, "pull_request.remind", trace.WithAttributes(attribute.String(tracing.KeyStage, t.Stage), attribute.String(tracing.KeyAgentName, stageAgent)))
+	ctx, remind := s.trace.Continue(ctx, id, s.TraceParent(ctx, id, TraceCaller{Agent: stageAgent}), "pull_request.remind", trace.WithAttributes(attribute.String(tracing.KeyStage, t.Stage), attribute.String(tracing.KeyAgentName, stageAgent)))
 	defer func() { tracing.End(remind, retErr) }()
 	res, err := tx.ExecContext(ctx, `INSERT INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, agent_id, purpose, pull_request_id, next_attempt_at, created_at)

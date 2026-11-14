@@ -48,6 +48,25 @@ const (
 	KeyBaseRequested    = "awf.git.base.requested"
 	KeyBaseRef          = "awf.git.base.ref"
 	KeyBaseCommit       = "awf.git.base.commit"
+
+	// Marks of deferred spans: the processor writes no start for a deferred
+	// span and no end for a discarded one. Neither is stored or returned.
+	KeyDeferred = "awf.trace.deferred"
+	KeyDiscard  = "awf.trace.discard"
+	// KeyPrevError carries the previous attempt's error of a delivery, to decide whether
+	// a repeated failure is recorded. It is not stored.
+	KeyPrevError = "awf.trace.prev_error"
+
+	KeyTicketTitle     = "awf.ticket.title"
+	KeyTicketEnd       = "awf.ticket.end_reason"
+	KeyStageAgent      = "awf.stage.agent"
+	KeyStageEnd        = "awf.stage.end_reason"
+	KeyTurnStart       = "awf.turn.start_reason"
+	KeyTurnEnd         = "awf.turn.end_reason"
+	KeyAgentState      = "awf.agent.state"
+	KeyAgentPrevious   = "awf.agent.previous_state"
+	KeyAgentPermission = "awf.agent.permissions_pending"
+	KeyAgentDetail     = "awf.agent.state_detail"
 )
 
 // Ticket is the awf.ticket.id attribute.
@@ -107,3 +126,6 @@ func errorClass(err error) string {
 	}
 	return "_OTHER"
 }
+
+// Attrs converts key-values to stored attributes, for events.
+func Attrs(kv []attribute.KeyValue) []Attr { return attrsFrom(kv) }

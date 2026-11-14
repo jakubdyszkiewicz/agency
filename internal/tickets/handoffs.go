@@ -155,15 +155,11 @@ func retryHandoff(ctx context.Context, tx *sql.Tx, id int64) error {
 
 // queueHandoff is part of the stage-change transaction. No runtime calls occur here.
 func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) error {
-	if t.Agent == nil || c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
+	if t.Agent == nil {
 		return nil
 	}
-	to := assignedAgentName(*t, c)
-	from := t.Agent.Name
-	if from == "" {
-		from = assignedAgentName(Ticket{Workflow: t.Workflow, Stage: t.PreviousStage}, c)
-	}
-	if to == "" || to == from {
+	from, to, queued := stageHandoffRecipient(*t, c)
+	if !queued {
 		return nil
 	}
 	if t.Agent.Runtime != "paseo" || t.Agent.WorkspaceID == "" {
@@ -179,8 +175,25 @@ func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) err
  VALUES(?,?,?,?,?,?,?,?,?,?)`, id, t.ID, from, to, t.Stage, stageVersion(*t), configDigest(c), agentJSON(t.Agent), now, now)
 	if err == nil {
 		stampHandoffQueue(ctx, tx, res, id, "stage", from, to, t.Stage)
+		// The stage agent hands the ticket on: its turn ends.
+		traceTurnEnd(ctx, tx, t.ID, turnEndHandedOn, time.Now())
 	}
 	return err
+}
+
+// stageHandoffRecipient is who a stage change hands the ticket to: from is the
+// agent that holds it, to the stage's assigned agent, and queued tells whether
+// a stage handoff is needed (the stage is not terminal and names another agent).
+func stageHandoffRecipient(t Ticket, c workflow.Config) (from, to string, queued bool) {
+	if t.Agent == nil || c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
+		return "", "", false
+	}
+	to = assignedAgentName(t, c)
+	from = t.Agent.Name
+	if from == "" {
+		from = assignedAgentName(Ticket{Workflow: t.Workflow, Stage: t.PreviousStage}, c)
+	}
+	return from, to, to != "" && to != from
 }
 
 const handoffColumns = "id,from_agent,to_agent,stage,status,attempts,last_error,agent_id,purpose,review_id,pull_request_id,behavior,COALESCE(question_id,0),COALESCE(message_id,0)," +
@@ -537,6 +550,7 @@ func (s *Store) recipientBusy(agentID string) bool {
 }
 
 func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor HandoffExecutor) error {
+	ctx = s.spanScope(ctx)
 	if j.AgentID == "" {
 		id, err := executor.Find(ctx, *j)
 		if err != nil {
@@ -620,7 +634,14 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET agent_id=? WHERE id=?`, j.AgentID, j.ID); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	// The recipient now holds the ticket: its turn starts, unless it already has
+	// the open turn of this stage visit (a wake-up of the same agent).
+	startedTurn := false
+	if !j.collaboration() && t.Agent != nil {
+		startedTurn = traceTurnStart(ctx, tx, turnStart{Ticket: t.ID, Agent: *t.Agent, Session: j.authSessionID, Reason: turnStartHandoff,
+			HandoffID: j.ID, Purpose: j.purposeName(), StartedBy: tracing.SpanContext(ctx)})
+	}
+	if err := s.commit(ctx, tx); err != nil {
 		return err
 	}
 	addGuidance(&t, c)
@@ -671,7 +692,15 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		}
 		message = reviewHandoffMessage(*j, t, r)
 	}
-	return executor.Send(ctx, *j, *t.Agent, message)
+	if err := executor.Send(ctx, *j, *t.Agent, message); err != nil {
+		return err
+	}
+	// Answers, messages and pull request rounds wake the agent that already
+	// holds the ticket: an event on its turn, not a new turn.
+	if j.collaboration() || (!startedTurn && strings.HasPrefix(j.Purpose, "pull_request")) {
+		s.traceWake(ctx, t.ID, t.Agent.AgentID, attribute.String(tracing.KeyHandoffPurpose, j.purposeName()), attribute.String(tracing.KeyHandoffID, j.ID))
+	}
+	return nil
 }
 
 type paseoHandoffExecutor struct{}

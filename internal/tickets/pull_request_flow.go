@@ -170,7 +170,7 @@ func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 	if err := loadExecution(ctx, tx, &t); err != nil {
 		return Ticket{}, err
 	}
-	return t, tx.Commit()
+	return t, s.commit(ctx, tx)
 }
 
 // beginPullRequestAttempt reserves the ticket like a verification does, so that

@@ -1,17 +1,18 @@
 package tickets
 
 import (
-	"awf/internal/agentstate"
 	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"awf/internal/agentruntime"
 	"awf/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -22,7 +23,8 @@ func (s *Store) SetTrace(rec *tracing.Recorder) {
 	if !rec.Enabled() {
 		return
 	}
-	_ = rec.KeepTickets(context.Background(), func(ids []int64) (map[int64]bool, error) {
+	ctx := context.Background()
+	_ = rec.KeepTickets(ctx, func(ids []int64) (map[int64]bool, error) {
 		live := map[int64]bool{}
 		for _, id := range ids {
 			var n int
@@ -37,6 +39,9 @@ func (s *Store) SetTrace(rec *tracing.Recorder) {
 		}
 		return live, nil
 	})
+	if err := s.repairTraceSpans(ctx); err != nil {
+		slog.Error("repair ticket trace", "error", err)
+	}
 }
 
 // Tracer returns the recorder set with SetTrace; it may be nil.
@@ -118,25 +123,47 @@ func stampLeadQueue(ctx context.Context, db dbq, res sql.Result, id, kind string
 	tracing.End(span, nil)
 }
 
-// maxChainedDeliveries is how many delivery attempts continue the trace of the
-// operation that queued the work; later attempts start their own trace, linked
-// to it, so work that retries forever does not make one trace grow forever.
+// maxChainedDeliveries is how many delivery attempts are always recorded.
+// Later attempts of work that retries forever (questions, messages and approval
+// wake-ups, with a backoff capped at 64 s) are recorded only when they differ
+// from the previous attempt, so a failure that repeats for an hour adds one
+// span, not fifty.
 const maxChainedDeliveries = 10
 
-// deliverySpan starts the span of one delivery attempt of queued work.
+// deliverySpan starts the span of one delivery attempt of queued work, a child
+// of the span that queued it. An attempt after the tenth is a deferred span.
 func (s *Store) deliverySpan(ctx context.Context, ticketID int64, parent, name string, attempt int, kv ...attribute.KeyValue) (context.Context, trace.Span) {
 	opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(kv...), trace.WithAttributes(attribute.Int(tracing.KeyDeliveryAttempt, attempt))}
 	if attempt > maxChainedDeliveries {
-		if sc, ok := tracing.ParseTraceparent(parent); ok {
-			opts = append(opts, trace.WithLinks(trace.Link{SpanContext: sc, Attributes: []attribute.KeyValue{attribute.String(tracing.KeyLinkReason, "retry")}}))
-		}
-		parent = ""
+		opts = append(opts, trace.WithAttributes(attribute.String(tracing.KeyPrevError, s.lastDeliveryError(ctx, kv))))
+		return s.trace.StartDeferred(ctx, ticketID, parent, name, opts...)
 	}
 	return s.trace.Continue(ctx, ticketID, parent, name, opts...)
 }
 
+// lastDeliveryError reads the error the queued row recorded for its previous attempt.
+func (s *Store) lastDeliveryError(ctx context.Context, kv []attribute.KeyValue) string {
+	var query, id string
+	for _, a := range kv {
+		switch string(a.Key) {
+		case tracing.KeyHandoffID:
+			query, id = `SELECT last_error FROM agent_handoffs WHERE id = ?`, a.Value.AsString()
+		case "awf.approval.id":
+			query, id = `SELECT last_error FROM approval_notifications WHERE approval_id = ?`, a.Value.AsString()
+		case "awf.lead_notification.id":
+			query, id = `SELECT last_error FROM lead_notifications WHERE id = ?`, a.Value.AsString()
+		}
+	}
+	var prev string
+	if query != "" {
+		_ = s.db.QueryRowContext(ctx, query, id).Scan(&prev)
+	}
+	return strings.TrimSpace(prev)
+}
+
 // endDelivery ends a delivery span with its outcome, the backoff of a retry and
-// the error of an attempt that did not deliver.
+// the error of an attempt that did not deliver. A late attempt that fails like
+// the one before it is discarded.
 func endDelivery(span trace.Span, outcome string, deliverErr error, backoff time.Duration, writeErr error) {
 	span.SetAttributes(attribute.String(tracing.KeyDeliveryOutcome, outcome))
 	if outcome == "retry" {
@@ -146,63 +173,18 @@ func endDelivery(span trace.Span, outcome string, deliverErr error, backoff time
 	if err == nil && writeErr != nil {
 		err = writeErr
 	}
-	tracing.End(span, err)
-}
-
-// RecordAgentStates records each observed agent state change on the trace of
-// every ticket that has the agent, released or not. Lead agents map to no
-// ticket and record nothing.
-func (s *Store) RecordAgentStates(ctx context.Context, changes []agentstate.Change) {
-	if !s.trace.Enabled() {
-		return
-	}
-	for _, c := range changes {
-		rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.ticket_id, a.name, a.workspace_id FROM ticket_agents a WHERE a.agent_id = ?`, c.Observation.AgentID)
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.Error("record agent state", "agent", c.Observation.AgentID, "error", err)
-			}
-			continue
-		}
-		type target struct {
-			id   int64
-			name string
-			ws   string
-		}
-		var targets []target
-		for rows.Next() {
-			var t target
-			if err := rows.Scan(&t.id, &t.name, &t.ws); err == nil {
-				targets = append(targets, t)
-			}
-		}
-		rows.Close()
-		for _, t := range targets {
-			o := c.Observation
-			if o.ObservedAt.IsZero() {
-				o.ObservedAt = time.Now()
-			}
-			kv := []attribute.KeyValue{
-				attribute.String("awf.agent.state", string(o.State)), attribute.String(tracing.KeyAgentName, t.name),
-				attribute.Bool("awf.agent.permissions_pending", len(o.PendingPermissions) > 0),
-			}
-			kv = append(kv, tracing.PaseoAgent(c.HostID, t.ws, o.AgentID)...)
-			if c.Previous != nil {
-				kv = append(kv, attribute.String("awf.agent.previous_state", string(c.Previous.State)))
-			}
-			if o.State == agentstate.Unknown && o.Detail != "" {
-				kv = append(kv, attribute.String("awf.agent.state_detail", o.Detail))
-			}
-			_, span := s.trace.Root(context.Background(), t.id, "agent.state", trace.WithAttributes(kv...), trace.WithTimestamp(o.ObservedAt))
-			var spanErr error
-			if o.State == agentstate.Error || o.State == agentstate.Missing {
-				msg := "agent state " + string(o.State)
-				if o.Detail != "" {
-					msg += ": " + o.Detail
+	if ro, ok := span.(sdktrace.ReadOnlySpan); ok && outcome == "retry" && deliverErr != nil {
+		for _, a := range ro.Attributes() {
+			if string(a.Key) == tracing.KeyPrevError {
+				msg := deliverErr.Error()
+				if len(msg) > 2000 {
+					msg = msg[:2000]
 				}
-				spanErr = errors.New(msg)
+				if strings.TrimSpace(msg) == a.Value.AsString() {
+					tracing.Discard(span)
+				}
 			}
-			tracing.End(span, spanErr, trace.WithTimestamp(o.ObservedAt))
 		}
 	}
+	tracing.End(span, err)
 }

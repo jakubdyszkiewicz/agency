@@ -148,8 +148,12 @@ func pendingHandoff(ctx context.Context, db querier, id int64) error {
 	return nil
 }
 
+// retryHandoff requeues a failed stage handoff on an operator's request. It
+// also clears the unconfirmed-launch mark: delivery still looks for a session
+// labelled with the handoff first, so only a launch that left no session is
+// repeated, instead of the retry failing again without trying.
 func retryHandoff(ctx context.Context, tx *sql.Tx, id int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='pending',attempts=0,last_error='',next_attempt_at=? WHERE ticket_id=? AND status='failed' AND `+stageHandoffPurposes+``, time.Now().UTC().Format(time.RFC3339Nano), id)
+	_, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='pending',attempts=0,last_error='',launch_attempted=0,next_attempt_at=? WHERE ticket_id=? AND status='failed' AND `+stageHandoffPurposes+``, time.Now().UTC().Format(time.RFC3339Nano), id)
 	return err
 }
 
@@ -465,11 +469,16 @@ func (d *handoffDelivery) deliver(ctx context.Context, executor HandoffExecutor)
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
 	status, detail := "sent", ""
+	// A delivery cut short by the server stopping is not the recipient's
+	// failure: it does not use up an attempt and is retried after a restart.
+	stopped := 0
 	if deliverErr != nil {
 		status, detail = "pending", deliverErr.Error()
 		// Answers and messages are retried until they arrive or go stale; the
 		// ticket status reports the failure after enough attempts.
-		if j.Attempts >= 3 && !j.collaboration() {
+		if ctx.Err() != nil {
+			stopped = 1
+		} else if j.Attempts >= 3 && !j.collaboration() {
 			status = "failed"
 		}
 		if len(detail) > 2000 {
@@ -477,8 +486,8 @@ func (d *handoffDelivery) deliver(ctx context.Context, executor HandoffExecutor)
 		}
 	}
 	backoff := time.Duration(1<<min(j.Attempts, 6)) * time.Second
-	res, err := s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='' WHERE id=? AND status='delivering' AND lease_until=?`,
-		status, detail, j.AgentID, time.Now().UTC().Add(backoff).Format(time.RFC3339Nano), j.ID, lease)
+	res, err := s.db.ExecContext(finishCtx, `UPDATE agent_handoffs SET status=?,last_error=?,agent_id=?,next_attempt_at=?,lease_until='',attempts=max(attempts-?,0) WHERE id=? AND status='delivering' AND lease_until=?`,
+		status, detail, j.AgentID, time.Now().UTC().Add(backoff).Format(time.RFC3339Nano), stopped, j.ID, lease)
 	outcome := map[string]string{"sent": "sent", "pending": "retry", "failed": "failed"}[status]
 	if err == nil {
 		if n, _ := res.RowsAffected(); n == 0 {
@@ -510,10 +519,12 @@ func (j HandoffJob) purposeName() string {
 // A ticket with a delivery in progress waits for it to finish.
 func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (string, error) {
 	stamp := now.Format(time.RFC3339Nano)
-	// The status term matches the agent_handoffs_due partial index.
+	// The status term matches the agent_handoffs_due partial index. The scan
+	// has no limit: rows are read only up to the first deliverable one, and a
+	// limit would let queued deliveries to busy agents hide every later one.
 	rows, err := tx.QueryContext(ctx, `SELECT id,behavior,agent_id,ticket_id FROM agent_handoffs
  WHERE status IN ('pending','delivering') AND ((status='pending' AND next_attempt_at<=?) OR (status='delivering' AND lease_until<=?))
- ORDER BY created_at,rowid LIMIT 50`, stamp, stamp)
+ ORDER BY created_at,rowid`, stamp, stamp)
 	if err != nil {
 		return "", err
 	}

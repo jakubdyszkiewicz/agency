@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"agency/internal/agentstate"
 	"agency/internal/tickets"
 	"agency/internal/workflow"
 )
@@ -232,6 +233,97 @@ func TestUncertainLaunchIsReconciledAndNeverDuplicated(t *testing.T) {
 		t.Fatalf("reconciliation failed: %+v %v", current, err)
 	}
 }
+func TestOperatorRetryRelaunchesAfterFailedCreate(t *testing.T) {
+	f := newHandoffFixture(t, false)
+	ctx := context.Background()
+	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
+		t.Fatal(err)
+	}
+	r := &handoffRuntime{createErr: errors.New("connection refused")}
+	for range 3 {
+		retryNow(t, f.path)
+		if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err := f.store.Get(ctx, f.ticket.ID)
+	if err != nil || current.Handoff.Status != "failed" || r.creates != 1 {
+		t.Fatalf("failed create was not held: %+v %v %+v", current, err, r)
+	}
+	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
+		t.Fatal(err)
+	}
+	r.createErr = nil
+	if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
+		t.Fatal(err)
+	}
+	current, err = f.store.Get(ctx, f.ticket.ID)
+	if err != nil || current.Handoff.Status != "sent" || current.Agent.AgentID != "tester-session" || r.creates != 2 {
+		t.Fatalf("operator retry did not relaunch: %+v %v %+v", current, err, r)
+	}
+}
+
+// A delivery interrupted because the server stops does not count as an
+// attempt, so a restart never finds the handoff failed for it.
+func TestShutdownDuringDeliveryDoesNotUseUpAnAttempt(t *testing.T) {
+	f := newHandoffFixture(t, false)
+	ctx := context.Background()
+	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
+		t.Fatal(err)
+	}
+	r := &handoffRuntime{sendErr: errors.New("connection reset")}
+	for range 2 {
+		retryNow(t, f.path)
+		if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopping, stop := context.WithCancel(ctx)
+	r.onSend = func(tickets.Agent) { stop() }
+	r.sendErr = context.Canceled
+	retryNow(t, f.path)
+	if err := f.store.DeliverHandoffs(stopping, "http://localhost", r); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.store.Get(ctx, f.ticket.ID)
+	if err != nil || current.Handoff.Status != "pending" || current.Handoff.Attempts != 2 {
+		t.Fatalf("an interrupted delivery counted as a failed attempt: %+v %v", current.Handoff, err)
+	}
+}
+
+// Queued messages waiting for busy recipients do not hold back later
+// deliveries, however many there are.
+func TestQueuedDeliveriesToBusyAgentsDoNotBlockOthers(t *testing.T) {
+	f := newHandoffFixture(t, false)
+	ctx := context.Background()
+	if _, err := f.store.Transition(ctx, f.ticket.ID, "testing"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 60 {
+		_, err = db.Exec(`INSERT INTO agent_handoffs(id,ticket_id,from_agent,to_agent,stage,stage_version,workflow_digest,source_agent,agent_id,purpose,behavior,next_attempt_at,created_at)
+ VALUES(?,?,'lead','developer','implement','','','{}','busy-agent','message','queue','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`, fmt.Sprintf("queued-%d", i), f.ticket.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	f.store.SetAgentObserver(func(id string) (agentstate.Observation, bool) {
+		return agentstate.Observation{AgentID: id, State: agentstate.Running}, id == "busy-agent"
+	})
+	r := &handoffRuntime{}
+	if err := f.store.DeliverHandoffs(ctx, "http://localhost", r); err != nil {
+		t.Fatal(err)
+	}
+	current, err := f.store.Get(ctx, f.ticket.ID)
+	if err != nil || current.Handoff == nil || current.Handoff.Status != "sent" || r.creates != 1 {
+		t.Fatalf("the stage handoff waited behind queued messages: %+v %v", current.Handoff, err)
+	}
+}
+
 func TestStaleHandoffDoesNotWakeAnAgent(t *testing.T) {
 	f := newHandoffFixture(t, false)
 	ctx := context.Background()

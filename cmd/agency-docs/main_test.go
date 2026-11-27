@@ -20,12 +20,12 @@ func TestReferenceIsCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("../../docs/cli.md")
+	want, err := os.ReadFile("../../docs/content/reference/cli.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatal("CLI reference is stale; run mise run docs:generate and commit docs/cli.md")
+		t.Fatal("CLI reference is stale; run mise run docs:generate and commit docs/content/reference/cli.md")
 	}
 	if bytes.Contains(got, []byte("personal-default-must-not-appear")) {
 		t.Fatal("environment leaked into reference")

@@ -14,3 +14,6 @@ test-results/
 !/internal/docsite/dist/.gitkeep
 *.test
 /integration/.build/
+/docs/.hugo_build.lock
+/docs/resources/
+/docs/public/

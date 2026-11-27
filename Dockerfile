@@ -1,16 +1,25 @@
-FROM node:24-bookworm-slim AS docs
+# The documentation site is built with Hugo; its theme is a Hugo module, which
+# Hugo fetches with Go.
+FROM golang:1.26 AS docs
+ARG TARGETARCH
+ARG HUGO_VERSION=0.170.1
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) sum=841a5462853aefc9942e4de1e8a5d75584b6a5181941e6ad3f1d745190e03cd8 ;; \
+      arm64) sum=6f57f13bc47c000c0d36c7f5a446d6c06f7956d8e102cc2a13735e0c0225b2d2 ;; \
+      *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    file="hugo_extended_${HUGO_VERSION}_linux-${TARGETARCH}.tar.gz"; \
+    curl -fsSLo "/tmp/$file" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/$file"; \
+    echo "$sum  /tmp/$file" | sha256sum -c -; \
+    tar -xzf "/tmp/$file" -C /usr/local/bin hugo; \
+    rm "/tmp/$file"
 WORKDIR /src
-COPY docs/package.json docs/package-lock.json docs/
-RUN cd docs && npm ci
 COPY docs docs
 COPY openapi openapi
 COPY examples examples
-COPY dev/README.md dev/
-COPY e2e/README.md e2e/
-COPY paseo-go-sdk/README.md paseo-go-sdk/
-COPY IDEAS.md ./
-COPY plugins/paseo-agency-ui/e2e/README.md plugins/paseo-agency-ui/e2e/
-RUN node docs/site/build.mjs && node docs/site/check.mjs
+RUN --mount=type=cache,target=/root/.cache/hugo_cache \
+    hugo --source docs --destination /src/internal/docsite/dist --baseURL /docs/ --minify --gc --panicOnWarning
 
 FROM golang:1.26 AS build
 WORKDIR /src

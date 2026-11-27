@@ -374,7 +374,7 @@ var _ = Describe("the CLI against a running server", func() {
 		script := `const base = process.env.AGENCY_SERVER;
 const page = await fetch(base + "/docs/");
 const body = await page.text();
-if (page.status !== 200 || !body.includes("Agency docs")) { console.error(page.status, body); process.exit(1); }
+if (page.status !== 200 || !body.includes("Workflows for agents.")) { console.error(page.status, body); process.exit(1); }
 const spec = await fetch(base + "/docs/openapi.json");
 if (spec.status !== 200 || !(await spec.json()).paths["/api/v1/board"]) { console.error("openapi.json", spec.status); process.exit(1); }
 const root = await fetch(base + "/", {redirect: "manual"});

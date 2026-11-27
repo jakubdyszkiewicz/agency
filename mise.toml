@@ -3,6 +3,8 @@ go = "1.26.0"
 jq = "1.8.1"
 node = "24"
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.33.1"
+hugo-extended = "0.170"
+lychee = "0.24"
 
 [tasks.build]
 description = "Build the Agency CLI with the embedded documentation site"
@@ -196,23 +198,28 @@ run = ["mise run ui:build", "./dev/compose.sh exec -T paseo paseo plugin reload 
 description = "Build the host Agency executable for development agents"
 run = "mise run build"
 
-[tasks.'docs:install']
-description = "Install documentation site dependencies"
-run = "cd docs && npm ci"
-sources = ["docs/package.json", "docs/package-lock.json"]
-outputs = ["docs/node_modules"]
-
 [tasks.'docs:build']
-description = "Build the static documentation site that agency embeds (internal/docsite/dist)"
-depends = ["docs:install", "docs:generate"]
-run = "node docs/site/build.mjs"
+description = "Build the documentation site that agency embeds and serves at /docs/ (internal/docsite/dist)"
+depends = ["docs:generate"]
+run = [
+  "rm -rf internal/docsite/dist",
+  "hugo --source docs --destination \"$PWD/internal/docsite/dist\" --baseURL /docs/ --minify --gc --panicOnWarning",
+  "touch internal/docsite/dist/.gitkeep",
+]
 
 [tasks.'docs:check']
-description = "Build documentation and check internal links"
-depends = ["docs:build"]
-run = "node docs/site/check.mjs"
+description = "Build the documentation site and check its internal links and anchors"
+depends = ["docs:generate"]
+# A separate root-relative build, so lychee can resolve links against its directory.
+run = [
+  "rm -rf .dev/docs-check",
+  "hugo --source docs --destination \"$PWD/.dev/docs-check\" --baseURL / --panicOnWarning",
+  "lychee --offline --no-progress --root-dir \"$PWD/.dev/docs-check\" --include-fragments --index-files index.html --exclude-path /examples/ .dev/docs-check",
+]
 
 [tasks.'docs:serve']
-description = "Serve built documentation (default 0.0.0.0:4321; PORT and HOST override)"
-depends = ["docs:build"]
-run = "node docs/site/serve.mjs"
+description = "Serve the documentation site with live reload on port 1313 of all interfaces"
+# A root-relative base URL (without the port) keeps links and assets working when
+# the site is opened from another host. Rendering to memory leaves the embedded
+# build in internal/docsite/dist untouched.
+run = "hugo server --source docs --bind 0.0.0.0 --baseURL / --appendPort=false --renderToMemory"

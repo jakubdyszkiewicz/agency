@@ -126,6 +126,23 @@ func TestObserveFollowsPagination(t *testing.T) {
 	}
 }
 
+func TestObserveFailsWhenAFollowUpPageHasErrors(t *testing.T) {
+	f := &fakeRunner{handle: func(q string) (string, string, error) {
+		if strings.Contains(q, "pr0:") {
+			extra := `,"reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"T1"},"nodes":[]}`
+			pr := strings.Replace(prJSON(1, ""), `"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[]},`, "", 1)
+			pr = strings.TrimSuffix(pr, "}") + extra + "}"
+			return `{"data":{"pr0":{"pullRequest":` + pr + `}}}`, "", nil
+		}
+		return `{"data":{"node":null},"errors":[{"type":"INTERNAL","path":["node"],"message":"Something went wrong while executing your query."}]}`, "gh: Something went wrong", errors.New("exit status 1")
+	}}
+	g := &GH{Token: "t", Run: f.run}
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1}})
+	if results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "Something went wrong") {
+		t.Fatalf("an incomplete observation was reported as complete: %+v %v", results[0].Observation, results[0].Err)
+	}
+}
+
 func TestObserveReportsFailuresPerPullRequestAndPerBatch(t *testing.T) {
 	f := &fakeRunner{handle: func(q string) (string, string, error) {
 		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, "") + `},"pr1":null},"errors":[{"type":"NOT_FOUND","path":["pr1","pullRequest"],"message":"Could not resolve to a PullRequest with the number of 2."}]}`, "gh: Could not resolve", errors.New("exit status 1")
@@ -329,5 +346,16 @@ func TestObserveIgnoresComparisonsGitHubCannotAnswer(t *testing.T) {
 				t.Fatalf("the PR is still read, without a comparison: %+v", results[0])
 			}
 		})
+	}
+}
+
+// Every concluded check is either failed or passed, so that a PR never waits
+// on a check that no round handles.
+func TestEveryConclusionIsFailedOrPassed(t *testing.T) {
+	for _, conclusion := range []string{"ACTION_REQUIRED", "TIMED_OUT", "CANCELLED", "FAILURE", "SUCCESS", "NEUTRAL", "SKIPPED", "STARTUP_FAILURE", "STALE"} {
+		c := normalizeCheck(checkNode{Typename: "CheckRun", Name: "ci", Status: "COMPLETED", Conclusion: conclusion})
+		if c.Failed() == c.Passed() {
+			t.Errorf("%s: failed=%v passed=%v", conclusion, c.Failed(), c.Passed())
+		}
 	}
 }

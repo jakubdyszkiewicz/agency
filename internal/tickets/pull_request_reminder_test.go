@@ -142,3 +142,38 @@ func TestReminderCanceledBeforeDeliveryDoesNotCountForTheEntry(t *testing.T) {
 		t.Fatalf("a delivered reminder counts for the entry: %q", f.rt.messages)
 	}
 }
+
+// A reminder still queued, or failed, must not block an admin who moves the
+// ticket on without a PR: the next stage's handoff takes its place.
+func TestAdminMoveOnCancelsTheReminder(t *testing.T) {
+	f := newPRFixture(t, 5)
+	idle := observeDeveloper(agentstate.Idle, time.Now().Add(-time.Hour))
+	f.store.SetAgentObserver(idle)
+	f.poll()
+	if h := f.statusWith(idle).Handoff; h == nil || h.Purpose != "pull_request_open" || h.Status != "pending" {
+		t.Fatalf("a reminder is queued for the idle developer: %+v", h)
+	}
+	moved, err := f.store.TransitionAs(tickets.WithActor(f.ctx, "admin/ops"), f.id, "", "")
+	if err != nil || moved.Stage != "testing" {
+		t.Fatalf("the admin moves the ticket on: %+v %v", moved, err)
+	}
+	f.deliver()
+	for _, m := range f.rt.messages {
+		if strings.Contains(m, "gh pr create") {
+			t.Fatalf("the canceled reminder was delivered: %q", m)
+		}
+	}
+}
+
+// An agent whose reminder failed to arrive still starts the watch with a bare
+// transition, instead of the request retrying the reminder.
+func TestFailedReminderDoesNotTurnTheAgentRequestIntoARetry(t *testing.T) {
+	f := newPRFixture(t, 5)
+	f.store.SetAgentObserver(observeDeveloper(agentstate.Idle, time.Now().Add(-time.Hour)))
+	f.poll()
+	f.sql(`UPDATE agent_handoffs SET status = 'failed', attempts = 3 WHERE purpose = 'pull_request_open'`)
+	f.start()
+	if w := f.watch(); w.Status != "watching" {
+		t.Fatalf("the watch started: %+v", w)
+	}
+}

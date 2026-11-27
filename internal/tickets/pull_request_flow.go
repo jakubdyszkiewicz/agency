@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -141,6 +142,9 @@ func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket,
 // adminMoveOn moves the ticket to the next stage without a merge, only when no
 // PR is open, so that a moved-on ticket never leaves a PR Agency stopped watching.
 func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, target string, w *prRow) (Ticket, error) {
+	if !slices.ContainsFunc(config.Spec.Workflows[t.Workflow].Transitions, func(e workflow.Transition) bool { return e.From == t.Stage && e.To == target }) {
+		return Ticket{}, invalid("transition from %s to %s is not the next stage", t.Stage, target)
+	}
 	if w != nil && w.Status != PRClosed {
 		return Ticket{}, conflict("PR #%d is still open. Merge or close it on GitHub first: Agency moves the ticket when it sees the merge, and an admin can move it on once the PR is closed", w.Number)
 	}
@@ -154,6 +158,11 @@ func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 		if summary, err = watchSummary(ctx, tx, t, config, w); err != nil {
 			return Ticket{}, err
 		}
+	}
+	// A queued or failed round-0 reminder would hold the next stage's handoff
+	// back (both count as the ticket's active handoff).
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'canceled', last_error = 'The ticket was moved on' WHERE ticket_id = ? AND purpose = ? AND status IN ('pending', 'failed')`, t.ID, purposePullRequestOpen); err != nil {
+		return Ticket{}, err
 	}
 	if err := s.moveTicket(ctx, tx, t, config, target, actorOf(ctx), summary, nil); err != nil {
 		return Ticket{}, err

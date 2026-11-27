@@ -353,7 +353,9 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 		if err := loadExecution(ctx, tx, &t); err != nil {
 			return Ticket{}, err
 		}
-		if t.Handoff != nil && t.Handoff.Stage == t.Stage && (t.Handoff.Status == "failed" || t.Handoff.Status == "pending") {
+		// A round-0 reminder is not the stage's handoff: the request starts
+		// the watch, or an admin moves on, instead of retrying the reminder.
+		if t.Handoff != nil && t.Handoff.Stage == t.Stage && t.Handoff.Purpose != purposePullRequestOpen && (t.Handoff.Status == "failed" || t.Handoff.Status == "pending") {
 			target = t.Stage
 		} else {
 			for _, edge := range config.Spec.Workflows[t.Workflow].Transitions {

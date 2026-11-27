@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"awf/internal/api"
+	"agency/internal/api"
 )
 
 func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -46,7 +46,7 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	switch action {
 	case "upload":
 		if fs.NArg() != 2 {
-			return errors.New("usage: awf ticket attachment upload ID FILE")
+			return errors.New("usage: agency ticket attachment upload ID FILE")
 		}
 		f, err := os.Open(fs.Arg(1))
 		if err != nil {
@@ -68,7 +68,7 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 		filename = info.Name()
 	case "list":
 		if fs.NArg() != 1 {
-			return errors.New("usage: awf ticket attachment list ID")
+			return errors.New("usage: agency ticket attachment list ID")
 		}
 	case "download", "delete":
 		if fs.NArg() != 2 {

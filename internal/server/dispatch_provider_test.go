@@ -3,8 +3,8 @@ package server
 import (
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/workflow"
 )
 
 func TestRuntimeRequestPaseoProviderName(t *testing.T) {

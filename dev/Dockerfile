@@ -9,8 +9,8 @@ COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH
 RUN npm install -g "@getpaseo/cli@${PASEO_VERSION}" "@openai/codex@${CODEX_VERSION}" "opencode-ai@${OPENCODE_VERSION}"
 RUN curl -fsSL https://mise.run | MISE_VERSION="v${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh
-COPY dev/awf /usr/local/bin/awf
-COPY dev/health.mjs dev/demo.mjs dev/seed.mjs /opt/awf-dev/
+COPY dev/agency /usr/local/bin/agency
+COPY dev/health.mjs dev/demo.mjs dev/seed.mjs /opt/agency-dev/
 RUN chmod 711 /root
 WORKDIR /src
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]

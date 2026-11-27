@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime"
+	"agency/internal/agentruntime"
 )
 
 type fakeInspector struct {

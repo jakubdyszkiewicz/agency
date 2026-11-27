@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestRetrosAreRecordedOldestFirstWithTheirAuthor(t *testing.T) {

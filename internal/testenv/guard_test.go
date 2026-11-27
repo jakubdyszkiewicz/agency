@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/testenv"
+	"agency/internal/testenv"
 )
 
 func TestMain(m *testing.M) { os.Exit(testenv.Run(m)) }
@@ -19,8 +19,8 @@ func TestMain(m *testing.M) { os.Exit(testenv.Run(m)) }
 // exempt lists packages (module-root-relative, slash-separated) that
 // legitimately do not call testenv.Run from a TestMain.
 var exempt = map[string]string{
-	"integration": "drives a real Compose stack with AWF, Paseo's mock provider and the real CLI on purpose",
-	"e2e":         "drives real OpenCode agents against AWF on purpose and needs the agent's environment",
+	"integration": "drives a real Compose stack with Agency, Paseo's mock provider and the real CLI on purpose",
+	"e2e":         "drives real OpenCode agents against Agency on purpose and needs the agent's environment",
 	"scripts":     "builds a sandboxed mise environment from an explicit env list and never inherits os.Environ",
 }
 
@@ -80,7 +80,7 @@ func packagesWithoutTestenv(t *testing.T, root string) []string {
 func callsTestenvRun(f *ast.File) bool {
 	alias := "testenv"
 	for _, imp := range f.Imports {
-		if strings.Trim(imp.Path.Value, `"`) == "awf/internal/testenv" && imp.Name != nil {
+		if strings.Trim(imp.Path.Value, `"`) == "agency/internal/testenv" && imp.Name != nil {
 			alias = imp.Name.Name
 		}
 	}
@@ -131,7 +131,7 @@ func TestEveryTestPackageUsesTestenv(t *testing.T) {
 		}
 		t.Errorf("package %s has tests but no TestMain calling testenv.Run: add a main_test.go containing\n"+
 			"\tfunc TestMain(m *testing.M) { os.Exit(testenv.Run(m)) }\n"+
-			"(import \"awf/internal/testenv\"), or exempt the package with a reason in internal/testenv/guard_test.go", dir)
+			"(import \"agency/internal/testenv\"), or exempt the package with a reason in internal/testenv/guard_test.go", dir)
 	}
 	for dir := range exempt {
 		if _, err := os.Stat(filepath.Join(moduleRoot(t), filepath.FromSlash(dir))); err != nil {
@@ -149,7 +149,7 @@ func TestGuardDetection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const ok = "package a\nimport (\"os\";\"testing\";\"awf/internal/testenv\")\nfunc TestMain(m *testing.M){os.Exit(testenv.Run(m))}\n"
+	const ok = "package a\nimport (\"os\";\"testing\";\"agency/internal/testenv\")\nfunc TestMain(m *testing.M){os.Exit(testenv.Run(m))}\n"
 	write("good/a_test.go", "package a\n")
 	write("good/main_test.go", ok)
 	write("missing/a_test.go", "package a\n")

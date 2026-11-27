@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 var ErrForbidden = errors.New("not permitted")
@@ -23,7 +23,7 @@ const (
 	ReviewCanceled         = "canceled"
 )
 
-// allFilesMarker ends a changed-files list that AWF could not record completely.
+// allFilesMarker ends a changed-files list that Agency could not record completely.
 const allFilesMarker = "..."
 
 // dbq is satisfied by both *sql.DB and *sql.Tx.

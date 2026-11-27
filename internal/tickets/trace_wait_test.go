@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/github"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/github"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 // Ticket 43: a turn ends when its agent hands the work to a human, a
@@ -16,9 +16,9 @@ import (
 // a new turn. A dispatched ticket works in its first stage, not in backlog.
 
 const (
-	keyWaitFor    = "awf.wait.for"
-	keyWaitEnd    = "awf.wait.end_reason"
-	keyWakeReason = "awf.turn.wake_reason"
+	keyWaitFor    = "agency.wait.for"
+	keyWaitEnd    = "agency.wait.end_reason"
+	keyWakeReason = "agency.turn.wake_reason"
 )
 
 func lastNamed(spans []tracing.Span, name string) tracing.Span {

@@ -3,7 +3,7 @@
 package e2e_test
 
 import (
-	"awf/internal/api"
+	"agency/internal/api"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -13,23 +13,23 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-func TestE2E(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF real-agent E2E suite") }
+func TestE2E(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Agency real-agent E2E suite") }
 
 var _ = BeforeSuite(loadConfig)
 
-// These specs drive real agents. They assert outcomes AWF and Git record
+// These specs drive real agents. They assert outcomes Agency and Git record
 // (stages, statuses, sessions, committed files), never the model's wording, and
 // leave transcripts in the artifacts directory for a person to judge.
-var _ = Describe("AWF with real agents", func() {
+var _ = Describe("Agency with real agents", func() {
 	var s *stack
 	BeforeEach(func() { s = startStack() })
 
 	It("completes a single-stage ticket", Label("smoke"), func() {
 		s.apply("single-stage.yaml")
-		id := s.createTicket("feature", "Say hello", `Create a file hello.txt that contains exactly one line: hello from AWF`)
+		id := s.createTicket("feature", "Say hello", `Create a file hello.txt that contains exactly one line: hello from Agency`)
 		receipt := s.dispatch(id)
 		s.await(id, "the ticket to finish", done)
-		Expect(s.file(receipt.Workspace.Branch, "hello.txt")).To(Equal("hello from AWF\n"))
+		Expect(s.file(receipt.Workspace.Branch, "hello.txt")).To(Equal("hello from Agency\n"))
 		s.expectRealSessions(id, 1)
 	})
 
@@ -58,20 +58,20 @@ var _ = Describe("AWF with real agents", func() {
 		Expect(gated.Agent.Name).To(HaveValue(Equal("tester")))
 		Expect(gated.Agents).To(HaveValue(HaveLen(2)))
 		Expect(s.mustExec("sh", "-c", `cd "$0" && sh greet.sh World`, receipt.Workspace.Directory)).To(Equal("Hello, World!\n"))
-		s.awfCLI("ticket", "accept", id, "--approval", (*gated.HumanGates)[0].Id)
+		s.agencyCLI("ticket", "accept", id, "--approval", (*gated.HumanGates)[0].Id)
 		s.await(id, "the tester to finish after acceptance", done)
 		s.expectRealSessions(id, 2)
 	})
 
 	It("asks the admin a question and uses the answer", Label("question"), func() {
 		s.apply("single-stage.yaml")
-		id := s.createTicket("feature", "Record the codename", `Create a file CODENAME that contains only the release codename on one line. The codename is not written anywhere in the repository; only the admin knows it, so ask the admin through AWF before you write the file.`)
+		id := s.createTicket("feature", "Record the codename", `Create a file CODENAME that contains only the release codename on one line. The codename is not written anywhere in the repository; only the admin knows it, so ask the admin through Agency before you write the file.`)
 		receipt := s.dispatch(id)
 		asked := s.await(id, "the agent to ask the admin", func(t api.Ticket) bool {
-			// Without a running lead, AWF escalates the question to the admin at once.
+			// Without a running lead, Agency escalates the question to the admin at once.
 			return t.Question != nil && (t.Question.Status == api.TicketQuestionStatusOpen || t.Question.Status == api.TicketQuestionStatusEscalated)
 		})
-		s.awfCLI("ticket", "question", "answer", id, asked.Question.Label, "-m", "The codename is bluefin.")
+		s.agencyCLI("ticket", "question", "answer", id, asked.Question.Label, "-m", "The codename is bluefin.")
 		s.await(id, "the agent to finish with the answer", done)
 		Expect(s.file(receipt.Workspace.Branch, "CODENAME")).To(MatchRegexp(`^\s*bluefin\s*$`))
 	})
@@ -81,10 +81,10 @@ var _ = Describe("AWF with real agents", func() {
 		id := s.createTicket("feature", "Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
 		s.dispatch(id)
 		s.await(id, "the tester to finish", done)
-		// The stage prompts never mention retros: the agents act on AWF's request.
+		// The stage prompts never mention retros: the agents act on Agency's request.
 		var retros []api.TicketRetro
 		Eventually(func() int {
-			Expect(json.Unmarshal([]byte(s.awfCLI("ticket", "retro", "list", id, "-o", "json")), &retros)).To(Succeed())
+			Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "retro", "list", id, "-o", "json")), &retros)).To(Succeed())
 			return len(retros)
 		}, cfg.Timeout, 5*time.Second).Should(BeNumerically(">=", 2))
 		names := map[string]int{}
@@ -111,7 +111,7 @@ var _ = Describe("AWF with real agents", func() {
 		receipt := s.dispatch(id)
 		s.await(id, "the review to approve and the ticket to finish", done)
 		var reviews api.ReviewList
-		Expect(json.Unmarshal([]byte(s.mustExec("node", "--input-type=module", "-e", `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); if (!r.ok) process.exit(1); console.log(await r.text());`, id)), &reviews)).To(Succeed())
+		Expect(json.Unmarshal([]byte(s.mustExec("node", "--input-type=module", "-e", `const r = await fetch(process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AGENCY_TOKEN}}); if (!r.ok) process.exit(1); console.log(await r.text());`, id)), &reviews)).To(Succeed())
 		Expect(reviews).NotTo(BeEmpty())
 		Expect(reviews[len(reviews)-1].Status).To(Equal(api.ReviewStatusApproved))
 		Expect(s.mustExec("sh", "-c", `cd "$0" && sh add.sh 2 40`, receipt.Workspace.Directory)).To(Equal("42\n"))

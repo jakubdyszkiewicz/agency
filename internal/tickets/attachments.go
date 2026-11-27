@@ -1,7 +1,7 @@
 package tickets
 
 import (
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 	"context"
 	"database/sql"
 	"errors"
@@ -26,7 +26,7 @@ func (s *Store) AddAttachment(ctx context.Context, a Attachment, data []byte) (t
 	ctx, span := tracing.Start(ctx, "attachment.upload", trace.WithAttributes(attribute.String(tracing.KeyActor, actorSubject(ctx))))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int64("awf.attachment.id", traceRes.ID), attribute.Int("awf.attachment.size", traceRes.Size), attribute.String("awf.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
+			span.SetAttributes(attribute.Int64("agency.attachment.id", traceRes.ID), attribute.Int("agency.attachment.size", traceRes.Size), attribute.String("agency.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -70,7 +70,7 @@ func (s *Store) Attachment(ctx context.Context, ticketID, id int64) (Attachment,
 	return a, data, err
 }
 func (s *Store) DeleteAttachment(ctx context.Context, ticketID, id int64) (retErr error) {
-	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("awf.attachment.id", id)))
+	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("agency.attachment.id", id)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -93,7 +93,7 @@ func (s *Store) AddAttachmentBound(ctx context.Context, a Attachment, data []byt
 	ctx, span := tracing.Start(ctx, "attachment.upload", trace.WithAttributes(attribute.String(tracing.KeyActor, actorSubject(ctx))))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int64("awf.attachment.id", traceRes.ID), attribute.Int("awf.attachment.size", traceRes.Size), attribute.String("awf.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
+			span.SetAttributes(attribute.Int64("agency.attachment.id", traceRes.ID), attribute.Int("agency.attachment.size", traceRes.Size), attribute.String("agency.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -108,7 +108,7 @@ func (s *Store) AddAttachmentBound(ctx context.Context, a Attachment, data []byt
 
 // DeleteAttachmentBound checks both the owner and active agent session atomically.
 func (s *Store) DeleteAttachmentBound(ctx context.Context, ticketID, id int64, owner, project, name, session string) (retErr error) {
-	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("awf.attachment.id", id)))
+	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("agency.attachment.id", id)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -131,7 +131,7 @@ func (s *Store) AddAttachmentLead(ctx context.Context, a Attachment, data []byte
 	ctx, span := tracing.Start(ctx, "attachment.upload", trace.WithAttributes(attribute.String(tracing.KeyActor, actorSubject(ctx))))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int64("awf.attachment.id", traceRes.ID), attribute.Int("awf.attachment.size", traceRes.Size), attribute.String("awf.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
+			span.SetAttributes(attribute.Int64("agency.attachment.id", traceRes.ID), attribute.Int("agency.attachment.size", traceRes.Size), attribute.String("agency.attachment.mime", traceRes.MIME), attribute.String(tracing.KeyStage, traceRes.Stage))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -147,7 +147,7 @@ func (s *Store) AddAttachmentLead(ctx context.Context, a Attachment, data []byte
 // DeleteAttachmentLead deletes an attachment the lead itself uploaded to one of
 // its own backlog tickets.
 func (s *Store) DeleteAttachmentLead(ctx context.Context, ticketID, id int64, owner, project string) (retErr error) {
-	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("awf.attachment.id", id)))
+	ctx, span := tracing.Start(ctx, "attachment.delete", trace.WithAttributes(attribute.Int64("agency.attachment.id", id)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()

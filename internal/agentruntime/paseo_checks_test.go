@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 func TestTerminalCheckInputShells(t *testing.T) {
@@ -25,12 +25,12 @@ func TestTerminalCheckInputShells(t *testing.T) {
 			continue
 		}
 		for _, tc := range []struct{ name, directory, command, expected string }{
-			{"success", "nested", "printf 'hello world'", "hello world\nAWF_TEST:0"},
-			{"failure", ".", "exit 7", "AWF_TEST:7"},
-			{"escape", "escape", "echo unexpected", "AWF_TEST:126"},
+			{"success", "nested", "printf 'hello world'", "hello world\nAGENCY_TEST:0"},
+			{"failure", ".", "exit 7", "AGENCY_TEST:7"},
+			{"escape", "escape", "echo unexpected", "AGENCY_TEST:126"},
 		} {
 			t.Run(shell+"/"+tc.name, func(t *testing.T) {
-				input, err := terminalCheckInput("AWF_TEST", workflow.Check{Command: &workflow.Command{Run: tc.command, WorkingDirectory: tc.directory}})
+				input, err := terminalCheckInput("AGENCY_TEST", workflow.Check{Command: &workflow.Command{Run: tc.command, WorkingDirectory: tc.directory}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -40,7 +40,7 @@ func TestTerminalCheckInputShells(t *testing.T) {
 				if err != nil {
 					t.Fatalf("outer shell: %v: %s", err, output)
 				}
-				if !strings.Contains(string(output), "AWF_TEST_BEGIN\n") || !strings.Contains(string(output), tc.expected) {
+				if !strings.Contains(string(output), "AGENCY_TEST_BEGIN\n") || !strings.Contains(string(output), tc.expected) {
 					t.Fatalf("unexpected output: %q", output)
 				}
 			})

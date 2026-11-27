@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 // GitSnapshotRequest names the revisions a review needs. Base is the dispatch
@@ -22,7 +22,7 @@ type GitSnapshotRequest struct {
 	Ancestors []string
 }
 
-// GitSnapshot is AWF's own observation of the worker workspace.
+// GitSnapshot is Agency's own observation of the worker workspace.
 type GitSnapshot struct {
 	Status                string
 	Clean                 bool

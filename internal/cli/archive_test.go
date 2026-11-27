@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/cli"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
@@ -84,7 +84,7 @@ func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 	if err != nil || len(board.Tickets) != 0 {
 		t.Fatalf("archived ticket remained on board: %+v %v", board, err)
 	}
-	response, err := http.Get(os.Getenv("AWF_SERVER") + "/api/v1/board?include_archived=true")
+	response, err := http.Get(os.Getenv("AGENCY_SERVER") + "/api/v1/board?include_archived=true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestArchiveMissingAndAlreadyArchivedWorkspaces(t *testing.T) {
 
 func TestArchivePreviouslyArchivedTicketStillArchivesActiveWorkspace(t *testing.T) {
 	f := archiveFixture(t, true)
-	// Simulate a previous AWF version that saved the ticket archive but left its
+	// Simulate a previous Agency version that saved the ticket archive but left its
 	// workspace active. Agent inspection fails in this fixture and is unnecessary.
 	f.paseo.use("unavailable")
 	old, _, err := archiveCLI(f)

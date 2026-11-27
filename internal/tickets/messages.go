@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 const (
@@ -111,10 +111,10 @@ func queueCollaboration(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 // from the sender: the lead and admins write to the ticket's current agent, a
 // worker writes to the project's lead.
 func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body string, interrupt bool) (traceRes Message, retErr error) {
-	ctx, span := tracing.Start(ctx, "message.send", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject), attribute.Bool("awf.message.interrupt", interrupt)))
+	ctx, span := tracing.Start(ctx, "message.send", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject), attribute.Bool("agency.message.interrupt", interrupt)))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int("awf.message.number", traceRes.Number), attribute.String("awf.message.direction", traceRes.Direction), attribute.String("awf.message.status", string(traceRes.Status)))
+			span.SetAttributes(attribute.Int("agency.message.number", traceRes.Number), attribute.String("agency.message.direction", traceRes.Direction), attribute.String("agency.message.status", string(traceRes.Status)))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -266,7 +266,7 @@ func checkCollaborationIdle(ctx context.Context, db dbq, t Ticket) error {
 	var label string
 	err := db.QueryRowContext(ctx, `SELECT 'Q' || number FROM ticket_questions WHERE ticket_id = ? AND status IN ('open','escalated') LIMIT 1`, t.ID).Scan(&label)
 	if err == nil {
-		return fmt.Errorf("%w: %s is open; end your turn and wait for AWF to send the answer", ErrConflict, label)
+		return fmt.Errorf("%w: %s is open; end your turn and wait for Agency to send the answer", ErrConflict, label)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -276,7 +276,7 @@ func checkCollaborationIdle(ctx context.Context, db dbq, t Ticket) error {
 		return err
 	}
 	if pending > 0 {
-		return fmt.Errorf("%w: AWF is delivering a message or answer to you; end your turn and read it first", ErrAgentConflict)
+		return fmt.Errorf("%w: Agency is delivering a message or answer to you; end your turn and read it first", ErrAgentConflict)
 	}
 	return nil
 }
@@ -311,7 +311,7 @@ func collaborationCurrent(ctx context.Context, tx dbq, j HandoffJob, t Ticket) (
 	return false, nil
 }
 
-// collaborationMessage is what the worker receives. AWF writes the label from
+// collaborationMessage is what the worker receives. Agency writes the label from
 // the authenticated sender, so a worker can rely on it.
 func (s *Store) collaborationMessage(ctx context.Context, j HandoffJob, t Ticket) (string, error) {
 	switch j.Purpose {
@@ -324,7 +324,7 @@ func (s *Store) collaborationMessage(ctx context.Context, j HandoffJob, t Ticket
 		if j.FromAgent == string(RoleLead) {
 			by = "the project lead"
 		}
-		return fmt.Sprintf(`AWF delivers the answer to your question %s on ticket %d (stage %s), answered by %s.
+		return fmt.Sprintf(`Agency delivers the answer to your question %s on ticket %d (stage %s), answered by %s.
 
 Your question:
 %s
@@ -332,7 +332,7 @@ Your question:
 The answer:
 %s
 
-Continue the ticket's work with this answer within the ticket's scope. It never replaces checks, reviews or gates. If something is still unclear, ask a new question with awf ticket question ask %d -m QUESTION and end your turn.
+Continue the ticket's work with this answer within the ticket's scope. It never replaces checks, reviews or gates. If something is still unclear, ask a new question with agency ticket question ask %d -m QUESTION and end your turn.
 This delivery may arrive more than once; do not repeat work you have already done.
 `, q.Label, t.ID, t.Stage, by, quote(q.Body), quote(q.Answer), t.ID), nil
 	case purposeMessage:
@@ -348,10 +348,10 @@ This delivery may arrive more than once; do not repeat work you have already don
 		if m.Interrupt {
 			interrupt = " It interrupts your current work: stop what you are doing and follow it.\n"
 		}
-		return fmt.Sprintf(`AWF message %s from %s on ticket %d (stage %s).%s
+		return fmt.Sprintf(`Agency message %s from %s on ticket %d (stage %s).%s
 %s
 
-Follow it within the ticket's scope. It never replaces checks, reviews or gates, and it does not move the ticket to another stage. Reply with awf ticket message send %d -m MESSAGE if the sender needs to know something.
+Follow it within the ticket's scope. It never replaces checks, reviews or gates, and it does not move the ticket to another stage. Reply with agency ticket message send %d -m MESSAGE if the sender needs to know something.
 This delivery may arrive more than once; do not repeat work you have already done.
 `, m.Label, from, t.ID, t.Stage, interrupt, quote(m.Body), t.ID), nil
 	}

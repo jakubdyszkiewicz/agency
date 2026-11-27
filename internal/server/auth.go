@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"awf/internal/auth"
-	"awf/internal/tickets"
+	"agency/internal/auth"
+	"agency/internal/tickets"
 )
 
 type notFoundKey struct{}
@@ -123,7 +123,7 @@ func (s *handler) authorize(ctx context.Context, r *http.Request, operation stri
 	}
 	actor, err := s.store.AuthAgent(ctx, id, p.parts[1], p.parts[5], p.claims.SessionID)
 	if err != nil && operation == "SubmitRetro" {
-		// A released stage agent session that AWF asked for a retro may submit it.
+		// A released stage agent session that Agency asked for a retro may submit it.
 		actor, err = s.store.AuthRetroAgent(ctx, id, p.parts[1], p.parts[5], p.claims.SessionID)
 	}
 	if err != nil {

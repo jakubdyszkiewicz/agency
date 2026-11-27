@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/auth"
-	"awf/internal/server"
-	"awf/internal/tickets"
+	"agency/internal/auth"
+	"agency/internal/server"
+	"agency/internal/tickets"
 )
 
 func TestAuthenticatedScopes(t *testing.T) {

@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: AWF API
+  title: Agency API
   version: 1.0.0
 security:
   - bearerAuth: []
@@ -209,12 +209,12 @@ paths:
   /api/v1/tickets/{id}/archive:
     post:
       operationId: archiveTicket
-      description: Archives a ticket in any stage. AWF cancels its queued handoffs
+      description: Archives a ticket in any stage. Agency cancels its queued handoffs
         and wake-ups, then archives the linked Paseo workspace, which stops its
         agents. Archived tickets keep their history and can be deleted. While a
         done ticket has outstanding retro requests (queued, being delivered or
         sent without a retro from the asked session, and created less than
-        AWF_SERVER_RETRO_ARCHIVE_TIMEOUT ago), archiving fails with 409 unless
+        AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT ago), archiving fails with 409 unless
         force is true; failed requests do not block.
       responses:
         '409':
@@ -267,7 +267,7 @@ paths:
         in: query
         schema:
           type: boolean
-        description: Archive even though retro requests are outstanding. AWF cancels the requests that were not delivered.
+        description: Archive even though retro requests are outstanding. Agency cancels the requests that were not delivered.
   /api/v1/tickets/{id}/accept:
     post:
       operationId: acceptTicket
@@ -629,7 +629,7 @@ paths:
   /api/v1/tickets/{id}/trace:
     get:
       operationId: getTicketTrace
-      description: Spans of everything AWF did for the ticket, ordered by start time, oldest first, as a flat list with parent span IDs. Running spans have no end_time. Archived tickets keep their trace.
+      description: Spans of everything Agency did for the ticket, ordered by start time, oldest first, as a flat list with parent span IDs. Running spans have no end_time. Archived tickets keep their trace.
       parameters:
       - name: id
         in: path
@@ -1142,7 +1142,7 @@ paths:
   /api/v1/tickets/{id}/reviews/{review}/submit:
     post:
       operationId: submitReview
-      description: The reviewer ends its round. AWF derives the verdict as approved, changes requested or escalated.
+      description: The reviewer ends its round. Agency derives the verdict as approved, changes requested or escalated.
       responses:
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -1930,7 +1930,7 @@ paths:
   /api/v1/tickets/{id}/questions/{number}/answer:
     post:
       operationId: answerQuestion
-      description: "The project lead or an admin answers a question; AWF wakes the worker with the answer."
+      description: "The project lead or an admin answers a question; Agency wakes the worker with the answer."
       parameters:
       - name: id
         in: path
@@ -2034,7 +2034,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       operationId: sendMessage
-      description: "Sends a message. AWF derives the recipient from the caller: the project lead or an admin writes to the ticket's current agent, a worker writes to the project's lead."
+      description: "Sends a message. Agency derives the recipient from the caller: the project lead or an admin writes to the ticket's current agent, a worker writes to the project's lead."
       parameters:
       - name: id
         in: path
@@ -2095,7 +2095,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       operationId: submitRetro
-      description: "Records a free-text retrospective on the ticket. The ticket's current agent, a stage agent session AWF asked for a retro, or an admin; the author and stage come from the caller and the ticket."
+      description: "Records a free-text retrospective on the ticket. The ticket's current agent, a stage agent session Agency asked for a retro, or an admin; the author and stage come from the caller and the ticket."
       parameters:
       - name: id
         in: path
@@ -2192,7 +2192,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Signed AWF access token; authorization also depends on role, scope, and resource assignment.
+      description: Signed Agency access token; authorization also depends on role, scope, and resource assignment.
   responses:
     Unauthorized:
       description: Missing, invalid, expired, or revoked access token.
@@ -2257,7 +2257,7 @@ components:
         dispatch_id: {type: string}
         base:
           type: object
-          description: Where the worktree starts. AWF fetches origin first, so ref can be origin/<requested>.
+          description: Where the worktree starts. Agency fetches origin first, so ref can be origin/<requested>.
           required: [requested, ref, commit, warning]
           properties:
             requested: {type: string, description: The --base value}
@@ -2425,7 +2425,7 @@ components:
           type: string
           enum:
           - yield
-          description: When yield, end this turn; AWF activates the destination agent. No
+          description: When yield, end this turn; Agency activates the destination agent. No
             idle acknowledgement is required.
         status:
           $ref: '#/components/schemas/TicketStatus'
@@ -2452,7 +2452,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RetroRequest'
-          description: Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+          description: Retro requests Agency sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
         retro_pending:
           type: integer
           minimum: 1
@@ -2460,7 +2460,7 @@ components:
         stage_verification:
           $ref: '#/components/schemas/Verification'
           description: >-
-            What AWF verifies when the ticket leaves its current stage: command
+            What Agency verifies when the ticket leaves its current stage: command
             checks in order, the agent review, then human gates. From the latest
             applied project configuration. Absent when leaving the stage needs no
             verification, and for backlog, terminal and pull request stages,
@@ -2478,7 +2478,7 @@ components:
       type: string
       description: |-
         Where the ticket is in its lifecycle, independent of its workflow stage.
-        AWF derives it on every read from the ticket, its gates and handoffs, and
+        Agency derives it on every read from the ticket, its gates and handoffs, and
         the most recent observation of the current agent. It is not stored.
 
         - backlog: not started and no agent is linked.
@@ -2490,7 +2490,7 @@ components:
         - awaiting_input: the current agent stopped without moving the ticket, is
           waiting for a permission, the stage has no agent, or the pull request of
           a pull request stage was closed without merging.
-        - awaiting_external: the ticket waits for something outside AWF that is not
+        - awaiting_external: the ticket waits for something outside Agency that is not
           an admin decision, such as CI or reviewers on GitHub.
         - failed: a handoff or wake-up failed, or the agent session errored or
           disappeared.
@@ -2509,7 +2509,7 @@ components:
     AgentState:
       type: object
       additionalProperties: false
-      description: The latest runtime observation of the ticket's current agent. AWF
+      description: The latest runtime observation of the ticket's current agent. Agency
         polls the agent runtime in the background, so the observation can be a few
         seconds old.
       required:
@@ -2524,7 +2524,7 @@ components:
           type: string
           description: Runtime lifecycle state. closed means Paseo unloaded an
             inactive session, which a message resumes; missing means the runtime no
-            longer has the session or it is archived; unknown means AWF could not
+            longer has the session or it is archived; unknown means Agency could not
             observe it.
           enum:
           - initializing
@@ -2545,11 +2545,11 @@ components:
         since:
           format: date-time
           type: string
-          description: When AWF first observed the agent in this state.
+          description: When Agency first observed the agent in this state.
         observed_at:
           format: date-time
           type: string
-          description: When AWF last observed the agent.
+          description: When Agency last observed the agent.
     ArchiveResult:
       properties:
         changed:
@@ -2810,7 +2810,7 @@ components:
           description: Terminal output, which combines stdout and stderr. At most the last 32 KiB are kept, starting at a line.
           type: string
         stdout_truncated:
-          description: True when earlier output was dropped, either by AWF's 32 KiB limit or by the terminal's scrollback.
+          description: True when earlier output was dropped, either by Agency's 32 KiB limit or by the terminal's scrollback.
           type: boolean
         working_directory:
           type: string
@@ -2843,7 +2843,7 @@ components:
       properties:
         apiVersion:
           type: string
-          description: Project API version; must be awf/v1.
+          description: Project API version; must be agency/v1.
         kind:
           type: string
           description: Resource kind; must be Project.
@@ -3010,7 +3010,7 @@ components:
           $ref: '#/components/schemas/PullRequestSummary'
         actor:
           type: string
-          description: Who moved the ticket when AWF or an admin did, for example awf/pull-request.
+          description: Who moved the ticket when Agency or an admin did, for example agency/pull-request.
         workflow_digest:
           type: string
           description: Digest of the workflow definition used for this verification.
@@ -3025,7 +3025,7 @@ components:
           type: string
           description: >-
             Attempt whose passed command checks this attempt relied on. Set when
-            AWF did not rerun the checks because they had passed on the same
+            Agency did not rerun the checks because they had passed on the same
             commit the review approved.
       required:
       - id
@@ -3076,7 +3076,7 @@ components:
           description: Ask each stage agent of a ticket for a retro when the ticket reaches done. Default false.
         prompt:
           type: string
-          description: Extra instructions appended to AWF's built-in retro prompt.
+          description: Extra instructions appended to Agency's built-in retro prompt.
         notifyLead:
           type: boolean
           description: Send the project lead a notice when retros are recorded. Requires spec.lead. Default false.
@@ -3634,13 +3634,13 @@ components:
           type: integer
           minimum: 1
           maximum: 100
-          description: How many times AWF may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
+          description: How many times Agency may wake the agent for the PR before it stops and asks an admin. Defaults to 20.
         requireUpToDate:
           type: boolean
           description: >-
             Require the PR branch to contain the current head of its base branch
             before the PR is ready to merge, whether or not GitHub requires it.
-            AWF wakes the agent to merge the base and runs the previous stage's
+            Agency wakes the agent to merge the base and runs the previous stage's
             command checks on the result. Defaults to false.
     PullRequestChecks:
       type: object

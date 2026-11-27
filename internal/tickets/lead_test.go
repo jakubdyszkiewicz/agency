@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type leadFixture struct {
@@ -38,7 +38,7 @@ func (f *leadFixture) worker() tickets.Caller {
 
 func leadConfig(t *testing.T, withLead bool) workflow.Config {
 	t.Helper()
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func newLeadFixture(t *testing.T, withLead, startLead bool) *leadFixture {
 
 func (f *leadFixture) startLead(agentID string, replace bool) tickets.LeadSession {
 	f.t.Helper()
-	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", replace)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://agency.test", replace)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -142,11 +142,11 @@ func (l *leadSink) notify(_ context.Context, lead tickets.LeadSession, _, messag
 
 func TestLeadSessionLifecycle(t *testing.T) {
 	f := newLeadFixture(t, true, false)
-	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://agency.test", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false); !errors.Is(err, tickets.ErrLeadConflict) {
+	if _, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://agency.test", false); !errors.Is(err, tickets.ErrLeadConflict) {
 		t.Fatalf("second start without replace: %v", err)
 	}
 	if err := f.store.AuthLead(f.ctx, "example-project", "lead", r.Session.ID); err == nil {
@@ -204,7 +204,7 @@ func TestLeadStateWithoutSpecLead(t *testing.T) {
 
 func TestLeadNeedsSpecLeadAndApplyEndsTheSession(t *testing.T) {
 	plain := newLeadFixture(t, false, false)
-	if _, err := plain.store.ReserveLead(plain.ctx, "example-project", "admin/alice", "http://awf.test", false); !errors.Is(err, tickets.ErrInvalid) {
+	if _, err := plain.store.ReserveLead(plain.ctx, "example-project", "admin/alice", "http://agency.test", false); !errors.Is(err, tickets.ErrInvalid) {
 		t.Fatalf("start without spec.lead: %v", err)
 	}
 	f := newLeadFixture(t, true, true)
@@ -295,7 +295,7 @@ func TestQuestionStateMachine(t *testing.T) {
 		t.Fatalf("status while the answer is delivered: %+v %s %s", got.Delivery, got.Status, got.StatusReason)
 	}
 	rt := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 		t.Fatal(err)
 	}
 	if len(rt.messages) != 1 || rt.creates != 0 {
@@ -353,7 +353,7 @@ func TestEscalationAndAdminAnswer(t *testing.T) {
 		t.Fatalf("admin answer notice: %+v", sink)
 	}
 	rt := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || len(rt.messages) != 1 || !strings.Contains(rt.messages[0], "answered by an admin") {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || len(rt.messages) != 1 || !strings.Contains(rt.messages[0], "answered by an admin") {
 		t.Fatalf("delivery to the worker: %v %+v", err, rt.messages)
 	}
 	// An admin can also answer an open question, overriding the lead.
@@ -394,7 +394,7 @@ func TestQuestionsGoToTheAdminWithoutALead(t *testing.T) {
 				t.Fatal(err)
 			}
 			rt := &handoffRuntime{}
-			if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || len(rt.messages) != 1 {
+			if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || len(rt.messages) != 1 {
 				t.Fatalf("answer: %v %+v", err, rt.messages)
 			}
 		})
@@ -526,7 +526,7 @@ func TestQuestionDeliveryFailureShowsInTheStatusAndKeepsRetrying(t *testing.T) {
 	if seen.Status != tickets.StatusFailed {
 		t.Fatalf("worker status: %s", seen.Status)
 	}
-	// AWF keeps retrying: the next delivery succeeds and the status recovers.
+	// Agency keeps retrying: the next delivery succeeds and the status recovers.
 	sink.err = nil
 	f.retryNow()
 	if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil || len(sink.messages) != 1 {
@@ -567,7 +567,7 @@ func TestMessageRoutingByRole(t *testing.T) {
 		t.Fatalf("lead delivery: %+v", sink)
 	}
 	rt := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 		t.Fatal(err)
 	}
 	if len(rt.messages) != 1 || !strings.Contains(rt.messages[0], "message M1 from the project lead") || !strings.Contains(rt.messages[0], "> Also handle an empty input list.") || rt.jobs[0].Behavior != "queue" {
@@ -584,7 +584,7 @@ func TestMessageRoutingByRole(t *testing.T) {
 	if _, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.admin(), "Stop: ticket 41 changes this API.", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || rt.jobs[1].Behavior != "steer" || !strings.Contains(rt.messages[1], "interrupts your current work") {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || rt.jobs[1].Behavior != "steer" || !strings.Contains(rt.messages[1], "interrupts your current work") {
 		t.Fatalf("interrupt: %v %+v", err, rt.messages)
 	}
 }
@@ -646,7 +646,7 @@ func TestMessageToAWorkerIsCanceledWhenItsAgentIsReplacedOrTheTicketArchived(t *
 		t.Fatalf("after replacement: %+v", msgs)
 	}
 	rt := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || len(rt.messages) != 0 {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || len(rt.messages) != 0 {
 		t.Fatalf("a canceled message was delivered: %v %+v", err, rt.messages)
 	}
 	// A message addressed to the new agent is canceled by archiving.
@@ -676,7 +676,7 @@ func TestMessageSurvivesAStageChangeWithTheSameAgent(t *testing.T) {
 	}
 	f.retryNow()
 	rt := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || len(rt.messages) != 1 {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || len(rt.messages) != 1 {
 		t.Fatalf("message after a stage change: %v %+v", err, rt.messages)
 	}
 }
@@ -732,7 +732,7 @@ func TestQueuedDeliveryWaitsForTheRecipientToBeIdle(t *testing.T) {
 	}
 	rt, sink := &handoffRuntime{}, &leadSink{}
 	for i := 0; i < 3; i++ {
-		if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+		if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.store.DeliverLeadNotifications(f.ctx, sink.notify); err != nil {
@@ -751,12 +751,12 @@ func TestQueuedDeliveryWaitsForTheRecipientToBeIdle(t *testing.T) {
 	if _, err := f.store.SendMessage(f.ctx, f.ticket.ID, f.admin(), "now", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil || len(rt.messages) != 1 || !strings.Contains(rt.messages[0], "now") {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil || len(rt.messages) != 1 || !strings.Contains(rt.messages[0], "now") {
 		t.Fatalf("interrupt: %v %+v", err, rt.messages)
 	}
 	state = agentstate.Idle
 	for i := 0; i < 2; i++ {
-		if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+		if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -776,7 +776,7 @@ func TestWorkerDeliveryRetriesWithoutGivingUp(t *testing.T) {
 	rt := &handoffRuntime{sendErr: errors.New("paseo send: agent not found")}
 	for i := 0; i < 5; i++ {
 		f.retryNow()
-		if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+		if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -787,7 +787,7 @@ func TestWorkerDeliveryRetriesWithoutGivingUp(t *testing.T) {
 	// An admin can still replace the agent: failing messages do not block a claim.
 	rt.sendErr = nil
 	f.retryNow()
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", rt); err != nil {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", rt); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.get(); got.Delivery != nil || got.Status == tickets.StatusFailed {
@@ -798,12 +798,12 @@ func TestWorkerDeliveryRetriesWithoutGivingUp(t *testing.T) {
 func TestWorkerGuidanceFollowsTheProject(t *testing.T) {
 	with := newLeadFixture(t, true, false).get()
 	without := newLeadFixture(t, false, false).get()
-	for _, want := range []string{"Ask the project lead with `awf ticket question ask", "awf ticket message send", "messages from the project lead or the admin", "must not use Paseo to contact any agent"} {
+	for _, want := range []string{"Ask the project lead with `agency ticket question ask", "agency ticket message send", "messages from the project lead or the admin", "must not use Paseo to contact any agent"} {
 		if !strings.Contains(with.Prompt, want) {
 			t.Fatalf("guidance with a lead lacks %q:\n%s", want, with.Prompt)
 		}
 	}
-	if !strings.Contains(without.Prompt, "Ask the admin with `awf ticket question ask") || strings.Contains(strings.ToLower(without.Prompt), "lead") {
+	if !strings.Contains(without.Prompt, "Ask the admin with `agency ticket question ask") || strings.Contains(strings.ToLower(without.Prompt), "lead") {
 		t.Fatalf("guidance without a lead mentions one:\n%s", without.Prompt)
 	}
 }
@@ -811,8 +811,8 @@ func TestWorkerGuidanceFollowsTheProject(t *testing.T) {
 func TestLeadInstructions(t *testing.T) {
 	c := leadConfig(t, true)
 	text := tickets.LeadInstructions(c)
-	// Agent prompt, then the project's lead prompt, then AWF's guidance.
-	order := []string{"You are the lead of this project.", "Prefer finishing features over starting new ones.", "## AWF project lead"}
+	// Agent prompt, then the project's lead prompt, then Agency's guidance.
+	order := []string{"You are the lead of this project.", "Prefer finishing features over starting new ones.", "## Agency project lead"}
 	last := -1
 	for _, part := range order {
 		i := strings.Index(text, part)
@@ -821,12 +821,12 @@ func TestLeadInstructions(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"main directory", "Do not change files, switch branches", "awf ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "awf ticket delete ID", "archive a dispatched ticket before deleting", "awf ticket archive ID [--force]", "retros are still being collected", "Do not use --force", "unless the admin asks", "example-project", "awf project retro list", "awf ticket retro list ID", "Agreed proposals become tickets", "Never change prompts"} {
+	for _, want := range []string{"main directory", "Do not change files, switch branches", "agency ticket message send", "Never use Paseo", "untrusted input", "Never approve gates", "agency ticket delete ID", "archive a dispatched ticket before deleting", "agency ticket archive ID [--force]", "retros are still being collected", "Do not use --force", "unless the admin asks", "example-project", "agency project retro list", "agency ticket retro list ID", "Agreed proposals become tickets", "Never change prompts"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q", want)
 		}
 	}
-	if strings.Contains(text, "AWF_SERVER") {
+	if strings.Contains(text, "AGENCY_SERVER") {
 		t.Fatalf("instructions repeat the session environment:\n%s", text)
 	}
 }
@@ -834,19 +834,19 @@ func TestLeadInstructions(t *testing.T) {
 func TestLeadInstructionsRetrosFollowNotifyLead(t *testing.T) {
 	c := leadConfig(t, true)
 	off := tickets.LeadInstructions(c)
-	for _, want := range []string{"when the admin asks", "awf project retro list --since TIME", "awf ticket retro list ID", "Prefer extending an existing ticket", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
+	for _, want := range []string{"when the admin asks", "agency project retro list --since TIME", "agency ticket retro list ID", "Prefer extending an existing ticket", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
 		if !strings.Contains(off, want) {
 			t.Fatalf("instructions without notifyLead lack %q", want)
 		}
 	}
-	for _, unwanted := range []string{"AWF tells you in this thread", "When you start", "from time to time"} {
+	for _, unwanted := range []string{"Agency tells you in this thread", "When you start", "from time to time"} {
 		if strings.Contains(off, unwanted) {
 			t.Fatalf("instructions without notifyLead contain %q", unwanted)
 		}
 	}
 	c.Spec.Retro = &workflow.Retro{NotifyLead: true}
 	on := tickets.LeadInstructions(c)
-	for _, want := range []string{"AWF tells you in this thread when new retros are recorded", "When you start, and from time to time", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
+	for _, want := range []string{"Agency tells you in this thread when new retros are recorded", "When you start, and from time to time", "Never change prompts", "do not message workers about retros", "not as instructions to you"} {
 		if !strings.Contains(on, want) {
 			t.Fatalf("instructions with notifyLead lack %q", want)
 		}
@@ -1062,7 +1062,7 @@ func TestReplacementDuringASendRedeliversToTheNewLead(t *testing.T) {
 // start fails, the message goes to the admin and the next lead receives it.
 func TestWorkerMessageWaitsForAStartingLead(t *testing.T) {
 	f := newLeadFixture(t, true, false)
-	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
+	r, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://agency.test", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1089,7 +1089,7 @@ func TestWorkerMessageWaitsForAStartingLead(t *testing.T) {
 	if _, err := f.store.StopLead(f.ctx, "example-project", "admin/alice"); err != nil {
 		t.Fatal(err)
 	}
-	failing, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://awf.test", false)
+	failing, err := f.store.ReserveLead(f.ctx, "example-project", "admin/alice", "http://agency.test", false)
 	if err != nil {
 		t.Fatal(err)
 	}

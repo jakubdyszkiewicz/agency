@@ -5,7 +5,7 @@ with what is known about them. Remove an entry when it is done or rejected.
 
 ## Build the integration binary on the host
 
-The integration images compile `awf` inside Docker. BuildKit cache mounts
+The integration images compile `agency` inside Docker. BuildKit cache mounts
 (`/go/pkg/mod` and `/root/.cache/go-build`) keep that fast after the first
 build: a rebuild after a Go change takes about 3 seconds. Only the first build
 on a machine compiles everything, about 20 seconds.
@@ -21,7 +21,7 @@ Instead, `integration/run.sh` could cross-compile the binary on the host with
 the host's caches and the integration Dockerfile could copy it in:
 
 ```sh
-GOOS=linux GOARCH="$(docker info --format '{{.Architecture}}')" CGO_ENABLED=0 go build -o .build/awf ./cmd/awf
+GOOS=linux GOARCH="$(docker info --format '{{.Architecture}}')" CGO_ENABLED=0 go build -o .build/agency ./cmd/agency
 ```
 
 - Only `integration/Dockerfile.integration` should change. The production
@@ -33,12 +33,12 @@ GOOS=linux GOARCH="$(docker info --format '{{.Architecture}}')" CGO_ENABLED=0 go
 - Expected gain: the cold first build on a machine, for example on a fresh CI
   runner. Warm runs would save a second or two at most.
 
-## Run the integration specs' awf commands without docker exec
+## Run the integration specs' agency commands without docker exec
 
-Every `awf` command a spec runs is a `docker exec` into the Paseo container.
+Every `agency` command a spec runs is a `docker exec` into the Paseo container.
 A run makes about 1,500 of them, at 55 ms each alone and about 115 ms with 14
 parallel workers, so they account for roughly a quarter of all spec time. The
-specs could run the `awf` CLI from the test process against a published AWF
+specs could run the `agency` CLI from the test process against a published Agency
 port instead, keeping `docker exec` for what must run in the worker's
 container, such as Git in the worktree.
 
@@ -46,7 +46,7 @@ container, such as Git in the worktree.
 
 - The Paseo mock provider's fastest model (`e2e-fast-stream`) streams every
   turn for a fixed 2 seconds.
-- Restart specs boot a private AWF and Paseo pair, about 6 seconds each.
+- Restart specs boot a private Agency and Paseo pair, about 6 seconds each.
 - A second Paseo daemon does not add capacity: two concurrent stacks ran 80
   specs in 80 seconds, the throughput of one stack.
 
@@ -56,6 +56,6 @@ container, such as Git in the worktree.
   workspaces and agents, so the daemon itself rejects duplicate launches.
 - Drop Node from the server image by rewriting the integration suite's fake
   `gh` (`integration/testdata/fake-gh`) without Node.
-- `awf ticket claim` still runs `paseo status` to discover the host ID when
-  `AWF_PASEO_HOST_ID` is unset. Replacing it needs Paseo's local daemon
+- `agency ticket claim` still runs `paseo status` to discover the host ID when
+  `AGENCY_PASEO_HOST_ID` is unset. Replacing it needs Paseo's local daemon
   discovery (`PASEO_HOME`, local credentials, SSH targets) in the Go SDK.

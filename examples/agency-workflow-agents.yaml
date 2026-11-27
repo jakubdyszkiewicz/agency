@@ -1,0 +1,50 @@
+apiVersion: agency/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow AGENTS.md. Read the ticket, existing design, and tester findings.
+        When Agency returns next_action: yield, end your turn immediately.
+    - name: tester
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Verify the submitted work independently in the shared ticket worktree.
+        Record findings and evidence as ticket attachments.
+        Never accept a human gate yourself.
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write a design and acceptance criteria in the repository.
+        - name: implement
+          agent: developer
+          prompt: |
+            Implement the design and address any recorded tester findings.
+            Request testing when ready. If the response says yield, end your turn.
+        - name: testing
+          agent: tester
+          prompt: |
+            Read the design and implementation and verify the acceptance criteria.
+            Upload a test report and any relevant evidence as ticket attachments.
+            Record any findings for follow-up. Request done and wait for human acceptance.
+          verification:
+            gates:
+              - name: human-acceptance

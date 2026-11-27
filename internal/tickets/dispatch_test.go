@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestDispatchReservationLifecycle(t *testing.T) {

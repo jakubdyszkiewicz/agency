@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"

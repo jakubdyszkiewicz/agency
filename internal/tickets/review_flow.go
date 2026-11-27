@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/workflow"
 )
 
 // reviewPlan is what a transition request decided to do with the review.
@@ -66,7 +66,7 @@ func (s *Store) snapshot(ctx context.Context, t Ticket, rev *Review) (agentrunti
 		req.Previous = rev.HeadCommit
 	}
 	if req.Base == "" && rev == nil {
-		return agentruntime.GitSnapshot{}, errors.New("review needs the dispatch base of this ticket, which was not recorded; dispatch the ticket again with awf ticket dispatch --base")
+		return agentruntime.GitSnapshot{}, errors.New("review needs the dispatch base of this ticket, which was not recorded; dispatch the ticket again with agency ticket dispatch --base")
 	}
 	snap, err := s.tracedSnapshot(ctx, t, req)
 	if err != nil {
@@ -116,7 +116,7 @@ func replyGate(rev *Review) error {
 	var parts []string
 	if rev.Status == ReviewChangesRequested {
 		if left := blockingLabels(rev.Findings, "open", "reopened", "upheld"); left != "" {
-			parts = append(parts, fmt.Sprintf("%s still need a reply. Fix and commit them or dispute them with a reason: awf ticket review reply %d F1 --fixed, or --dispute -m MESSAGE. Upheld findings cannot be disputed.", left, rev.TicketID))
+			parts = append(parts, fmt.Sprintf("%s still need a reply. Fix and commit them or dispute them with a reason: agency ticket review reply %d F1 --fixed, or --dispute -m MESSAGE. Upheld findings cannot be disputed.", left, rev.TicketID))
 		}
 	}
 	if open := undecidedSuggestions(rev); len(open) > 0 {
@@ -124,9 +124,9 @@ func replyGate(rev *Review) error {
 		var b strings.Builder
 		for _, f := range open {
 			labels = append(labels, fmt.Sprintf("F%d", f.Number))
-			fmt.Fprintf(&b, "\n- F%d %s\n  decline: awf ticket review reply %d F%d --declined -m REASON\n  apply:   commit the change, then awf ticket review reply %d F%d --applied [-m MESSAGE]\n", f.Number, f.Title, rev.TicketID, f.Number, rev.TicketID, f.Number)
+			fmt.Fprintf(&b, "\n- F%d %s\n  decline: agency ticket review reply %d F%d --declined -m REASON\n  apply:   commit the change, then agency ticket review reply %d F%d --applied [-m MESSAGE]\n", f.Number, f.Title, rev.TicketID, f.Number, rev.TicketID, f.Number)
 		}
-		parts = append(parts, fmt.Sprintf("Suggestions %s need your decision before the stage can advance. Suggestions never block approval, but each one needs a recorded decision:\n%s\n%s Read the suggestions in full with awf ticket review show %d.",
+		parts = append(parts, fmt.Sprintf("Suggestions %s need your decision before the stage can advance. Suggestions never block approval, but each one needs a recorded decision:\n%s\n%s Read the suggestions in full with agency ticket review show %d.",
 			strings.Join(labels, ", "), b.String(), costText(rev), rev.TicketID))
 	}
 	if len(parts) == 0 {
@@ -186,7 +186,7 @@ func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error
 	switch {
 	case rev == nil:
 		if snap.MergeBase == "" {
-			return reviewPlan{}, errors.New("AWF could not find the merge base with the dispatch base.")
+			return reviewPlan{}, errors.New("Agency could not find the merge base with the dispatch base.")
 		}
 		if snap.Head == snap.MergeBase {
 			return reviewPlan{}, errors.New("There is nothing to review: HEAD has no commits beyond the dispatch base. Commit your work and request the transition again.")
@@ -209,7 +209,7 @@ func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error
 			return reviewPlan{kind: "round", rev: rev, snap: snap}, nil
 		}
 		if snap.MergeBase == "" {
-			return reviewPlan{}, errors.New("AWF could not find the merge base with the dispatch base.")
+			return reviewPlan{}, errors.New("Agency could not find the merge base with the dispatch base.")
 		}
 		return reviewPlan{kind: "replace", rev: rev, snap: snap}, nil
 	case rev.Status == ReviewChangesRequested:
@@ -234,9 +234,9 @@ func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error
 
 func waitingMessage(r ReviewSummary) string {
 	if r.Status == ReviewEscalated {
-		return fmt.Sprintf("Review %s is escalated: an admin must decide %d findings. End your turn and wait for AWF to wake you. Do not poll or change repository files.", r.Reviewer, r.OpenBlockingFindings)
+		return fmt.Sprintf("Review %s is escalated: an admin must decide %d findings. End your turn and wait for Agency to wake you. Do not poll or change repository files.", r.Reviewer, r.OpenBlockingFindings)
 	}
-	return fmt.Sprintf("Review %s round %d/%d: the %s agent is reviewing commit %s. End your turn and wait for AWF to wake you with the verdict. Do not poll or change repository files.", r.Reviewer, r.Round, r.MaxRounds, r.ReviewerAgent, short(r.HeadCommit))
+	return fmt.Sprintf("Review %s round %d/%d: the %s agent is reviewing commit %s. End your turn and wait for Agency to wake you with the verdict. Do not poll or change repository files.", r.Reviewer, r.Round, r.MaxRounds, r.ReviewerAgent, short(r.HeadCommit))
 }
 
 // applyReviewPlan writes the round a transition request opened. It reports a
@@ -350,9 +350,9 @@ func indent(text, prefix string) string {
 // reviewHandoffMessage tells an agent what the review expects in this phase.
 func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "AWF handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
-	b.WriteString("AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
-	fmt.Fprintf(&b, "Before doing any work, run:\nawf ticket show %d\n", t.ID)
+	fmt.Fprintf(&b, "Agency handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
+	b.WriteString("Agency has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
+	fmt.Fprintf(&b, "Before doing any work, run:\nagency ticket show %d\n", t.ID)
 	fmt.Fprintf(&b, "Confirm agent.agent_id is %s (your assigned session ID), stage is %s, and handoff.id is %s. If any differs, stop: this assignment is stale.\n", j.AgentID, t.Stage, j.ID)
 	b.WriteString("This exact handoff ID may be delivered more than once; do not repeat work already completed for this ID.\n")
 	fmt.Fprintf(&b, "\nTicket: %s\n%s\n\n", t.Title, t.Description)
@@ -360,7 +360,7 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 	switch j.Purpose {
 	case "review_request":
 		fmt.Fprintf(&b, "You are the REVIEWER (%s, review %s) for the work of the %s agent. Round %d of %d.\n", r.Reviewer, r.ID, r.StageAgent, r.Round, r.MaxRounds)
-		b.WriteString("Never modify files, commit, switch branches, or transition the ticket: the worktree is shared and AWF rejects your submission if it changed.\n\n")
+		b.WriteString("Never modify files, commit, switch branches, or transition the ticket: the worktree is shared and Agency rejects your submission if it changed.\n\n")
 		if t.Prompt != "" {
 			fmt.Fprintf(&b, "Review instructions:\n%s\n\n", t.Prompt)
 		}
@@ -400,13 +400,13 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 					fmt.Fprintf(&b, "  Stage agent (%s):\n%s\n", f.Status, indent(m, "    "))
 				}
 			}
-			b.WriteString("\nresolve: awf ticket review reply " + fmt.Sprint(t.ID) + " F1 --resolve [-m MESSAGE]\nreopen:  awf ticket review reply " + fmt.Sprint(t.ID) + " F1 --reopen -m MESSAGE\n")
+			b.WriteString("\nresolve: agency ticket review reply " + fmt.Sprint(t.ID) + " F1 --resolve [-m MESSAGE]\nreopen:  agency ticket review reply " + fmt.Sprint(t.ID) + " F1 --reopen -m MESSAGE\n")
 		}
-		fmt.Fprintf(&b, "\nAdd a finding: awf ticket review finding add %d --severity blocking|suggestion [--file FILE [--line N]] --title TITLE -m BODY\n", t.ID)
-		fmt.Fprintf(&b, "Or several at once: awf ticket review finding add %d -f findings.yaml\n", t.ID)
-		fmt.Fprintf(&b, "Show the review: awf ticket review show %d\n", t.ID)
-		fmt.Fprintf(&b, "When done: awf ticket review submit %d -m SUMMARY\n", t.ID)
-		b.WriteString("Submitting ends your round and the response says next_action: yield; end your turn then. AWF derives the verdict.\n")
+		fmt.Fprintf(&b, "\nAdd a finding: agency ticket review finding add %d --severity blocking|suggestion [--file FILE [--line N]] --title TITLE -m BODY\n", t.ID)
+		fmt.Fprintf(&b, "Or several at once: agency ticket review finding add %d -f findings.yaml\n", t.ID)
+		fmt.Fprintf(&b, "Show the review: agency ticket review show %d\n", t.ID)
+		fmt.Fprintf(&b, "When done: agency ticket review submit %d -m SUMMARY\n", t.ID)
+		b.WriteString("Submitting ends your round and the response says next_action: yield; end your turn then. Agency derives the verdict.\n")
 	case "review_response":
 		fmt.Fprintf(&b, "The reviewer (%s) requested changes in review %s, round %d of %d. You are the stage agent.\n\n", r.Reviewer, r.ID, r.Round, r.MaxRounds)
 		b.WriteString("Findings you must answer:\n\n")
@@ -419,22 +419,22 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 				b.WriteString("\n")
 			}
 		}
-		fmt.Fprintf(&b, "Fix each finding and commit, then answer it: awf ticket review reply %d F1 --fixed [-m MESSAGE]\n", t.ID)
-		fmt.Fprintf(&b, "Or dispute it with a reason: awf ticket review reply %d F1 --dispute -m MESSAGE. Findings upheld by an admin cannot be disputed.\n", t.ID)
+		fmt.Fprintf(&b, "Fix each finding and commit, then answer it: agency ticket review reply %d F1 --fixed [-m MESSAGE]\n", t.ID)
+		fmt.Fprintf(&b, "Or dispute it with a reason: agency ticket review reply %d F1 --dispute -m MESSAGE. Findings upheld by an admin cannot be disputed.\n", t.ID)
 		if open := undecidedSuggestions(&r); len(open) > 0 {
 			b.WriteString("\nSuggestions that need your decision:\n\n")
 			for _, f := range open {
 				fmt.Fprintf(&b, "%s\n%s\n\n", findingLine(f), indent(f.Body, "    "))
 			}
 			b.WriteString("Suggestions never block approval, but every suggestion needs a decision before you can resubmit: apply it or decline it with a reason.\n")
-			fmt.Fprintf(&b, "Apply: commit the change, then awf ticket review reply %d F1 --applied [-m MESSAGE]\n", t.ID)
-			fmt.Fprintf(&b, "Decline: awf ticket review reply %d F1 --declined -m REASON\n", t.ID)
+			fmt.Fprintf(&b, "Apply: commit the change, then agency ticket review reply %d F1 --applied [-m MESSAGE]\n", t.ID)
+			fmt.Fprintf(&b, "Decline: agency ticket review reply %d F1 --declined -m REASON\n", t.ID)
 			fmt.Fprintf(&b, "%s Decline when the suggestion is wrong, out of scope or not worth the change, and say why; never decline only to move on.\n\n", costText(&r))
 		}
-		fmt.Fprintf(&b, "When every blocking finding and every suggestion has an answer and your work is committed, run awf ticket transition %d.\n", t.ID)
+		fmt.Fprintf(&b, "When every blocking finding and every suggestion has an answer and your work is committed, run agency ticket transition %d.\n", t.ID)
 		b.WriteString(TransitionGuidance(t.ID) + "\n")
 		b.WriteString("Your worktree must be clean and history must not be rewritten. A fixed answer requires a new commit.\n")
-		b.WriteString("If next_action is yield, end your turn; AWF activates the reviewer.\n")
+		b.WriteString("If next_action is yield, end your turn; Agency activates the reviewer.\n")
 	case "review_result":
 		fmt.Fprintf(&b, "Review %s (%s) is APPROVED at commit %s. You are the stage agent.\n\n", r.ID, r.Reviewer, short(r.ApprovedCommit))
 		if open := undecidedSuggestions(&r); len(open) > 0 {
@@ -443,17 +443,17 @@ func reviewHandoffMessage(j HandoffJob, t Ticket, r Review) string {
 				fmt.Fprintf(&b, "%s\n%s\n\n", findingLine(f), indent(f.Body, "    "))
 			}
 			b.WriteString("Choose for each suggestion on its merits:\n")
-			fmt.Fprintf(&b, "- Decline with a reason: awf ticket review reply %d F1 --declined -m REASON. Nothing is committed and the approval stands.\n", t.ID)
-			fmt.Fprintf(&b, "- Apply: commit the change, then awf ticket review reply %d F1 --applied [-m MESSAGE]. %s\n", t.ID, costText(&r))
+			fmt.Fprintf(&b, "- Decline with a reason: agency ticket review reply %d F1 --declined -m REASON. Nothing is committed and the approval stands.\n", t.ID)
+			fmt.Fprintf(&b, "- Apply: commit the change, then agency ticket review reply %d F1 --applied [-m MESSAGE]. %s\n", t.ID, costText(&r))
 			b.WriteString("Apply a suggestion when it is worth that review; decline it with a real reason when it is wrong, out of scope or not worth another round. Never decline only to move on.\n")
-			fmt.Fprintf(&b, "Then request the transition: awf ticket transition %d\n", t.ID)
+			fmt.Fprintf(&b, "Then request the transition: agency ticket transition %d\n", t.ID)
 			b.WriteString(TransitionGuidance(t.ID) + "\n")
 		} else {
-			fmt.Fprintf(&b, "Request the transition again: awf ticket transition %d\n", t.ID)
+			fmt.Fprintf(&b, "Request the transition again: agency ticket transition %d\n", t.ID)
 			b.WriteString(TransitionGuidance(t.ID) + "\n")
 			b.WriteString("A new commit now needs another review round. Command checks that already passed on the approved commit are not run again.\n")
 		}
-		b.WriteString("Follow the response. If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.\n")
+		b.WriteString("Follow the response. If waiting_for_human, end your turn and wait for Agency's wake-up; never approve the human gate yourself.\n")
 	}
 	return b.String()
 }

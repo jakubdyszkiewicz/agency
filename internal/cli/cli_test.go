@@ -1,7 +1,7 @@
 package cli_test
 
 import (
-	"awf/internal/testenv"
+	"agency/internal/testenv"
 	"bytes"
 	"context"
 	"database/sql"
@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
+	"agency/internal/cli"
+	"agency/internal/tickets"
 )
 
 // Operator tests must not inherit the coding agent running this suite.
@@ -24,12 +24,12 @@ func TestMain(m *testing.M) {
 }
 
 func TestServerEnvironment(t *testing.T) {
-	t.Setenv("AWF_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("AGENCY_SIGNING_KEY", strings.Repeat("k", 32))
 	dir := t.TempDir()
 	envDB := filepath.Join(dir, "env.db")
-	t.Setenv("AWF_SERVER_ADDR", "127.0.0.1:0")
-	t.Setenv("AWF_SERVER_DB_PATH", envDB)
-	t.Setenv("AWF_SERVER_ADVERTISED_URL", "http://agent.example:8080")
+	t.Setenv("AGENCY_SERVER_ADDR", "127.0.0.1:0")
+	t.Setenv("AGENCY_SERVER_DB_PATH", envDB)
+	t.Setenv("AGENCY_SERVER_ADVERTISED_URL", "http://agent.example:8080")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err != nil {
@@ -43,12 +43,12 @@ func TestServerEnvironment(t *testing.T) {
 			t.Fatalf("removed flag %s accepted", flag)
 		}
 	}
-	t.Setenv("AWF_SERVER_ADDR", "invalid-address")
+	t.Setenv("AGENCY_SERVER_ADDR", "invalid-address")
 	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err == nil {
 		t.Fatal("invalid environment address was ignored")
 	}
-	t.Setenv("AWF_SERVER_ADVERTISED_URL", "invalid-url")
-	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "AWF_SERVER_ADVERTISED_URL") {
+	t.Setenv("AGENCY_SERVER_ADVERTISED_URL", "invalid-url")
+	if err := cli.Run(ctx, []string{"serve"}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "AGENCY_SERVER_ADVERTISED_URL") {
 		t.Fatalf("invalid advertised URL: %v", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestTicketLifecycle(t *testing.T) {
 	defer stop()
 	id := strconv.FormatInt(created.ID, 10)
 	output.Reset()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	if err := cli.Run(context.Background(), []string{"ticket", "delete", id}, &output, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestTicketLifecycle(t *testing.T) {
 }
 
 func TestInvalidCommands(t *testing.T) {
-	t.Setenv("AWF_SERVER", "http://127.0.0.1:1")
+	t.Setenv("AGENCY_SERVER", "http://127.0.0.1:1")
 	for _, args := range [][]string{
 		{"ticket", "create"},
 		{"ticket", "create", "--title", " \n "},
@@ -175,7 +175,7 @@ func TestInvalidCommands(t *testing.T) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			err := cli.Run(context.Background(), args, io.Discard, io.Discard)
-			if err == nil || strings.Contains(err.Error(), "contact awf server") {
+			if err == nil || strings.Contains(err.Error(), "contact agency server") {
 				t.Fatalf("expected local validation error, got %v", err)
 			}
 		})
@@ -190,7 +190,7 @@ func TestWorkflowCLI(t *testing.T) {
 	defer store.Close()
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	run := func(args ...string) string {
 		t.Helper()
 		var output bytes.Buffer
@@ -251,7 +251,7 @@ func TestUnavailableServer(t *testing.T) {
 	srv := httptest.NewServer(nil)
 	srv.Close()
 	err := cli.Run(context.Background(), []string{"ticket", "create", "--title", "test", "--server", srv.URL}, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "contact awf server") {
+	if err == nil || !strings.Contains(err.Error(), "contact agency server") {
 		t.Fatalf("expected connection error, got %v", err)
 	}
 }
@@ -264,7 +264,7 @@ func TestStagePrompts(t *testing.T) {
 	defer store.Close()
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	run := func(args ...string) map[string]any {
 		t.Helper()
 		var out bytes.Buffer
@@ -286,12 +286,12 @@ func TestStagePrompts(t *testing.T) {
 	expected := "Follow project conventions, add regression coverage, and address\nrecorded review findings.\n\nImplement the approved design and add tests.\nAddress findings from both reviewers before moving to done."
 	run("ticket", "transition", id)
 	moved := run("ticket", "transition", id)
-	// AWF appends how to ask and message; without spec.lead it names the admin
+	// Agency appends how to ask and message; without spec.lead it names the admin
 	// and never a lead.
 	withGuidance := func(prompt any) bool {
 		text, _ := prompt.(string)
 		rest, found := strings.CutPrefix(text, expected+"\n\n")
-		return found && strings.Contains(rest, "awf ticket question ask "+id) && strings.Contains(rest, "Ask the admin") && !strings.Contains(strings.ToLower(rest), "lead")
+		return found && strings.Contains(rest, "agency ticket question ask "+id) && strings.Contains(rest, "Ask the admin") && !strings.Contains(strings.ToLower(rest), "lead")
 	}
 	if moved["stage"] != "implement" || !withGuidance(moved["prompt"]) {
 		t.Fatalf("destination prompt: %+v", moved)

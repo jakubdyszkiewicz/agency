@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func (s *handler) GetLead(ctx context.Context, r api.GetLeadRequestObject) (api.GetLeadResponseObject, error) {
@@ -151,7 +151,7 @@ func (s *handler) StartLead(ctx context.Context, r api.StartLeadRequestObject) (
 		return nil, err
 	}
 	preparing = false
-	in.Prompt = "AWF is preparing your assignment as the project lead. Do not run commands or change files yet. End this turn and wait for AWF to send your instructions."
+	in.Prompt = "Agency is preparing your assignment as the project lead. Do not run commands or change files yet. End this turn and wait for Agency to send your instructions."
 	agent, err := runtime.LaunchLead(ctx, in, workspace)
 	if err != nil {
 		return nil, dispatchFailure("lead launch outcome could not be confirmed: %v; lead session %s remains reserved to prevent duplicates; inspect Paseo workspace %s, then start again with --replace", err, session.ID, workspace.ID)

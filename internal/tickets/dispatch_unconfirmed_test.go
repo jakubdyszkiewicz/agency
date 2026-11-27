@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
 
 // A server that stops while Paseo launches a dispatch's agent leaves the
 // dispatch reserved with an outcome nobody can confirm, as with ticket 15:
-// Paseo has an agent labelled with the dispatch that AWF never recorded. The
+// Paseo has an agent labelled with the dispatch that Agency never recorded. The
 // ticket must say so instead of looking like an ordinary backlog ticket, and
 // archiving it must succeed and archive the agent the dispatch created.
 func TestUnconfirmedDispatchIsShownAndArchivingAbandonsItsAgent(t *testing.T) {
@@ -45,14 +45,14 @@ func TestUnconfirmedDispatchIsShownAndArchivingAbandonsItsAgent(t *testing.T) {
 
 	daemon := paseotest.New(t)
 	daemon.ServerID = "host"
-	t.Setenv("AWF_SERVER_PASEO_HOST", daemon.Endpoint())
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
-	agent := map[string]any{"id": "orphan", "cwd": "/worktrees/orphan", "provider": "codex", "status": "idle", "labels": map[string]string{"awf-dispatch": d.ID, "awf-ticket": "1"}}
+	t.Setenv("AGENCY_SERVER_PASEO_HOST", daemon.Endpoint())
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "")
+	agent := map[string]any{"id": "orphan", "cwd": "/worktrees/orphan", "provider": "codex", "status": "idle", "labels": map[string]string{"agency-dispatch": d.ID, "agency-ticket": "1"}}
 	daemon.Handle("fetch_agents_request", func(r paseotest.Request) paseotest.Response {
 		var entries []any
 		filter, _ := r.Field("filter").(map[string]any)
 		labels, _ := filter["labels"].(map[string]any)
-		if labels["awf-dispatch"] == d.ID || labels["awf-ticket"] != nil {
+		if labels["agency-dispatch"] == d.ID || labels["agency-ticket"] != nil {
 			entries = append(entries, map[string]any{"agent": agent, "project": map[string]any{}})
 		}
 		return paseotest.Response{Type: "fetch_agents_response", Payload: map[string]any{"entries": entries, "pageInfo": map[string]any{"hasMore": false}}}

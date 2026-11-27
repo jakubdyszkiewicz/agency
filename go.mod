@@ -1,4 +1,4 @@
-module awf
+module agency
 
 go 1.26.0
 

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func newAPI(base string, timeout time.Duration) (*api.Client, error) {
@@ -23,7 +23,7 @@ func newAPI(base string, timeout time.Duration) (*api.Client, error) {
 	if e != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("server must be an http or https URL without a query or fragment")
 	}
-	token := os.Getenv("AWF_TOKEN")
+	token := os.Getenv("AGENCY_TOKEN")
 	return api.NewClient(strings.TrimRight(base, "/"),
 		api.WithHTTPClient(&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}),
 		api.WithRequestEditorFn(func(_ context.Context, req *http.Request) error {
@@ -98,7 +98,7 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 		return fmt.Errorf("unknown API operation %q", op)
 	}
 	if e != nil {
-		return fmt.Errorf("contact awf server: %w", e)
+		return fmt.Errorf("contact agency server: %w", e)
 	}
 	defer resp.Body.Close()
 	return decodeAPIResponse(resp, status, output)

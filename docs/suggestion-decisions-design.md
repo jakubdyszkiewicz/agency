@@ -10,7 +10,7 @@ escalation and admin decisions are unchanged.
 
 A review finding with severity `suggestion` is informational today: it never
 blocks, escalates or needs a reply. Stage agents therefore move on without
-reading or answering suggestions, and AWF keeps no record of whether a
+reading or answering suggestions, and Agency keeps no record of whether a
 suggestion was applied, declined or never seen. On ticket 10, five suggestions
 from two reviews are still `open` with no reply. One of them (OpenAPI
 `maxLength` counts characters while the store counts bytes) was raised in
@@ -40,7 +40,7 @@ There are three causes:
 - The `review_response` and `review_result` handoffs list every undecided
   suggestion with its body and the reply commands, and explain what applying
   costs.
-- `awf ticket review show`, `awf ticket show` and the board show each
+- `agency ticket review show`, `agency ticket show` and the board show each
   suggestion's decision and reason, and count declined and undecided
   suggestions per review.
 - Suggestions still never block the reviewer's approval, never count towards
@@ -104,7 +104,7 @@ Blocking findings keep their states and rules exactly.
 
 ### Applied means committed
 
-`applied` mirrors `fixed`: it needs a new commit. AWF checks this when the
+`applied` mirrors `fixed`: it needs a new commit. Agency checks this when the
 stage agent submits:
 
 - A suggestion whose current decision is `applied`, made in the current phase
@@ -122,11 +122,11 @@ stage agent submits:
     then opens review round 2 of 3), or decline it with a reason instead.`
   - `approved` with no rounds left: as above, with `(the next transition then
     starts a new review at round 1)`.
-- When the submission opens a round, AWF stamps the round's head commit on the
+- When the submission opens a round, Agency stamps the round's head commit on the
   `applied` replies of the phase, as it does for `fixed` replies today. The same
   happens before an approved review is replaced by a new review.
 
-AWF cannot verify that a particular commit implements a particular suggestion,
+Agency cannot verify that a particular commit implements a particular suggestion,
 just as it cannot for `fixed`. The reviewer sees the applied change in the next
 round's diff.
 
@@ -137,7 +137,7 @@ says so in the reason (for example `Already covered by the Limits section`).
 ### Phase rules
 
 The phase rules in [review-design.md](review-design.md#phase-rules) change as
-follows. AWF enforces them in the reply's write transaction.
+follows. Agency enforces them in the reply's write transaction.
 
 | Reply | Who | Review status | Finding |
 | --- | --- | --- | --- |
@@ -198,7 +198,7 @@ gate has two parts with different inputs, so they run at different points of
   review, before the Git snapshot and before command checks, so the agent never
   waits for a snapshot or checks it will have to repeat.
 - **`applied` without a commit** needs HEAD, so it runs in `decideReview` after
-  the snapshot. In the approved phase AWF already takes the snapshot before
+  the snapshot. In the approved phase Agency already takes the snapshot before
   command checks (to decide whether checks can be skipped), so this part also
   fails before checks run. In `changes_requested` the snapshot follows the
   command checks, as it does today for `fixed` without a commit; this design
@@ -233,14 +233,14 @@ Suggestions F2, F4 need your decision before the stage can advance. Suggestions
 never block approval, but each one needs a recorded decision:
 
 - F2 Add a sequence diagram
-  decline: awf ticket review reply 42 F2 --declined -m REASON
-  apply:   commit the change, then awf ticket review reply 42 F2 --applied [-m MESSAGE]
+  decline: agency ticket review reply 42 F2 --declined -m REASON
+  apply:   commit the change, then agency ticket review reply 42 F2 --applied [-m MESSAGE]
 - F4 Name the retry limit
   …
 
 Applying after approval moves HEAD past the approved commit 1a2b3c4d5e6f, so the
 next transition opens review round 2 of 3. Read the suggestions in full with
-awf ticket review show 42.
+agency ticket review show 42.
 ```
 
 The last paragraph depends on the phase: in `changes_requested` it says that a
@@ -308,15 +308,15 @@ F2 [suggestion] Add a sequence diagram · docs/x.md:12 (status open)
 
 Suggestions never block approval, but every suggestion needs a decision before
 you can resubmit: apply it or decline it with a reason.
-Apply: commit the change, then awf ticket review reply 42 F2 --applied [-m MESSAGE]
-Decline: awf ticket review reply 42 F2 --declined -m REASON
+Apply: commit the change, then agency ticket review reply 42 F2 --applied [-m MESSAGE]
+Decline: agency ticket review reply 42 F2 --declined -m REASON
 You are submitting another round anyway, so applying a suggestion now costs no
 extra round. Decline when the suggestion is wrong, out of scope or not worth the
 change, and say why; never decline only to move on.
 ```
 
 The final line about transitioning becomes: "When every blocking finding and
-every suggestion has an answer and your work is committed, run awf ticket
+every suggestion has an answer and your work is committed, run agency ticket
 transition 42."
 
 **`review_result`** (approved), when undecided suggestions remain:
@@ -330,15 +330,15 @@ F2 [suggestion] … (status open)
     <body>
 
 Choose for each suggestion on its merits:
-- Decline with a reason: awf ticket review reply 42 F2 --declined -m REASON.
+- Decline with a reason: agency ticket review reply 42 F2 --declined -m REASON.
   Nothing is committed and the approval stands.
-- Apply: commit the change, then awf ticket review reply 42 F2 --applied [-m MESSAGE].
+- Apply: commit the change, then agency ticket review reply 42 F2 --applied [-m MESSAGE].
   A commit after approval needs another review: the next transition opens
   round 2 of 3, an incremental review of your new commits.
 Apply a suggestion when it is worth that round; decline it with a real reason
 when it is wrong, out of scope or not worth the round. Never decline only to
 move on.
-Then request the transition: awf ticket transition 42
+Then request the transition: agency ticket transition 42
 ```
 
 With no rounds left, the "Apply" line says instead that the next transition
@@ -354,7 +354,7 @@ decision and reason, under "Suggestion decisions (no action needed)". The round
 approval, but the stage agent must apply or decline each one with a reason, so
 raise a suggestion only when it is worth a decision."
 
-**`awf ticket show`** for the stage agent in `changes_requested` and `approved`
+**`agency ticket show`** for the stage agent in `changes_requested` and `approved`
 names the number of undecided suggestions and the reply commands in the Review
 section, and the derived status reason of an approved review becomes, for
 example, `Review design-review approved: waiting for the developer agent to
@@ -372,7 +372,7 @@ decide 2 suggestions and request the transition`.
 | `internal/server` | No new handlers; the reply handler passes the new actions through. |
 | `internal/cli/review.go` | `--applied` and `--declined` flags; decisions and counts in `review show`; next steps. |
 | `internal/ticketoutput/output.go` | Counts and commands in the Review section of `ticket show`. |
-| `plugins/paseo-awf-board` | Zod schemas, labels, decision display and counts in `client/review.tsx`. |
+| `plugins/paseo-agency-ui` | Zod schemas, labels, decision display and counts in `client/review.tsx`. |
 | Existing fixtures | `dev/seed.mjs` (the approved-then-advanced ticket would otherwise fail its admin transition), the review specs in `integration/`, the board e2e specs and Go tests that approve a review with suggestions and then transition: each decides its suggestions. See step 6 of the implementation plan. |
 
 ## Data model
@@ -416,8 +416,8 @@ requires `ticket:review`, and the role is derived from the token's agent name.
 ## CLI
 
 ```sh
-awf ticket review reply 42 F2 --applied [-m MESSAGE]
-awf ticket review reply 42 F2 --declined -m REASON
+agency ticket review reply 42 F2 --applied [-m MESSAGE]
+agency ticket review reply 42 F2 --declined -m REASON
 ```
 
 - `--applied`: "stage agent: the suggestion is applied in a commit".
@@ -427,7 +427,7 @@ awf ticket review reply 42 F2 --declined -m REASON
 - At most one of `--fixed`, `--dispute`, `--applied`, `--declined`, `--resolve`
   and `--reopen`.
 
-`awf ticket review show`:
+`agency ticket review show`:
 
 - The status line adds `Suggestions: 3 (1 applied, 1 declined, 1 undecided).`
 - Each decided suggestion shows its decision and reason under the body, for
@@ -438,7 +438,7 @@ awf ticket review reply 42 F2 --declined -m REASON
   suggestions and both reply commands.
 - `-o json` returns the review with the new counts and statuses.
 
-`awf ticket show` adds the counts to the Review line, for example `0 unresolved
+`agency ticket show` adds the counts to the Review line, for example `0 unresolved
 blocking findings, 2 suggestions need a decision, 1 declined.`
 
 Regenerate `docs/cli.md` with `mise run docs:generate`.
@@ -556,7 +556,7 @@ CLI and output: `review show` prints decisions, reasons and counts;
 ### Checks before committing the implementation
 
 `mise run generate` with a clean diff, `mise run check`, `mise run test`,
-`mise run integration`, `mise run board:test:e2e` and `mise run docs:check`.
+`mise run integration`, `mise run ui:test:e2e` and `mise run docs:check`.
 
 ## Alternatives considered
 
@@ -570,7 +570,7 @@ CLI and output: `review show` prints decisions, reasons and counts;
   exists to get the decision recorded. If an admin bypass turns out to be
   needed, it can be added later as an explicit admin action that records an
   admin decision.
-- **Decide suggestions in the transition request** (for example `awf ticket
+- **Decide suggestions in the transition request** (for example `agency ticket
   transition 42 --decline F2=REASON`). Rejected: a second way to reply, without
   the thread, and harder to correct.
 - **Let the reviewer confirm decisions.** Rejected by the ticket: the reviewer

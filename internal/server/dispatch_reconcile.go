@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
+	"agency/internal/agentruntime"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -77,10 +77,10 @@ func RunDispatchReconciler(ctx context.Context, store *tickets.Store) {
 // when it could not decide and should be retried with backoff.
 func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.UnconfirmedDispatch) (resolved bool) {
 	ctx, span := store.Tracer().Continue(ctx, d.Ref.TicketID, d.TraceParent, "dispatch.reconcile",
-		trace.WithAttributes(attribute.String("awf.dispatch.id", d.Ref.DispatchID), attribute.String("awf.dispatch.status", d.Status)))
+		trace.WithAttributes(attribute.String("agency.dispatch.id", d.Ref.DispatchID), attribute.String("agency.dispatch.status", d.Status)))
 	outcome, lastErr := "unconfirmed", ""
 	defer func() {
-		span.SetAttributes(attribute.String("awf.dispatch.outcome", outcome))
+		span.SetAttributes(attribute.String("agency.dispatch.outcome", outcome))
 		if lastErr != "" {
 			tracing.End(span, errors.New(lastErr))
 			return

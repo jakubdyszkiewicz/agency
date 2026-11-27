@@ -1,8 +1,8 @@
 package ticketoutput
 
 import (
-	"awf/internal/auth"
-	"awf/internal/tickets"
+	"agency/internal/auth"
+	"agency/internal/tickets"
 	"encoding/json"
 	"fmt"
 	"go.yaml.in/yaml/v3"
@@ -16,7 +16,7 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	if action == "claim" && t.Agent == nil {
 		return fmt.Errorf("server did not return a ticket agent association")
 	}
-	claims, _ := auth.Peek(os.Getenv("AWF_TOKEN"))
+	claims, _ := auth.Peek(os.Getenv("AGENCY_TOKEN"))
 	lead := claims.Role == "project_lead"
 	if caller := os.Getenv("PASEO_AGENT_ID"); caller != "" && !lead && t.Agent != nil && t.Agent.AgentID != caller && action != "claim" {
 		t.NextAction = "yield"
@@ -84,18 +84,18 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		}
 		switch r.Status {
 		case "changes_requested":
-			fmt.Fprintf(&text, "\nStage agent: read the findings with `awf ticket review show %d`, fix and commit or dispute each open blocking finding (`awf ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`), then run `awf ticket transition %d`.\n", t.ID, t.ID, t.ID)
+			fmt.Fprintf(&text, "\nStage agent: read the findings with `agency ticket review show %d`, fix and commit or dispute each open blocking finding (`agency ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`), then run `agency ticket transition %d`.\n", t.ID, t.ID, t.ID)
 			if r.UndecidedSuggestions > 0 {
-				fmt.Fprintf(&text, "Decide every suggestion too: `awf ticket review reply %d F2 --applied [-m MESSAGE]` after committing the change, or `--declined -m REASON`.\n", t.ID)
+				fmt.Fprintf(&text, "Decide every suggestion too: `agency ticket review reply %d F2 --applied [-m MESSAGE]` after committing the change, or `--declined -m REASON`.\n", t.ID)
 			}
 		case "approved":
 			if r.UndecidedSuggestions > 0 {
-				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: decide the %d undecided suggestions (read them with `awf ticket review show %d`): decline with `awf ticket review reply %d F1 --declined -m REASON`, or commit the change and run `awf ticket review reply %d F1 --applied [-m MESSAGE]`, which needs another review round. Then run `awf ticket transition %d`.\n", r.ApprovedCommit, r.UndecidedSuggestions, t.ID, t.ID, t.ID, t.ID)
+				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: decide the %d undecided suggestions (read them with `agency ticket review show %d`): decline with `agency ticket review reply %d F1 --declined -m REASON`, or commit the change and run `agency ticket review reply %d F1 --applied [-m MESSAGE]`, which needs another review round. Then run `agency ticket transition %d`.\n", r.ApprovedCommit, r.UndecidedSuggestions, t.ID, t.ID, t.ID, t.ID)
 			} else {
-				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: run `awf ticket transition %d` again.\n", r.ApprovedCommit, t.ID)
+				fmt.Fprintf(&text, "\nThe review is approved at commit %s. Stage agent: run `agency ticket transition %d` again.\n", r.ApprovedCommit, t.ID)
 			}
 		case "escalated":
-			fmt.Fprintf(&text, "\nUnresolved findings were escalated. An admin decides them with `awf ticket review decide %d`; wait for AWF to wake you.\n", t.ID)
+			fmt.Fprintf(&text, "\nUnresolved findings were escalated. An admin decides them with `agency ticket review decide %d`; wait for Agency to wake you.\n", t.ID)
 		}
 	}
 	if p := t.PullRequest; p != nil {
@@ -116,7 +116,7 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		}
 		fmt.Fprintf(&text, "\n## Retros\n\n%d %s recorded.", retros, noun)
 		if retros > 0 {
-			fmt.Fprintf(&text, " Read them with `awf ticket retro list %d`.", t.ID)
+			fmt.Fprintf(&text, " Read them with `agency ticket retro list %d`.", t.ID)
 		}
 		text.WriteString("\n")
 		if len(requests) > 0 {
@@ -131,28 +131,28 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		writeStageVerification(&text, t, lead)
 	}
 	if action == "instructions" && t.ArchivedAt == nil && t.NextAction != "yield" {
-		text.WriteString("\n## Working with awf\n\n")
+		text.WriteString("\n## Working with agency\n\n")
 		text.WriteString("1. Read the ticket title, description, and current stage instructions.\n")
 		if t.Project != "" {
 			text.WriteString("2. Complete the work requested by the current stage instructions.\n")
 			text.WriteString("3. When the stage work is complete, run a transition command from Next steps below. If several are listed, choose the one appropriate for the work.\n")
-			text.WriteString("4. Read the transition response. If next_action is yield or an agent handoff is reported, end your turn: AWF activates the next agent. Otherwise follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
-			text.WriteString("5. A transition may run server-side checks, listed under Verification when leaving the stage, and take several minutes. Run it as a single command, not chained with other commands, as a foreground command with a shell timeout long enough for the checks. Pause repository writes while it runs. If your shell tool stops it, the checks keep running: run the same transition again to wait for the attempt and get its result. A 409 \"transition verification is already running\" means another request's verification of this ticket is still running: wait a few minutes, then read its result under Last transition verification in `awf ticket show` and follow it. For command failures, use stdout and stderr to fix the issue and retry. If status is waiting_for_human, end your turn and wait for AWF's wake-up message. Do not accept a human gate yourself, poll for approval, or change repository files while waiting. On wake-up, read the ticket, verify it is still assigned to you, and retry the requested transition. Do not assume a transition succeeded. Read the whole response and do not truncate it: it contains the next step and the next stage's instructions.\n")
+			text.WriteString("4. Read the transition response. If next_action is yield or an agent handoff is reported, end your turn: Agency activates the next agent. Otherwise follow the new stage instructions. Repeat until a terminal stage says no next transition is required. If already in a terminal stage, stop and report completion.\n")
+			text.WriteString("5. A transition may run server-side checks, listed under Verification when leaving the stage, and take several minutes. Run it as a single command, not chained with other commands, as a foreground command with a shell timeout long enough for the checks. Pause repository writes while it runs. If your shell tool stops it, the checks keep running: run the same transition again to wait for the attempt and get its result. A 409 \"transition verification is already running\" means another request's verification of this ticket is still running: wait a few minutes, then read its result under Last transition verification in `agency ticket show` and follow it. For command failures, use stdout and stderr to fix the issue and retry. If status is waiting_for_human, end your turn and wait for Agency's wake-up message. Do not accept a human gate yourself, poll for approval, or change repository files while waiting. On wake-up, read the ticket, verify it is still assigned to you, and retry the requested transition. Do not assume a transition succeeded. Read the whole response and do not truncate it: it contains the next step and the next stage's instructions.\n")
 		} else {
 			text.WriteString("2. This ticket needs a project workflow before stage-based work can begin. Report this to the requester.\n")
 		}
-		fmt.Fprintf(&text, "\nTo refresh the ticket and its current instructions, execute:\n\n```sh\nawf ticket show%s %d\n```\n", serverArgument(baseURL), t.ID)
+		fmt.Fprintf(&text, "\nTo refresh the ticket and its current instructions, execute:\n\n```sh\nagency ticket show%s %d\n```\n", serverArgument(baseURL), t.ID)
 	}
 	if t.ArchivedAt != nil {
 		text.WriteString("\n## Next steps\n\nThis ticket is archived. No further work is required.\n")
 	} else if t.NextAction == "yield" && t.PullRequest != nil && t.PullRequest.Stage == t.Stage && t.PullRequest.RoundOpen == false && isActivePullRequest(*t.PullRequest) {
-		fmt.Fprintf(&text, "\n## Next steps\n\nNo round is open. AWF watches PR #%d and wakes you when something needs you. End your turn now; do not poll GitHub or change repository files.\n", t.PullRequest.Number)
+		fmt.Fprintf(&text, "\n## Next steps\n\nNo round is open. Agency watches PR #%d and wakes you when something needs you. End your turn now; do not poll GitHub or change repository files.\n", t.PullRequest.Number)
 	} else if !lead && t.NextAction == "yield" && t.Question != nil && (t.Question.Status == tickets.QuestionOpen || t.Question.Status == tickets.QuestionEscalated) {
-		fmt.Fprintf(&text, "\n## Waiting for an answer\n\nYou asked %s. End your turn now; AWF wakes you with the answer. Do not transition the ticket, poll, or change repository files while you wait.\n", t.Question.Label)
+		fmt.Fprintf(&text, "\n## Waiting for an answer\n\nYou asked %s. End your turn now; Agency wakes you with the answer. Do not transition the ticket, poll, or change repository files while you wait.\n", t.Question.Label)
 	} else if lead && t.Project != "" {
-		fmt.Fprintf(&text, "\n## Next steps\n\nYou are viewing this ticket as the project lead. Dispatch a backlog ticket with `awf ticket dispatch %d`, send its worker a message with `awf ticket message send %d -m MESSAGE`, and read questions and messages with `awf ticket question show %d` and `awf ticket message list %d`. Stage transitions belong to the worker.\n", t.ID, t.ID, t.ID, t.ID)
+		fmt.Fprintf(&text, "\n## Next steps\n\nYou are viewing this ticket as the project lead. Dispatch a backlog ticket with `agency ticket dispatch %d`, send its worker a message with `agency ticket message send %d -m MESSAGE`, and read questions and messages with `agency ticket question show %d` and `agency ticket message list %d`. Stage transitions belong to the worker.\n", t.ID, t.ID, t.ID, t.ID)
 	} else if t.NextAction == "yield" {
-		text.WriteString("\n## Agent handoff\n\nYour turn is complete. End your turn now; do not perform the destination stage or change repository files. AWF will create or resume the assigned agent and send its instructions. No idle acknowledgement is needed.\n")
+		text.WriteString("\n## Agent handoff\n\nYour turn is complete. End your turn now; do not perform the destination stage or change repository files. Agency will create or resume the assigned agent and send its instructions. No idle acknowledgement is needed.\n")
 		if t.Handoff != nil {
 			fmt.Fprintf(&text, "\n%s → %s · stage %s · **%s** (handoff %s).\n", t.Handoff.FromAgent, t.Handoff.ToAgent, t.Handoff.Stage, t.Handoff.Status, t.Handoff.ID)
 			if t.Handoff.Error != "" {
@@ -171,13 +171,13 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		}
 		text.WriteString("\n## Next steps\n\n")
 		if reviewTurn {
-			fmt.Fprintf(&text, "You are the reviewer. Do not modify files, commit, switch branches or transition the ticket.\n\n1. Show the review: `awf ticket review show %d`\n2. Inspect the exact changes with `git diff %s`.\n3. Add findings: `awf ticket review finding add %d --severity blocking|suggestion [--file FILE --line N] --title TITLE -m BODY`.\n4. In later rounds, resolve or reopen each fixed or disputed finding: `awf ticket review reply %d F1 --resolve` or `--reopen -m MESSAGE`.\n5. End the round with `awf ticket review submit %d -m SUMMARY`, then end your turn.\n", t.ID, t.Review.DiffRange, t.ID, t.ID, t.ID)
+			fmt.Fprintf(&text, "You are the reviewer. Do not modify files, commit, switch branches or transition the ticket.\n\n1. Show the review: `agency ticket review show %d`\n2. Inspect the exact changes with `git diff %s`.\n3. Add findings: `agency ticket review finding add %d --severity blocking|suggestion [--file FILE --line N] --title TITLE -m BODY`.\n4. In later rounds, resolve or reopen each fixed or disputed finding: `agency ticket review reply %d F1 --resolve` or `--reopen -m MESSAGE`.\n5. End the round with `agency ticket review submit %d -m SUMMARY`, then end your turn.\n", t.ID, t.Review.DiffRange, t.ID, t.ID, t.ID)
 		} else if t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim" {
-			fmt.Fprintf(&text, "Dispatch an agent to start this ticket:\n\n```sh\nawf ticket dispatch%s %d\n```\n", serverArgument(baseURL), t.ID)
+			fmt.Fprintf(&text, "Dispatch an agent to start this ticket:\n\n```sh\nagency ticket dispatch%s %d\n```\n", serverArgument(baseURL), t.ID)
 		} else if t.Terminal {
 			text.WriteString("This is a terminal stage. No next transition is required.\n")
 		} else if len(t.NextStages) > 0 {
-			text.WriteString("When the stage work is complete, execute:\n\n```sh\nawf ticket transition")
+			text.WriteString("When the stage work is complete, execute:\n\n```sh\nagency ticket transition")
 			text.WriteString(serverArgument(baseURL))
 			fmt.Fprintf(&text, " %d\n```\n\n%s\n", t.ID, tickets.TransitionGuidance(t.ID))
 		} else {
@@ -243,10 +243,10 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 	return printMarkdown(out, metadata, text.String())
 }
 
-// serverArgument names the server in suggested commands only when a plain awf
-// invocation would not reach it: agents have AWF_SERVER in their environment.
+// serverArgument names the server in suggested commands only when a plain agency
+// invocation would not reach it: agents have AGENCY_SERVER in their environment.
 func serverArgument(baseURL string) string {
-	implicit := os.Getenv("AWF_SERVER")
+	implicit := os.Getenv("AGENCY_SERVER")
 	if implicit == "" {
 		implicit = "http://127.0.0.1:8080"
 	}
@@ -307,7 +307,7 @@ func writePullRequest(text *strings.Builder, t tickets.Ticket, p tickets.PullReq
 		case p.BehindBy == nil:
 			fmt.Fprintf(text, "\nBase %s: not compared yet.\n", p.BaseBranch)
 		case *p.BehindBy > 0:
-			fmt.Fprintf(text, "\nBase %s at %s: the branch is %d %s behind; AWF wakes the agent to merge it once the PR is otherwise ready.\n", p.BaseBranch, shortCommit(p.BaseHead), *p.BehindBy, map[bool]string{true: "commit", false: "commits"}[*p.BehindBy == 1])
+			fmt.Fprintf(text, "\nBase %s at %s: the branch is %d %s behind; Agency wakes the agent to merge it once the PR is otherwise ready.\n", p.BaseBranch, shortCommit(p.BaseHead), *p.BehindBy, map[bool]string{true: "commit", false: "commits"}[*p.BehindBy == 1])
 		default:
 			fmt.Fprintf(text, "\nBase %s at %s: the branch is up to date.\n", p.BaseBranch, shortCommit(p.BaseHead))
 		}
@@ -349,7 +349,7 @@ func writePullRequest(text *strings.Builder, t tickets.Ticket, p tickets.PullReq
 		}
 	}
 	if p.RoundOpen && t.NextAction != "yield" {
-		fmt.Fprintf(text, "\nHandle the round: read the threads and comments in full with gh, fix and reply, commit and push, then run `awf ticket transition %d` and end your turn. Run `awf ticket pr escalate %d -m MESSAGE` if you cannot make progress.\n", t.ID, t.ID)
+		fmt.Fprintf(text, "\nHandle the round: read the threads and comments in full with gh, fix and reply, commit and push, then run `agency ticket transition %d` and end your turn. Run `agency ticket pr escalate %d -m MESSAGE` if you cannot make progress.\n", t.ID, t.ID)
 	}
 }
 
@@ -365,7 +365,7 @@ func writeQuestion(text *strings.Builder, t tickets.Ticket, q tickets.Question, 
 		fmt.Fprintf(text, "\nCanceled: %s\n", q.CancelReason)
 	}
 	if lead && q.Status == tickets.QuestionOpen {
-		fmt.Fprintf(text, "\nAnswer it with `awf ticket question answer %d %s -m ANSWER`, or escalate it with `awf ticket question escalate %d %s -m NOTE`.\n", t.ID, q.Label, t.ID, q.Label)
+		fmt.Fprintf(text, "\nAnswer it with `agency ticket question answer %d %s -m ANSWER`, or escalate it with `agency ticket question escalate %d %s -m NOTE`.\n", t.ID, q.Label, t.ID, q.Label)
 	}
 }
 
@@ -385,7 +385,7 @@ func RetroRequestLines(id int64, requests []tickets.RetroRequest) string {
 	if len(requests) == 1 {
 		noun = "agent"
 	}
-	fmt.Fprintf(&b, "AWF asked %d %s for a retro:\n", len(requests), noun)
+	fmt.Fprintf(&b, "Agency asked %d %s for a retro:\n", len(requests), noun)
 	failed := false
 	for _, r := range requests {
 		fmt.Fprintf(&b, "- the %s agent: ", r.AgentName)
@@ -411,7 +411,7 @@ func RetroRequestLines(id int64, requests []tickets.RetroRequest) string {
 		b.WriteString("\n")
 	}
 	if failed {
-		fmt.Fprintf(&b, "Ask again with `awf ticket retro request %d`.\n", id)
+		fmt.Fprintf(&b, "Ask again with `agency ticket retro request %d`.\n", id)
 	}
 	return b.String()
 }

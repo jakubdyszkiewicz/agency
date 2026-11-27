@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/auth"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/auth"
 )
 
 // tokenProject is the project of a project lead's token, used as the default
 // of --project. See auth.Peek.
 func tokenProject() string {
-	claims, ok := auth.Peek(os.Getenv("AWF_TOKEN"))
+	claims, ok := auth.Peek(os.Getenv("AGENCY_TOKEN"))
 	if !ok || claims.Role != "project_lead" {
 		return ""
 	}
@@ -33,7 +33,7 @@ func tokenProject() string {
 // finishCall decodes an API response of a generated client call.
 func finishCall(resp *http.Response, err error, status int, out any) error {
 	if err != nil {
-		return fmt.Errorf("contact awf server: %w", err)
+		return fmt.Errorf("contact agency server: %w", err)
 	}
 	defer resp.Body.Close()
 	return decodeAPIResponse(resp, status, out)
@@ -41,7 +41,7 @@ func finishCall(resp *http.Response, err error, status int, out any) error {
 
 func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "start" && args[0] != "stop" && args[0] != "show") {
-		return errors.New("expected project lead start, stop or show; run awf --help")
+		return errors.New("expected project lead start, stop or show; run agency --help")
 	}
 	action := args[0]
 	fs := flags("project lead "+action, stderr)
@@ -54,7 +54,7 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 		return err
 	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: awf project lead %s [--server URL] PROJECT", action)
+		return fmt.Errorf("usage: agency project lead %s [--server URL] PROJECT", action)
 	}
 	project := fs.Arg(0)
 	timeout := 30 * time.Second
@@ -76,7 +76,7 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 			return json.NewEncoder(out).Encode(receipt)
 		}
 		return printMarkdown(out, map[string]any{"kind": "lead", "action": "start", "project": project, "session_id": receipt.SessionId, "status": receipt.Status, "agent_id": receipt.AgentId, "workspace": receipt.Workspace},
-			fmt.Sprintf("# Project %s lead started\n\nStarted the lead in the project's main directory %s and sent its AWF instructions. Talk to it in its Paseo thread to groom features.\n", project, receipt.Workspace.Directory))
+			fmt.Sprintf("# Project %s lead started\n\nStarted the lead in the project's main directory %s and sent its Agency instructions. Talk to it in its Paseo thread to groom features.\n", project, receipt.Workspace.Directory))
 	case "stop":
 		var session api.LeadSession
 		resp, err := c.StopLead(ctx, project)
@@ -103,7 +103,7 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 	case s != nil:
 		fmt.Fprintf(&b, "Session %s: **%s**, agent %s (%s), started by %s at %s.\n", s.Id, s.Status, s.AgentName, s.AgentId, s.StartedBy, s.CreatedAt.Format(time.RFC3339))
 	case state.Configured:
-		fmt.Fprintf(&b, "No lead is running. Start it with `awf project lead start %s`. Until then, workers' questions go to the admin.\n", project)
+		fmt.Fprintf(&b, "No lead is running. Start it with `agency project lead start %s`. Until then, workers' questions go to the admin.\n", project)
 	default:
 		b.WriteString("This project has no lead: its configuration has no `spec.lead`. Workers' questions go to the admin.\n")
 	}

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/server"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/server"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 func traceHarness(t *testing.T) (*leadHarness, *tracing.Recorder) {
@@ -122,15 +122,15 @@ func TestTraceRecordsMutationsOnly(t *testing.T) {
 			req = s
 		}
 	}
-	if !strings.HasPrefix(req.Name, "PATCH ") || req.Kind != "server" || req.Status != "ok" || traceAttr(req, "awf.actor") != "project/example-project/lead/lead" || traceAttr(req, "awf.actor.role") != "project_lead" || traceAttr(req, "http.response.status_code") != float64(200) || traceAttr(req, "awf.operation") != "editTicket" {
+	if !strings.HasPrefix(req.Name, "PATCH ") || req.Kind != "server" || req.Status != "ok" || traceAttr(req, "agency.actor") != "project/example-project/lead/lead" || traceAttr(req, "agency.actor.role") != "project_lead" || traceAttr(req, "http.response.status_code") != float64(200) || traceAttr(req, "agency.operation") != "editTicket" {
 		t.Fatalf("request span: %+v", req)
 	}
 	if edit.ParentSpanId == nil || *edit.ParentSpanId != req.SpanId || edit.TraceId != req.TraceId {
 		t.Fatalf("edit is not a child of the request: %+v", edit)
 	}
-	// A refused request (4xx) is not an error of AWF: per the OpenTelemetry
+	// A refused request (4xx) is not an error of Agency: per the OpenTelemetry
 	// HTTP semantic conventions its server span leaves the status unset, and
-	// the reason stays visible in awf.response.message.
+	// the reason stays visible in agency.response.message.
 	refused := readTrace(t, h, h.adminToken, fmt.Sprintf("/api/v1/tickets/%d/trace", h.own.ID)).Spans
 	if len(refused) != 2 {
 		t.Fatalf("refused spans: %d", len(refused))
@@ -139,7 +139,7 @@ func TestTraceRecordsMutationsOnly(t *testing.T) {
 		if s.Kind != "server" {
 			continue
 		}
-		msg, _ := traceAttr(s, "awf.response.message").(string)
+		msg, _ := traceAttr(s, "agency.response.message").(string)
 		if s.Status != "unset" || traceAttr(s, "http.response.status_code") != float64(409) || traceAttr(s, "error.type") != nil || !strings.Contains(msg, "backlog") {
 			t.Fatalf("refused request span should be unset with the message: %+v", s)
 		}
@@ -147,7 +147,7 @@ func TestTraceRecordsMutationsOnly(t *testing.T) {
 }
 
 // TestTraceTransitionRefusedForDeliveryIsNotAnError is the regression test
-// for a worker's transition answered 409 because AWF is delivering a message
+// for a worker's transition answered 409 because Agency is delivering a message
 // to it: an expected refusal that tells the agent what to do, not a failure.
 // Neither the request span nor ticket.transition may end with status error.
 func TestTraceTransitionRefusedForDeliveryIsNotAnError(t *testing.T) {
@@ -178,10 +178,10 @@ func TestTraceTransitionRefusedForDeliveryIsNotAnError(t *testing.T) {
 			t.Errorf("span %s ended with status error: %s", s.Name, *s.StatusMessage)
 		}
 	}
-	if msg, _ := traceAttr(*req, "awf.response.message").(string); traceAttr(*req, "http.response.status_code") != float64(409) || !strings.Contains(msg, "delivering a message") {
+	if msg, _ := traceAttr(*req, "agency.response.message").(string); traceAttr(*req, "http.response.status_code") != float64(409) || !strings.Contains(msg, "delivering a message") {
 		t.Errorf("request span keeps the status code and the message: %+v", *req)
 	}
-	if traceAttr(*transition, "awf.transition.outcome") != "refused" || traceAttr(*transition, "error.type") != nil || traceAttr(*req, "error.type") != nil {
+	if traceAttr(*transition, "agency.transition.outcome") != "refused" || traceAttr(*transition, "error.type") != nil || traceAttr(*req, "error.type") != nil {
 		t.Errorf("ticket.transition records the outcome: %+v", *transition)
 	}
 }
@@ -256,11 +256,11 @@ func TestTraceOpensTheTicketTraceAndParentsRequests(t *testing.T) {
 
 // TestTraceTransitionWaitingForHumanIsNotAnError covers a transition answered
 // 422 because it waits for a human gate, a routine workflow outcome like a
-// transition handed to the reviewer or a pull request AWF now watches (all are
+// transition handed to the reviewer or a pull request Agency now watches (all are
 // VerificationFailure waiting_for_* answers). No span of it is an error.
 func TestTraceTransitionWaitingForHumanIsNotAnError(t *testing.T) {
 	h, _ := traceHarness(t)
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,18 +292,18 @@ func TestTraceTransitionWaitingForHumanIsNotAnError(t *testing.T) {
 	if req == nil {
 		t.Fatalf("no request span: %+v", spans)
 	}
-	if msg, _ := traceAttr(*req, "awf.response.message").(string); traceAttr(*req, "error.type") != nil || traceAttr(*req, "http.response.status_code") != float64(422) || !strings.Contains(msg, "human approval required") {
+	if msg, _ := traceAttr(*req, "agency.response.message").(string); traceAttr(*req, "error.type") != nil || traceAttr(*req, "http.response.status_code") != float64(422) || !strings.Contains(msg, "human approval required") {
 		t.Errorf("request span keeps the status code and the message: %+v", *req)
 	}
 	for _, s := range spans {
-		if s.Name == "ticket.transition" && (traceAttr(s, "awf.transition.outcome") != "waiting_for_human" || traceAttr(s, "error.type") != nil) {
+		if s.Name == "ticket.transition" && (traceAttr(s, "agency.transition.outcome") != "waiting_for_human" || traceAttr(s, "error.type") != nil) {
 			t.Errorf("ticket.transition records the outcome: %+v", s)
 		}
 	}
 }
 
 // TestTraceServerErrorIsAnError guards the other side of the status rule: a
-// 5xx answer is a failure of AWF and its request span ends with status error.
+// 5xx answer is a failure of Agency and its request span ends with status error.
 func TestTraceServerErrorIsAnError(t *testing.T) {
 	h, rec := traceHarness(t)
 	path := fmt.Sprintf("/api/v1/tickets/%d", h.backlog.ID)

@@ -3,18 +3,18 @@ set -euo pipefail
 
 # A distinct Compose project and image per invocation allow concurrent runs
 # without ever attaching to the developer's Compose environment.
-run_dir="$(mktemp -d "${TMPDIR:-/tmp}/awf-integration-XXXXXXXXXX")"
+run_dir="$(mktemp -d "${TMPDIR:-/tmp}/agency-integration-XXXXXXXXXX")"
 run_name="$(basename "$run_dir" | tr '[:upper:]' '[:lower:]')"
-# Build awf here on every run, so the stack always tests the current code.
+# Build agency here on every run, so the stack always tests the current code.
 repo_root="$(pwd)"
 bin_dir="$repo_root/integration/.build/$run_name"
-./integration/build-awf.sh "$bin_dir"
-export AWF_INTEGRATION_BIN_DIR="$bin_dir"
-export AWF_INTEGRATION_BINARY="integration/.build/$run_name/awf"
-export AWF_INTEGRATION_SIGNING_KEY="$(openssl rand -hex 32)"
-export AWF_INTEGRATION_TOKEN="$(AWF_SIGNING_KEY="$AWF_INTEGRATION_SIGNING_KEY" mise run run -- token issue --name integration)"
-export AWF_INTEGRATION_IMAGE="awf-integration:${run_name}"
-export AWF_INTEGRATION_AWF_IMAGE="awf-integration-server:${run_name}"
+./integration/build-agency.sh "$bin_dir"
+export AGENCY_INTEGRATION_BIN_DIR="$bin_dir"
+export AGENCY_INTEGRATION_BINARY="integration/.build/$run_name/agency"
+export AGENCY_INTEGRATION_SIGNING_KEY="$(openssl rand -hex 32)"
+export AGENCY_INTEGRATION_TOKEN="$(AGENCY_SIGNING_KEY="$AGENCY_INTEGRATION_SIGNING_KEY" mise run run -- token issue --name integration)"
+export AGENCY_INTEGRATION_IMAGE="agency-integration:${run_name}"
+export AGENCY_INTEGRATION_AGENCY_IMAGE="agency-integration-server:${run_name}"
 compose=(docker compose -p "$run_name" -f integration/compose.yaml)
 
 cleanup() {
@@ -22,11 +22,11 @@ cleanup() {
   trap - EXIT
   set +e
   "${compose[@]}" down --volumes --remove-orphans || cleanup_status=1
-  if docker image inspect "$AWF_INTEGRATION_IMAGE" >/dev/null 2>&1; then
-    docker image rm "$AWF_INTEGRATION_IMAGE" || cleanup_status=1
+  if docker image inspect "$AGENCY_INTEGRATION_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$AGENCY_INTEGRATION_IMAGE" || cleanup_status=1
   fi
-  if docker image inspect "$AWF_INTEGRATION_AWF_IMAGE" >/dev/null 2>&1; then
-    docker image rm "$AWF_INTEGRATION_AWF_IMAGE" || cleanup_status=1
+  if docker image inspect "$AGENCY_INTEGRATION_AGENCY_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$AGENCY_INTEGRATION_AGENCY_IMAGE" || cleanup_status=1
   fi
   rm -rf "$bin_dir"
   rmdir "$run_dir" || cleanup_status=1
@@ -38,34 +38,34 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 "${compose[@]}" up -d --build --wait
-export AWF_INTEGRATION_CONTAINER_ID="$("${compose[@]}" ps -q paseo)"
-if [ -z "$AWF_INTEGRATION_CONTAINER_ID" ]; then
+export AGENCY_INTEGRATION_CONTAINER_ID="$("${compose[@]}" ps -q paseo)"
+if [ -z "$AGENCY_INTEGRATION_CONTAINER_ID" ]; then
   echo 'Compose did not return a Paseo container ID' >&2
   exit 1
 fi
-container_name="$(docker inspect --format '{{.Name}}' "$AWF_INTEGRATION_CONTAINER_ID")"
-export AWF_INTEGRATION_CONTAINER="${container_name#/}"
-if [ -z "$AWF_INTEGRATION_CONTAINER" ]; then
+container_name="$(docker inspect --format '{{.Name}}' "$AGENCY_INTEGRATION_CONTAINER_ID")"
+export AGENCY_INTEGRATION_CONTAINER="${container_name#/}"
+if [ -z "$AGENCY_INTEGRATION_CONTAINER" ]; then
   echo 'Docker did not return a Paseo container name' >&2
   exit 1
 fi
-export AWF_INTEGRATION_AWF_CONTAINER_ID="$("${compose[@]}" ps -q awf)"
-if [ -z "$AWF_INTEGRATION_AWF_CONTAINER_ID" ]; then
-  echo 'Compose did not return an AWF container ID' >&2
+export AGENCY_INTEGRATION_AGENCY_CONTAINER_ID="$("${compose[@]}" ps -q agency)"
+if [ -z "$AGENCY_INTEGRATION_AGENCY_CONTAINER_ID" ]; then
+  echo 'Compose did not return an Agency container ID' >&2
   exit 1
 fi
-awf_container_name="$(docker inspect --format '{{.Name}}' "$AWF_INTEGRATION_AWF_CONTAINER_ID")"
-export AWF_INTEGRATION_AWF_CONTAINER="${awf_container_name#/}"
+agency_container_name="$(docker inspect --format '{{.Name}}' "$AGENCY_INTEGRATION_AGENCY_CONTAINER_ID")"
+export AGENCY_INTEGRATION_AGENCY_CONTAINER="${agency_container_name#/}"
 # Specs inspect and prepare the shared daemon directly, without the paseo CLI.
-export AWF_INTEGRATION_PASEO_ENDPOINT="$("${compose[@]}" port paseo 6767)"
-if [ -z "$AWF_INTEGRATION_PASEO_ENDPOINT" ]; then
+export AGENCY_INTEGRATION_PASEO_ENDPOINT="$("${compose[@]}" port paseo 6767)"
+if [ -z "$AGENCY_INTEGRATION_PASEO_ENDPOINT" ]; then
   echo 'Compose did not publish the Paseo daemon port' >&2
   exit 1
 fi
 # Specs run in parallel against the shared stack, one Ginkgo process per CPU
 # Docker can use; specs mostly wait on the stack, so this keeps it busy without
-# saturating it. AWF_INTEGRATION_PROCS overrides the count.
-procs="${AWF_INTEGRATION_PROCS:-}"
+# saturating it. AGENCY_INTEGRATION_PROCS overrides the count.
+procs="${AGENCY_INTEGRATION_PROCS:-}"
 if [ -z "$procs" ]; then
   procs="$(docker info --format '{{.NCPU}}' 2>/dev/null || true)"
   case "$procs" in '' | *[!0-9]*) procs=4 ;; esac

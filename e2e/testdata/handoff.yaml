@@ -1,4 +1,4 @@
-apiVersion: awf/v1
+apiVersion: agency/v1
 kind: Project
 metadata:
   project: e2e
@@ -6,7 +6,7 @@ spec:
   repository: github.com/example/e2e
   agentRuntime: {type: paseo, paseo: {projectKey: "PROJECT_KEY"}}
   agents:
-    # MODEL is AWF_E2E_MODEL; full-access auto-approves OpenCode tool prompts.
+    # MODEL is AGENCY_E2E_MODEL; full-access auto-approves OpenCode tool prompts.
     - name: developer
       provider: {kind: opencode, opencode: {model: MODEL, mode: full-access}}
       prompt: You work in a small Git repository. Commit your work before you move the ticket on.
@@ -24,7 +24,7 @@ spec:
             checks:
               - name: greeting
                 kind: command
-                command: {run: 'test "$(sh greet.sh AWF)" = "Hello, AWF!"', timeout: 30s}
+                command: {run: 'test "$(sh greet.sh Agency)" = "Hello, Agency!"', timeout: 30s}
         - name: testing
           agent: tester
           prompt: Run the implementation and compare its behaviour with the ticket description. If it behaves as described, move the ticket on.

@@ -1,6 +1,6 @@
 # Illustrative server-side ticket snapshot, not an apply/create payload.
 # IDs, commit SHAs, timestamps, statuses, and field structure are examples.
-id: AWF-42
+id: Agency-42
 project: example-project
 title: Add a dark mode toggle
 description: |
@@ -14,15 +14,15 @@ updatedAt: "2026-10-29T10:30:00Z"
 worker:
   id: worker-42
   host: dev-mac
-  workspace: /work/example-project/AWF-42
+  workspace: /work/example-project/Agency-42
 
 repository:
   id: example-repo
-  branch: awf/AWF-42
+  branch: agency/Agency-42
   targetBranch: main
   baseCommit: "1111111111111111111111111111111111111111"
 
-# Optional evidence is stored by AWF, outside the repository.
+# Optional evidence is stored by Agency, outside the repository.
 attachments:
   - filename: report.md
     mime: text/markdown

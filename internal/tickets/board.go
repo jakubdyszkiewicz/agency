@@ -3,7 +3,7 @@ package tickets
 import (
 	"context"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 // Board is one consistent read of the applied definitions and their tickets.

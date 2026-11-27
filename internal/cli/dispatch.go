@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"awf/internal/api"
-	"awf/internal/apimapping"
+	"agency/internal/api"
+	"agency/internal/apimapping"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +22,7 @@ func dispatchTicket(ctx context.Context, id int64, serverURL string, options dis
 	if format == "json" {
 		return json.NewEncoder(out).Encode(receipt)
 	}
-	text := fmt.Sprintf("# Ticket %d dispatched\n\nStarted an independent Paseo agent in a new worktree and sent its AWF instructions.\n\nThe worktree starts at %s (%s).\n", id, receipt.Base.Commit, receipt.Base.Ref)
+	text := fmt.Sprintf("# Ticket %d dispatched\n\nStarted an independent Paseo agent in a new worktree and sent its Agency instructions.\n\nThe worktree starts at %s (%s).\n", id, receipt.Base.Commit, receipt.Base.Ref)
 	if receipt.Base.Warning != "" {
 		text += "\n**Warning:** " + receipt.Base.Warning + "\n"
 		fmt.Fprintln(stderr, "warning:", receipt.Base.Warning)

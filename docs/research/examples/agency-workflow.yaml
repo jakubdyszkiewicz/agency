@@ -1,0 +1,119 @@
+# Design sketch: proposed schema, not an implemented configuration format.
+# Apply with: agency apply -f examples/agency-workflow.yaml
+apiVersion: agency/v1
+kind: Project
+metadata:
+  project: example-project
+
+spec:
+  workflows:
+    feature:
+      initialStage: design
+
+      stages:
+        # Stage prompts are supplied to the worker on entry and when resuming
+        # work in that stage, together with ticket context and review results.
+        design:
+          prompt: |
+            Write the feature design, including acceptance criteria, approach,
+            and verification plan. Commit and push it to the ticket branch.
+          # todo verification: verify that design exist and spin up reviewer using a separate model
+        implement:
+          prompt: |
+            The submitted design has passed the required Opus review.
+            Read the approved design at docs/design/{{ticket.id}}.md and the
+            recorded review findings before starting implementation.
+
+            Spawn a Sonnet subagent to implement the feature and automated tests
+            according to the approved design. Give it the design, acceptance
+            criteria, relevant repository context, and the ticket branch.
+            The subagent works on repository content; you remain the sole ticket
+            writer and submit all agency updates and transition requests yourself.
+
+            Inspect the subagent's changes and verification results. Keep the
+            design accurate as the approach evolves. Commit and push the completed
+            work to the ticket branch, then submit the exact commit for the
+            Implement → Test transition and its Codex Sol review.
+        test:
+          prompt: |
+            Verify the acceptance criteria. Submit a test report and any UI
+            screenshots useful for human verification as optional ticket
+            attachments, with the tested commit as context. Uploaded reports
+            do not replace the configured checks.
+        done:
+          terminal: true
+
+      transitions:
+        - from: design
+          to: implement
+          verification:
+            execution: worker-workspace
+            # Alternative: execution: git-checkout
+            checks:
+              - name: design-review
+                kind: agent-review
+                agent-review:
+                  reviewer: opus
+                  # Limits apply across linked submissions in this review cycle.
+                  fullReviews: 1
+                  fixVerifications: 1
+                  onExhausted: require-human-decision
+                  prompt: |
+                    Review the design against the ticket requirements and repository.
+                    Assess scope, feasibility, edge cases, and acceptance criteria.
+                    Return pass or changes-requested with stable finding IDs,
+                    distinguishing blockers from advisory suggestions.
+                  fixVerificationPrompt: |
+                    Verify resolution of the original blocking findings using the
+                    corrected artifact, diff, and worker responses. Check for
+                    regressions introduced by the corrections. Do not conduct a new
+                    open-ended review of unchanged material. Report unresolved
+                    blockers or changes that require a new full review.
+
+        - from: implement
+          to: test
+          verification:
+            execution: worker-workspace
+            # Alternative: execution: git-checkout
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: mise run test:unit
+                  workingDirectory: .
+                  timeout: 10m
+              - name: implementation-review
+                kind: agent-review
+                agent-review:
+                  reviewer: codex-sol
+                  fullReviews: 1
+                  fixVerifications: 1
+                  onExhausted: require-human-decision
+                  prompt: |
+                    Review the submitted code changes and tests against the ticket
+                    requirements and current design. Review design changes since its
+                    earlier approval too. Return pass or changes-requested with stable
+                    finding IDs, distinguishing blockers from advisory suggestions.
+                  fixVerificationPrompt: |
+                    Verify resolution of the original blocking findings using the
+                    corrected commit, diff, and worker responses. Check for
+                    regressions introduced by the corrections. Do not conduct a new
+                    open-ended review of unchanged code. Report unresolved blockers
+                    or changes that require a new full review.
+
+        - from: test
+          to: done
+          verification:
+            execution: worker-workspace
+            # Alternative: execution: git-checkout
+            checks:
+              - name: design-retained
+                kind: repository-file-present
+                repository-file-present:
+                  path: "docs/design/{{ticket.id}}.md"
+              - name: human-acceptance
+                kind: human-approval
+          onAccept:
+            - kind: merge
+              merge:
+                target: main

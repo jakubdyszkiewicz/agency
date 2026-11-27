@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
+	"agency/internal/cli"
 )
 
 // retroStub answers retro requests and records submitted bodies.
@@ -32,8 +32,8 @@ func retroStub(t *testing.T) (submitted *[]string) {
 		_, _ = w.Write([]byte(`[{"ticket_id":7,"number":1,"label":"R1","stage":"design","author":"project/p/ticket/7/agent/developer","agent_name":"developer","body":"First line\nsecond","created_at":"2026-11-12T18:40:00Z"},{"ticket_id":7,"number":2,"label":"R2","stage":"done","author":"admin/alice","body":"Operator","created_at":"2026-11-12T18:41:00Z"}]`))
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
-	t.Setenv("AWF_TOKEN", "token")
+	t.Setenv("AGENCY_SERVER", srv.URL)
+	t.Setenv("AGENCY_TOKEN", "token")
 	return &bodies
 }
 
@@ -132,13 +132,13 @@ func TestRetroRequestPrintsTheRequests(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"id":"A","agent_name":"developer","agent_id":"s1","status":"sent","attempts":1,"retros":["R1"],"created_at":"2026-11-12T18:40:00Z"},{"id":"B","agent_name":"tester","agent_id":"s2","status":"failed","attempts":3,"error":"paseo: agent not found","retros":[],"created_at":"2026-11-12T18:40:00Z"}]`))
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
-	t.Setenv("AWF_TOKEN", "token")
+	t.Setenv("AGENCY_SERVER", srv.URL)
+	t.Setenv("AGENCY_TOKEN", "token")
 	out, err := runRetro("request", "7")
 	if err != nil || method != "POST" || path != "/api/v1/tickets/7/retros/requests" {
 		t.Fatalf("%s %s %v", method, path, err)
 	}
-	for _, want := range []string{"kind: retro_request_list", "count: 2", "# Ticket 7: retro requests", "the developer agent: sent, answered with R1", "the tester agent: failed after 3 attempts: paseo: agent not found", "awf ticket retro request 7"} {
+	for _, want := range []string{"kind: retro_request_list", "count: 2", "# Ticket 7: retro requests", "the developer agent: sent, answered with R1", "the tester agent: failed after 3 attempts: paseo: agent not found", "agency ticket retro request 7"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}

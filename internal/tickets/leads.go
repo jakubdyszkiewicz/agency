@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/workflow"
 )
 
 // ErrLeadConflict reports that the project already has a lead session.
@@ -41,7 +41,7 @@ type LeadSession struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	EndedAt     *time.Time `json:"ended_at,omitempty"`
 	EndedBy     string     `json:"ended_by,omitempty"`
-	// ServerURL is the AWF URL the lead was started with. Workers the lead
+	// ServerURL is the Agency URL the lead was started with. Workers the lead
 	// dispatches get it; a lead cannot choose another.
 	ServerURL string `json:"-"`
 }

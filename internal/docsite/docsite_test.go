@@ -18,11 +18,11 @@ func get(t *testing.T, h http.Handler, method, path string) *http.Response {
 
 func TestHandlerServesSite(t *testing.T) {
 	site := fstest.MapFS{
-		"index.html": {Data: []byte("<h1>AWF</h1>")},
+		"index.html": {Data: []byte("<h1>Agency</h1>")},
 		"style.css":  {Data: []byte("body{}")},
 	}
 	h := handler("/docs/", site)
-	for path, want := range map[string]string{"/docs/": "<h1>AWF</h1>", "/docs/style.css": "body{}"} {
+	for path, want := range map[string]string{"/docs/": "<h1>Agency</h1>", "/docs/style.css": "body{}"} {
 		res := get(t, h, http.MethodGet, path)
 		body, _ := io.ReadAll(res.Body)
 		if res.StatusCode != http.StatusOK || string(body) != want {

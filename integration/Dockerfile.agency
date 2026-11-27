@@ -1,0 +1,11 @@
+# Integration twin of the production Dockerfile's final stage: same base image,
+# packages, entrypoint and environment. The binary is built outside Docker by
+# integration/run.sh (static, with the docs site embedded) instead of the
+# `docs` and `build` stages, so it reuses the caller's Go caches.
+# Keep this file in step with the last stage of ../Dockerfile.
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gh && rm -rf /var/lib/apt/lists/*
+COPY agency /usr/local/bin/agency
+ENTRYPOINT ["agency"]
+ENV AGENCY_SERVER_ADDR=0.0.0.0:8080 AGENCY_SERVER_DB_PATH=/tmp/agency.db
+CMD ["serve"]

@@ -4,18 +4,18 @@
 //
 // The design-reviews project adds tickets whose stage is guarded by an agent
 // review: one approved, one in progress and one escalated to an admin. The seed
-// acts as the stage agent and the reviewer with the credentials AWF would give
-// them, so it needs AWF_SIGNING_KEY (dev/seed.sh passes it in).
+// acts as the stage agent and the reviewer with the credentials Agency would give
+// them, so it needs AGENCY_SIGNING_KEY (dev/seed.sh passes it in).
 import { execFile } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 const run = promisify(execFile);
 const home = process.env.PASEO_HOME;
-const server = process.env.AWF_SERVER || "http://awf:8080";
-if (!process.env.AWF_WORKSPACE?.startsWith("/")) throw new Error("AWF_WORKSPACE must be an absolute path");
-if (!process.env.AWF_TOKEN) throw new Error("AWF_TOKEN is required for seeding");
-const headers = { "content-type": "application/json", authorization: `Bearer ${process.env.AWF_TOKEN}` };
+const server = process.env.AGENCY_SERVER || "http://agency:8080";
+if (!process.env.AGENCY_WORKSPACE?.startsWith("/")) throw new Error("AGENCY_WORKSPACE must be an absolute path");
+if (!process.env.AGENCY_TOKEN) throw new Error("AGENCY_TOKEN is required for seeding");
+const headers = { "content-type": "application/json", authorization: `Bearer ${process.env.AGENCY_TOKEN}` };
 const exists = path => access(path).then(() => true, () => false);
 const paseo = async (...args) => JSON.parse((await run("paseo", ["--home", home, ...args, "--json"], { timeout: 30_000 })).stdout);
 async function api(method, path, body, token) {
@@ -61,7 +61,7 @@ echo "42 passing (1.3s)"
 // prefixed with "!" is requested with a failing check, so the ticket stays put.
 // A stage that opens a pull request and looks after it until a human merges it.
 // Mock agents cannot open real PRs, so the seeded tickets stop before that stage.
-// A real PR stage also needs AWF_SERVER_GITHUB_TOKEN on the AWF server.
+// A real PR stage also needs AGENCY_SERVER_GITHUB_TOKEN on the Agency server.
 const withPullRequest = (flow, stage, maxRounds) => ({ stages: flow.stages.map(s => s.name === stage ? { ...s, pullRequest: { maxRounds } } : s) });
 const projects = [
   {
@@ -136,18 +136,18 @@ const projects = [
 ];
 
 async function registerProject(project) {
-  const path = `${process.env.AWF_WORKSPACE}/${project.name}`;
+  const path = `${process.env.AGENCY_WORKSPACE}/${project.name}`;
   await mkdir(path, { recursive: true });
   if (!await exists(`${path}/.git`)) {
     if ((await readdir(path)).length) throw new Error(`${path} exists and is not an empty Git repository; refusing to initialize it`);
     await run("git", ["init", "-b", "main", path]);
-    await writeFile(`${path}/README.md`, `# ${project.name}\n\nA disposable sample project for the AWF board.\n`);
+    await writeFile(`${path}/README.md`, `# ${project.name}\n\nA disposable sample project for the Agency UI.\n`);
     for (const [file, content] of Object.entries(project.files ?? {})) {
       await mkdir(`${path}/${file.split("/").slice(0, -1).join("/")}`, { recursive: true });
       await writeFile(`${path}/${file}`, content);
     }
     await run("git", ["-C", path, "add", "."]);
-    await run("git", ["-C", path, "-c", "user.name=AWF Demo", "-c", "user.email=awf-demo@localhost", "commit", "-m", "Initial sample project"]);
+    await run("git", ["-C", path, "-c", "user.name=Agency Demo", "-c", "user.email=agency-demo@localhost", "commit", "-m", "Initial sample project"]);
   }
   const registered = (await paseo("project", "ls")).find(record => record.path === path) ?? await paseo("project", "create", path);
   const records = JSON.parse(await readFile(`${home}/projects/projects.json`, "utf8"));
@@ -170,7 +170,7 @@ for (const project of projects) {
   if ((await api("GET", `/api/v1/projects/${project.name}`)).status !== 404) { console.log(`${project.name}: already exists, skipped`); continue; }
   const key = await registerProject(project);
   const applied = await api("PUT", "/api/v1/projects", {
-    apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
+    apiVersion: "agency/v1", kind: "Project", metadata: { project: project.name },
     spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
   });
   if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
@@ -224,23 +224,23 @@ const reviewProject = {
   },
 };
 
-// Signs a credential like the one AWF issues; the session binds it to one agent session.
+// Signs a credential like the one Agency issues; the session binds it to one agent session.
 function sign(subject, role, scope, session) {
-  if (!process.env.AWF_SIGNING_KEY) throw new Error("AWF_SIGNING_KEY is required to act as an agent; run mise run dev:seed");
+  if (!process.env.AGENCY_SIGNING_KEY) throw new Error("AGENCY_SIGNING_KEY is required to act as an agent; run mise run dev:seed");
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const raw = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
-    iss: "awf", aud: "awf-api", sub: subject.map(encodeURIComponent).join("/"), role,
+    iss: "agency", aud: "agency-api", sub: subject.map(encodeURIComponent).join("/"), role,
     scope, iat: now - 5, exp: now + 24 * 3600, jti: randomUUID(), session_id: session,
   })}`;
-  return `${raw}.${createHmac("sha256", process.env.AWF_SIGNING_KEY).update(raw).digest("base64url")}`;
+  return `${raw}.${createHmac("sha256", process.env.AGENCY_SIGNING_KEY).update(raw).digest("base64url")}`;
 }
 
-// The credential AWF gives a named ticket agent session.
+// The credential Agency gives a named ticket agent session.
 const agentToken = (project, ticketId, name, session) =>
   sign(["project", project, "ticket", String(ticketId), "agent", name], "project_agent", "ticket:read ticket:transition ticket:review", session);
 
-// The credential AWF gives a project lead session.
+// The credential Agency gives a project lead session.
 const leadToken = (project, name, session) =>
   sign(["project", project, "lead", name], "project_lead", "projects:read tickets:read tickets:manage workers:manage", session);
 
@@ -277,7 +277,7 @@ async function reviewedTicket(project, title, description, file, revisions) {
   const finding = async (reviewId, f) => (await as(reviewer, "POST", `/reviews/${reviewId}/findings`, f)).body;
   const reply = (reviewId, number, token, action, message) => as(token, "POST", `/reviews/${reviewId}/findings/${number}/replies`, { action, ...(message ? { message } : {}) });
   const commit = (n, message) => commitDocument(directory, file, revisions[n], message);
-  // The stage agent asks to leave the stage; AWF hands the committed work to the reviewer.
+  // The stage agent asks to leave the stage; Agency hands the committed work to the reviewer.
   const submitWork = async () => {
     const response = await adminTransition();
     if (response.status !== 422 || response.body.verification?.status !== "waiting_for_review") throw new Error(`Expected a review for "${title}": ${response.text}`);
@@ -296,10 +296,10 @@ async function reviewedTicket(project, title, description, file, revisions) {
 async function seedReviews() {
   const project = reviewProject;
   if ((await api("GET", `/api/v1/projects/${project.name}`)).status !== 404) { console.log(`${project.name}: already exists, skipped`); return; }
-  if (!process.env.AWF_SIGNING_KEY) { console.log(`${project.name}: skipped, AWF_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
+  if (!process.env.AGENCY_SIGNING_KEY) { console.log(`${project.name}: skipped, AGENCY_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
   const key = await registerProject(project);
   const applied = await api("PUT", "/api/v1/projects", {
-    apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
+    apiVersion: "agency/v1", kind: "Project", metadata: { project: project.name },
     spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, workflows: project.workflows },
   });
   if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
@@ -424,9 +424,9 @@ console.log("Reviewed design tickets ready.");
 // ---- Project lead ----
 //
 // mobile-app has a running project lead (a mock agent). The seed acts as the
-// lead and its workers with the credentials AWF would give them: the lead
+// lead and its workers with the credentials Agency would give them: the lead
 // creates and dispatches tickets, workers ask it questions, and the two
-// exchange messages, all through AWF. internal-tools has no lead, so its
+// exchange messages, all through Agency. internal-tools has no lead, so its
 // worker's question goes straight to the admin.
 
 const leadProject = {
@@ -451,7 +451,7 @@ const noLeadProject = {
 async function applyProject(project) {
   const key = await registerProject(project);
   const applied = await api("PUT", "/api/v1/projects", {
-    apiVersion: "awf/v1", kind: "Project", metadata: { project: project.name },
+    apiVersion: "agency/v1", kind: "Project", metadata: { project: project.name },
     spec: { repository: `github.com/example/${project.name}`, agentRuntime: { type: "paseo", paseo: { projectKey: key } }, agents: project.agents, ...(project.lead ? { lead: project.lead } : {}), workflows: project.workflows },
   });
   if (!applied.ok) throw new Error(`Could not apply ${project.name} (${applied.status}): ${applied.text}`);
@@ -475,7 +475,7 @@ async function workingTicket(project, title, description, token) {
 
 async function seedLead() {
   if ((await api("GET", `/api/v1/projects/${leadProject.name}`)).status !== 404) { console.log(`${leadProject.name}: already exists, skipped`); return; }
-  if (!process.env.AWF_SIGNING_KEY) { console.log(`${leadProject.name}: skipped, AWF_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
+  if (!process.env.AGENCY_SIGNING_KEY) { console.log(`${leadProject.name}: skipped, AGENCY_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
   const P = leadProject.name;
   await applyProject(leadProject);
   // Leads never start on apply; the admin starts them.
@@ -521,7 +521,7 @@ async function seedLead() {
 
 async function seedNoLead() {
   if ((await api("GET", `/api/v1/projects/${noLeadProject.name}`)).status !== 404) { console.log(`${noLeadProject.name}: already exists, skipped`); return; }
-  if (!process.env.AWF_SIGNING_KEY) { console.log(`${noLeadProject.name}: skipped, AWF_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
+  if (!process.env.AGENCY_SIGNING_KEY) { console.log(`${noLeadProject.name}: skipped, AGENCY_SIGNING_KEY is not set (run mise run dev:seed)`); return; }
   await applyProject(noLeadProject);
   const t = await workingTicket(noLeadProject.name, "Bulk user import", "Import users from a CSV file in the admin console.");
   await ok(await api("POST", `/api/v1/tickets/${t.id}/questions`, { body: "Should duplicates by email update the existing user or be skipped?" }, t.worker), "ask");

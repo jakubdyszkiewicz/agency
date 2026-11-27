@@ -10,12 +10,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"awf/internal/auth"
+	"agency/internal/auth"
 )
 
 func tokenCommand(args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || args[0] != "issue" {
-		return errors.New("expected token issue; run awf --help")
+		return errors.New("expected token issue; run agency --help")
 	}
 	fs := flags("token issue", stderr)
 	name := fs.String("name", "", "admin name (required)")
@@ -24,7 +24,7 @@ func tokenCommand(args []string, out, stderr io.Writer) error {
 		return err
 	}
 	if fs.NArg() != 0 || *name == "" || !utf8.ValidString(*name) {
-		return errors.New("usage: awf token issue --name NAME [--scope SCOPES]")
+		return errors.New("usage: agency token issue --name NAME [--scope SCOPES]")
 	}
 	valid := map[string]bool{}
 	for _, s := range strings.Fields(auth.FullAdminScopes) {
@@ -46,9 +46,9 @@ func tokenCommand(args []string, out, stderr io.Writer) error {
 	}
 	now := time.Now()
 	claims := auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("admin", *name), Role: "admin", Scope: strings.Join(selected, " "), IssuedAt: now.Unix(), ExpiresAt: now.Add(365 * 24 * time.Hour).Unix(), ID: rand.Text()}
-	signed, err := auth.Sign([]byte(os.Getenv("AWF_SIGNING_KEY")), claims)
+	signed, err := auth.Sign([]byte(os.Getenv("AGENCY_SIGNING_KEY")), claims)
 	if err != nil {
-		return fmt.Errorf("AWF_SIGNING_KEY: %w", err)
+		return fmt.Errorf("AGENCY_SIGNING_KEY: %w", err)
 	}
 	_, err = fmt.Fprintln(out, signed)
 	return err

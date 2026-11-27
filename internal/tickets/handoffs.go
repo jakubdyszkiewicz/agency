@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/agentstate"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/agentstate"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -143,7 +143,7 @@ func pendingHandoff(ctx context.Context, db querier, id int64) error {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: agent handoff pending; end your turn and let AWF activate the assigned agent", ErrAgentConflict)
+		return fmt.Errorf("%w: agent handoff pending; end your turn and let Agency activate the assigned agent", ErrAgentConflict)
 	}
 	return nil
 }
@@ -261,15 +261,15 @@ func loadExecution(ctx context.Context, tx *sql.Tx, t *Ticket) error {
 }
 
 func handoffMessage(j HandoffJob, t Ticket) string {
-	return fmt.Sprintf(`AWF handoff %s: you are the named agent %s for ticket %d, stage %s.
-AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.
+	return fmt.Sprintf(`Agency handoff %s: you are the named agent %s for ticket %d, stage %s.
+Agency has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.
 Before doing any work, run:
-awf ticket show %d
+agency ticket show %d
 Confirm agent.agent_id is %s (your assigned session ID), stage is %s, and handoff.id is %s. If any differs, stop: this assignment is stale.
 This exact handoff ID may be delivered more than once; do not repeat work already completed for this ID.
 A different handoff ID is a new stage assignment: re-evaluate current changes and findings, and reuse earlier evidence only after confirming it still applies.
 Read AGENTS.md, the existing design and implementation in this shared ticket worktree, and the ticket attachments.
-The outgoing agent has been instructed to end its turn. AWF does not wait for its session to become idle.
+The outgoing agent has been instructed to end its turn. Agency does not wait for its session to become idle.
 
 Ticket: %s
 %s
@@ -277,10 +277,10 @@ Ticket: %s
 Stage instructions:
 %s
 
-When the stage work is complete, request an appropriate transition with awf ticket transition %d.
+When the stage work is complete, request an appropriate transition with agency ticket transition %d.
 %s
-Follow the transition response. If next_action is yield, end your turn; AWF will activate the next named agent.
-If waiting_for_human, end your turn and wait for AWF's wake-up; never approve the human gate yourself.
+Follow the transition response. If next_action is yield, end your turn; Agency will activate the next named agent.
+If waiting_for_human, end your turn and wait for Agency's wake-up; never approve the human gate yourself.
 No next transition is required from a terminal stage.
 `, j.ID, j.ToAgent, t.ID, t.Stage, t.ID, j.AgentID, t.Stage, j.ID, t.Title, t.Description, t.Prompt, t.ID, TransitionGuidance(t.ID))
 }
@@ -502,7 +502,7 @@ func (j HandoffJob) purposeName() string {
 
 // nextHandoff picks the next due delivery. An answer or message with queued
 // behavior waits while its recipient is observed working, so it never cuts into
-// a running turn; Paseo's send has no queued mode, so AWF queues it itself.
+// a running turn; Paseo's send has no queued mode, so Agency queues it itself.
 // A ticket with a delivery in progress waits for it to finish.
 func (s *Store) nextHandoff(ctx context.Context, tx *sql.Tx, now time.Time) (string, error) {
 	stamp := now.Format(time.RFC3339Nano)

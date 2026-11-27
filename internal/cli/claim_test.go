@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
+	"agency/internal/cli"
+	"agency/internal/tickets"
 )
 
 func TestClaimCLI(t *testing.T) {
@@ -28,10 +28,10 @@ func TestClaimCLI(t *testing.T) {
 	}
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	t.Setenv("PASEO_AGENT_ID", "agent-a")
-	t.Setenv("AWF_PASEO_HOST_ID", "host-a")
-	t.Setenv("AWF_PASEO_WORKSPACE_ID", "workspace-a")
+	t.Setenv("AGENCY_PASEO_HOST_ID", "host-a")
+	t.Setenv("AGENCY_PASEO_WORKSPACE_ID", "workspace-a")
 	id := strconv.FormatInt(created.ID, 10)
 	var out bytes.Buffer
 	err = cli.Run(context.Background(), []string{"ticket", "claim", id, "-o", "json"}, &out, io.Discard)
@@ -60,7 +60,7 @@ func TestClaimCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("AWF_PASEO_HOST_ID", "")
+	t.Setenv("AGENCY_PASEO_HOST_ID", "")
 	out.Reset()
 	err = cli.Run(context.Background(), []string{"ticket", "claim", id, "--handoff", "-o", "json"}, &out, io.Discard)
 	if err != nil {

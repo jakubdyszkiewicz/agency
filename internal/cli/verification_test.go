@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/cli"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
@@ -36,7 +36,7 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 			t.Fatal(err)
 		}
 	}
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 		}
 	}
 	config.Spec.Workflows["feature"] = w
-	dbPath := filepath.Join(dir, "awf.db")
+	dbPath := filepath.Join(dir, "agency.db")
 	store, err := tickets.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 	daemon := newFakePaseo(t, root)
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	return verificationFixture{store, root, dir, dbPath, ticket.ID, config, daemon}
 }
 
@@ -95,12 +95,12 @@ func newFakePaseo(t *testing.T, root string) *fakePaseo {
 	f.local.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{
 		"agent": map[string]any{"id": "worker-agent", "cwd": root, "provider": "mock", "status": "idle"}, "error": nil,
 	}))
-	t.Setenv("AWF_SERVER_PASEO_HOST", f.local.Endpoint())
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
+	t.Setenv("AGENCY_SERVER_PASEO_HOST", f.local.Endpoint())
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "")
 	return f
 }
 
-// use points AWF at the worker's daemon (""), an unreachable one
+// use points Agency at the worker's daemon (""), an unreachable one
 // ("unavailable") or one on another host ("wrong-host").
 func (f *fakePaseo) use(mode string) {
 	endpoint := f.local.Endpoint()
@@ -110,7 +110,7 @@ func (f *fakePaseo) use(mode string) {
 	case "wrong-host":
 		endpoint = f.other.Endpoint()
 	}
-	os.Setenv("AWF_SERVER_PASEO_HOST", endpoint)
+	os.Setenv("AGENCY_SERVER_PASEO_HOST", endpoint)
 }
 
 func (f verificationFixture) transition(format string) (string, error) {

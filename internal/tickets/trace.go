@@ -8,15 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tracing"
+	"agency/internal/agentruntime"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
-// SetTrace sets where the store records spans of what AWF does for tickets.
+// SetTrace sets where the store records spans of what Agency does for tickets.
 // It also drops spans of tickets that no longer exist. Without it nothing is traced.
 func (s *Store) SetTrace(rec *tracing.Recorder) {
 	s.trace = rec
@@ -82,7 +82,7 @@ func (s *Store) tracedSnapshot(ctx context.Context, t Ticket, req agentruntime.G
 	ctx, span := tracing.Start(ctx, "git.snapshot", trace.WithAttributes(tracing.PaseoAgent(t.Agent.HostID, t.Agent.WorkspaceID, t.Agent.AgentID)...))
 	snap, err := s.git.Snapshot(ctx, *t.Agent, req)
 	if err == nil {
-		span.SetAttributes(attribute.String("awf.git.head", snap.Head), attribute.Bool("awf.git.clean", snap.Clean))
+		span.SetAttributes(attribute.String("agency.git.head", snap.Head), attribute.Bool("agency.git.clean", snap.Clean))
 	}
 	tracing.End(span, err)
 	return snap, err
@@ -110,7 +110,7 @@ func stampTraceParent(ctx context.Context, db dbq, table string, res sql.Result)
 func stampHandoffQueue(ctx context.Context, db dbq, res sql.Result, id, purpose, from, to, stage string) {
 	qctx, span := tracing.Start(ctx, "handoff.queue", trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
 		attribute.String(tracing.KeyHandoffID, id), attribute.String(tracing.KeyHandoffPurpose, purpose),
-		attribute.String("awf.handoff.from", from), attribute.String("awf.handoff.to", to), attribute.String(tracing.KeyStage, stage)))
+		attribute.String("agency.handoff.from", from), attribute.String("agency.handoff.to", to), attribute.String(tracing.KeyStage, stage)))
 	stampTraceParent(qctx, db, "agent_handoffs", res)
 	tracing.End(span, nil)
 }
@@ -118,7 +118,7 @@ func stampHandoffQueue(ctx context.Context, db dbq, res sql.Result, id, purpose,
 // stampLeadQueue is stampHandoffQueue for a lead notification.
 func stampLeadQueue(ctx context.Context, db dbq, res sql.Result, id, kind string) {
 	qctx, span := tracing.Start(ctx, "lead_notification.queue", trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
-		attribute.String("awf.lead_notification.id", id), attribute.String("awf.lead_notification.kind", kind)))
+		attribute.String("agency.lead_notification.id", id), attribute.String("agency.lead_notification.kind", kind)))
 	stampTraceParent(qctx, db, "lead_notifications", res)
 	tracing.End(span, nil)
 }
@@ -148,9 +148,9 @@ func (s *Store) lastDeliveryError(ctx context.Context, kv []attribute.KeyValue) 
 		switch string(a.Key) {
 		case tracing.KeyHandoffID:
 			query, id = `SELECT last_error FROM agent_handoffs WHERE id = ?`, a.Value.AsString()
-		case "awf.approval.id":
+		case "agency.approval.id":
 			query, id = `SELECT last_error FROM approval_notifications WHERE approval_id = ?`, a.Value.AsString()
-		case "awf.lead_notification.id":
+		case "agency.lead_notification.id":
 			query, id = `SELECT last_error FROM lead_notifications WHERE id = ?`, a.Value.AsString()
 		}
 	}

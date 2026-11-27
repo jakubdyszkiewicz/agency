@@ -4,7 +4,7 @@ Status: implemented. This document describes how agents record a free-text
 retrospective ("retro") on a ticket: what went wrong, where they were blocked or
 confused, what wasted effort, and what would help next time. The feedback can
 be about anything: prompts, AGENTS.md, the repository, tooling, the environment
-or AWF itself.
+or Agency itself.
 
 This is the first of three increments. Later tickets add automatic collection
 when a ticket reaches `done` and a project-wide view with lead synthesis. This
@@ -18,8 +18,8 @@ submit a retro.
   any stage including `done`, with its existing ticket credential.
 - An admin can also record retros, for example to add an operator's view.
 - The admin and the project's lead (for its own project only) can read a
-  ticket's retros: with `awf ticket retro list`, as a count and pointer in
-  `awf ticket show`, and in the board's ticket details.
+  ticket's retros: with `agency ticket retro list`, as a count and pointer in
+  `agency ticket show`, and in the board's ticket details.
 - A retro is free text. There are no categories, ratings or other structured
   fields yet.
 - Retros are kept when a ticket is archived and removed when it is deleted.
@@ -36,7 +36,7 @@ See Possible extensions.
 | Term | Meaning |
 | --- | --- |
 | Retro | One free-text record on a ticket, written by one author. |
-| Author | The authenticated subject that recorded the retro, for example `project/awf/ticket/10/agent/developer` or `admin/alice`. |
+| Author | The authenticated subject that recorded the retro, for example `project/agency/ticket/10/agent/developer` or `admin/alice`. |
 | Label | The per-ticket identifier `R1`, `R2`, … in submission order, like `Q1` for questions and `M1` for messages. |
 
 ## Approach
@@ -67,7 +67,7 @@ one never makes a worker yield.
   must be quiet and must also work without a lead.
 - **A field on the ticket.** One field cannot hold several authors' retros or
   their stage and time.
-- **A new `ticket:retro` worker scope.** AWF never grants new scopes to existing
+- **A new `ticket:retro` worker scope.** Agency never grants new scopes to existing
   tokens, so credentials of agents already running would not be able to submit.
   Submitting reuses `ticket:transition`, the scope that already covers a
   worker's other writes to its own ticket that are not reviews or attachments
@@ -78,7 +78,7 @@ one never makes a worker yield.
   retro-only exception for released sessions would weaken that rule for every
   ticket. This increment keeps the rule. The automatic-collection increment
   ([retro-collection-design.md](retro-collection-design.md)) adds one narrow
-  exception for `submitRetro`: a session AWF asked for a retro may submit it
+  exception for `submitRetro`: a session Agency asked for a retro may submit it
   after it was released.
 
 ## Data model
@@ -259,12 +259,12 @@ TypeScript client. `internal/apimapping` gains `ToRetro`.
 
 ## CLI
 
-New `awf ticket retro` command group in `internal/cli/retro.go`, dispatched
+New `agency ticket retro` command group in `internal/cli/retro.go`, dispatched
 from `ticket()` next to `question` and `message`:
 
 ```text
-awf ticket retro submit (-m TEXT | --file F) [--server URL] [-o json] ID
-awf ticket retro list [--server URL] [-o json] ID
+agency ticket retro submit (-m TEXT | --file F) [--server URL] [-o json] ID
+agency ticket retro list [--server URL] [-o json] ID
 ```
 
 `submit`:
@@ -297,10 +297,10 @@ awf ticket retro list [--server URL] [-o json] ID
   `ticket_id`, `count`;
 - `-o json` prints the array (`[]` when empty).
 
-`ticket` usage text and `awf --help` list `retro`. `docs/cli.md` is regenerated
+`ticket` usage text and `agency --help` list `retro`. `docs/cli.md` is regenerated
 with `mise run docs:generate`.
 
-### `awf ticket show`
+### `agency ticket show`
 
 `ticketoutput.PrintTicket` follows the existing convention for related records
 (messages are a pointer, not inlined): when `retro_count` is present and
@@ -309,7 +309,7 @@ positive, it adds
 ```markdown
 ## Retros
 
-2 retros recorded. Read them with `awf ticket retro list 10`.
+2 retros recorded. Read them with `agency ticket retro list 10`.
 ```
 
 after the pull request and question sections, and `retros: 2` in the front
@@ -322,7 +322,7 @@ because the server omits the count.
   (input `serverUrl`, `ticketId`; output the array), plus a small
   `retroAuthor(retro)` helper (`the developer agent` / `admin alice`).
 - `server/tickets.ts`: `readRetros` calls `api.listRetros` with the board's
-  admin token and validates the result, failing with an "update the AWF server"
+  admin token and validates the result, failing with an "update the Agency server"
   message on an incompatible response, like `readConversation`.
 - `client/retros.tsx`: a **Retros** section in the ticket details' main column,
   after Conversation. Retros describe the whole ticket, not one stage, so the
@@ -346,7 +346,7 @@ because the server omits the count.
 - `docs/api.md`, `docs/operations.md` and `docs/auth-design.md`: the new
   operations in the authorization mapping.
 - `README.md`: a short Retros subsection near the ticket collaboration text.
-- `plugins/paseo-awf-board/OVERVIEW.md`: the Retros section.
+- `plugins/paseo-agency-ui/OVERVIEW.md`: the Retros section.
 - `docs/cli.md`: regenerated.
 - This document: status set to implemented with implementation notes.
 
@@ -422,7 +422,7 @@ check: after a handoff, the released agent's `retro submit` fails.
 - `server/tickets.test.ts`: `readRetros` calls the API with the token and
   rejects an incompatible response.
 - `e2e/board.spec.ts`: a test that records two retros on a ticket through the
-  AWF API (worker and admin), opens the ticket details and checks that the
+  Agency API (worker and admin), opens the ticket details and checks that the
   Retros section shows both oldest first with author and stage, and that a
   ticket without retros has no Retros section.
 
@@ -430,15 +430,15 @@ check: after a handoff, the released agent's `retro submit` fails.
 
 `mise run generate` with a clean diff, `mise run docs:generate`,
 `mise run check`, `mise run test`, `mise run docs:check`,
-`mise run integration` and `mise run board:test:e2e`. The real-model E2E
+`mise run integration` and `mise run ui:test:e2e`. The real-model E2E
 suite is not run: this change does not alter what agents are told.
 
 ## Possible extensions
 
 - Automatic collection when a ticket reaches `done`, asking each stage agent
-  once: implemented, see [retro-collection-design.md](retro-collection-design.md). `ticket_agent_id` lets AWF see which assignments already
+  once: implemented, see [retro-collection-design.md](retro-collection-design.md). `ticket_agent_id` lets Agency see which assignments already
   submitted.
-- A project-wide list (`awf project retro list`) and lead synthesis: implemented,
+- A project-wide list (`agency project retro list`) and lead synthesis: implemented,
   see [project-retros-design.md](project-retros-design.md).
 - Structured fields or categories once enough free-text retros show what is
   worth structuring.

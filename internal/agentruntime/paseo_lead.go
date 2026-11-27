@@ -34,7 +34,7 @@ func (Paseo) PrepareLead(ctx context.Context, in LeadRequest) (Workspace, error)
 		if err != nil {
 			return err
 		}
-		id, directory, err := projectWorkspace(ctx, c, project, "AWF lead: "+in.Project)
+		id, directory, err := projectWorkspace(ctx, c, project, "Agency lead: "+in.Project)
 		if err != nil {
 			return err
 		}
@@ -76,14 +76,14 @@ func projectWorkspace(ctx context.Context, c *paseo.Client, project paseoProject
 	return id, directory, nil
 }
 
-// LaunchLead starts the lead in the workspace. The lead gets AWF_SERVER and
-// AWF_TOKEN and no Paseo connection settings: it reaches workers through AWF.
+// LaunchLead starts the lead in the workspace. The lead gets AGENCY_SERVER and
+// AGENCY_TOKEN and no Paseo connection settings: it reaches workers through Agency.
 func (Paseo) LaunchLead(ctx context.Context, in LeadRequest, w Workspace) (Agent, error) {
 	return launch(ctx, launchSpec{
-		workspace: w, title: "AWF lead: " + in.Project, prompt: in.Prompt,
-		env: map[string]string{"AWF_SERVER": in.ServerURL, "AWF_TOKEN": in.Token},
+		workspace: w, title: "Agency lead: " + in.Project, prompt: in.Prompt,
+		env: map[string]string{"AGENCY_SERVER": in.ServerURL, "AGENCY_TOKEN": in.Token},
 		labels: map[string]string{
-			"awf-project": in.Project, "awf-lead": in.SessionID, "awf-server": in.ServerURL, "awf-agent": in.AgentName,
+			"agency-project": in.Project, "agency-lead": in.SessionID, "agency-server": in.ServerURL, "agency-agent": in.AgentName,
 		},
 		provider: in.Provider, model: in.Model, thinking: in.Thinking, mode: in.Mode,
 	})
@@ -92,6 +92,6 @@ func (Paseo) LaunchLead(ctx context.Context, in LeadRequest, w Workspace) (Agent
 // FindLeadAgent reconciles a launch whose outcome is unknown with the session's
 // label. It returns an empty ID when no agent carries it.
 func (Paseo) FindLeadAgent(ctx context.Context, hostID, sessionID string) (string, error) {
-	return findLabeled(ctx, hostID, "awf-lead", sessionID, "the lead workspace is on another Paseo host",
+	return findLabeled(ctx, hostID, "agency-lead", sessionID, "the lead workspace is on another Paseo host",
 		"multiple Paseo sessions match the lead session; resolve the duplicate before retrying")
 }

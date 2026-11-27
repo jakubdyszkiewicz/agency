@@ -1,0 +1,31 @@
+apiVersion: agency/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          thinking: medium
+          mode: auto-review
+  workflows:
+    feature:
+      stages:
+        - name: design
+          agent: developer
+          prompt: Write the design and acceptance criteria.
+        - name: implement
+          agent: developer
+          prompt: |
+            Implement the design and tests, then request transition to done.
+            Agency runs the Go race tests and asks a human to accept this stage.
+            When waiting_for_human is returned, end your turn and wait for Agency
+            to wake you. Do not accept your own gate or poll for approval.
+          verification:
+            gates:
+              - name: human-acceptance

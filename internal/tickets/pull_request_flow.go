@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/github"
-	"awf/internal/tracing"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/github"
+	"agency/internal/tracing"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -70,7 +70,7 @@ func watchSummary(ctx context.Context, db dbq, t Ticket, c workflow.Config, w *p
 
 // pullRequestTransition handles a transition request in a pull request stage.
 // An agent starts the watch or submits a round; an admin moves the ticket on
-// when no PR is open. Only AWF moves the ticket on a merge.
+// when no PR is open. Only Agency moves the ticket on a merge.
 func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, target, actor, session string) (Ticket, error) {
 	byAgent := actor != ""
 	w, err := activeWatch(ctx, tx, t.ID)
@@ -120,9 +120,9 @@ func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket,
 	case w == nil:
 		return s.startWatch(ctx, tx, t, config, result)
 	case w.Status == PRClosed:
-		return quick(fmt.Sprintf("PR #%d was closed without merging. A human decides what happens next; AWF does not wake you. End your turn now.", w.Number))
+		return quick(fmt.Sprintf("PR #%d was closed without merging. A human decides what happens next; Agency does not wake you. End your turn now.", w.Number))
 	case !w.RoundOpen:
-		return quick(fmt.Sprintf("No round is open for PR #%d, so there is nothing to submit. AWF wakes you when the PR needs you. End your turn now; do not poll GitHub.", w.Number))
+		return quick(fmt.Sprintf("No round is open for PR #%d, so there is nothing to submit. Agency wakes you when the PR needs you. End your turn now; do not poll GitHub.", w.Number))
 	case w.Status == PREscalated:
 		// An escalated round skips the submission checks.
 		now := timeText(time.Now().UTC())
@@ -133,16 +133,16 @@ func (s *Store) pullRequestTransition(ctx context.Context, tx *sql.Tx, t Ticket,
 			return Ticket{}, err
 		}
 		w.RoundOpen = false
-		return quick(fmt.Sprintf("PR #%d is escalated: an admin was asked to act. End your turn now; AWF wakes you if the admin resumes it.", w.Number))
+		return quick(fmt.Sprintf("PR #%d is escalated: an admin was asked to act. End your turn now; Agency wakes you if the admin resumes it.", w.Number))
 	}
 	return s.submitRound(ctx, tx, t, config, result, w, actor, session)
 }
 
 // adminMoveOn moves the ticket to the next stage without a merge, only when no
-// PR is open, so that a moved-on ticket never leaves a PR AWF stopped watching.
+// PR is open, so that a moved-on ticket never leaves a PR Agency stopped watching.
 func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config workflow.Config, target string, w *prRow) (Ticket, error) {
 	if w != nil && w.Status != PRClosed {
-		return Ticket{}, conflict("PR #%d is still open. Merge or close it on GitHub first: AWF moves the ticket when it sees the merge, and an admin can move it on once the PR is closed", w.Number)
+		return Ticket{}, conflict("PR #%d is still open. Merge or close it on GitHub first: Agency moves the ticket when it sees the merge, and an admin can move it on once the PR is closed", w.Number)
 	}
 	var summary *PullRequestSummary
 	if w != nil {
@@ -176,7 +176,7 @@ func (s *Store) adminMoveOn(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 }
 
 // beginPullRequestAttempt reserves the ticket like a verification does, so that
-// transitions, archiving and applying the project wait while AWF inspects Git
+// transitions, archiving and applying the project wait while Agency inspects Git
 // and GitHub without holding a database transaction.
 func beginPullRequestAttempt(ctx context.Context, tx *sql.Tx, r VerificationResult) error {
 	r.Status = "running"
@@ -276,11 +276,11 @@ func (s *Store) startWatch(ctx context.Context, tx *sql.Tx, t Ticket, config wor
 			return "HEAD is not on a branch. Check out the ticket branch (git switch BRANCH), push it and open the PR from it, then request the transition again."
 		}
 		if s.host == nil {
-			return "AWF cannot read GitHub: no GitHub host is configured"
+			return "Agency cannot read GitHub: no GitHub host is configured"
 		}
 		list, err := s.host.FindPullRequests(ctx, repo, snap.Branch)
 		if err != nil {
-			return "AWF could not look for the PR: " + err.Error() + ". Report this to an admin; do not retry in a loop."
+			return "Agency could not look for the PR: " + err.Error() + ". Report this to an admin; do not retry in a loop."
 		}
 		var open, merged []github.Found
 		for _, p := range list {
@@ -317,7 +317,7 @@ func (s *Store) startWatch(ctx context.Context, tx *sql.Tx, t Ticket, config wor
 		}
 		switch {
 		case found.CrossRepository:
-			return fmt.Sprintf("PR #%d comes from a fork. AWF watches only PRs from branches of %s; push the ticket branch there and open the PR from it.", found.Number, config.Spec.Repository)
+			return fmt.Sprintf("PR #%d comes from a fork. Agency watches only PRs from branches of %s; push the ticket branch there and open the PR from it.", found.Number, config.Spec.Repository)
 		case base != "" && found.BaseBranch != base:
 			return fmt.Sprintf("PR #%d targets %s, but this ticket was dispatched from %s. Change its base with gh pr edit %d --base %s, then request the transition again.", found.Number, found.BaseBranch, base, found.Number, base)
 		case found.HeadOID != snap.Head:
@@ -357,7 +357,7 @@ func (s *Store) startWatch(ctx context.Context, tx *sql.Tx, t Ticket, config wor
 	})
 	var failure *VerificationFailure
 	if errors.As(err, &failure) && failure.Result.Status == waitingForPullRequest {
-		failure.Result.Error = fmt.Sprintf("AWF is watching PR #%d (%s) as %s. AWF polls GitHub and wakes you when a check fails, a review comment needs an answer, the branch conflicts or someone else pushes. End your turn now; do not poll GitHub or change repository files while waiting. AWF moves the ticket when a human merges the PR.", chosen.Number, chosen.URL, chosen.Author)
+		failure.Result.Error = fmt.Sprintf("Agency is watching PR #%d (%s) as %s. Agency polls GitHub and wakes you when a check fails, a review comment needs an answer, the branch conflicts or someone else pushes. End your turn now; do not poll GitHub or change repository files while waiting. Agency moves the ticket when a human merges the PR.", chosen.Number, chosen.URL, chosen.Author)
 		_ = s.rewriteAttemptError(ctx, failure.Result)
 		s.WakePullRequests()
 	}
@@ -373,7 +373,7 @@ func (s *Store) rewriteAttemptError(ctx context.Context, r VerificationResult) e
 	return err
 }
 
-// updateChecks are the command checks AWF runs on a round that merged the
+// updateChecks are the command checks Agency runs on a round that merged the
 // base: the checks of the stage before the pull request stage, with the
 // stage's execution settings. Only rounds with the behind or conflict
 // condition under requireUpToDate run them.
@@ -425,7 +425,7 @@ func (s *Store) submitRound(ctx context.Context, tx *sql.Tx, t Ticket, config wo
 		return s.completeRound(ctx, t, config, result, w, round, items, req, spec, previous)
 	}
 	ctx, aspan := tracing.Start(ctx, "transition.attempt", trace.WithAttributes(
-		attribute.String(tracing.KeyAttemptID, result.ID), attribute.String("awf.pull_request.id", w.ID)))
+		attribute.String(tracing.KeyAttemptID, result.ID), attribute.String("agency.pull_request.id", w.ID)))
 	return s.detachAttempt(ctx, t.ID, waitingForPullRequest, actor, session, aspan.SpanContext(), func(detached context.Context) (Ticket, error) {
 		t, err := s.completeRoundDetached(detached, t, config, result, w, round, items, req, spec, previous)
 		endAttemptSpan(aspan, err)
@@ -453,7 +453,7 @@ func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Con
 			return []string{repoErr.Error()}
 		}
 		if s.host == nil {
-			return []string{"AWF cannot read GitHub: no GitHub host is configured"}
+			return []string{"Agency cannot read GitHub: no GitHub host is configured"}
 		}
 		ref := github.Ref{Repo: repo, Number: w.Number}
 		if req {
@@ -465,7 +465,7 @@ func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Con
 			if len(results) == 1 && results[0].Err != nil {
 				failure = results[0].Err
 			}
-			return []string{"AWF could not read PR #" + fmt.Sprint(w.Number) + " on GitHub: " + failure.Error() + ". Report this to an admin; do not retry in a loop."}
+			return []string{"Agency could not read PR #" + fmt.Sprint(w.Number) + " on GitHub: " + failure.Error() + ". Report this to an admin; do not retry in a loop."}
 		}
 		obs = results[0].Observation
 		if obs.Merged || obs.State != "OPEN" {
@@ -521,7 +521,7 @@ func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Con
 	})
 	var failure *VerificationFailure
 	if errors.As(err, &failure) && failure.Result.Status == waitingForPullRequest {
-		failure.Result.Error = fmt.Sprintf("Round %d of PR #%d is complete. AWF keeps watching the PR and wakes you if something needs you. End your turn now; do not poll GitHub or change repository files while waiting.", roundNumber, w.Number)
+		failure.Result.Error = fmt.Sprintf("Round %d of PR #%d is complete. Agency keeps watching the PR and wakes you if something needs you. End your turn now; do not poll GitHub or change repository files while waiting.", roundNumber, w.Number)
 		_ = s.rewriteAttemptError(ctx, failure.Result)
 		s.WakePullRequests()
 	}
@@ -543,7 +543,7 @@ func (s *Store) runUpdateChecks(ctx context.Context, t Ticket, result *Verificat
 	}
 	if err != nil {
 		if s.lifetime.Err() != nil {
-			return "AWF shut down during verification; request the transition again"
+			return "Agency shut down during verification; request the transition again"
 		}
 		var failed []string
 		for _, c := range result.Checks {
@@ -552,9 +552,9 @@ func (s *Store) runUpdateChecks(ctx context.Context, t Ticket, result *Verificat
 			}
 		}
 		if len(failed) == 0 {
-			return fmt.Sprintf("PR #%d: AWF could not run the %s stage's checks: %s. Request the transition again; the round stays open.", w.Number, previous, err.Error())
+			return fmt.Sprintf("PR #%d: Agency could not run the %s stage's checks: %s. Request the transition again; the round stays open.", w.Number, previous, err.Error())
 		}
-		return fmt.Sprintf("PR #%d: the %s stage's checks failed on %s after the merge of %s: %s (%s). Fix the failure, commit and push, then request the transition again; the round stays open. If %s itself fails them, escalate with awf ticket pr escalate.",
+		return fmt.Sprintf("PR #%d: the %s stage's checks failed on %s after the merge of %s: %s (%s). Fix the failure, commit and push, then request the transition again; the round stays open. If %s itself fails them, escalate with agency ticket pr escalate.",
 			w.Number, previous, short(snap.Head), w.BaseBranch, strings.Join(failed, ", "), err.Error(), w.BaseBranch)
 	}
 	// The checks ran on the worktree: it must still be the commit that was inspected.
@@ -563,7 +563,7 @@ func (s *Store) runUpdateChecks(ctx context.Context, t Ticket, result *Verificat
 	case err != nil:
 		return fmt.Sprintf("PR #%d: %s", w.Number, err.Error())
 	case after.Head != snap.Head || !after.Clean:
-		return fmt.Sprintf("PR #%d: HEAD changed while AWF ran the checks; request the transition again.", w.Number)
+		return fmt.Sprintf("PR #%d: HEAD changed while Agency ran the checks; request the transition again.", w.Number)
 	}
 	return ""
 }
@@ -578,7 +578,7 @@ func itemByLabel(items []PullRequestItem, label string) *PullRequestItem {
 }
 
 // evaluateRound lists what is still missing from a round, as messages for the
-// agent. AWF does not judge whether a reply is a fix or a dispute.
+// agent. Agency does not judge whether a reply is a fix or a dispute.
 func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, obs *github.Observation, snap agentruntime.GitSnapshot, requireUpToDate bool) []string {
 	var problems []string
 	if !snap.Clean {
@@ -687,7 +687,7 @@ func baseNotContained(w *prRow, obs *github.Observation) []string {
 	cmp := observedComparison(obs)
 	switch {
 	case cmp == nil:
-		return []string{fmt.Sprintf("GitHub has not compared %s with %s yet, so AWF cannot confirm that the branch contains %s. Request the transition again in a minute.", short(obs.HeadOID), w.BaseBranch, w.BaseBranch)}
+		return []string{fmt.Sprintf("GitHub has not compared %s with %s yet, so Agency cannot confirm that the branch contains %s. Request the transition again in a minute.", short(obs.HeadOID), w.BaseBranch, w.BaseBranch)}
 	case cmp.BehindBy > 0:
 		return []string{fmt.Sprintf("The branch is still %s behind %s (head %s, %s %s). Merge origin/%s into your branch (git fetch origin, then git merge origin/%s), commit and push; do not rebase or force-push. If %s moved after your merge, merge it again.",
 			pullRequestPlural(cmp.BehindBy, "commit", "commits"), w.BaseBranch, short(obs.HeadOID), w.BaseBranch, short(cmp.BaseOID), w.BaseBranch, w.BaseBranch, w.BaseBranch)}
@@ -734,9 +734,9 @@ func itemLocation(it PullRequestItem) string {
 // pullRequestHandoffMessage tells the stage agent what a wake-up is about.
 func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequestRound, items []PullRequestItem, limit int, update workflow.Verification, updateStage string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "AWF handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
-	b.WriteString("AWF has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
-	fmt.Fprintf(&b, "Before doing any work, run:\nawf ticket show %d\n", t.ID)
+	fmt.Fprintf(&b, "Agency handoff %s: you are the named agent %s for ticket %d, stage %s.\n", j.ID, j.ToAgent, t.ID, t.Stage)
+	b.WriteString("Agency has already assigned this ticket to your Paseo session. Do not replace or hand off its owner yourself.\n")
+	fmt.Fprintf(&b, "Before doing any work, run:\nagency ticket show %d\n", t.ID)
 	fmt.Fprintf(&b, "Confirm agent.agent_id is %s (your assigned session ID) and stage is %s. If either differs, stop: this assignment is stale.\n", j.AgentID, t.Stage)
 	b.WriteString("This exact handoff ID may be delivered more than once; do not repeat work already completed for this ID.\n\n")
 	fmt.Fprintf(&b, "Ticket: %s\n%s\n\n", t.Title, t.Description)
@@ -746,7 +746,7 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 		if t.Stage == "done" || t.Terminal {
 			b.WriteString("The ticket is done; no further work is required. End your turn.\n")
 		} else {
-			fmt.Fprintf(&b, "The ticket moved on to stage %s. Run awf ticket show %d and follow that stage's instructions.\n", t.Stage, t.ID)
+			fmt.Fprintf(&b, "The ticket moved on to stage %s. Run agency ticket show %d and follow that stage's instructions.\n", t.Stage, t.ID)
 		}
 		return b.String()
 	case "pull_request":
@@ -755,11 +755,11 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 			if w.ResumeMessage != "" {
 				fmt.Fprintf(&b, "\nAdmin %s says:\n%s\n", w.ResumeBy, indent(w.ResumeMessage, "  "))
 			}
-			fmt.Fprintf(&b, "\nOpen a new PR from the ticket branch with gh pr create (see the stage instructions in awf ticket show %d), then run awf ticket transition %d and end your turn. AWF starts a new watch with fresh rounds.\n", t.ID, t.ID)
+			fmt.Fprintf(&b, "\nOpen a new PR from the ticket branch with gh pr create (see the stage instructions in agency ticket show %d), then run agency ticket transition %d and end your turn. Agency starts a new watch with fresh rounds.\n", t.ID, t.ID)
 			return b.String()
 		}
 	}
-	fmt.Fprintf(&b, "PR #%d needs you: round %d of %d (%d rounds left). PR: %s\nBranch %s into %s. The PR head AWF last saw is %s.\n\n", w.Number, round.Number, limit, max(limit-round.Number, 0), w.URL, w.HeadBranch, w.BaseBranch, short(round.RemoteHead))
+	fmt.Fprintf(&b, "PR #%d needs you: round %d of %d (%d rounds left). PR: %s\nBranch %s into %s. The PR head Agency last saw is %s.\n\n", w.Number, round.Number, limit, max(limit-round.Number, 0), w.URL, w.HeadBranch, w.BaseBranch, short(round.RemoteHead))
 	if round.Message != "" {
 		who := round.GrantedBy
 		if who == "" {
@@ -779,7 +779,7 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 		for _, c := range update.Checks {
 			commands = append(commands, fmt.Sprintf("%s (`%s`)", c.Name, c.Command.Run))
 		}
-		fmt.Fprintf(&b, "After you merge %s, AWF runs the %s stage's checks on your HEAD when you request the transition: %s. Run them before you push. If a check fails because of %s itself, not because of the merge, escalate with awf ticket pr escalate.\n\n", w.BaseBranch, updateStage, strings.Join(commands, ", "), w.BaseBranch)
+		fmt.Fprintf(&b, "After you merge %s, Agency runs the %s stage's checks on your HEAD when you request the transition: %s. Run them before you push. If a check fails because of %s itself, not because of the merge, escalate with agency ticket pr escalate.\n\n", w.BaseBranch, updateStage, strings.Join(commands, ", "), w.BaseBranch)
 	}
 	var threads, comments, checks []PullRequestItem
 	for _, label := range round.Items {
@@ -819,8 +819,8 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "Read the threads and comments in full with gh before you answer. Fix and reply \"Fixed in COMMIT\", or explain why no change is made; disagree when a suggestion is wrong and say what would change your mind. Commit and push (merge the base, never rebase or force-push), then run awf ticket transition %d and end your turn. AWF checks the replies, the push and the worktree.\n", t.ID)
-	fmt.Fprintf(&b, "If you cannot make progress, run awf ticket pr escalate %d -m MESSAGE and end your turn. Never merge, close or re-target the PR; never poll GitHub; AWF wakes you.\n", t.ID)
+	fmt.Fprintf(&b, "Read the threads and comments in full with gh before you answer. Fix and reply \"Fixed in COMMIT\", or explain why no change is made; disagree when a suggestion is wrong and say what would change your mind. Commit and push (merge the base, never rebase or force-push), then run agency ticket transition %d and end your turn. Agency checks the replies, the push and the worktree.\n", t.ID)
+	fmt.Fprintf(&b, "If you cannot make progress, run agency ticket pr escalate %d -m MESSAGE and end your turn. Never merge, close or re-target the PR; never poll GitHub; Agency wakes you.\n", t.ID)
 	return b.String()
 }
 

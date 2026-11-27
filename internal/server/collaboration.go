@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
 )
 
 func (s *handler) EditTicket(ctx context.Context, r api.EditTicketRequestObject) (api.EditTicketResponseObject, error) {

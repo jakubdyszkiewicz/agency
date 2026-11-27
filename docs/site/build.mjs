@@ -5,7 +5,7 @@ import { marked } from 'marked';
 import YAML from 'yaml';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-// The awf binary embeds this directory and serves it at /docs/.
+// The agency binary embeds this directory and serves it at /docs/.
 const out = path.join(root, 'internal/docsite/dist');
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
@@ -18,7 +18,7 @@ const pages = [
   ['environment', 'Environment variables', 'Reference'], ['api', 'HTTP API / OpenAPI', 'Reference'],
   ['development', 'Development', 'Contribute'],
   ['dev-stack', 'Compose environment', 'Contribute', 'dev/README.md'],
-  ['browser-tests', 'Board browser tests', 'Contribute', 'plugins/paseo-awf-board/e2e/README.md'],
+  ['browser-tests', 'Board browser tests', 'Contribute', 'plugins/paseo-agency-ui/e2e/README.md'],
   ['agent-e2e-tests', 'Real-agent E2E tests', 'Contribute', 'e2e/README.md'],
   ['paseo-sdk', 'Go Paseo SDK', 'Contribute', 'paseo-go-sdk/README.md'],
   ['ideas', 'Ideas', 'Contribute', 'IDEAS.md'],
@@ -71,9 +71,9 @@ for (const [id, title, group, src] of pages) {
     return `${heading}<a ${pid === id ? 'aria-current="page"' : ''} href="${pid}.html">${escape(label)}</a>`;
   }).join('');
   await writeFile(path.join(out, `${id}.html`), `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="AWF documentation: workflows, Project YAML, CLI, environment variables, and OpenAPI."><title>${escape(title)} · AWF docs</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
-<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="index.html"><span class="logo">a</span> awf <span class="badge">DOCS</span></a><div class="header-note">Agentic Workflow</div><button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button><button id="search-open">Search docs <kbd>/</kbd></button></header>
-<div class="layout"><nav id="navigation" aria-label="Main navigation">${nav}<div class="nav-footer">AWF / v1<br>Define. Dispatch. Verify.</div></nav><main id="content"><div class="eyebrow">${group} <span>/</span> ${escape(title)}</div><article>${html}</article><footer>AWF documentation · Built from the project source</footer></main><aside aria-label="On this page"><div class="nav-group">On this page</div>${toc.map(t=>`<a href="#${t.anchor}">${escape(t.text)}</a>`).join('')}</aside></div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Agency documentation: workflows, Project YAML, CLI, environment variables, and OpenAPI."><title>${escape(title)} · Agency docs</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="index.html"><span class="logo">a</span> agency <span class="badge">DOCS</span></a><div class="header-note">Agentic Workflow</div><button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button><button id="search-open">Search docs <kbd>/</kbd></button></header>
+<div class="layout"><nav id="navigation" aria-label="Main navigation">${nav}<div class="nav-footer">Agency / v1<br>Define. Dispatch. Verify.</div></nav><main id="content"><div class="eyebrow">${group} <span>/</span> ${escape(title)}</div><article>${html}</article><footer>Agency documentation · Built from the project source</footer></main><aside aria-label="On this page"><div class="nav-group">On this page</div>${toc.map(t=>`<a href="#${t.anchor}">${escape(t.text)}</a>`).join('')}</aside></div>
 <dialog id="search-dialog"><form method="dialog"><label for="search-input">Search documentation</label><button aria-label="Close search">Esc</button></form><input id="search-input" type="search" placeholder="Search commands, settings, concepts…" autocomplete="off"><div id="search-results" aria-live="polite">Type to search all documentation.</div></dialog></body></html>`);
 }
 await writeFile(path.join(out, 'search.json'), JSON.stringify(search));
@@ -84,5 +84,5 @@ await cp(path.join(root, 'examples'), path.join(out, 'examples'), {recursive:tru
 for (const asset of ['style.css','app.js']) await cp(path.join(root,'docs/site',asset), path.join(out,asset));
 await mkdir(path.join(out,'swagger'),{recursive:true});
 for (const asset of ['swagger-ui.css','swagger-ui-bundle.js']) await cp(path.join(root,'docs/node_modules/swagger-ui-dist',asset),path.join(out,'swagger',asset));
-await writeFile(path.join(out,'api-reference.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API explorer · AWF</title><link rel="stylesheet" href="swagger/swagger-ui.css"><style>body{margin:0}header{background:#152923;padding:18px 30px;color:white;font:15px system-ui}header a{color:#bfe8b9;margin-right:24px}.swagger-ui .topbar{display:none}</style></head><body><header><a href="api.html">← AWF documentation</a>API reference · read only · <a href="openapi.yaml">Download OAS</a></header><div id="swagger-ui"></div><script src="swagger/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'openapi.json',dom_id:'#swagger-ui',deepLinking:true,supportedSubmitMethods:[],validatorUrl:null,persistAuthorization:false,displayOperationId:true,defaultModelsExpandDepth:1});</script></body></html>`);
+await writeFile(path.join(out,'api-reference.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API explorer · Agency</title><link rel="stylesheet" href="swagger/swagger-ui.css"><style>body{margin:0}header{background:#152923;padding:18px 30px;color:white;font:15px system-ui}header a{color:#bfe8b9;margin-right:24px}.swagger-ui .topbar{display:none}</style></head><body><header><a href="api.html">← Agency documentation</a>API reference · read only · <a href="openapi.yaml">Download OAS</a></header><div id="swagger-ui"></div><script src="swagger/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'openapi.json',dom_id:'#swagger-ui',deepLinking:true,supportedSubmitMethods:[],validatorUrl:null,persistAuthorization:false,displayOperationId:true,defaultModelsExpandDepth:1});</script></body></html>`);
 console.log(`Built ${pages.length} pages and ${operations.length} API operations in internal/docsite/dist`);

@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/agentruntime"
-	"awf/internal/auth"
-	"awf/internal/cli"
-	"awf/internal/server"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/auth"
+	"agency/internal/cli"
+	"agency/internal/server"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type reviewGit struct{ snap agentruntime.GitSnapshot }
@@ -52,9 +52,9 @@ func newReviewCLI(t *testing.T) *reviewCLI {
 	t.Helper()
 	ctx := context.Background()
 	key := []byte("test-signing-key-for-review-tests-32-bytes")
-	t.Setenv("AWF_SIGNING_KEY", string(key))
+	t.Setenv("AGENCY_SIGNING_KEY", string(key))
 	t.Setenv("PASEO_AGENT_ID", "")
-	data, err := os.ReadFile("../../examples/awf-workflow-review.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-review.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func newReviewCLI(t *testing.T) *reviewCLI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := tickets.Open(filepath.Join(t.TempDir(), "awf.db"))
+	store, err := tickets.Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,14 +94,14 @@ func newReviewCLI(t *testing.T) *reviewCLI {
 	r := &reviewCLI{t: t, store: store, git: git, server: srv.URL, key: key, id: "1", tokens: map[string]string{}}
 	r.tokens["developer"], _ = tickets.AgentToken(config.Metadata.Project, ticket.ID, "developer", "developer-binding")
 	r.tokens["admin"], _ = auth.Sign(key, auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("admin", "ops"), Role: "admin", Scope: auth.FullAdminScopes, IssuedAt: 1, ExpiresAt: 1 << 40, ID: "t"})
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	r.project = config.Metadata.Project
 	return r
 }
 
 func (r *reviewCLI) as(who string, args ...string) (string, error) {
 	r.t.Helper()
-	r.t.Setenv("AWF_TOKEN", r.tokens[who])
+	r.t.Setenv("AGENCY_TOKEN", r.tokens[who])
 	var out bytes.Buffer
 	err := cli.Run(context.Background(), args, &out, io.Discard)
 	return out.String(), err
@@ -109,7 +109,7 @@ func (r *reviewCLI) as(who string, args ...string) (string, error) {
 
 func (r *reviewCLI) deliver() {
 	r.t.Helper()
-	if err := r.store.DeliverHandoffs(context.Background(), "http://awf", reviewRuntime{}); err != nil {
+	if err := r.store.DeliverHandoffs(context.Background(), "http://agency", reviewRuntime{}); err != nil {
 		r.t.Fatal(err)
 	}
 	if ticket, err := r.store.Get(context.Background(), 1); err == nil && ticket.Agent.Name == "design-reviewer" && r.tokens["reviewer"] == "" {
@@ -126,7 +126,7 @@ func TestReviewCommandsEndToEnd(t *testing.T) {
 	r.deliver()
 	// The reviewer sees the exact range and its instructions.
 	out, err = r.as("reviewer", "ticket", "show", r.id)
-	if err != nil || !strings.Contains(out, "git diff "+reviewBase+".."+reviewHead1) || !strings.Contains(out, "You are the reviewer") || strings.Contains(out, "awf ticket transition") {
+	if err != nil || !strings.Contains(out, "git diff "+reviewBase+".."+reviewHead1) || !strings.Contains(out, "You are the reviewer") || strings.Contains(out, "agency ticket transition") {
 		t.Fatalf("reviewer show: %s %v", out, err)
 	}
 	out, err = r.as("reviewer", "ticket", "review", "show", r.id)

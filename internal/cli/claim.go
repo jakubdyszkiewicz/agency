@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func resolveClaim(ctx context.Context, in tickets.ClaimInput) (tickets.ClaimInput, error) {
@@ -23,7 +23,7 @@ func resolveClaim(ctx context.Context, in tickets.ClaimInput) (tickets.ClaimInpu
 		defer cancel()
 		data, err := exec.CommandContext(lookupCtx, "paseo", "status", "--json").Output()
 		if err != nil {
-			return in, fmt.Errorf("could not discover the Paseo host; supply --host-id or AWF_PASEO_HOST_ID: %w", err)
+			return in, fmt.Errorf("could not discover the Paseo host; supply --host-id or AGENCY_PASEO_HOST_ID: %w", err)
 		}
 		var status struct {
 			ServerID string `json:"serverId"`

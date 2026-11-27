@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestAgentClaimsAndHistory(t *testing.T) {

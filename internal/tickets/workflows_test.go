@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func definition(t *testing.T) workflow.Config {
@@ -28,7 +28,7 @@ func definition(t *testing.T) workflow.Config {
 
 func TestApplyAndTransition(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "awf.db")
+	path := filepath.Join(t.TempDir(), "agency.db")
 	s, err := tickets.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestMigrateOriginalDatabase(t *testing.T) {
 
 func TestProjectIsolationAndCompleteReplacement(t *testing.T) {
 	ctx := context.Background()
-	s, err := tickets.Open(filepath.Join(t.TempDir(), "awf.db"))
+	s, err := tickets.Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestProjectIsolationAndCompleteReplacement(t *testing.T) {
 
 func TestNextStageGuidance(t *testing.T) {
 	ctx := context.Background()
-	s, err := tickets.Open(filepath.Join(t.TempDir(), "awf.db"))
+	s, err := tickets.Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

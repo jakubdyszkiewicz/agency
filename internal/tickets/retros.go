@@ -1,7 +1,7 @@
 package tickets
 
 import (
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 	"context"
 	"database/sql"
 	"errors"
@@ -48,7 +48,7 @@ func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body 
 	ctx, span := tracing.Start(ctx, "retro.submit", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int("awf.retro.number", traceRes.Number))
+			span.SetAttributes(attribute.Int("agency.retro.number", traceRes.Number))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -77,7 +77,7 @@ func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body 
 	case RoleWorker:
 		row, err := workerOf(ctx, tx, t, c)
 		if errors.Is(err, ErrAgentConflict) {
-			// A released session that AWF asked for a retro may submit it.
+			// A released session that Agency asked for a retro may submit it.
 			row, err = retroRecipientOf(ctx, tx, t, c)
 		}
 		if err != nil {

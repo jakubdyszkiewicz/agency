@@ -11,7 +11,7 @@ findings, and how unresolved disagreements escalate to an admin.
   findings from that review and on regressions introduced by the fixes.
 - The number of iterations is limited. Disagreements that remain at the limit
   are decided by an admin, similar to a human gate.
-- The reviewed work is always a committed Git state. AWF verifies this in the
+- The reviewed work is always a committed Git state. Agency verifies this in the
   worker workspace; it does not trust the agent's claim.
 - The review works for any stage output kept in the repository: code, design
   documents, test reports and so on.
@@ -51,7 +51,7 @@ agent on the ticket, so both agents keep their context between rounds.
 ## Project configuration
 
 ```yaml
-apiVersion: awf/v1
+apiVersion: agency/v1
 kind: Project
 metadata:
   project: example-project
@@ -102,7 +102,7 @@ Fields:
 
 Validation on apply:
 
-- `review` requires `execution: worker-workspace`, because AWF inspects Git in
+- `review` requires `execution: worker-workspace`, because Agency inspects Git in
   the worker workspace.
 - `reviewers` must contain exactly one entry. This restriction is lifted when
   multiple reviewers are implemented.
@@ -114,38 +114,38 @@ There are no other review settings. The changed-files rule below always applies.
 ## Lifecycle
 
 ```text
-stage agent: commit → awf ticket transition 42
-  AWF: run checks → Git snapshot → open review, round 1/3
+stage agent: commit → agency ticket transition 42
+  Agency: run checks → Git snapshot → open review, round 1/3
   ← waiting_for_review, next_action: yield         [handoff → reviewer]
 
 reviewer, round 1: full review of base..HEAD
-  awf ticket review finding add …   (repeated)
-  awf ticket review submit 42
+  agency ticket review finding add …   (repeated)
+  agency ticket review submit 42
     no open blocking findings → approved            [handoff → stage agent]
     otherwise                 → changes_requested   [handoff → stage agent]
 
 stage agent: fix and commit, or dispute, each open blocking finding
-  awf ticket review reply 42 F1 --fixed
-  awf ticket review reply 42 F2 --dispute -m "…"
-  awf ticket transition 42 → round 2/3               [handoff → reviewer]
+  agency ticket review reply 42 F1 --fixed
+  agency ticket review reply 42 F2 --dispute -m "…"
+  agency ticket transition 42 → round 2/3               [handoff → reviewer]
 
 reviewer, round 2 and later: incremental review of previous..HEAD
   resolve or reopen each fixed or disputed finding
   new findings only on files changed in this round
-  awf ticket review submit 42
+  agency ticket review submit 42
     no open blocking findings          → approved
     open blocking, round < maxRounds   → changes_requested
     open blocking, round = maxRounds   → escalated (awaiting_gate)
 
-admin: awf ticket review decide 42 F2 --dismiss | --uphold
+admin: agency ticket review decide 42 F2 --dismiss | --uphold
   all escalated findings dismissed → approved
   any upheld                       → one more round; upheld findings must be fixed
 
-approved → stage agent is woken → awf ticket transition 42
+approved → stage agent is woken → agency ticket transition 42
   approval matches HEAD → gates → next stage
 ```
 
-When the review is approved, AWF wakes the stage agent, which requests the
+When the review is approved, Agency wakes the stage agent, which requests the
 transition again. This mirrors gate acceptance and keeps the transition request
 as the single entry point that evaluates checks, review and gates. Command
 checks that already passed on the approved head commit are not run again on
@@ -156,7 +156,7 @@ dispatch base against HEAD, also in later stages of the workflow.
 
 ## Committed work
 
-When the stage agent submits, AWF runs a built-in snapshot in the worker
+When the stage agent submits, Agency runs a built-in snapshot in the worker
 workspace through the same Paseo terminal path as command checks:
 
 | Step | Rule |
@@ -170,7 +170,7 @@ workspace through the same Paseo terminal path as command checks:
 The head may equal the previous head only if every reply in the round was a
 dispute. A `fixed` reply requires a new commit.
 
-When the reviewer submits, AWF checks that the worktree is still clean and HEAD
+When the reviewer submits, Agency checks that the worktree is still clean and HEAD
 still equals the round's head commit. Otherwise the submission is rejected:
 reviewers must not change the shared worktree.
 
@@ -231,7 +231,7 @@ round's handoff, if there is one.
 
 ### Phase rules
 
-AWF enforces these in the write transaction:
+Agency enforces these in the write transaction:
 
 - The reviewer can only act while the review is `reviewing`. The stage agent
   replies to blocking findings (`fixed`, `disputed`) only while it is
@@ -421,7 +421,7 @@ have the scope and must be dispatched again.
 Every named agent receives the same scopes, because a token is minted once per
 session and reused across handoffs, the same named agent can have different
 roles in different stages, and an apply can change roles. The scope is an upper
-bound. On each request, AWF derives the role from the token's agent name and the
+bound. On each request, Agency derives the role from the token's agent name and the
 applied configuration: `stage.agent` is the stage agent and
 `review.reviewers[].agent` is the reviewer. Role and phase checks run in the
 write transaction, as transition ownership checks do today.
@@ -445,12 +445,12 @@ Implementation points:
 
 ## CLI
 
-All review commands are under `awf ticket review` and support `-o json`.
+All review commands are under `agency ticket review` and support `-o json`.
 
 Any role:
 
 ```sh
-awf ticket review show 42 [--round N]
+agency ticket review show 42 [--round N]
 ```
 
 Shows the status, round, whose turn it is, the exact `git diff` range for the
@@ -459,12 +459,12 @@ current round, and every finding with its thread.
 Stage agent:
 
 ```sh
-awf ticket transition 42
-awf ticket review reply 42 F1 --fixed [-m MESSAGE]
-awf ticket review reply 42 F2 --dispute -m MESSAGE
-awf ticket review reply 42 F4 --applied [-m MESSAGE]
-awf ticket review reply 42 F5 --declined -m REASON
-awf ticket review reply 42 F3 -m MESSAGE
+agency ticket transition 42
+agency ticket review reply 42 F1 --fixed [-m MESSAGE]
+agency ticket review reply 42 F2 --dispute -m MESSAGE
+agency ticket review reply 42 F4 --applied [-m MESSAGE]
+agency ticket review reply 42 F5 --declined -m REASON
+agency ticket review reply 42 F3 -m MESSAGE
 ```
 
 `--applied` and `--declined` answer suggestions while the review is
@@ -475,13 +475,13 @@ awf ticket review reply 42 F3 -m MESSAGE
 Reviewer:
 
 ```sh
-awf ticket review finding add 42 --severity blocking|suggestion [--file FILE [--line N]] --title TITLE -m BODY
-awf ticket review finding add 42 -f findings.yaml
-awf ticket review finding edit 42 F4 [--severity …] [--file …] [--line …] [--title …] [-m …]
-awf ticket review finding delete 42 F4
-awf ticket review reply 42 F1 --resolve [-m MESSAGE]
-awf ticket review reply 42 F2 --reopen -m MESSAGE
-awf ticket review submit 42 [-m SUMMARY]
+agency ticket review finding add 42 --severity blocking|suggestion [--file FILE [--line N]] --title TITLE -m BODY
+agency ticket review finding add 42 -f findings.yaml
+agency ticket review finding edit 42 F4 [--severity …] [--file …] [--line …] [--title …] [-m …]
+agency ticket review finding delete 42 F4
+agency ticket review reply 42 F1 --resolve [-m MESSAGE]
+agency ticket review reply 42 F2 --reopen -m MESSAGE
+agency ticket review submit 42 [-m SUMMARY]
 ```
 
 `edit` and `delete` apply only to pending findings. `submit` ends the round and
@@ -505,8 +505,8 @@ findings:
 Admin:
 
 ```sh
-awf ticket review decide 42 F2 --dismiss|--uphold [-m MESSAGE]
-awf ticket review decide 42 --all --dismiss|--uphold [-m MESSAGE]
+agency ticket review decide 42 F2 --dismiss|--uphold [-m MESSAGE]
+agency ticket review decide 42 --all --dismiss|--uphold [-m MESSAGE]
 ```
 
 Regenerate `docs/cli.md` with `mise run docs:generate`.
@@ -528,7 +528,7 @@ Handoff messages and stage guidance tell each agent what to do in its phase:
   accepting that the commit opens another review round. Never decline only to
   move on. Then request the transition again.
 
-While it is the other agent's turn, `awf ticket show` returns
+While it is the other agent's turn, `agency ticket show` returns
 `next_action: yield` for the waiting agent.
 
 ## Possible extensions
@@ -587,11 +587,11 @@ Differences between this design and the first implementation:
 - If the stage agent commits after an approval and no rounds remain, the
   approved review is canceled and a new review starts at round 1. There would
   be no findings to escalate.
-- The dispatch base is stored by `launchDispatch` (`awf ticket dispatch --base`,
+- The dispatch base is stored by `launchDispatch` (`agency ticket dispatch --base`,
   the board). A ticket reserved through the low-level `beginDispatch` API has no
   stored base and cannot open a review.
 - When an applied workflow change cancels a review while the reviewer holds the
-  ticket, AWF queues a normal stage handoff back to the stage agent, which
+  ticket, Agency queues a normal stage handoff back to the stage agent, which
   starts a new review when it next requests the transition.
 - A changed-files list is stored with at most 250 entries. For a longer list the
   changed-files rule accepts any file.

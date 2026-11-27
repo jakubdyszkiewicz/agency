@@ -9,15 +9,15 @@ import (
 	"strconv"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/ticketoutput"
-	"awf/internal/tracing"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/ticketoutput"
+	"agency/internal/tracing"
 )
 
-const traceUsage = "usage: awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID"
+const traceUsage = "usage: agency ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID"
 
-// traceCommand prints the trace of everything AWF did for a ticket.
+// traceCommand prints the trace of everything Agency did for a ticket.
 func traceCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	fs := flags("ticket trace", stderr)
 	base, format := serverFlag(fs), outputFlag(fs)

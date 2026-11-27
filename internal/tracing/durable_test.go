@@ -24,7 +24,7 @@ func spanNamed(t *testing.T, spans []Span, name string) Span {
 
 func TestDurablePublishRunningThenEnded(t *testing.T) {
 	r, path := open(t)
-	root := NewTicketTrace(5, "ticket", time.Now(), attribute.String("awf.ticket.title", "T"))
+	root := NewTicketTrace(5, "ticket", time.Now(), attribute.String("agency.ticket.title", "T"))
 	r.Publish(root)
 	r.AddEvent(5, root.TraceID, root.SpanID, Event{Name: "turn.wake", Time: time.Now().UnixNano()})
 	spans := read(t, r, 5, Query{})
@@ -37,16 +37,16 @@ func TestDurablePublishRunningThenEnded(t *testing.T) {
 	if err := db.QueryRow(`SELECT durable FROM spans WHERE span_id = ?`, root.SpanID).Scan(&durable); err != nil || durable != 1 {
 		t.Fatalf("durable=%d err=%v", durable, err)
 	}
-	ended := root.Ended(time.Now(), attribute.String("awf.ticket.end_reason", "done"))
+	ended := root.Ended(time.Now(), attribute.String("agency.ticket.end_reason", "done"))
 	r.Publish(ended, ended) // twice is harmless
 	spans = read(t, r, 5, Query{})
 	if len(spans) != 1 || spans[0].EndTime == nil || spans[0].Status != "ok" || len(spans[0].Events) != 1 {
 		t.Fatalf("ended: %+v", spans)
 	}
-	if a, ok := spans[0].Attr("awf.ticket.end_reason"); !ok || a.String() != "done" {
+	if a, ok := spans[0].Attr("agency.ticket.end_reason"); !ok || a.String() != "done" {
 		t.Fatalf("attrs: %+v", spans[0].Attributes)
 	}
-	if _, ok := spans[0].Attr("awf.ticket.title"); !ok {
+	if _, ok := spans[0].Attr("agency.ticket.title"); !ok {
 		t.Fatalf("start attributes lost: %+v", spans[0].Attributes)
 	}
 }

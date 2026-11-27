@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
+	"agency/internal/cli"
 )
 
 func leadToken() string {
-	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"awf","aud":"awf-api","sub":"project/example-project/lead/lead","role":"project_lead","scope":"tickets:read","iat":1,"exp":9999999999,"jti":"s"}`))
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"agency","aud":"agency-api","sub":"project/example-project/lead/lead","role":"project_lead","scope":"tickets:read","iat":1,"exp":9999999999,"jti":"s"}`))
 	return base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + payload + ".c2ln"
 }
 
@@ -27,8 +27,8 @@ func projectRetroStub(t *testing.T, body string) *[]string {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
-	t.Setenv("AWF_TOKEN", "token")
+	t.Setenv("AGENCY_SERVER", srv.URL)
+	t.Setenv("AGENCY_TOKEN", "token")
 	return &requests
 }
 
@@ -87,10 +87,10 @@ func TestProjectRetroListEmptyAndJSON(t *testing.T) {
 
 func TestProjectRetroListProjectDefaultsToTheLeadsAndAdminsMustName(t *testing.T) {
 	requests := projectRetroStub(t, `[]`)
-	if _, err := runProjectRetro(); err == nil || !strings.Contains(err.Error(), "usage: awf project retro list") {
+	if _, err := runProjectRetro(); err == nil || !strings.Contains(err.Error(), "usage: agency project retro list") {
 		t.Fatalf("admin without project: %v", err)
 	}
-	t.Setenv("AWF_TOKEN", leadToken())
+	t.Setenv("AGENCY_TOKEN", leadToken())
 	if _, err := runProjectRetro(); err != nil {
 		t.Fatal(err)
 	}

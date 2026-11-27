@@ -12,9 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"awf/internal/tracing"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 	"go.opentelemetry.io/otel/attribute"
@@ -119,7 +119,7 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 		return
 	}
 	createCtx, created := context.WithTimeout(ctx, paseoTimeout)
-	terminal, err := c.CreateTerminal(createCtx, workspaceID, root, "awf-check")
+	terminal, err := c.CreateTerminal(createCtx, workspaceID, root, "agency-check")
 	created()
 	if err != nil {
 		r.Error = err.Error()
@@ -130,7 +130,7 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 		defer done()
 		_ = c.KillTerminal(cleanup, terminal.ID)
 	}()
-	marker := "AWF_" + rand.Text()
+	marker := "AGENCY_" + rand.Text()
 	input, err := terminalCheckInput(marker, check)
 	if err != nil {
 		r.Error = err.Error()
@@ -163,7 +163,7 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 					if begin >= 0 && begin <= i {
 						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[begin:i], false)
 					} else {
-						// The begin marker scrolled out, and the echo of AWF's
+						// The begin marker scrolled out, and the echo of Agency's
 						// input before it scrolled out first, so what is left
 						// is all check output.
 						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[:i], true)
@@ -209,7 +209,7 @@ func terminalCheckInput(marker string, check workflow.Check) (string, error) {
 	if check.Command.WorkingDirectory == "" {
 		script = "exec sh -c " + shellQuote(check.Command.Run)
 	}
-	wrapper := "printf '\\n%s_BEGIN\\n' " + shellQuote(marker) + "; ( " + script + " ); awf_status=$?; printf '\\n%s:%s\\n' " + shellQuote(marker) + " \"$awf_status\""
+	wrapper := "printf '\\n%s_BEGIN\\n' " + shellQuote(marker) + "; ( " + script + " ); agency_status=$?; printf '\\n%s:%s\\n' " + shellQuote(marker) + " \"$agency_status\""
 	encoded := base64.StdEncoding.EncodeToString([]byte(wrapper))
 	// Keep well below the PTY canonical input limit, including the wrapper.
 	if len(encoded) > 3000 {
@@ -250,7 +250,7 @@ func keepEnd(lines []string, dropped bool) (string, bool) {
 
 // stoppedOutput captures the terminal of a stopped check once more, under a
 // short context detached from the stopped one, and keeps the end of what the
-// check printed after AWF's begin marker.
+// check printed after Agency's begin marker.
 func stoppedOutput(ctx context.Context, c *paseo.Client, terminalID, marker string) (string, bool) {
 	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer done()

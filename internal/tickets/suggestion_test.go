@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 // approvedWithSuggestions opens a review whose round 1 approves with two

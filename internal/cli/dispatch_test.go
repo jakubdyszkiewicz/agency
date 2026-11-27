@@ -1,7 +1,7 @@
 package cli_test
 
 import (
-	"awf/internal/agentruntime/agenttest"
+	"agency/internal/agentruntime/agenttest"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,22 +13,22 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/cli"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
 
 func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
-	t.Setenv("AWF_SIGNING_KEY", "test-only-signing-key-32-characters-long")
+	t.Setenv("AGENCY_SIGNING_KEY", "test-only-signing-key-32-characters-long")
 	dir := t.TempDir()
-	store, err := tickets.Open(filepath.Join(dir, "awf.db"))
+	store, err := tickets.Open(filepath.Join(dir, "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	}
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, "http://127.0.0.1:4321"))
 	defer srv.Close()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	daemon := paseotest.New(t)
 	daemon.ServerID = "host-test"
 	missingProject, duplicateProject, badLaunch := false, false, false
@@ -67,7 +67,7 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	})
 	daemon.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": map[string]any{"id": "agent-test", "cwd": dir, "provider": "codex", "status": "running"}, "error": nil}))
 	daemon.Handle("send_agent_message_request", paseotest.Reply("send_agent_message_response", map[string]any{"agentId": "agent-test", "accepted": true, "error": nil}))
-	t.Setenv("AWF_SERVER_PASEO_HOST", daemon.Endpoint())
+	t.Setenv("AGENCY_SERVER_PASEO_HOST", daemon.Endpoint())
 	create := func() tickets.Ticket {
 		t.Helper()
 		ticket, err := store.Create(context.Background(), tickets.CreateInput{Title: "Test dispatch", Project: "example-project", Workflow: "feature"})
@@ -102,8 +102,8 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(filepath.Join(cache, "awf", "dispatch", receipt.DispatchID)) })
-	if receipt.AgentID != "agent-test" || receipt.Status != "launched" || receipt.Workspace.ID != "workspace-test" || !strings.HasPrefix(receipt.Workspace.Branch, "awf/example-project-") {
+	t.Cleanup(func() { os.RemoveAll(filepath.Join(cache, "agency", "dispatch", receipt.DispatchID)) })
+	if receipt.AgentID != "agent-test" || receipt.Status != "launched" || receipt.Workspace.ID != "workspace-test" || !strings.HasPrefix(receipt.Workspace.Branch, "agency/example-project-") {
 		t.Fatalf("launch receipt: %s", output)
 	}
 	saved, err := store.Get(context.Background(), first.ID)
@@ -123,12 +123,12 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	agentConfig, env := launch["config"].(map[string]any), launch["env"].(map[string]any)
-	if agentConfig["thinkingOptionId"] != "high" || agentConfig["modeId"] != "auto-review" || agentConfig["cwd"] != dir || env["AWF_SERVER"] != "http://127.0.0.1:4321" ||
-		env["AWF_DISPATCH_ID"] != receipt.DispatchID || env["AWF_PASEO_WORKSPACE_ID"] != "workspace-test" || launch["workspaceId"] != "workspace-test" {
+	if agentConfig["thinkingOptionId"] != "high" || agentConfig["modeId"] != "auto-review" || agentConfig["cwd"] != dir || env["AGENCY_SERVER"] != "http://127.0.0.1:4321" ||
+		env["AGENCY_DISPATCH_ID"] != receipt.DispatchID || env["AGENCY_PASEO_WORKSPACE_ID"] != "workspace-test" || launch["workspaceId"] != "workspace-test" {
 		t.Fatalf("agent.create.request: %v", launch)
 	}
 	instructions := daemon.Requests("send_agent_message_request")[0].Field("text").(string)
-	for _, want := range []string{"---\naction: instructions", "awf ticket transition"} {
+	for _, want := range []string{"---\naction: instructions", "agency ticket transition"} {
 		if !strings.Contains(instructions, want) {
 			t.Fatalf("instructions missing %q:\n%s", want, instructions)
 		}
@@ -165,8 +165,8 @@ func TestDispatchLaunchesIndependentWorktreeAndLinksAgent(t *testing.T) {
 	for _, r := range daemon.Requests("agent.create.request") {
 		var launched map[string]any
 		if r.Decode(&launched) == nil {
-			if id, ok := launched["env"].(map[string]any)["AWF_DISPATCH_ID"].(string); ok && id != "" {
-				os.RemoveAll(filepath.Join(cache, "awf", "dispatch", id))
+			if id, ok := launched["env"].(map[string]any)["AGENCY_DISPATCH_ID"].(string); ok && id != "" {
+				os.RemoveAll(filepath.Join(cache, "agency", "dispatch", id))
 			}
 		}
 	}

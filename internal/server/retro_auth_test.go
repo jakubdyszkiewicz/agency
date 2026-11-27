@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/auth"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/auth"
+	"agency/internal/tickets"
 )
 
 // The project-wide retro list is for admins and the project's own lead.

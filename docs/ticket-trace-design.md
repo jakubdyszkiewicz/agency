@@ -3,10 +3,10 @@
 Status: implemented (ticket 35). Revised and implemented by ticket 40: a
 ticket's trace is one hierarchy, the ticket, its stages, the
 agent turns in each stage and the operations of each turn, instead of one
-trace per operation. This document describes how AWF records a trace of
+trace per operation. This document describes how Agency records a trace of
 everything it does for a ticket, in an OpenTelemetry-compatible span model
 stored in SQLite. The admin, the ticket's project lead and the ticket's own
-worker read it as one tree with `awf ticket trace ID`.
+worker read it as one tree with `agency ticket trace ID`.
 
 ## Revision: one trace per ticket (ticket 40)
 
@@ -52,7 +52,7 @@ What changes, and what each part of this document now says:
 | --- | --- |
 | One trace per ticket from dispatch: root, stage, turn and wait spans, their start and end rules (a turn ends when its agent hands the work to a human, a `ticket.wait` span shows the wait, and a wake-up after it starts a new turn), and where every operation is parented. | [Ticket trace hierarchy](#ticket-trace-hierarchy) |
 | Long-lived ("durable") spans recorded through the storage layer with IDs kept in the main database, so they survive restarts; deferred spans for polls. | [Recording API](#recording-api), [Storage](#storage) |
-| Routine GitHub polls dropped; polls that find something AWF acts on, and failed polls, recorded under the turn. | [Pull-request stage](#pull-request-stage) |
+| Routine GitHub polls dropped; polls that find something Agency acts on, and failed polls, recorded under the turn. | [Pull-request stage](#pull-request-stage) |
 | Agent state changes as events on the turn. | [Agent state](#agent-state) |
 | OTLP mapping for one trace per ticket. | [OTLP mapping](#otlp-mapping-for-a-future-exporter) |
 | CLI tree, board expansion, docs, tests. | [CLI](#cli), [Board](#board), [Test plan](#test-plan) |
@@ -72,7 +72,7 @@ automatic expansion of the ticket and its stages.
 - the OTLP exporter itself, retention and pruning;
 - a periodic, not only startup, repair of durable spans whose trace record
   was dropped;
-- updating the root's `awf.ticket.title` when the ticket is edited.
+- updating the root's `agency.ticket.title` when the ticket is edited.
 
 Coordination: ticket 39 changes the HTTP status rule in
 `internal/server/trace.go` (4xx and workflow outcomes no longer errors). This
@@ -87,7 +87,7 @@ the rest of the dispatch.
 Differences between this design and what shipped in ticket 40:
 
 - **Deferred and discarded spans** are marked by internal attributes
-  (`awf.trace.deferred`, `awf.trace.discard`, `awf.trace.prev_error`) that the
+  (`agency.trace.deferred`, `agency.trace.discard`, `agency.trace.prev_error`) that the
   processor reads and never stores, instead of IDs kept in memory, so
   `Discard(span)` needs no recorder.
 - **Scoping durable changes.** Rows of `ticket_trace_spans` are written only
@@ -106,7 +106,7 @@ Differences between this design and what shipped in ticket 40:
 
 Differences between this design and what shipped in ticket 35:
 
-- **Ticket propagation.** `tracing.Start` copies `awf.ticket.id` from the parent
+- **Ticket propagation.** `tracing.Start` copies `agency.ticket.id` from the parent
   span's attributes instead of a context value; the processor reads it from
   the span's attributes. Behavior is as described.
 - **Span names.** Dispatch cleanup uses `paseo.dispatch.abandon` (children
@@ -117,14 +117,14 @@ Differences between this design and what shipped in ticket 35:
   and `retro.*` children beyond `retro.request`/`retro.submit`, `review.cancel`,
   `handoff.retry` and `ticket.move` spans, and errors of the
   background loops that occur before a row identifies a ticket (those still go
-  to `slog`). The poll span's `awf.pull_request.outcome` shows what a poll did
+  to `slog`). The poll span's `agency.pull_request.outcome` shows what a poll did
   (`merged`, `round_opened`, a new watch status or `unchanged`).
 - **Canceled deliveries.** A handoff, lead notification or approval wake-up that
   is canceled as stale records a span only for the approval wake-up.
 
 ## Problem
 
-What AWF did for a ticket, who asked for it, when, how long it took and what
+What Agency did for a ticket, who asked for it, when, how long it took and what
 failed, is spread across about 20 tables: `ticket_transitions`,
 `transition_attempts`, `ticket_dispatches`, `ticket_agents`,
 `agent_handoffs`, `human_approvals`, `approval_notifications`, `reviews` and
@@ -161,7 +161,7 @@ A lot is not recorded at all:
 
 ## Goals and boundaries
 
-- Every operation AWF performs for a ticket is a span with trace ID, span ID,
+- Every operation Agency performs for a ticket is a span with trace ID, span ID,
   parent span ID, name, kind, start and end time, status and message, typed
   attributes, events and links. Spans in progress are stored and shown as
   running.
@@ -170,7 +170,7 @@ A lot is not recorded at all:
   rows without changing what is recorded.
 - One small Go API (`internal/tracing`) records spans for every caller.
 - Recording never fails, blocks or rolls back the traced operation.
-- `GET /api/v1/tickets/{id}/trace` and `awf ticket trace ID` show the trace
+- `GET /api/v1/tickets/{id}/trace` and `agency ticket trace ID` show the trace
   to the admin, the project's lead and the ticket's worker.
 - Deleting a ticket deletes its trace. Archiving keeps it.
 - (Ticket 40) From dispatch on, a ticket's spans form one trace: the ticket,
@@ -194,7 +194,7 @@ existing tables.
    and again when it ends. The processor hands records to a single writer
    goroutine that batches them into a separate SQLite file.
 2. **One trace per ticket from dispatch (ticket 40).** Every span belongs to
-   exactly one ticket (`ticket_id` column, `awf.ticket.id` attribute). From
+   exactly one ticket (`ticket_id` column, `agency.ticket.id` attribute). From
    dispatch until the ticket is done or archived, its spans form one trace
    under a `ticket` root span, with a `ticket.stage` span per stage visit and
    an `agent.turn` span per agent turn (see
@@ -217,7 +217,7 @@ existing tables.
 ### Alternatives considered
 
 - **One trace per operation (ticket 35's design, replaced by ticket 40).**
-  Short traces suit backends, and grouping by the indexed `awf.ticket.id`
+  Short traces suit backends, and grouping by the indexed `agency.ticket.id`
   gives "everything for this ticket". But the trace reads as a flat list of
   roots: which agent did what in which stage has to be pieced together from
   attributes and timestamps, and agent state changes and polls are hundreds of
@@ -301,11 +301,11 @@ A stored span has these fields:
 | `trace_id` | 16 bytes, 32 lowercase hex | W3C trace ID, random (SDK default ID generator). |
 | `span_id` | 8 bytes, 16 lowercase hex | W3C span ID, random. |
 | `parent_span_id` | 16 hex or empty | Empty for a trace's root span. |
-| `ticket_id` | integer | The ticket the span belongs to. Exported as `awf.ticket.id`. |
+| `ticket_id` | integer | The ticket the span belongs to. Exported as `agency.ticket.id`. |
 | `name` | text | Low-cardinality operation name, `area.operation` (see [Traced operations](#traced-operations)). HTTP server spans use `{method} {route}`. |
 | `kind` | `internal`, `server`, `client`, `producer`, `consumer` | OTel `SpanKind`. |
 | `start_time`, `end_time` | integer Unix nanoseconds | `end_time` is NULL while the span is running. |
-| `status` | `unset`, `ok`, `error` | `ok` once AWF ends a span that succeeded. `unset` only while running, or for spans ended without a verdict. |
+| `status` | `unset`, `ok`, `error` | `ok` once Agency ends a span that succeeded. `unset` only while running, or for spans ended without a verdict. |
 | `status_message` | text | The error message for `error`, at most 4 KiB. |
 | `attributes` | typed key-values | `string`, `int` (int64), `double`, `bool` and arrays of each. |
 | `events` | list of name, time, attributes | Point-in-time facts inside a span, for example `checks.reused`. |
@@ -314,24 +314,24 @@ A stored span has these fields:
 Status rules:
 
 - A span ends with `ok` when its operation succeeded. It ends with `error`
-  and the error message only when AWF or something it depends on failed: a
+  and the error message only when Agency or something it depends on failed: a
   failing check, a failed verification attempt, a 5xx answer, a failed Paseo
-  call, delivery or GitHub request. AWF is the application here, so it sets
+  call, delivery or GitHub request. Agency is the application here, so it sets
   `ok` itself, as the OTel specification allows for applications.
 - HTTP server spans follow the HTTP semantic conventions: 5xx answers end with
   `error` and `error.type` set to the status code; 4xx answers leave the
   status unset, set no `error.type` and keep `http.response.status_code`. The
-  response message is recorded as `awf.response.message`, so the reason stays
+  response message is recorded as `agency.response.message`, so the reason stays
   visible. This covers 400, 403 and 404 too: they are the caller's problem,
-  not a failure of AWF. A transition answers 422 while it waits for review, a
-  human or a pull request and 409 when it is refused (for example while AWF is
+  not a failure of Agency. A transition answers 422 while it waits for review, a
+  human or a pull request and 409 when it is refused (for example while Agency is
   delivering a message to the agent); these are routine outcomes of the
   workflow, not failures.
-- `ticket.transition` records its outcome in `awf.transition.outcome`:
+- `ticket.transition` records its outcome in `agency.transition.outcome`:
   `passed`, `waiting_for_review`, `waiting_for_human`,
   `waiting_for_pull_request`, `refused` or `failed`. Waiting ends `ok`, a
   refusal (an error the API maps to 4xx) ends with the status unset and
-  `awf.response.message`, and `failed` ends `error`.
+  `agency.response.message`, and `failed` ends `error`.
 - A span for any other outcome that is not a failure (a delivery skipped
   because the handoff became stale) ends `ok`, with the outcome in an
   attribute.
@@ -341,7 +341,7 @@ Status rules:
 
 ### Attribute conventions
 
-Where OpenTelemetry has a semantic convention, AWF uses it:
+Where OpenTelemetry has a semantic convention, Agency uses it:
 
 | Attribute | Used on |
 | --- | --- |
@@ -351,36 +351,36 @@ Where OpenTelemetry has a semantic convention, AWF uses it:
 | `graphql.operation.type` | GitHub poll spans (`query`). |
 | `error.type` | Every span with status `error`: a short, low-cardinality class such as `timeout`, `canceled`, `conflict`, `not_found`, `forbidden`, `rate_limited`, `paseo_unavailable`, `exit_code`, the HTTP status code for API spans, or `_OTHER`. |
 
-AWF-specific attributes use the `awf.` prefix:
+Agency-specific attributes use the `agency.` prefix:
 
 | Attribute | Type | Meaning |
 | --- | --- | --- |
-| `awf.ticket.id` | int | The ticket (stored in its own column; see the OTLP mapping). |
-| `awf.project`, `awf.workflow`, `awf.stage` | string | Ticket context where relevant; `awf.stage` is the stage when the operation ran. |
-| `awf.actor`, `awf.actor.role` | string | Authenticated subject and role (`admin`, `project_lead`, `project_agent`) of an API request. |
-| `awf.operation` | string | OpenAPI operation ID of an API request, for example `transitionTicket`. |
-| `awf.agent.name` | string | Named agent from the project (`developer`, `reviewer`). |
-| `awf.paseo.host.id`, `awf.paseo.workspace.id`, `awf.paseo.agent.id` | string | Paseo identity of the agent session or workspace an operation used. Set on every span that acts on an agent session or workspace. |
-| `awf.dispatch.id`, `awf.attempt.id`, `awf.handoff.id`, `awf.approval.id`, `awf.review.id`, `awf.pull_request.id`, `awf.question.number`, `awf.message.number`, `awf.retro.number`, `awf.attachment.id` | string or int | IDs of AWF records, so a span refers to the record instead of copying it. |
-| `awf.transition.from`, `awf.transition.to` | string | Stages of a transition. |
-| `awf.check.name`, `awf.check.index`, `awf.check.status`, `awf.check.timeout_ms` | string, int | Check identity in the attempt's definition, its result status (`passed`, `failed`, `timed_out`, `canceled`, `error`) and effective timeout. |
-| `awf.delivery.attempt`, `awf.delivery.outcome`, `awf.delivery.next_attempt_at`, `awf.delivery.backoff_ms` | int, string | Delivery attempt number (the row's `attempts` after the lease), outcome (`sent`, `retry`, `failed`, `canceled`) and when it is retried. |
-| `awf.handoff.purpose`, `awf.handoff.from`, `awf.handoff.to` | string | The handoff's purpose and agent names. |
-| `awf.review.round`, `awf.review.verdict`, `awf.review.plan`, `awf.finding.number`, `awf.finding.severity`, `awf.finding.action`, `awf.finding.decision` | | Review details; never finding bodies. |
-| `awf.pull_request.repository`, `awf.pull_request.number`, `awf.pull_request.round`, `awf.pull_request.outcome`, `awf.pull_request.poll_failures`, `awf.pull_request.next_poll_at` | | PR watch details. |
-| `awf.github.requests`, `awf.github.batch_size`, `awf.github.rate_limit.remaining`, `awf.github.rate_limit.cost`, `awf.github.rate_limit.reset` | int, string | Cost of a poll: `gh` invocations serving this PR's batch, PRs per batch, rate limit after the batch. |
-| `awf.agent.state`, `awf.agent.previous_state`, `awf.agent.permissions_pending`, `awf.agent.state_detail` | string, bool | Observed agent state change. |
-| `awf.interrupted` | bool | Set when AWF closed a span left running by a stopped process. |
-| `awf.ticket.title`, `awf.ticket.end_reason` | string | (Ticket 40) On the `ticket` root: the title when the root opened, and why it ended (`done`, `archived`). |
-| `awf.stage.agent`, `awf.stage.end_reason` | string | (Ticket 40) On a `ticket.stage` span: the agent the stage assigns, and why the visit ended (`transition`, `merged`, `done`, `archived`). With `transition` and `merged`, `awf.transition.to` names the next stage. |
-| `awf.turn.start_reason`, `awf.turn.end_reason` | string | (Ticket 40) On an `agent.turn` span: what started it (`dispatch`, `claim`, `handoff`, `stage`) and what ended it (`handed_on`, `replaced`, `stage_ended`, `done`, `archived`). A turn started by a handoff also has `awf.handoff.id` and `awf.handoff.purpose`. |
-| `awf.pull_request.item.kind`, `awf.pull_request.item.label`, `awf.pull_request.item.status`, `awf.pull_request.conditions`, `awf.pull_request.items` | string, string array | (Ticket 40) On `pull_request.poll` events and spans: a PR item that opened, reopened or was resolved (`check`, `thread`, `comment`; its label such as `K1`; `open`, `answered`, `resolved`), and the conditions and item labels of an opened round. Never comment bodies. |
+| `agency.ticket.id` | int | The ticket (stored in its own column; see the OTLP mapping). |
+| `agency.project`, `agency.workflow`, `agency.stage` | string | Ticket context where relevant; `agency.stage` is the stage when the operation ran. |
+| `agency.actor`, `agency.actor.role` | string | Authenticated subject and role (`admin`, `project_lead`, `project_agent`) of an API request. |
+| `agency.operation` | string | OpenAPI operation ID of an API request, for example `transitionTicket`. |
+| `agency.agent.name` | string | Named agent from the project (`developer`, `reviewer`). |
+| `agency.paseo.host.id`, `agency.paseo.workspace.id`, `agency.paseo.agent.id` | string | Paseo identity of the agent session or workspace an operation used. Set on every span that acts on an agent session or workspace. |
+| `agency.dispatch.id`, `agency.attempt.id`, `agency.handoff.id`, `agency.approval.id`, `agency.review.id`, `agency.pull_request.id`, `agency.question.number`, `agency.message.number`, `agency.retro.number`, `agency.attachment.id` | string or int | IDs of Agency records, so a span refers to the record instead of copying it. |
+| `agency.transition.from`, `agency.transition.to` | string | Stages of a transition. |
+| `agency.check.name`, `agency.check.index`, `agency.check.status`, `agency.check.timeout_ms` | string, int | Check identity in the attempt's definition, its result status (`passed`, `failed`, `timed_out`, `canceled`, `error`) and effective timeout. |
+| `agency.delivery.attempt`, `agency.delivery.outcome`, `agency.delivery.next_attempt_at`, `agency.delivery.backoff_ms` | int, string | Delivery attempt number (the row's `attempts` after the lease), outcome (`sent`, `retry`, `failed`, `canceled`) and when it is retried. |
+| `agency.handoff.purpose`, `agency.handoff.from`, `agency.handoff.to` | string | The handoff's purpose and agent names. |
+| `agency.review.round`, `agency.review.verdict`, `agency.review.plan`, `agency.finding.number`, `agency.finding.severity`, `agency.finding.action`, `agency.finding.decision` | | Review details; never finding bodies. |
+| `agency.pull_request.repository`, `agency.pull_request.number`, `agency.pull_request.round`, `agency.pull_request.outcome`, `agency.pull_request.poll_failures`, `agency.pull_request.next_poll_at` | | PR watch details. |
+| `agency.github.requests`, `agency.github.batch_size`, `agency.github.rate_limit.remaining`, `agency.github.rate_limit.cost`, `agency.github.rate_limit.reset` | int, string | Cost of a poll: `gh` invocations serving this PR's batch, PRs per batch, rate limit after the batch. |
+| `agency.agent.state`, `agency.agent.previous_state`, `agency.agent.permissions_pending`, `agency.agent.state_detail` | string, bool | Observed agent state change. |
+| `agency.interrupted` | bool | Set when Agency closed a span left running by a stopped process. |
+| `agency.ticket.title`, `agency.ticket.end_reason` | string | (Ticket 40) On the `ticket` root: the title when the root opened, and why it ended (`done`, `archived`). |
+| `agency.stage.agent`, `agency.stage.end_reason` | string | (Ticket 40) On a `ticket.stage` span: the agent the stage assigns, and why the visit ended (`transition`, `merged`, `done`, `archived`). With `transition` and `merged`, `agency.transition.to` names the next stage. |
+| `agency.turn.start_reason`, `agency.turn.end_reason` | string | (Ticket 40) On an `agent.turn` span: what started it (`dispatch`, `claim`, `handoff`, `stage`) and what ended it (`handed_on`, `replaced`, `stage_ended`, `done`, `archived`). A turn started by a handoff also has `agency.handoff.id` and `agency.handoff.purpose`. |
+| `agency.pull_request.item.kind`, `agency.pull_request.item.label`, `agency.pull_request.item.status`, `agency.pull_request.conditions`, `agency.pull_request.items` | string, string array | (Ticket 40) On `pull_request.poll` events and spans: a PR item that opened, reopened or was resolved (`check`, `thread`, `comment`; its label such as `K1`; `open`, `answered`, `resolved`), and the conditions and item labels of an opened round. Never comment bodies. |
 
 Never recorded: tokens, signing material, message, question, answer, retro
 and finding bodies, prompts, check output, attachment content. A check span
 refers to its verification record (the attempt ID is on the parent
-`transition.attempt` span; the check carries `awf.check.index`)
-instead of copying output; `awf ticket verification list` shows that output.
+`transition.attempt` span; the check carries `agency.check.index`)
+instead of copying output; `agency ticket verification list` shows that output.
 
 ### Links
 
@@ -391,10 +391,10 @@ The model and the API carry links. This change records one kind:
   Its `ticket.transition` span links to the running attempt's
   `transition.attempt` span. The `attempt` struct keeps the attempt span's
   `SpanContext` for this, with the link attribute
-  `awf.link.reason=attached_to_attempt`.
+  `agency.link.reason=attached_to_attempt`.
 
 - (Ticket 40) An `agent.turn` span links to the span that started it, with
-  `awf.link.reason=started_by`: the `handoff.deliver` attempt that made the
+  `agency.link.reason=started_by`: the `handoff.deliver` attempt that made the
   agent the ticket's agent, the `ticket.claim` of a dispatch or claim, or the
   `ticket.transition` or `transition.attempt` that moved the ticket into a
   stage the same agent continues in. The delivery sits in the subtree of the
@@ -403,7 +403,7 @@ The model and the API carry links. This change records one kind:
 
 Other queued work continues its producer's trace as a child, so it needs no
 link. A future exporter maps links unchanged. Ticket 35's
-`awf.link.reason=retry` link from an eleventh delivery attempt's own trace is
+`agency.link.reason=retry` link from an eleventh delivery attempt's own trace is
 gone (see [Queued work and delivery retries](#queued-work-and-delivery-retries)).
 
 ## Ticket trace hierarchy
@@ -428,9 +428,9 @@ later process. Everything below them is an ordinary SDK span, as before.
 
 ### Ticket root
 
-- **Name** `ticket`, kind `internal`, attributes `awf.ticket.title` (the
-  title when the root opens), `awf.project`, `awf.workflow`, and the ticket ID
-  in its column. It ends `ok` with `awf.ticket.end_reason`.
+- **Name** `ticket`, kind `internal`, attributes `agency.ticket.title` (the
+  title when the root opens), `agency.project`, `agency.workflow`, and the ticket ID
+  in its column. It ends `ok` with `agency.ticket.end_reason`.
 - **Opens** when the ticket is first dispatched or claimed from the backlog:
   before the request span of `launchDispatch`, `beginDispatch`, `claimTicket`
   or `transitionTicket` on a ticket that is in `backlog`, not archived, has a
@@ -453,7 +453,7 @@ later process. Everything below them is an ordinary SDK span, as before.
     disabled at the time, a failed statement) keeps ticket 35's per-operation
     traces for its whole life; nothing else opens a root later.
 - **Ends** in the transaction that moves the ticket into a terminal stage
-  (`awf.ticket.end_reason=done`), or in the archive transaction of a ticket
+  (`agency.ticket.end_reason=done`), or in the archive transaction of a ticket
   whose root is still open (`archived`). Its open stage and turn end with it.
 - **After the root ends** (a done ticket's retro submissions, its archive,
   late deliveries), new operations become children of the ended root. A child
@@ -463,14 +463,14 @@ later process. Everything below them is an ordinary SDK span, as before.
 
 ### Stage spans
 
-- **Name** `ticket.stage`, attributes `awf.stage` and `awf.stage.agent` (the
-  agent the stage assigns, if any). It ends `ok` with `awf.stage.end_reason`
-  and, for a move, `awf.transition.to`.
+- **Name** `ticket.stage`, attributes `agency.stage` and `agency.stage.agent` (the
+  agent the stage assigns, if any). It ends `ok` with `agency.stage.end_reason`
+  and, for a move, `agency.transition.to`.
 - **Opens** with the root (the `backlog` visit of a dispatched ticket), and in
   every transaction that changes the ticket's stage to a non-terminal stage:
   - the dispatch claim (`Claim` with the dispatch's reservation), which moves a
     backlog ticket into the workflow's first stage: the backlog span ends with
-    `awf.stage.end_reason=dispatched` and `awf.transition.to=<first stage>`,
+    `agency.stage.end_reason=dispatched` and `agency.transition.to=<first stage>`,
     the first stage opens, and the dispatch turn starts under it. The move
     runs no checks, gates or review (the `backlog → first` edge has no
     verification) and queues no handoff, because the dispatched agent is the
@@ -494,15 +494,15 @@ later process. Everything below them is an ordinary SDK span, as before.
 A turn is one period in which one agent session holds the ticket's work in one
 stage visit. Turns of one ticket never overlap: at most one is open.
 
-- **Name** `agent.turn`, attributes `awf.agent.name`, `awf.paseo.host.id`,
-  `awf.paseo.workspace.id`, `awf.paseo.agent.id` (ticket 37 attaches the
-  agent's Paseo timeline under the turn by these), `awf.stage`,
-  `awf.turn.start_reason`, and `awf.handoff.id` and `awf.handoff.purpose` when
-  a handoff started it. It ends `ok` with `awf.turn.end_reason`. It links to
+- **Name** `agent.turn`, attributes `agency.agent.name`, `agency.paseo.host.id`,
+  `agency.paseo.workspace.id`, `agency.paseo.agent.id` (ticket 37 attaches the
+  agent's Paseo timeline under the turn by these), `agency.stage`,
+  `agency.turn.start_reason`, and `agency.handoff.id` and `agency.handoff.purpose` when
+  a handoff started it. It ends `ok` with `agency.turn.end_reason`. It links to
   the span that started it (see [Links](#links)).
 - Its parent is the stage span that was open when it started.
 
-**A turn starts** when AWF hands the ticket's work to an agent:
+**A turn starts** when Agency hands the ticket's work to an agent:
 
 | Start reason | When | Where |
 | --- | --- | --- |
@@ -510,9 +510,9 @@ stage visit. Turns of one ticket never overlap: at most one is open.
 | `claim` | Another session claims the ticket through `claimTicket` (including an explicit `handoff: true` replacement). | `Claim` transaction. |
 | `handoff` | A stage, review (`review_request`, `review_response`, `review_result`) or pull-request (`pull_request`, `pull_request_open`) handoff is delivered and its recipient holds the ticket, unless that same session already has the open turn of the current stage visit. | `executeHandoff`, in the transaction that records the recipient as the ticket's agent (or confirms it), before Paseo is told. |
 | `stage` | The ticket moves to a non-terminal stage and its current agent keeps it, because no stage handoff is queued (the new stage names the same agent, or no agent). | The stage-change transaction, after the new stage span opens. |
-| `wakeup` | AWF tells the ticket's current agent to act again and it has no open turn, because it handed the work to a human or its turn ended. `awf.turn.wake_reason` says why (below). Not started while a turn is open (the wake-up is then a `turn.wake` event), while another agent's turn or an escalated review's wait is open, or while a stage or review handoff is pending for the ticket. | `executeHandoff` for answers, messages and pull-request wake-ups; the transaction that marks an approval wake-up `sending`. A retried delivery finds the turn open. |
+| `wakeup` | Agency tells the ticket's current agent to act again and it has no open turn, because it handed the work to a human or its turn ended. `agency.turn.wake_reason` says why (below). Not started while a turn is open (the wake-up is then a `turn.wake` event), while another agent's turn or an escalated review's wait is open, or while a stage or review handoff is pending for the ticket. | `executeHandoff` for answers, messages and pull-request wake-ups; the transaction that marks an approval wake-up `sending`. A retried delivery finds the turn open. |
 
-A turn's start time is AWF's assignment, not Paseo's confirmation. A handoff
+A turn's start time is Agency's assignment, not Paseo's confirmation. A handoff
 delivery that fails after its recipient was recorded is retried; the retry
 finds the turn already open and starts nothing.
 
@@ -527,7 +527,7 @@ finds the turn already open and starts nothing.
 | `done`, `archived` | The root ends. |
 
 Wake-ups while the turn is open are not turns. These add a `turn.wake` event
-(attributes `awf.handoff.purpose`, `awf.handoff.id` or `awf.approval.id`) to the
+(attributes `agency.handoff.purpose`, `agency.handoff.id` or `agency.approval.id`) to the
 open turn when their delivery is sent to its agent:
 
 - answers and messages (`question`, `message` handoffs);
@@ -538,7 +538,7 @@ open turn when their delivery is sent to its agent:
 Once a turn ended at a human hand-off, the same wake-ups start a new turn
 (`start=wakeup`), because the agent was idle and the ticket waited for a person.
 (Ticket 40 treated same-agent wake-ups as part of the current turn; that holds
-only while the turn is open.) `awf.turn.wake_reason` is:
+only while the turn is open.) `agency.turn.wake_reason` is:
 
 | Wake reason | Source |
 | --- | --- |
@@ -589,11 +589,11 @@ A `ticket.wait` span shows the ticket waiting for a person.
 
 - **Name** `ticket.wait`, kind `internal`, durable (a row in
   `ticket_trace_spans` with kind `wait`; the kind column has no constraint, so
-  no migration), child of the open `ticket.stage`. Attributes: `awf.stage`,
-  `awf.wait.for` (`pull_request`, `approval` or `review_decision`) and what it
-  waits for: `awf.wait.pull_request` (the PR number), `awf.wait.gates` (the
-  pending gate names) or `awf.wait.review_id`. It ends `ok` with
-  `awf.wait.end_reason`.
+  no migration), child of the open `ticket.stage`. Attributes: `agency.stage`,
+  `agency.wait.for` (`pull_request`, `approval` or `review_decision`) and what it
+  waits for: `agency.wait.pull_request` (the PR number), `agency.wait.gates` (the
+  pending gate names) or `agency.wait.review_id`. It ends `ok` with
+  `agency.wait.end_reason`.
 - **Opens** in the same transaction that ends the turn at a human hand-off
   (the three waiting end reasons above), also when the request came from an
   admin or an agent without the open turn. At most one is open: a waiting
@@ -604,7 +604,7 @@ A `ticket.wait` span shows the ticket waiting for a person.
   ending (the stage's end reason: `merged`, `transition`, `done`) or the ticket
   being archived (`archived`). A PR closed without a merge keeps the wait
   running until an admin moves the ticket on, archives it, or the PR is reopened
-  and AWF wakes the agent.
+  and Agency wakes the agent.
 - **Restarts.** The wait and the turns are rows in the main database and every
   change reads them, so a wait opened before a restart is still open afterwards
   and ends like any other; the trace file is repaired from the rows
@@ -630,7 +630,7 @@ starts the request span with `Recorder.Continue` under it:
 
 | Caller | Parent |
 | --- | --- |
-| A ticket agent (`project_agent` token) | Its open turn: the open turn of the ticket whose `awf.agent.name` and auth session match the token's agent name and session. |
+| A ticket agent (`project_agent` token) | Its open turn: the open turn of the ticket whose `agency.agent.name` and auth session match the token's agent name and session. |
 | A ticket agent without a matching open turn (a released retro session, a session that already handed on, a reviewer token used after its turn) | The open wait while the ticket waits for a human, else the open stage span. |
 | The admin or the project lead (messages, answers, gate approvals, review decisions, edits, archive, dispatch) | The open wait while the ticket waits for a human, else the open stage span. A gate approval or an answer does not belong to the agent's turn: the agent did not make it, and the wake-up it causes starts a `wakeup` turn, or shows on an open turn as a `turn.wake` event. |
 | Anyone, when no stage span is open (the root ended) | The root. |
@@ -706,7 +706,7 @@ rule is now:
   recorded only when it differs from the previous attempt: its outcome is not
   `retry`, or its error message differs from the row's `last_error` before the
   attempt. An attempt that repeats the previous failure is discarded. Each
-  recorded attempt keeps `awf.delivery.attempt`, so a jump from attempt 11 to
+  recorded attempt keeps `agency.delivery.attempt`, so a jump from attempt 11 to
   attempt 48 shows how many identical failures were left out.
 
 The rule depends only on the row (`attempts`, `last_error`), so it holds across
@@ -784,7 +784,7 @@ How the pieces fit:
 - **TracerProvider.** One per Recorder, never the global provider, so parallel
   tests with several stores stay independent. Options:
   - `AlwaysSample`;
-  - resource `service.name=awf`;
+  - resource `service.name=agency`;
   - span limits: 128 attributes, 128 events, 4096 characters per attribute
     value;
   - one processor, the SQLite processor.
@@ -795,9 +795,9 @@ How the pieces fit:
   otherwise.
 - **Ticket propagation.** `Root` and `Continue` put the ticket ID in the
   context. `OnStart(parent ctx, span)` reads it from the context. When the
-  context has no ticket, it reads the span's initial `awf.ticket.id`
+  context has no ticket, it reads the span's initial `agency.ticket.id`
   attribute. A span without a ticket at start is not written at start.
-  `OnEnd` writes it if it has an `awf.ticket.id` attribute by then (set
+  `OnEnd` writes it if it has an `agency.ticket.id` attribute by then (set
   through `SetTicket` or by the request middleware from the created ticket),
   and drops it otherwise. Only `POST /api/v1/tickets` and `ticket.create`
   start without a ticket.
@@ -950,10 +950,10 @@ so no stored child refers to a discarded parent.
 
 ### File and configuration
 
-- New environment variable `AWF_SERVER_TRACE_DB_PATH`. Default: the
-  `AWF_SERVER_DB_PATH` value with a trailing `.db` replaced by `-trace.db`, or
-  `-trace.db` appended when there is no `.db` suffix (`awf.db` →
-  `awf-trace.db`, `/data/awf.db` → `/data/awf-trace.db`). The trace lands on
+- New environment variable `AGENCY_SERVER_TRACE_DB_PATH`. Default: the
+  `AGENCY_SERVER_DB_PATH` value with a trailing `.db` replaced by `-trace.db`, or
+  `-trace.db` appended when there is no `.db` suffix (`agency.db` →
+  `agency-trace.db`, `/data/agency.db` → `/data/agency-trace.db`). The trace lands on
   the same volume as the database in every documented setup: the Compose dev
   stack's `/state`, the integration and e2e containers' `/tmp`, and the
   persistent installation's XDG data directory.
@@ -998,7 +998,7 @@ Column notes:
 - **`attributes`** is a JSON array of `{"key": ..., "type": ..., "value": ...}`
   in recording order. `type` is one of `string`, `int`, `double`, `bool`,
   `string_array`, `int_array`, `double_array`, `bool_array`. It keeps
-  `int` and `double` apart, which plain JSON numbers cannot. `awf.ticket.id`
+  `int` and `double` apart, which plain JSON numbers cannot. `agency.ticket.id`
   is not repeated there, because it lives in `ticket_id`.
 - **`events`** is `[{"name", "time", "attributes"}]`.
 - **`links`** is `[{"trace_id", "span_id", "attributes"}]`.
@@ -1032,8 +1032,8 @@ recognize the durable spans by name.
    │ ticket assigned after start)         ▼
    └──────────────────────────────▶ ended   interrupted on next Open:
                                              end_time = open time, status error,
-                                             "AWF stopped before the operation finished",
-                                             awf.interrupted = true
+                                             "Agency stopped before the operation finished",
+                                             agency.interrupted = true
 ```
 
 - **Running.** `end_time IS NULL`. The API returns no `end_time`, and the CLI
@@ -1041,11 +1041,11 @@ recognize the durable spans by name.
 - **Ended.** Written once by the end upsert. Ended rows are never modified
   again, except by deletion.
 - **Interrupted.** `tracing.Open` runs `UPDATE spans SET end_time = ?,
-  status = 'error', status_message = 'AWF stopped before the operation
+  status = 'error', status_message = 'Agency stopped before the operation
   finished', attributes = json_insert(attributes, '$[#]',
-  json('{"key":"awf.interrupted","type":"bool","value":true}')) WHERE end_time
+  json('{"key":"agency.interrupted","type":"bool","value":true}')) WHERE end_time
   IS NULL` before the writer starts.
-  - This is safe because a span lives in one process, and one AWF server owns
+  - This is safe because a span lives in one process, and one Agency server owns
     the file, as with the main database.
   - The interrupted span's duration includes the downtime. The attempt and
     delivery records in the main database say what happened next: an
@@ -1291,7 +1291,7 @@ including the index:
 | Handoffs and deliveries | 2–3 per handoff (queue, delivery, Paseo calls). About 20–60 per ticket. Attempts after the tenth only when their outcome changes. |
 | Agent state changes | No spans: events on the turn, typically 2–6 per turn, 50–300 per ticket (about 0.1 KB each, at most 512 per turn). |
 | Dispatch | About 10 per dispatch, plus reconciler steps while a launch is unconfirmed (at most one per 5 s, backing off to 2 min). |
-| GitHub polls | Only polls that find something AWF acts on (a round opens, an item opens or is resolved, the PR merges, closes, reopens or escalates) and failed polls: a handful per PR round, plus at most one per backoff step while GitHub fails (the backoff reaches 15 min, so at most about 100 a day). |
+| GitHub polls | Only polls that find something Agency acts on (a round opens, an item opens or is resolved, the PR merges, closes, reopens or escalates) and failed polls: a handful per PR round, plus at most one per backoff step while GitHub fails (the backoff reaches 15 min, so at most about 100 a day). |
 
 A ticket, with or without a PR stage, is about 150–500 spans, 0.1–0.4 MB, in
 one trace. A PR open for a day adds a few spans instead of 1,440. For a
@@ -1299,7 +1299,7 @@ project finishing 10 tickets a day, the trace file grows by about 2–4 MB a
 day, about 1 GB a year. Nothing is pruned in this change: retention is a
 separate ticket, and the separate file makes it a self-contained `DELETE` and
 `VACUUM` later. `docs/operations.md` states the growth and that the trace
-file can be deleted while AWF is stopped without affecting tickets (the main
+file can be deleted while Agency is stopped without affecting tickets (the main
 database's durable span rows then publish the open spans again at the next
 start; ended spans of deleted history stay gone).
 
@@ -1322,11 +1322,11 @@ Conventions in the tables:
 
 | Span | Kind | Parent | Attributes |
 | --- | --- | --- | --- |
-| `ticket` | internal | Durable root of the ticket's trace (ticket 40) | `awf.ticket.title`, `awf.project`, `awf.workflow`, `awf.ticket.end_reason`. |
-| `ticket.stage` | internal | Durable, child of `ticket` | `awf.stage`, `awf.stage.agent`, `awf.stage.end_reason`, `awf.transition.to`. |
-| `agent.turn` | internal | Durable, child of `ticket.stage` | `awf.agent.name`, `awf.paseo.*`, `awf.stage`, `awf.turn.start_reason`, `awf.turn.wake_reason`, `awf.turn.end_reason`, `awf.handoff.id`, `awf.handoff.purpose`; link `started_by`; events `agent.state` and `turn.wake`. |
-| `ticket.wait` | internal | Durable, child of `ticket.stage` (ticket 43) | `awf.stage`, `awf.wait.for`, `awf.wait.pull_request`, `awf.wait.gates`, `awf.wait.review_id`, `awf.wait.end_reason`. |
-| `{METHOD} {route}`, for example `POST /api/v1/tickets/{id}/transitions` | server | P (ticket 35: R) | `http.request.method`, `http.route`, `url.path`, `http.response.status_code`, `awf.operation`, `awf.actor`, `awf.actor.role`; for a worker also `awf.agent.name`. |
+| `ticket` | internal | Durable root of the ticket's trace (ticket 40) | `agency.ticket.title`, `agency.project`, `agency.workflow`, `agency.ticket.end_reason`. |
+| `ticket.stage` | internal | Durable, child of `ticket` | `agency.stage`, `agency.stage.agent`, `agency.stage.end_reason`, `agency.transition.to`. |
+| `agent.turn` | internal | Durable, child of `ticket.stage` | `agency.agent.name`, `agency.paseo.*`, `agency.stage`, `agency.turn.start_reason`, `agency.turn.wake_reason`, `agency.turn.end_reason`, `agency.handoff.id`, `agency.handoff.purpose`; link `started_by`; events `agent.state` and `turn.wake`. |
+| `ticket.wait` | internal | Durable, child of `ticket.stage` (ticket 43) | `agency.stage`, `agency.wait.for`, `agency.wait.pull_request`, `agency.wait.gates`, `agency.wait.review_id`, `agency.wait.end_reason`. |
+| `{METHOD} {route}`, for example `POST /api/v1/tickets/{id}/transitions` | server | P (ticket 35: R) | `http.request.method`, `http.route`, `url.path`, `http.response.status_code`, `agency.operation`, `agency.actor`, `agency.actor.role`; for a worker also `agency.agent.name`. |
 
 What is recorded:
 
@@ -1351,7 +1351,7 @@ How the span is built:
   with `Recorder.Continue`, which starts a new trace when the parent is empty.
 - The outer middleware ends the span with the status code and, for an error,
   the handler's error message.
-- For `createTicket` the outer middleware sets `awf.ticket.id` from the
+- For `createTicket` the outer middleware sets `agency.ticket.id` from the
   created ticket.
 
 The existing `slog.Info("authorized API mutation", ...)` line stays.
@@ -1360,22 +1360,22 @@ The existing `slog.Info("authorized API mutation", ...)` line stays.
 
 | Span | Parent | Attributes and notes |
 | --- | --- | --- |
-| `ticket.create` | request | `awf.project`, `awf.workflow`, `awf.stage`; `SetTicket` after the insert. |
-| `ticket.edit` | request | Changed fields as `awf.ticket.changed` (string array of field names, not values). |
-| `ticket.archive` | request | `awf.archive.forced`, `awf.retro.pending`. Children: `dispatch.abandon` for each abandoned dispatch (Paseo calls below), `paseo.workspace.archive`. The workspace archive result is `awf.workspace_archive.status`, and a failure is a child span error even when the archive succeeds overall. |
+| `ticket.create` | request | `agency.project`, `agency.workflow`, `agency.stage`; `SetTicket` after the insert. |
+| `ticket.edit` | request | Changed fields as `agency.ticket.changed` (string array of field names, not values). |
+| `ticket.archive` | request | `agency.archive.forced`, `agency.retro.pending`. Children: `dispatch.abandon` for each abandoned dispatch (Paseo calls below), `paseo.workspace.archive`. The workspace archive result is `agency.workspace_archive.status`, and a failure is a child span error even when the archive succeeds overall. |
 | `ticket.delete` | request | Recorded but deleted with the trace: listed for completeness. |
-| `ticket.claim` | request, `dispatch`, `dispatch.reconcile`, `handoff.deliver` | `awf.agent.name`, `awf.paseo.*`, `awf.dispatch.id`, released previous agent as `awf.agent.released`. |
-| `attachment.upload`, `attachment.delete` | request | `awf.attachment.id`, `awf.attachment.size`, `awf.attachment.mime`, `awf.stage`. |
+| `ticket.claim` | request, `dispatch`, `dispatch.reconcile`, `handoff.deliver` | `agency.agent.name`, `agency.paseo.*`, `agency.dispatch.id`, released previous agent as `agency.agent.released`. |
+| `attachment.upload`, `attachment.delete` | request | `agency.attachment.id`, `agency.attachment.size`, `agency.attachment.mime`, `agency.stage`. |
 
 ### Dispatch and the reconciler
 
 | Span | Kind | Parent | Attributes |
 | --- | --- | --- | --- |
-| `dispatch` | internal | `launchDispatch` request | `awf.dispatch.id`, `awf.agent.name`, `awf.dispatch.status` (`launched`, `failed`, `unconfirmed`), `awf.paseo.*` once known. Its context is stored on `ticket_dispatches.trace_parent`. |
-| `paseo.project.list`, `paseo.workspace.create`, `paseo.workspace.list`, `paseo.agent.create`, `paseo.agent.fetch`, `paseo.agent.message`, `paseo.agent.cancel`, `paseo.agent.list`, `paseo.agent.archive`, `paseo.workspace.archive` | client | the operation that makes the call | `server.address`, `awf.paseo.host.id`, `awf.paseo.workspace.id`, `awf.paseo.agent.id` as known before or learned from the call, `awf.agent.name`. `paseo.agent.message` adds `awf.paseo.message.behavior` (`steer`, `queue`). |
+| `dispatch` | internal | `launchDispatch` request | `agency.dispatch.id`, `agency.agent.name`, `agency.dispatch.status` (`launched`, `failed`, `unconfirmed`), `agency.paseo.*` once known. Its context is stored on `ticket_dispatches.trace_parent`. |
+| `paseo.project.list`, `paseo.workspace.create`, `paseo.workspace.list`, `paseo.agent.create`, `paseo.agent.fetch`, `paseo.agent.message`, `paseo.agent.cancel`, `paseo.agent.list`, `paseo.agent.archive`, `paseo.workspace.archive` | client | the operation that makes the call | `server.address`, `agency.paseo.host.id`, `agency.paseo.workspace.id`, `agency.paseo.agent.id` as known before or learned from the call, `agency.agent.name`. `paseo.agent.message` adds `agency.paseo.message.behavior` (`steer`, `queue`). |
 | `paseo.connect` | client | the operation | Only recorded when dialing the daemon fails (`withPaseo`); success is part of the call span. |
-| `dispatch.reconcile` | internal | C(`ticket_dispatches`) | `awf.dispatch.id`, `awf.dispatch.status` before and `awf.dispatch.outcome` after: `adopted`, `waiting`, `unconfirmed`, `abandoned`, `failed`. Children: Paseo calls, `ticket.claim`, and the previously dropped `Notify` call as `paseo.agent.message`, with its error. |
-| `dispatch.abandon` | internal | `ticket.archive` or `dispatch.reconcile` | `awf.dispatch.id`. Children: `paseo.agent.list`, `paseo.agent.archive`, `paseo.workspace.archive`. |
+| `dispatch.reconcile` | internal | C(`ticket_dispatches`) | `agency.dispatch.id`, `agency.dispatch.status` before and `agency.dispatch.outcome` after: `adopted`, `waiting`, `unconfirmed`, `abandoned`, `failed`. Children: Paseo calls, `ticket.claim`, and the previously dropped `Notify` call as `paseo.agent.message`, with its error. |
+| `dispatch.abandon` | internal | `ticket.archive` or `dispatch.reconcile` | `agency.dispatch.id`. Children: `paseo.agent.list`, `paseo.agent.archive`, `paseo.workspace.archive`. |
 
 The Paseo spans are created in `internal/agentruntime` around each SDK
 request with `tracing.Start`. The ticket-scoped `ctx` reaches them through
@@ -1388,16 +1388,16 @@ nothing. Terminal requests inside a check (create, send, capture polls every
 
 | Span | Parent | Attributes and notes |
 | --- | --- | --- |
-| `ticket.transition` | `transitionTicket` request | `awf.transition.from`, `awf.transition.to`, `awf.actor`, `awf.agent.name`. For a direct move (no verification), its children are the queued handoff, retro requests and question cancellation. A 409 "verification is already running" ends it `error` with `error.type=conflict`. Attaching to a running attempt adds a link. |
-| `transition.attempt` | `ticket.transition`, or `pull_request.round.submit` | `awf.attempt.id`, from, to, `awf.attempt.status` (`passed`, `failed`, `waiting_for_review`, `waiting_for_human`, `waiting_for_pull_request`), `awf.paseo.*` of the worker. Ends `error` only for `failed`. Waiting outcomes end `ok`. It runs in the detached goroutine, so it may outlive the request span. Event `checks.reused` with `awf.attempt.checks_from` when checks were skipped. |
-| `git.snapshot` | attempt, `review.submit`, `pull_request.watch.start` | `awf.git.head`, `awf.git.clean`, `awf.paseo.*`. |
-| `transition.check` | attempt (or `pull_request.round.submit`'s update checks) | `awf.check.name`, `awf.check.index`, `awf.check.timeout_ms`, `process.command_line`, `process.working_directory` (resolved), `process.exit.code`, `awf.check.status`, `awf.attempt.id`, `awf.paseo.*`. Started in `agentruntime.runTerminalCheck` when the check starts, so a running check is stored and shown as running. Ends `error` unless passed, with the check's error or `exit code N`, and `error.type` set to the check status (`failed` → `exit_code`). |
-| `review.plan` | attempt | `awf.review.plan` (`open`, `round`, `replace`, `pass`), `awf.review.id`, `awf.review.round`. `open`, `round` and `replace` have the `handoff.queue` to the reviewer as a child. |
-| `transition.gate` | attempt | `awf.gate.name`, `awf.approval.id`, `awf.gate.status` (`accepted`, `waiting`). One per human gate evaluated. |
-| `gate.accept` | `acceptTicket` request | `awf.approval.id`, `awf.gate.name`, `awf.actor` (who accepted, which `human_approvals` does not store), `awf.gate.renotify` when re-accepting a failed wake-up. Its context is stored on `approval_notifications.trace_parent`. |
-| `approval.notify` | consumer, C(`approval_notifications`) | `awf.approval.id`, `awf.delivery.*`, `awf.agent.name`, `awf.paseo.*`. Outcome `canceled` when the gate is no longer current. Child `paseo.agent.message`. |
+| `ticket.transition` | `transitionTicket` request | `agency.transition.from`, `agency.transition.to`, `agency.actor`, `agency.agent.name`. For a direct move (no verification), its children are the queued handoff, retro requests and question cancellation. A 409 "verification is already running" ends it `error` with `error.type=conflict`. Attaching to a running attempt adds a link. |
+| `transition.attempt` | `ticket.transition`, or `pull_request.round.submit` | `agency.attempt.id`, from, to, `agency.attempt.status` (`passed`, `failed`, `waiting_for_review`, `waiting_for_human`, `waiting_for_pull_request`), `agency.paseo.*` of the worker. Ends `error` only for `failed`. Waiting outcomes end `ok`. It runs in the detached goroutine, so it may outlive the request span. Event `checks.reused` with `agency.attempt.checks_from` when checks were skipped. |
+| `git.snapshot` | attempt, `review.submit`, `pull_request.watch.start` | `agency.git.head`, `agency.git.clean`, `agency.paseo.*`. |
+| `transition.check` | attempt (or `pull_request.round.submit`'s update checks) | `agency.check.name`, `agency.check.index`, `agency.check.timeout_ms`, `process.command_line`, `process.working_directory` (resolved), `process.exit.code`, `agency.check.status`, `agency.attempt.id`, `agency.paseo.*`. Started in `agentruntime.runTerminalCheck` when the check starts, so a running check is stored and shown as running. Ends `error` unless passed, with the check's error or `exit code N`, and `error.type` set to the check status (`failed` → `exit_code`). |
+| `review.plan` | attempt | `agency.review.plan` (`open`, `round`, `replace`, `pass`), `agency.review.id`, `agency.review.round`. `open`, `round` and `replace` have the `handoff.queue` to the reviewer as a child. |
+| `transition.gate` | attempt | `agency.gate.name`, `agency.approval.id`, `agency.gate.status` (`accepted`, `waiting`). One per human gate evaluated. |
+| `gate.accept` | `acceptTicket` request | `agency.approval.id`, `agency.gate.name`, `agency.actor` (who accepted, which `human_approvals` does not store), `agency.gate.renotify` when re-accepting a failed wake-up. Its context is stored on `approval_notifications.trace_parent`. |
+| `approval.notify` | consumer, C(`approval_notifications`) | `agency.approval.id`, `agency.delivery.*`, `agency.agent.name`, `agency.paseo.*`. Outcome `canceled` when the gate is no longer current. Child `paseo.agent.message`. |
 
-AWF has no rejection of a human gate: a gate is accepted or stays waiting
+Agency has no rejection of a human gate: a gate is accepted or stays waiting
 until the stage visit ends. The trace shows waiting gates in each attempt's
 `transition.gate` spans and acceptances in `gate.accept`.
 
@@ -1405,19 +1405,19 @@ until the stage visit ends. The trace shows waiting gates in each attempt's
 
 | Span | Parent | Attributes |
 | --- | --- | --- |
-| `review.finding.create`, `review.finding.update`, `review.finding.delete` | request | `awf.review.id`, `awf.review.round`, `awf.finding.number`, `awf.finding.severity`. |
-| `review.finding.reply` | request | `awf.finding.number`, `awf.finding.action` (`fixed`, `disputed`, `applied`, `declined`, `comment`, `resolved`, `reopened`), `awf.actor.review_role` (`reviewer`, `stage_agent`, `admin`). |
-| `review.submit` | request | `awf.review.round`, `awf.review.verdict` (`approved`, `changes_requested`, `escalated`), `awf.review.findings.blocking`, `awf.review.findings.open`. Children: `git.snapshot`, `handoff.queue`. |
-| `review.finding.decide` | request | `awf.finding.number`, `awf.finding.decision` (`dismissed`, `upheld`), and when the last decision closes the escalation, `awf.review.verdict` with the queued handoff as a child. |
-| `review.cancel` | the operation that cancels (`ticket.transition`, `ticket.claim`, `ticket.archive`) | `awf.review.id`, `awf.review.cancel_reason`. Project apply cancels reviews too, but it is outside the ticket scope and not traced. |
+| `review.finding.create`, `review.finding.update`, `review.finding.delete` | request | `agency.review.id`, `agency.review.round`, `agency.finding.number`, `agency.finding.severity`. |
+| `review.finding.reply` | request | `agency.finding.number`, `agency.finding.action` (`fixed`, `disputed`, `applied`, `declined`, `comment`, `resolved`, `reopened`), `agency.actor.review_role` (`reviewer`, `stage_agent`, `admin`). |
+| `review.submit` | request | `agency.review.round`, `agency.review.verdict` (`approved`, `changes_requested`, `escalated`), `agency.review.findings.blocking`, `agency.review.findings.open`. Children: `git.snapshot`, `handoff.queue`. |
+| `review.finding.decide` | request | `agency.finding.number`, `agency.finding.decision` (`dismissed`, `upheld`), and when the last decision closes the escalation, `agency.review.verdict` with the queued handoff as a child. |
+| `review.cancel` | the operation that cancels (`ticket.transition`, `ticket.claim`, `ticket.archive`) | `agency.review.id`, `agency.review.cancel_reason`. Project apply cancels reviews too, but it is outside the ticket scope and not traced. |
 
 ### Handoffs
 
 | Span | Kind | Parent | Attributes |
 | --- | --- | --- | --- |
-| `handoff.queue` | producer | the queueing operation | `awf.handoff.id`, `awf.handoff.purpose`, `awf.handoff.from`, `awf.handoff.to`, `awf.stage`, `awf.handoff.behavior`. Ends at once; its context goes to `agent_handoffs.trace_parent`. |
-| `handoff.deliver` | consumer | C(`agent_handoffs`) | One per delivery attempt (each lease). Attributes: `awf.handoff.id`, `awf.handoff.purpose`, `awf.agent.name`, `awf.paseo.*`, `awf.delivery.attempt`, `awf.delivery.outcome`. On `retry`, also `awf.delivery.next_attempt_at` and `awf.delivery.backoff_ms` (2^min(n,6) s). `failed` after the third attempt for non-collaboration purposes. `canceled` with `awf.delivery.cancel_reason` when the claim finds the handoff stale. Children: `paseo.agent.list` (find by label), `paseo.agent.create` (launch), `ticket.claim`, `paseo.agent.message`. |
-| `handoff.retry` | internal | `ticket.transition` (no-op transition) or `retro.request` | `awf.handoff.id`; resets the row's `trace_parent` to itself. |
+| `handoff.queue` | producer | the queueing operation | `agency.handoff.id`, `agency.handoff.purpose`, `agency.handoff.from`, `agency.handoff.to`, `agency.stage`, `agency.handoff.behavior`. Ends at once; its context goes to `agent_handoffs.trace_parent`. |
+| `handoff.deliver` | consumer | C(`agent_handoffs`) | One per delivery attempt (each lease). Attributes: `agency.handoff.id`, `agency.handoff.purpose`, `agency.agent.name`, `agency.paseo.*`, `agency.delivery.attempt`, `agency.delivery.outcome`. On `retry`, also `agency.delivery.next_attempt_at` and `agency.delivery.backoff_ms` (2^min(n,6) s). `failed` after the third attempt for non-collaboration purposes. `canceled` with `agency.delivery.cancel_reason` when the claim finds the handoff stale. Children: `paseo.agent.list` (find by label), `paseo.agent.create` (launch), `ticket.claim`, `paseo.agent.message`. |
+| `handoff.retry` | internal | `ticket.transition` (no-op transition) or `retro.request` | `agency.handoff.id`; resets the row's `trace_parent` to itself. |
 
 Delivery errors go to the span as well as `last_error`. These go to both the
 span and `slog`:
@@ -1426,7 +1426,7 @@ span and `slog`:
   the source agent;
 - outcome write failures (`handoffs.go:704`, `:716`). An outcome write that
   matches no row because the lease was lost (today unchecked) is recorded as
-  `awf.delivery.outcome=lease_lost`.
+  `agency.delivery.outcome=lease_lost`.
 
 Database errors before a row is selected have no ticket, so they stay in
 `slog` only. A delivery skipped because the recipient is busy or the ticket
@@ -1437,13 +1437,13 @@ already has a delivery running is not traced. That check repeats every
 
 | Span | Kind | Parent | Attributes |
 | --- | --- | --- | --- |
-| `question.ask` | internal | request | `awf.question.number`, `awf.question.routed` (`lead`, `admin`). Child `lead_notification.queue` when routed to the lead. |
-| `question.answer` | internal | request | `awf.question.number`, `awf.actor`. Children: `handoff.queue` (purpose `question`), `lead_notification.queue` for an `admin_answer`. |
-| `question.escalate` | internal | request | `awf.question.number`. |
-| `question.cancel` | internal | the canceling operation | `awf.question.number`, `awf.question.cancel_reason`. |
-| `message.send` | internal | request | `awf.message.number`, `awf.message.direction` (`to_worker`, `to_lead`), `awf.message.interrupt`, `awf.message.routed` (`worker`, `lead`, `unrouted`). Child `handoff.queue` or `lead_notification.queue`. |
-| `lead_notification.queue` | producer | the operation | `awf.lead_notification.id`, `awf.lead_notification.kind` (`question`, `message`, `admin_answer`). Context goes to `lead_notifications.trace_parent`. |
-| `lead_notification.deliver` | consumer | C(`lead_notifications`) | `awf.lead_notification.id`, `awf.delivery.*`, `awf.lead.session.id`, `awf.paseo.*` of the lead. Outcomes include `canceled`, with the reason, and `unrouted`. Child `paseo.agent.message`. |
+| `question.ask` | internal | request | `agency.question.number`, `agency.question.routed` (`lead`, `admin`). Child `lead_notification.queue` when routed to the lead. |
+| `question.answer` | internal | request | `agency.question.number`, `agency.actor`. Children: `handoff.queue` (purpose `question`), `lead_notification.queue` for an `admin_answer`. |
+| `question.escalate` | internal | request | `agency.question.number`. |
+| `question.cancel` | internal | the canceling operation | `agency.question.number`, `agency.question.cancel_reason`. |
+| `message.send` | internal | request | `agency.message.number`, `agency.message.direction` (`to_worker`, `to_lead`), `agency.message.interrupt`, `agency.message.routed` (`worker`, `lead`, `unrouted`). Child `handoff.queue` or `lead_notification.queue`. |
+| `lead_notification.queue` | producer | the operation | `agency.lead_notification.id`, `agency.lead_notification.kind` (`question`, `message`, `admin_answer`). Context goes to `lead_notifications.trace_parent`. |
+| `lead_notification.deliver` | consumer | C(`lead_notifications`) | `agency.lead_notification.id`, `agency.delivery.*`, `agency.lead.session.id`, `agency.paseo.*` of the lead. Outcomes include `canceled`, with the reason, and `unrouted`. Child `paseo.agent.message`. |
 
 Retro notices (`kind = 'retro'`) belong to a project, not a ticket, and are
 not traced.
@@ -1452,25 +1452,25 @@ not traced.
 
 | Span | Parent | Attributes and notes |
 | --- | --- | --- |
-| `pull_request.watch.start` | `ticket.transition` | Children `git.snapshot` and `github.find_pull_request`. Attributes `awf.pull_request.id`, repository, number. |
-| `github.find_pull_request` | `pull_request.watch.start` | Client kind. `server.address=api.github.com`, `graphql.operation.type=query`, `process.exit.code` of `gh`, `awf.github.requests`. |
-| `pull_request.poll` | P for the stage agent (ticket 35: R) | (Ticket 40) A deferred span per watched PR per poll pass, recorded only when the poll matters (below). All PRs of a batch share the start time, taken before `Observe`. Attributes:<br>• `awf.pull_request.id`, repository, number;<br>• `server.address`, `graphql.operation.type`;<br>• `awf.github.batch_size`, `awf.github.requests`, `awf.github.rate_limit.*`;<br>• `awf.pull_request.outcome`: `items_changed`, `round_opened`, `escalated`, `closed`, `reopened`, `merged`, `abandoned`.<br>Events, one per finding: `pull_request.item` (`awf.pull_request.item.kind`, `.label`, `.status`) for each item that opened, reopened or was resolved; `pull_request.round_opened` (`awf.pull_request.round`, `awf.pull_request.items`, `awf.pull_request.conditions` such as `conflict`, `behind`, `head_moved`); `pull_request.merged`, `pull_request.closed`, `pull_request.reopened`, `pull_request.escalated`.<br>On failure, status `error` with the message, `error.type` (`rate_limited`, `not_found`, `gh_failed`, `no_repository`), `awf.pull_request.poll_failures`, `awf.pull_request.next_poll_at` and `awf.pull_request.backoff_ms`.<br>Children only when the poll changed something: the `handoff.queue` of a round's wake-up, and on a merge the stage change's `handoff.queue` and `retro.request`. |
-| `pull_request.merged` | poll | `awf.pull_request.merged_by`, `awf.git.merge_commit`. Children: `ticket.move` (stage change with actor `awf/pull-request`), `handoff.queue`, `retro.request`. |
-| `pull_request.round.submit` | `ticket.transition` | `awf.pull_request.round`. Children: `github.observe` (the re-observation of this PR, client kind, the same attributes as a poll), `transition.attempt` for update checks. |
-| `pull_request.escalate` | request (agent) or poll (round limit) | `awf.pull_request.escalation`. |
-| `pull_request.resume` | request (admin) | `awf.pull_request.resume_action` (`resumed`, `abandoned`). Child `handoff.queue`. |
-| `pull_request.remind` | P for the stage agent (ticket 35: R) | One per ticket that the reminder pass reminds. `awf.stage`, `awf.agent.name`. Child `handoff.queue` (purpose `pull_request_open`). The pass's per-ticket errors are recorded on a `pull_request.remind` span with status error, not only the first one in `slog`. |
+| `pull_request.watch.start` | `ticket.transition` | Children `git.snapshot` and `github.find_pull_request`. Attributes `agency.pull_request.id`, repository, number. |
+| `github.find_pull_request` | `pull_request.watch.start` | Client kind. `server.address=api.github.com`, `graphql.operation.type=query`, `process.exit.code` of `gh`, `agency.github.requests`. |
+| `pull_request.poll` | P for the stage agent (ticket 35: R) | (Ticket 40) A deferred span per watched PR per poll pass, recorded only when the poll matters (below). All PRs of a batch share the start time, taken before `Observe`. Attributes:<br>• `agency.pull_request.id`, repository, number;<br>• `server.address`, `graphql.operation.type`;<br>• `agency.github.batch_size`, `agency.github.requests`, `agency.github.rate_limit.*`;<br>• `agency.pull_request.outcome`: `items_changed`, `round_opened`, `escalated`, `closed`, `reopened`, `merged`, `abandoned`.<br>Events, one per finding: `pull_request.item` (`agency.pull_request.item.kind`, `.label`, `.status`) for each item that opened, reopened or was resolved; `pull_request.round_opened` (`agency.pull_request.round`, `agency.pull_request.items`, `agency.pull_request.conditions` such as `conflict`, `behind`, `head_moved`); `pull_request.merged`, `pull_request.closed`, `pull_request.reopened`, `pull_request.escalated`.<br>On failure, status `error` with the message, `error.type` (`rate_limited`, `not_found`, `gh_failed`, `no_repository`), `agency.pull_request.poll_failures`, `agency.pull_request.next_poll_at` and `agency.pull_request.backoff_ms`.<br>Children only when the poll changed something: the `handoff.queue` of a round's wake-up, and on a merge the stage change's `handoff.queue` and `retro.request`. |
+| `pull_request.merged` | poll | `agency.pull_request.merged_by`, `agency.git.merge_commit`. Children: `ticket.move` (stage change with actor `agency/pull-request`), `handoff.queue`, `retro.request`. |
+| `pull_request.round.submit` | `ticket.transition` | `agency.pull_request.round`. Children: `github.observe` (the re-observation of this PR, client kind, the same attributes as a poll), `transition.attempt` for update checks. |
+| `pull_request.escalate` | request (agent) or poll (round limit) | `agency.pull_request.escalation`. |
+| `pull_request.resume` | request (admin) | `agency.pull_request.resume_action` (`resumed`, `abandoned`). Child `handoff.queue`. |
+| `pull_request.remind` | P for the stage agent (ticket 35: R) | One per ticket that the reminder pass reminds. `agency.stage`, `agency.agent.name`. Child `handoff.queue` (purpose `pull_request_open`). The pass's per-ticket errors are recorded on a `pull_request.remind` span with status error, not only the first one in `slog`. |
 
 `github.Result` gains `Requests int` (the `gh` invocations of the batch and
 of this PR's pages) and `RateLimit *RateLimit` (`Limit`, `Remaining`, `Cost`,
 `ResetAt`). The batch query requests `rateLimit { limit cost remaining
 resetAt }`, a free field in GitHub GraphQL. On a rate-limit error,
-`RateLimitError.Reset` fills `awf.github.rate_limit.reset`. The poll records
+`RateLimitError.Reset` fills `agency.github.rate_limit.reset`. The poll records
 every per-PR error on its span. The loop still returns the first one to
 `slog` as today.
 
 **Which polls are recorded (ticket 40).** Routine polls are not recorded: a
-poll whose observation changes nothing AWF acts on is a discarded deferred
+poll whose observation changes nothing Agency acts on is a discarded deferred
 span. A poll is recorded when:
 
 - `Observe` returned an error for the PR, or the watch has no repository
@@ -1499,8 +1499,8 @@ agent's request and stays recorded as before.
 
 | Span | Parent | Attributes |
 | --- | --- | --- |
-| Event `agent.state` on the open `agent.turn` (ticket 40; ticket 35: root span) | The turn of the observed session | `awf.agent.state`, `awf.agent.previous_state` (absent for the first observation after a restart or after the agent became a target), `awf.agent.permissions_pending`, `awf.agent.state_detail` (for `unknown`, `error` and `missing`). The event time is the observation time. The agent name and Paseo IDs are on the turn. |
-| `agent.state` span (legacy) | R | Only for tickets without a root: as in ticket 35, a zero-length span with the attributes above plus `awf.agent.name` and `awf.paseo.*`, status `error` for `error` and `missing`. |
+| Event `agent.state` on the open `agent.turn` (ticket 40; ticket 35: root span) | The turn of the observed session | `agency.agent.state`, `agency.agent.previous_state` (absent for the first observation after a restart or after the agent became a target), `agency.agent.permissions_pending`, `agency.agent.state_detail` (for `unknown`, `error` and `missing`). The event time is the observation time. The agent name and Paseo IDs are on the turn. |
+| `agent.state` span (legacy) | R | Only for tickets without a root: as in ticket 35, a zero-length span with the attributes above plus `agency.agent.name` and `agency.paseo.*`, status `error` for `error` and `missing`. |
 
 How changes reach the trace:
 
@@ -1523,8 +1523,8 @@ How changes reach the trace:
 
 | Span | Parent | Attributes |
 | --- | --- | --- |
-| `retro.request` | the transition, merge or move into done, or the `requestRetros` request | `awf.retro.recipients`. One `handoff.queue` (purpose `retro`) child per recipient, or `handoff.retry` for reset requests. Deliveries are `handoff.deliver` spans. |
-| `retro.submit` | request | `awf.retro.number`, `awf.actor`, `awf.agent.name`, `awf.retro.notice` (`queued`, `none`). |
+| `retro.request` | the transition, merge or move into done, or the `requestRetros` request | `agency.retro.recipients`. One `handoff.queue` (purpose `retro`) child per recipient, or `handoff.retry` for reset requests. Deliveries are `handoff.deliver` spans. |
+| `retro.submit` | request | `agency.retro.number`, `agency.actor`, `agency.agent.name`, `agency.retro.notice` (`queued`, `none`). |
 
 ## OTLP mapping for a future exporter
 
@@ -1533,13 +1533,13 @@ recorded.
 
 **Resource:**
 
-- `service.name=awf`;
+- `service.name=agency`;
 - `service.version` (the build version);
 - `service.instance.id` (the advertised server URL or a host name);
-- `awf.trace.database` (the trace file's path), so two AWF servers stay
+- `agency.trace.database` (the trace file's path), so two Agency servers stay
   distinguishable.
 
-**Scope:** `awf` with the build version.
+**Scope:** `agency` with the build version.
 
 **Span fields:**
 
@@ -1549,7 +1549,7 @@ recorded.
 | `name`, `kind` | `name`, `SPAN_KIND_*`. |
 | `start_time`, `end_time` | `start_time_unix_nano`, `end_time_unix_nano`. |
 | `status`, `status_message` | `Status{code: UNSET/OK/ERROR, message}`. |
-| `attributes` | `KeyValue` list with `AnyValue` by `type`. `awf.ticket.id` is added from `ticket_id` to every span, so backends can query a ticket's spans across its traces. |
+| `attributes` | `KeyValue` list with `AnyValue` by `type`. `agency.ticket.id` is added from `ticket_id` to every span, so backends can query a ticket's spans across its traces. |
 | `events`, `links` | `Span.Event`, `Span.Link`. |
 
 **Running spans.** OTLP has no running span. An exporter sends a span once,
@@ -1566,12 +1566,12 @@ until the root arrives. The admin accepted that. The `durable` column is not
 exported. Events (agent states, wake-ups) export as `Span.Event` with the
 turn.
 
-**Interrupted spans** export as ended errors with `awf.interrupted=true`.
+**Interrupted spans** export as ended errors with `agency.interrupted=true`.
 
 **Live and backfill paths.**
 
 - The live path adds an OTLP `BatchSpanProcessor` next to the SQLite one in
-  `tracing.Open`. It sees `awf.ticket.id` only if `Start` also sets the
+  `tracing.Open`. It sees `agency.ticket.id` only if `Start` also sets the
   attribute on each span when an exporter is configured, which is a
   one-line choice in `tracing.Start`. Durable spans never pass through the
   SDK, so the live path also hands each ended durable span from `Publish` to
@@ -1589,7 +1589,7 @@ far below the per-trace limits of Jaeger and Tempo (Tempo's default
 `max_bytes_per_trace` is 5 MB). Spans of one trace arriving over hours are
 merged by trace ID at query time. Operations before dispatch, and tickets
 dispatched before ticket 40, are separate short traces of the same ticket;
-the backend query `awf.ticket.id = N` still finds everything for a ticket.
+the backend query `agency.ticket.id = N` still finds everything for a ticket.
 
 ## OpenAPI
 
@@ -1599,7 +1599,7 @@ A new operation:
   /api/v1/tickets/{id}/trace:
     get:
       operationId: getTicketTrace
-      summary: Read the trace of everything AWF did for a ticket
+      summary: Read the trace of everything Agency did for a ticket
       description: >-
         Spans of the ticket ordered by start time, oldest first, as a flat list
         with parent span IDs. Running spans have no end_time. Admins
@@ -1692,7 +1692,7 @@ Notes on the contract:
     polling with `since` sees running spans end.
   - A page boundary may fall between a parent and its children, and
     `since` may exclude a parent. Clients treat a missing parent as a root.
-- **Integers in `value`** are JSON numbers. AWF's int attributes (IDs,
+- **Integers in `value`** are JSON numbers. Agency's int attributes (IDs,
   counts, exit codes, milliseconds) stay far below 2^53.
 - **Generated code.** `mise run generate` regenerates `internal/api` and the
   board's client. `internal/apimapping` gains `ToTraceSpan`. The board does
@@ -1725,7 +1725,7 @@ their ticket.
 ## CLI
 
 ```text
-awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
+agency ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
 ```
 
 **Fetching.** The CLI fetches every page (`limit=5000`) and builds the tree
@@ -1760,16 +1760,16 @@ before ticket 40 print):
 
 ```text
 ## 2026-11-13
-20:06:56.045      14ms  ok   POST /api/v1/tickets · createTicket · project/awf/lead/lead (project_lead) · 201
-20:06:56.047       9ms  ok   └─ ticket.create · project=awf workflow=feature stage=backlog
-20:07:02.310     38.2s  ok   POST /api/v1/tickets/35/dispatch · launchDispatch · project/awf/lead/lead (project_lead) · 201
+20:06:56.045      14ms  ok   POST /api/v1/tickets · createTicket · project/agency/lead/lead (project_lead) · 201
+20:06:56.047       9ms  ok   └─ ticket.create · project=agency workflow=feature stage=backlog
+20:07:02.310     38.2s  ok   POST /api/v1/tickets/35/dispatch · launchDispatch · project/agency/lead/lead (project_lead) · 201
 20:07:02.312     37.9s  ok   └─ dispatch · dispatch=6NH2KQ agent=ticket-owner status=launched
 20:07:02.400      1.2s  ok      ├─ paseo.workspace.create · host=srv_N9Ki workspace=wks_fc74
 20:07:03.650     35.1s  ok      ├─ paseo.agent.create · agent=619ca22d
 20:07:38.800      40ms  ok      ├─ ticket.claim · agent=ticket-owner
 20:07:38.850     1.41s  ok      └─ paseo.agent.message · agent=619ca22d behavior=steer
 20:09:10.002        0s  ok   agent.state · ticket-owner running (was initializing)
-20:31:40.120    4m02s   err  POST /api/v1/tickets/35/transitions · transitionTicket · project/awf/ticket/35/agent/ticket-owner (project_agent) · 422
+20:31:40.120    4m02s   err  POST /api/v1/tickets/35/transitions · transitionTicket · project/agency/ticket/35/agent/ticket-owner (project_agent) · 422
 20:31:40.125    4m02s   err  └─ ticket.transition · implement → review
 20:31:40.130    4m02s   err     └─ transition.attempt · attempt=6NH2KQ status=failed
 20:31:41.020     3.40s  ok         ├─ transition.check · test · exit 0
@@ -1785,11 +1785,11 @@ it:
 
 ```text
 ## 2026-11-13
-20:06:56.045      14ms  ok   POST /api/v1/tickets · createTicket · project/awf/lead/lead (project_lead) · 201
-20:06:56.047       9ms  ok   └─ ticket.create · project=awf workflow=feature stage=backlog
-20:07:02.300  ▶ 1h31m   ▶    ticket · #35 Record a trace of everything AWF does for a ticket
+20:06:56.045      14ms  ok   POST /api/v1/tickets · createTicket · project/agency/lead/lead (project_lead) · 201
+20:06:56.047       9ms  ok   └─ ticket.create · project=agency workflow=feature stage=backlog
+20:07:02.300  ▶ 1h31m   ▶    ticket · #35 Record a trace of everything Agency does for a ticket
 20:07:02.300     51.4s  ok   ├─ ticket.stage · stage=backlog end=transition to=implement
-20:07:02.310     38.2s  ok   │  ├─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · project/awf/lead/lead (project_lead) · 200
+20:07:02.310     38.2s  ok   │  ├─ POST /api/v1/tickets/{id}/dispatch · launchDispatch · project/agency/lead/lead (project_lead) · 200
 20:07:02.312     37.9s  ok   │  │  └─ dispatch · dispatch=6NH2KQ agent=ticket-owner status=launched
 20:07:02.400      1.2s  ok   │  │     ├─ paseo.workspace.create · host=srv_N9Ki workspace=wks_fc74
 20:07:03.650     35.1s  ok   │  │     ├─ paseo.agent.create · agent=619ca22d
@@ -1835,7 +1835,7 @@ How each line is built:
   routine polls of old tickets, and repeated failed polls under a turn while
   GitHub is down. `--all` prints each.
 
-`awf ticket show` does not change. The stage guidance agents receive does not
+`agency ticket show` does not change. The stage guidance agents receive does not
 mention the trace: the CLI reference and the docs do. Changing what agents
 are told would need the real-model E2E suite. A later ticket can add the
 mention if workers turn out to need it.
@@ -1844,7 +1844,7 @@ mention if workers turn out to need it.
 
 (Ticket 40.) The board's Trace section
 ([board-ticket-trace-design.md](board-ticket-trace-design.md),
-`plugins/paseo-awf-board/client/trace.tsx`, `shared/trace.ts`) already builds
+`plugins/paseo-agency-ui/client/trace.tsx`, `shared/trace.ts`) already builds
 the tree from parent IDs, so nested data needs no new data path. Small changes
 keep it usable when a ticket is one root instead of one row per operation:
 
@@ -1871,7 +1871,7 @@ keep it usable when a ticket is one root instead of one row per operation:
 | --- | --- |
 | `go.mod` | Direct `go.opentelemetry.io/otel`, `otel/trace`, `otel/sdk` v1.44.0. |
 | `internal/tracing` (new) | Recorder, processor, writer, schema, reads, helpers, attribute keys, unit tests. |
-| `internal/cli/cli.go` (`serve`) | Open the recorder from `AWF_SERVER_TRACE_DB_PATH` (or disable it), `store.SetTrace`, `server.WithTrace`, `monitor.OnChange(store.RecordAgentStates)`, and close the recorder after the store. |
+| `internal/cli/cli.go` (`serve`) | Open the recorder from `AGENCY_SERVER_TRACE_DB_PATH` (or disable it), `store.SetTrace`, `server.WithTrace`, `monitor.OnChange(store.RecordAgentStates)`, and close the recorder after the store. |
 | `internal/cli` | `ticket trace` command, usage and help text. |
 | `internal/ticketoutput` | `PrintTrace`: tree, folding, error filter. |
 | `internal/server` | Request span middleware, `GetTicketTrace` handler, auth maps, `ErrUnavailable` → 503. |
@@ -1892,27 +1892,27 @@ Ticket 40 changes:
 | `internal/tickets` (new `trace_spans.go`) | Migration 20 (`ticket_trace_spans`); the span log carried in the context and published after commit; `OpenTicketTrace`, `TraceParent`; durable span changes in `Claim`, `executeHandoff`, `queueHandoff`, `queueReviewHandoff`, the three stage-change sites, `archive` and `Delete`; `turn.wake` events in collaboration, approval and pull-request deliveries; `RecordAgentStates` writes events; the startup repair in `SetTrace`; deferred delivery spans after the tenth attempt; `pull_request.poll` as a deferred span under the stage agent's turn with item and round events (`syncItems` reports item changes); `pull_request.remind` under the turn. |
 | `internal/server/trace.go` | The middleware opens the ticket trace for the four operations and starts request spans under `TraceParent` with `Continue`. Merged with ticket 39's status rule. |
 | `internal/ticketoutput/trace.go` | Display list for the new spans, the `states:` line, `--errors` with turn error states, sibling folding of polls. |
-| `plugins/paseo-awf-board/shared/trace.ts` | `autoExpanded` opens `ticket` and `ticket.stage`; key details for the new spans. |
+| `plugins/paseo-agency-ui/shared/trace.ts` | `autoExpanded` opens `ticket` and `ticket.stage`; key details for the new spans. |
 | `openapi/openapi.yaml` | No change: the trace stays a flat list with parent IDs, and the new spans and events use the existing schema. |
 | Project YAML, environment variables, CLI flags | No change. |
 
 ## Documentation
 
 - `docs/ticket-traces.md` (new guide, added to `docs/site/build.mjs` under
-  Guides): what is traced, how to read `awf ticket trace`, who can read it,
+  Guides): what is traced, how to read `agency ticket trace`, who can read it,
   errors and running spans, storage, and the volume and absence of pruning.
 - `docs/features.md`: a "Ticket trace" section, and the boundary that the
   trace starts with this version and has no retention yet.
 - `docs/index.md` (the capabilities table and "Start here") and `README.md`
   (if it lists guides).
-- `docs/environment.md`: `AWF_SERVER_TRACE_DB_PATH`.
-- `cmd/awf-docs/main.go`: the environment table, then `docs/cli.md` via
+- `docs/environment.md`: `AGENCY_SERVER_TRACE_DB_PATH`.
+- `cmd/agency-docs/main.go`: the environment table, then `docs/cli.md` via
   `mise run docs:generate`.
 - `docs/operations.md`: back up both files; the trace file can be removed
-  while AWF is stopped; expected growth.
+  while Agency is stopped; expected growth.
 - `docs/api.md`: the endpoint index is generated from the spec; check that
   the build picks it up.
-- `docs/workflows.md`: a short "Inspect what AWF did" pointer.
+- `docs/workflows.md`: a short "Inspect what Agency did" pointer.
 
 Ticket 40 updates:
 
@@ -1929,7 +1929,7 @@ Ticket 40 updates:
 - `docs/board-ticket-trace-design.md`: a note that ticket 40 expands the
   ticket and its stages by default.
 - `docs/cli.md`: regenerated with `mise run docs:generate` only if the help
-  text of `awf ticket trace` changes (for example its mention of folding).
+  text of `agency ticket trace` changes (for example its mention of folding).
 
 `mise run docs:check` validates links.
 
@@ -1960,7 +1960,7 @@ Ticket 40 updates:
 - **Deletion.** `DeleteTicket` removes the spans; records queued afterwards
   for that ticket are dropped. `KeepTickets` removes orphans.
 - **Restart.** Reopening marks running spans interrupted, with
-  `awf.interrupted` and status error.
+  `agency.interrupted` and status error.
 - **Back-pressure.** A full queue drops records without blocking: `Start`
   and `End` return immediately with a stalled writer.
 - **Storage errors.** With a trigger that raises on insert or a closed
@@ -1986,7 +1986,7 @@ These use a recorder in the test's temp directory and the existing fakes
   - Approval wake-up and lead notification deliveries continue their
     producer's trace.
   - The eleventh attempt of a failing question delivery starts a new root
-    linked to the producer span with `awf.link.reason=retry`.
+    linked to the producer span with `agency.link.reason=retry`.
   - A PR poll with a failing fake host records `pull_request.poll` with
     status error, `poll_failures` and `next_poll_at`.
   - A poll that changes nothing records an `ok` span with outcome
@@ -2033,7 +2033,7 @@ These use a recorder in the test's temp directory and the existing fakes
    - a worker question answered by the admin;
    - archive.
 
-   `awf ticket trace ID -o json` asserts the following:
+   `agency ticket trace ID -o json` asserts the following:
    - **Each operation's span and parent:**
      - API request spans, with actor and role;
      - `ticket.create`, `dispatch` with `paseo.workspace.create`,
@@ -2049,8 +2049,8 @@ These use a recorder in the test's temp directory and the existing fakes
    - **Start-time order** of the roots.
    - **Durations:** every ended span has `end_time >= start_time`.
    - **Statuses** of all spans.
-   - **Paseo IDs:** agent spans carry `awf.paseo.host.id`,
-     `awf.paseo.workspace.id` and `awf.paseo.agent.id` matching the
+   - **Paseo IDs:** agent spans carry `agency.paseo.host.id`,
+     `agency.paseo.workspace.id` and `agency.paseo.agent.id` matching the
      ticket's agent.
 
    The Markdown output also contains the tree lines.
@@ -2071,18 +2071,18 @@ These use a recorder in the test's temp directory and the existing fakes
    - The lead of another project gets 404.
    - The admin reads both.
 5. **Restart** (`Label("restart")`).
-   - Spans recorded before an AWF restart are still returned after it.
+   - Spans recorded before an Agency restart are still returned after it.
    - A check running across the restart shows as interrupted.
    - Deleting the ticket makes `GET .../trace` 404.
 6. **Storage failure** (`Label("restart")`).
    - The spec replaces the trace file with a directory (`rm -f
-     /tmp/awf-trace.db*; mkdir /tmp/awf-trace.db`) and restarts AWF.
+     /tmp/agency-trace.db*; mkdir /tmp/agency-trace.db`) and restarts Agency.
    - Creating, dispatching and transitioning a ticket work.
    - `GET .../trace` returns 503.
    - Runtime write errors are covered by the unit tests: they cannot be
      injected into a running container without a test hook.
 
-Board: `mise run board:test:e2e` runs because the regenerated client
+Board: `mise run ui:test:e2e` runs because the regenerated client
 changes, though no board code changes.
 
 ### Ticket 40 tests
@@ -2193,7 +2193,7 @@ Integration specs (`integration/`):
    transitions again, the reviewer approves, the developer transitions into
    the pull-request stage, opens the PR, the fake `gh` reports a failing CI
    check, the developer pushes a fix and submits the round, and the fake `gh`
-   merges the PR. `awf ticket trace ID -o json` asserts:
+   merges the PR. `agency ticket trace ID -o json` asserts:
    - exactly one span named `ticket`, with no parent, and every span from the
      dispatch request on in its trace; the create request is an earlier,
      separate trace;
@@ -2219,7 +2219,7 @@ Integration specs (`integration/`):
    lines and a `states:` line.
 2. **Restart in the middle of a stage** (`Label("restart")`). Dispatch a
    ticket, transition into a stage, read the trace and note the root, stage
-   and turn span IDs (running). Restart AWF. The same IDs are still running and
+   and turn span IDs (running). Restart Agency. The same IDs are still running and
    not interrupted. The agent's next request is a child of the same turn.
    Transition on: the old stage and turn end with `stage_ended` and
    `transition`, a new stage opens under the same root. Take the ticket to done:
@@ -2233,7 +2233,7 @@ Integration specs (`integration/`):
    server restart …" also checks that the open durable spans are not
    interrupted while a running check is.
 
-Board browser tests (`mise run board:test:e2e`): the folded-polls spec is
+Board browser tests (`mise run ui:test:e2e`): the folded-polls spec is
 replaced by one that opens a dispatched ticket's trace and sees the ticket,
 its stage and the agent's turn expanded without clicking; the existing trace
 spec still finds the failed check and the running check through the deeper

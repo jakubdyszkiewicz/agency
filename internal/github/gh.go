@@ -64,12 +64,12 @@ func (g *GH) run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	if g.TokenFile != "" {
 		data, err := os.ReadFile(g.TokenFile)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read AWF_SERVER_GITHUB_TOKEN_FILE: %w", err)
+			return nil, nil, fmt.Errorf("read AGENCY_SERVER_GITHUB_TOKEN_FILE: %w", err)
 		}
 		token = strings.TrimSpace(string(data))
 	}
 	if token == "" {
-		return nil, nil, errors.New("AWF_SERVER_GITHUB_TOKEN or AWF_SERVER_GITHUB_TOKEN_FILE must provide a token so AWF can read GitHub")
+		return nil, nil, errors.New("AGENCY_SERVER_GITHUB_TOKEN or AGENCY_SERVER_GITHUB_TOKEN_FILE must provide a token so Agency can read GitHub")
 	}
 	timeout := g.Timeout
 	if timeout <= 0 {
@@ -95,7 +95,7 @@ func (g *GH) run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	}
 	var missing *exec.Error
 	if errors.As(err, &missing) {
-		err = fmt.Errorf("the gh CLI is not installed on the AWF server: %w", err)
+		err = fmt.Errorf("the gh CLI is not installed on the Agency server: %w", err)
 	}
 	return stdout.Bytes(), stderr.Bytes(), err
 }
@@ -506,7 +506,7 @@ func aliasError(ref Ref, alias string, errs []graphQLError) error {
 			return fmt.Errorf("gh: %s: %s", ref, e.Message)
 		}
 	}
-	return fmt.Errorf("gh: %s: pull request not found or not readable with AWF_SERVER_GITHUB_TOKEN", ref)
+	return fmt.Errorf("gh: %s: pull request not found or not readable with AGENCY_SERVER_GITHUB_TOKEN", ref)
 }
 
 // complete follows every connection that did not fit in the first page.
@@ -660,7 +660,7 @@ func (g *GH) FindPullRequests(ctx context.Context, repo Repo, branch string) ([]
 		return nil, fmt.Errorf("gh: unreadable response: %w", err)
 	}
 	if data.Repository == nil {
-		message := "repository not found or not readable with AWF_SERVER_GITHUB_TOKEN"
+		message := "repository not found or not readable with AGENCY_SERVER_GITHUB_TOKEN"
 		if len(response.Errors) > 0 {
 			message = response.Errors[0].Message
 		}

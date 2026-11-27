@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentstate"
+	"agency/internal/agentstate"
 )
 
 // Status is where a ticket is in its lifecycle, independent of its stage.
@@ -21,7 +21,7 @@ const (
 	StatusAwaitingLead  Status = "awaiting_lead"
 	StatusAwaitingGate  Status = "awaiting_gate"
 	StatusAwaitingInput Status = "awaiting_input"
-	// StatusAwaitingExternal waits for something outside AWF that is not an admin
+	// StatusAwaitingExternal waits for something outside Agency that is not an admin
 	// decision, such as CI or reviewers on GitHub.
 	StatusAwaitingExternal Status = "awaiting_external"
 	StatusFailed           Status = "failed"
@@ -30,8 +30,8 @@ const (
 )
 
 // IdleGrace is the default time an agent stays idle before its ticket awaits
-// input. Agents are briefly idle between turns and while AWF delivers a
-// wake-up. AWF_SERVER_AGENT_IDLE_GRACE overrides it on the server.
+// input. Agents are briefly idle between turns and while Agency delivers a
+// wake-up. AGENCY_SERVER_AGENT_IDLE_GRACE overrides it on the server.
 const IdleGrace = 10 * time.Second
 
 // AgentObserver returns the latest runtime observation of an agent.
@@ -91,7 +91,7 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 			return StatusWorking, fmt.Sprintf("Launching the agent (dispatch %s)", t.dispatch.ID)
 		}
 		return StatusFailed, withDetail(fmt.Sprintf("Dispatch %s launch outcome is unconfirmed", t.dispatch.ID), t.dispatch.Error) +
-			". AWF is reconciling it with Paseo; archive the ticket to abandon it."
+			". Agency is reconciling it with Paseo; archive the ticket to abandon it."
 	case t.Project == "" || (t.Stage == "backlog" && t.Agent == nil):
 		return StatusBacklog, ""
 	}
@@ -127,7 +127,7 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	}
 	for _, g := range t.HumanGates {
 		if g.Status == "accepted" && g.Wakeup != nil && g.Wakeup.Status == "failed" {
-			return StatusFailed, withDetail("Could not wake the agent after acceptance; AWF keeps retrying", g.Wakeup.Error)
+			return StatusFailed, withDetail("Could not wake the agent after acceptance; Agency keeps retrying", g.Wakeup.Error)
 		}
 	}
 	if handoff != nil && (handoff.Status == "pending" || handoff.Status == "delivering") {
@@ -141,7 +141,7 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 	}
 	if d := t.Delivery; d != nil && t.Agent != nil {
 		if d.Attempts >= deliveryFailureAttempts && d.Error != "" {
-			return StatusFailed, withDetail("Could not deliver "+d.Label+" to the "+d.ToAgent+" agent; AWF keeps retrying", d.Error)
+			return StatusFailed, withDetail("Could not deliver "+d.Label+" to the "+d.ToAgent+" agent; Agency keeps retrying", d.Error)
 		}
 		return StatusWorking, "Delivering " + d.Label
 	}
@@ -152,16 +152,16 @@ func deriveBaseStatus(t Ticket, observation *agentstate.Observation, now time.Ti
 		}
 		return StatusAwaitingInput, "No agent is assigned to this stage"
 	}
-	// An idle stage agent is expected while AWF waits on GitHub.
+	// An idle stage agent is expected while Agency waits on GitHub.
 	if p := t.PullRequest; p != nil && p.active() && p.Stage == t.Stage && !p.RoundOpen {
 		// A thread the reviewer has not answered yet is not ready to merge in
-		// practice: say who AWF waits for.
+		// practice: say who Agency waits for.
 		if p.Ready && !p.answeredThread {
 			return StatusAwaitingGate, fmt.Sprintf("PR #%d is ready to merge", p.Number)
 		}
 		return StatusAwaitingExternal, p.waiting
 	}
-	// AWF verifies the transition after the agent's turn ended, so the agent
+	// Agency verifies the transition after the agent's turn ended, so the agent
 	// being idle or unloaded is expected. Only an agent that needs someone
 	// (a permission request, an error, a lost session) takes precedence.
 	if verifying != "" {
@@ -211,7 +211,7 @@ func agentLabel(t Ticket) string {
 }
 
 // agentNeedsSomeone is the status of an agent that waits for a permission or
-// is gone, whatever else AWF is doing.
+// is gone, whatever else Agency is doing.
 func agentNeedsSomeone(t Ticket, o agentstate.Observation) (Status, string) {
 	agent := agentLabel(t)
 	switch {
@@ -225,11 +225,11 @@ func agentNeedsSomeone(t Ticket, o agentstate.Observation) (Status, string) {
 	return "", ""
 }
 
-// runningVerification is the reason while AWF verifies a transition out of the
+// runningVerification is the reason while Agency verifies a transition out of the
 // ticket's current stage, or empty.
 func (t Ticket) runningVerification() string {
 	if v := t.Verification; v != nil && v.Status == "running" && v.From == t.Stage {
-		return fmt.Sprintf("AWF is verifying %s → %s", v.From, v.To)
+		return fmt.Sprintf("Agency is verifying %s → %s", v.From, v.To)
 	}
 	return ""
 }

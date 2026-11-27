@@ -15,75 +15,75 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/agentstate"
-	"awf/internal/docsite"
-	"awf/internal/server"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/agentstate"
+	"agency/internal/docsite"
+	"agency/internal/server"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 const usage = `Usage:
-  awf serve
-  awf token issue --name NAME [--scope SCOPES]
-  awf apply -f FILE [--server URL]
-  awf project show [--server URL] [PROJECT]
-  awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
-  awf project lead start [--replace] [--server URL] PROJECT
-  awf project lead stop [--server URL] PROJECT
-  awf project lead show [--server URL] PROJECT
-  awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
-  awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
-  awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
-  awf ticket show [--server URL] ID
-  awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
-  awf ticket instructions [--server URL] ID
-  awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
-  awf ticket transition [--server URL] ID
-  awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
-  awf ticket delete [--server URL] ID
-  awf ticket archive [--force] [--server URL] ID
-  awf ticket review show [--round N] [--server URL] ID
-  awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
-  awf ticket review submit [-m SUMMARY] [--server URL] ID
-  awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
-  awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
-  awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
-  awf ticket review finding delete [--server URL] ID FINDING
-  awf ticket pr escalate -m MESSAGE [--server URL] ID
-  awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
-  awf ticket question ask -m MESSAGE [--server URL] ID
-  awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
-  awf ticket question show [--server URL] ID [Q1]
-  awf ticket question answer -m MESSAGE [--server URL] ID Q1
-  awf ticket question escalate -m MESSAGE [--server URL] ID Q1
-  awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
-  awf ticket message list [--server URL] ID
-  awf ticket verification list [--server URL] [-o json] ID
-  awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
-  awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
-  awf ticket retro list [--server URL] ID
-  awf ticket retro request [--server URL] [-o json] ID
-  awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
-  awf ticket attachment list ID [--server URL]
-  awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
-  awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
+  agency serve
+  agency token issue --name NAME [--scope SCOPES]
+  agency apply -f FILE [--server URL]
+  agency project show [--server URL] [PROJECT]
+  agency project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
+  agency project lead start [--replace] [--server URL] PROJECT
+  agency project lead stop [--server URL] PROJECT
+  agency project lead show [--server URL] PROJECT
+  agency ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
+  agency ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+  agency ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
+  agency ticket show [--server URL] ID
+  agency ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
+  agency ticket instructions [--server URL] ID
+  agency ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
+  agency ticket transition [--server URL] ID
+  agency ticket accept [--approval APPROVAL_ID] [--server URL] ID
+  agency ticket delete [--server URL] ID
+  agency ticket archive [--force] [--server URL] ID
+  agency ticket review show [--round N] [--server URL] ID
+  agency ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+  agency ticket review submit [-m SUMMARY] [--server URL] ID
+  agency ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+  agency ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+  agency ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+  agency ticket review finding delete [--server URL] ID FINDING
+  agency ticket pr escalate -m MESSAGE [--server URL] ID
+  agency ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+  agency ticket question ask -m MESSAGE [--server URL] ID
+  agency ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+  agency ticket question show [--server URL] ID [Q1]
+  agency ticket question answer -m MESSAGE [--server URL] ID Q1
+  agency ticket question escalate -m MESSAGE [--server URL] ID Q1
+  agency ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+  agency ticket message list [--server URL] ID
+  agency ticket verification list [--server URL] [-o json] ID
+  agency ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
+  agency ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
+  agency ticket retro list [--server URL] ID
+  agency ticket retro request [--server URL] [-o json] ID
+  agency ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
+  agency ticket attachment list ID [--server URL]
+  agency ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
+  agency ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
-AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
-AWF_TOKEN supplies the bearer token for API requests.
-AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
+AGENCY_SERVER sets the default server URL (http://127.0.0.1:8080).
+AGENCY_TOKEN supplies the bearer token for API requests.
+AGENCY_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Verification list shows every verification attempt of a ticket: each check's result, command and the tail of the output of failed checks; -o json has the complete output. Ticket show summarizes the last attempt's checks and what leaving the stage verifies.
-Ticket trace prints every operation AWF performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
-AWF_SERVER_TRACE_DB_PATH sets the SQLite file awf serve records ticket traces in (default: the database path with -trace.db).
+Ticket trace prints every operation Agency performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
+AGENCY_SERVER_TRACE_DB_PATH sets the SQLite file agency serve records ticket traces in (default: the database path with -trace.db).
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
-AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
-AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
-AWF_SERVER_RETRO_ARCHIVE_TIMEOUT sets how long after a retro request was created archiving its done ticket needs --force (default 15m, at most 24h).
-AWF_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m); it applies only to projects with spec.retro.notifyLead: true.
+AGENCY_SERVER_GITHUB_TOKEN, AGENCY_SERVER_GITHUB_TOKEN_FILE and AGENCY_SERVER_GITHUB_POLL_INTERVAL configure how agency serve reads GitHub for pull request stages.
+AGENCY_SERVER_AGENT_STATE_INTERVAL sets how often agency serve observes ticket agents; AGENCY_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
+AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT sets how long after a retro request was created archiving its done ticket needs --force (default 15m, at most 24h).
+AGENCY_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m); it applies only to projects with spec.retro.notifyLead: true.
 Project retro list shows the retros of every ticket of a project, archived ones included; --since limits it to an RFC 3339 time or a duration such as 36h or 7d. Admins and the project's lead may read it.
-The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
+The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through Agency. A worker asks with question ask and ends its turn; Agency wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -108,7 +108,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	case "ticket":
 		err = ticket(ctx, args[1:], out, stderr)
 	default:
-		err = fmt.Errorf("unknown command %q; run awf --help", args[0])
+		err = fmt.Errorf("unknown command %q; run agency --help", args[0])
 	}
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -124,25 +124,25 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 
 func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flags("serve", stderr)
-	addr := serverEnv("AWF_SERVER_ADDR", "127.0.0.1:8080")
-	dbPath := serverEnv("AWF_SERVER_DB_PATH", "awf.db")
+	addr := serverEnv("AGENCY_SERVER_ADDR", "127.0.0.1:8080")
+	dbPath := serverEnv("AGENCY_SERVER_DB_PATH", "agency.db")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("serve takes no positional arguments")
 	}
-	signingKey := os.Getenv("AWF_SIGNING_KEY")
+	signingKey := os.Getenv("AGENCY_SIGNING_KEY")
 	if len(signingKey) < 32 {
-		return errors.New("AWF_SIGNING_KEY must be at least 32 bytes")
+		return errors.New("AGENCY_SIGNING_KEY must be at least 32 bytes")
 	}
-	agentServerURL := os.Getenv("AWF_SERVER_ADVERTISED_URL")
+	agentServerURL := os.Getenv("AGENCY_SERVER_ADVERTISED_URL")
 	if agentServerURL != "" {
 		if _, err := newAPI(agentServerURL, time.Second); err != nil {
-			return fmt.Errorf("invalid AWF_SERVER_ADVERTISED_URL: %w", err)
+			return fmt.Errorf("invalid AGENCY_SERVER_ADVERTISED_URL: %w", err)
 		}
 	}
-	tracePath := serverEnv("AWF_SERVER_TRACE_DB_PATH", defaultTracePath(dbPath))
+	tracePath := serverEnv("AGENCY_SERVER_TRACE_DB_PATH", defaultTracePath(dbPath))
 	recorder, traceErr := tracing.Open(tracePath)
 	if traceErr != nil {
 		// Tracing must not take ticket work down.
@@ -173,24 +173,24 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	if agentServerURL != "" {
 		serverURL = agentServerURL
 	}
-	pollInterval, err := durationSetting("AWF_SERVER_GITHUB_POLL_INTERVAL", time.Minute, maxGitHubPollInterval)
+	pollInterval, err := durationSetting("AGENCY_SERVER_GITHUB_POLL_INTERVAL", time.Minute, maxGitHubPollInterval)
 	if err != nil {
 		return err
 	}
-	agentStateInterval, err := durationSetting("AWF_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming)
+	agentStateInterval, err := durationSetting("AGENCY_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming)
 	if err != nil {
 		return err
 	}
-	idleGrace, err := durationSetting("AWF_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming)
+	idleGrace, err := durationSetting("AGENCY_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming)
 	if err != nil {
 		return err
 	}
-	retroDelay, err := durationSetting("AWF_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay)
+	retroDelay, err := durationSetting("AGENCY_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay)
 	if err != nil {
 		return err
 	}
 	store.SetRetroNoticeDelay(retroDelay)
-	retroArchiveTimeout, err := durationSetting("AWF_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout)
+	retroArchiveTimeout, err := durationSetting("AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout)
 	if err != nil {
 		return err
 	}
@@ -237,7 +237,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 		case <-finished:
 		}
 	}()
-	fmt.Fprintf(stderr, "awf listening on http://%s (database: %s)\n", listener.Addr(), dbPath)
+	fmt.Fprintf(stderr, "agency listening on http://%s (database: %s)\n", listener.Addr(), dbPath)
 	err = srv.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		if err := <-shutdown; err != nil {
@@ -250,7 +250,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 }
 
 // defaultTracePath puts the trace database next to the ticket database:
-// awf.db becomes awf-trace.db.
+// agency.db becomes agency-trace.db.
 func defaultTracePath(dbPath string) string {
 	if base, ok := strings.CutSuffix(dbPath, ".db"); ok {
 		return base + "-trace.db"
@@ -266,11 +266,11 @@ func serverEnv(key, fallback string) string {
 }
 
 func serverFlag(fs *flag.FlagSet) *string {
-	defaultServer := os.Getenv("AWF_SERVER")
+	defaultServer := os.Getenv("AGENCY_SERVER")
 	if defaultServer == "" {
 		defaultServer = "http://127.0.0.1:8080"
 	}
-	return fs.String("server", defaultServer, "awf server URL")
+	return fs.String("server", defaultServer, "agency server URL")
 }
 
 func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
@@ -282,7 +282,7 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	}
 	if *file == "" || fs.NArg() != 0 {
-		return errors.New("usage: awf apply -f FILE [--server URL]")
+		return errors.New("usage: agency apply -f FILE [--server URL]")
 	}
 	f, err := os.Open(*file)
 	if err != nil {
@@ -308,7 +308,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return projectRetroCommand(ctx, args[1:], out, stderr)
 	}
 	if len(args) == 0 || args[0] != "show" {
-		return errors.New("expected project show, project lead or project retro; run awf --help")
+		return errors.New("expected project show, project lead or project retro; run agency --help")
 	}
 	fs := flags("project show", stderr)
 	baseURL := serverFlag(fs)
@@ -321,7 +321,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 		name = fs.Arg(0)
 	}
 	if fs.NArg() > 1 || name == "" {
-		return errors.New("usage: awf project show [--server URL] PROJECT")
+		return errors.New("usage: agency project show [--server URL] PROJECT")
 	}
 	var config workflow.Config
 	if err := apiCall(ctx, *baseURL, "project", name, "", nil, http.StatusOK, &config); err != nil {
@@ -332,7 +332,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 
 func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, verification, trace, retro, review, pr or attachment; run awf --help")
+		return errors.New("expected ticket create, list, edit, delete, show, instructions, dispatch, claim, transition, accept, archive, question, message, verification, trace, retro, review, pr or attachment; run agency --help")
 	}
 	action := args[0]
 	switch action {
@@ -386,11 +386,11 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		fs.StringVar(&dispatch.Base, "base", "main", "Git revision to branch the generated worktree from; a branch that exists on origin is fetched and branched from origin/<base>")
 	}
 	if action == "claim" {
-		claim.DispatchID = os.Getenv("AWF_DISPATCH_ID")
+		claim.DispatchID = os.Getenv("AGENCY_DISPATCH_ID")
 		fs.StringVar(&claim.Runtime, "runtime", "paseo", "agent runtime")
 		fs.StringVar(&claim.AgentID, "agent-id", os.Getenv("PASEO_AGENT_ID"), "Paseo agent ID (defaults to PASEO_AGENT_ID)")
-		fs.StringVar(&claim.HostID, "host-id", os.Getenv("AWF_PASEO_HOST_ID"), "Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)")
-		fs.StringVar(&claim.WorkspaceID, "workspace-id", os.Getenv("AWF_PASEO_WORKSPACE_ID"), "optional Paseo workspace ID")
+		fs.StringVar(&claim.HostID, "host-id", os.Getenv("AGENCY_PASEO_HOST_ID"), "Paseo host ID (defaults to AGENCY_PASEO_HOST_ID or daemon discovery)")
+		fs.StringVar(&claim.WorkspaceID, "workspace-id", os.Getenv("AGENCY_PASEO_WORKSPACE_ID"), "optional Paseo workspace ID")
 		fs.BoolVar(&claim.Handoff, "handoff", false, "explicitly replace the ticket's current agent association")
 	}
 	if action == "create" {
@@ -419,7 +419,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		input = in
 	} else {
 		if fs.NArg() != 1 {
-			return fmt.Errorf("usage: awf ticket %s [flags] ID", action)
+			return fmt.Errorf("usage: agency ticket %s [flags] ID", action)
 		}
 		var err error
 		id, err = strconv.ParseInt(fs.Arg(0), 10, 64)
@@ -474,23 +474,23 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 	return printTicket(out, *format, action, *baseURL, result)
 }
 
-// maxGitHubPollInterval bounds AWF_SERVER_GITHUB_POLL_INTERVAL. There is no
+// maxGitHubPollInterval bounds AGENCY_SERVER_GITHUB_POLL_INTERVAL. There is no
 // lower bound: short intervals suit tests against a fake gh, while every poll
 // against GitHub spends rate limit.
 const maxGitHubPollInterval = 15 * time.Minute
 
-// defaultAgentStateInterval is how often AWF observes the agents of active
-// tickets unless AWF_SERVER_AGENT_STATE_INTERVAL says otherwise.
+// defaultAgentStateInterval is how often Agency observes the agents of active
+// tickets unless AGENCY_SERVER_AGENT_STATE_INTERVAL says otherwise.
 const defaultAgentStateInterval = 3 * time.Second
 
-// maxAgentTiming bounds AWF_SERVER_AGENT_STATE_INTERVAL and
-// AWF_SERVER_AGENT_IDLE_GRACE.
+// maxAgentTiming bounds AGENCY_SERVER_AGENT_STATE_INTERVAL and
+// AGENCY_SERVER_AGENT_IDLE_GRACE.
 const maxAgentTiming = 10 * time.Minute
 
-// maxRetroNoticeDelay bounds AWF_SERVER_RETRO_NOTIFY_DELAY.
+// maxRetroNoticeDelay bounds AGENCY_SERVER_RETRO_NOTIFY_DELAY.
 const maxRetroNoticeDelay = 10 * time.Minute
 
-// maxRetroArchiveTimeout bounds AWF_SERVER_RETRO_ARCHIVE_TIMEOUT.
+// maxRetroArchiveTimeout bounds AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT.
 const maxRetroArchiveTimeout = 24 * time.Hour
 
 // durationSetting reads a positive duration of at most max from the
@@ -514,10 +514,10 @@ func warnPullRequestSetup(ctx context.Context, store *tickets.Store, stderr io.W
 	if err != nil || !has {
 		return
 	}
-	if os.Getenv("AWF_SERVER_GITHUB_TOKEN") == "" && os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE") == "" {
-		fmt.Fprintln(stderr, "warning: a project has a pull request stage but neither AWF_SERVER_GITHUB_TOKEN nor AWF_SERVER_GITHUB_TOKEN_FILE is set; AWF cannot watch pull requests")
+	if os.Getenv("AGENCY_SERVER_GITHUB_TOKEN") == "" && os.Getenv("AGENCY_SERVER_GITHUB_TOKEN_FILE") == "" {
+		fmt.Fprintln(stderr, "warning: a project has a pull request stage but neither AGENCY_SERVER_GITHUB_TOKEN nor AGENCY_SERVER_GITHUB_TOKEN_FILE is set; Agency cannot watch pull requests")
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
-		fmt.Fprintln(stderr, "warning: a project has a pull request stage but the gh CLI is not installed on the AWF server; AWF cannot watch pull requests")
+		fmt.Fprintln(stderr, "warning: a project has a pull request stage but the gh CLI is not installed on the Agency server; Agency cannot watch pull requests")
 	}
 }

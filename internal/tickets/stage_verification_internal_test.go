@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 func TestAddGuidanceSetsStageVerification(t *testing.T) {
@@ -55,7 +55,7 @@ func TestAddGuidanceSetsStageVerification(t *testing.T) {
 
 func TestReusedChecksAttempt(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "awf.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

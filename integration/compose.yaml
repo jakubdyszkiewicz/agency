@@ -1,15 +1,15 @@
 services:
   paseo:
-    image: ${AWF_INTEGRATION_IMAGE:?AWF_INTEGRATION_IMAGE is required}
+    image: ${AGENCY_INTEGRATION_IMAGE:?AGENCY_INTEGRATION_IMAGE is required}
     build:
       context: ..
       dockerfile: integration/Dockerfile.integration
       args:
         PASEO_VERSION: ${PASEO_VERSION:-0.15.4}
-        AWF_BINARY: ${AWF_INTEGRATION_BINARY:?AWF_INTEGRATION_BINARY is required}
+        AGENCY_BINARY: ${AGENCY_INTEGRATION_BINARY:?AGENCY_INTEGRATION_BINARY is required}
     environment:
-      AWF_SERVER: http://awf:8080
-      AWF_TOKEN: ${AWF_INTEGRATION_TOKEN:?AWF_INTEGRATION_TOKEN is required}
+      AGENCY_SERVER: http://agency:8080
+      AGENCY_TOKEN: ${AGENCY_INTEGRATION_TOKEN:?AGENCY_INTEGRATION_TOKEN is required}
       PASEO_HOSTNAMES: paseo
     ports:
       # Specs reach the daemon from the host through the Go Paseo SDK.
@@ -19,26 +19,26 @@ services:
       interval: 1s
       timeout: 3s
       retries: 120
-  awf:
-    image: ${AWF_INTEGRATION_AWF_IMAGE:?AWF_INTEGRATION_AWF_IMAGE is required}
+  agency:
+    image: ${AGENCY_INTEGRATION_AGENCY_IMAGE:?AGENCY_INTEGRATION_AGENCY_IMAGE is required}
     build:
       # Only the prebuilt binary is in this context.
-      context: ${AWF_INTEGRATION_BIN_DIR:?AWF_INTEGRATION_BIN_DIR is required}
-      dockerfile: ../../Dockerfile.awf
+      context: ${AGENCY_INTEGRATION_BIN_DIR:?AGENCY_INTEGRATION_BIN_DIR is required}
+      dockerfile: ../../Dockerfile.agency
     environment:
-      AWF_SIGNING_KEY: ${AWF_INTEGRATION_SIGNING_KEY:?AWF_INTEGRATION_SIGNING_KEY is required}
-      AWF_SERVER_ADDR: 0.0.0.0:8080
-      AWF_SERVER_DB_PATH: /tmp/awf.db
-      AWF_SERVER_PASEO_HOST: paseo:6767
-      AWF_SERVER_ADVERTISED_URL: http://awf:8080
-      AWF_SERVER_GITHUB_TOKEN: integration-token
+      AGENCY_SIGNING_KEY: ${AGENCY_INTEGRATION_SIGNING_KEY:?AGENCY_INTEGRATION_SIGNING_KEY is required}
+      AGENCY_SERVER_ADDR: 0.0.0.0:8080
+      AGENCY_SERVER_DB_PATH: /tmp/agency.db
+      AGENCY_SERVER_PASEO_HOST: paseo:6767
+      AGENCY_SERVER_ADVERTISED_URL: http://agency:8080
+      AGENCY_SERVER_GITHUB_TOKEN: integration-token
       # The fake gh has no rate limit, so poll often to keep PR specs quick.
-      AWF_SERVER_GITHUB_POLL_INTERVAL: 1s
+      AGENCY_SERVER_GITHUB_POLL_INTERVAL: 1s
       # Notice agent state changes and idle agents within moments, not seconds.
-      AWF_SERVER_AGENT_STATE_INTERVAL: 250ms
-      AWF_SERVER_AGENT_IDLE_GRACE: 1s
+      AGENCY_SERVER_AGENT_STATE_INTERVAL: 250ms
+      AGENCY_SERVER_AGENT_IDLE_GRACE: 1s
       # Send a lead's retro notices within a second.
-      AWF_SERVER_RETRO_NOTIFY_DELAY: 1s
+      AGENCY_SERVER_RETRO_NOTIFY_DELAY: 1s
     volumes:
       # A stand-in for gh that answers from state files the tests edit.
       - ./testdata/fake-gh:/usr/local/bin/gh:ro

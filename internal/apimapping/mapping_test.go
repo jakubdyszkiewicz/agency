@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 // Compare wire shapes as well as values: omitempty and nullable fields matter to clients.
@@ -33,7 +33,7 @@ func assertSameJSON(t *testing.T, a, b any) {
 	}
 }
 func TestWorkflowMappingPreservesContract(t *testing.T) {
-	f, e := os.Open("../../examples/awf-workflow-commands.yaml")
+	f, e := os.Open("../../examples/agency-workflow-commands.yaml")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -74,7 +74,7 @@ func TestProviderSettingsRoundTrip(t *testing.T) {
 	} {
 		t.Run(provider.Kind, func(t *testing.T) {
 			config := workflow.Config{
-				APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "providers"},
+				APIVersion: "agency/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "providers"},
 				Spec: workflow.Spec{
 					Repository: "github.com/example/project",
 					Agents:     []workflow.AgentDefinition{{Name: "developer", Provider: provider}},
@@ -119,7 +119,7 @@ func TestReviewMappingPreservesContract(t *testing.T) {
 
 func TestPullRequestMappingPreservesContract(t *testing.T) {
 	config := workflow.Config{
-		APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "pr"},
+		APIVersion: "agency/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "pr"},
 		Spec: workflow.Spec{
 			Repository:   "github.com/example/project",
 			AgentRuntime: &workflow.AgentRuntime{Type: "paseo"},

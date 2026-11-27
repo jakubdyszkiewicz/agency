@@ -1,0 +1,12 @@
+services:
+  paseo:
+    environment:
+      AGENCY_TEST_UI: "1"
+      PASEO_WEB_UI_ENABLED: "true"
+    labels:
+      agency.test: ui
+  agency:
+    ports:
+      - "127.0.0.1::8080"
+    labels:
+      agency.test: ui

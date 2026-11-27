@@ -9,7 +9,7 @@ import (
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/trace"
 )
@@ -32,7 +32,7 @@ func dispatchBranch(project string, ticketID int64, dispatchID string) string {
 	if len(dispatchID) < 8 {
 		return ""
 	}
-	return fmt.Sprintf("awf/%s-%d-%s", project, ticketID, strings.ToLower(dispatchID[:8]))
+	return fmt.Sprintf("agency/%s-%d-%s", project, ticketID, strings.ToLower(dispatchID[:8]))
 }
 
 // FindDispatchAgents lists the active agents labelled with the dispatch, which
@@ -43,7 +43,7 @@ func (Paseo) FindDispatchAgents(ctx context.Context, dispatchID string) (string,
 	var found []DispatchAgent
 	err := withPaseoSpan(ctx, "paseo.agent.list", nil, func(ctx context.Context, c *paseo.Client) error {
 		host = c.ServerID()
-		agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"awf-dispatch": dispatchID}, IncludeBackground: true})
+		agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"agency-dispatch": dispatchID}, IncludeBackground: true})
 		for _, a := range agents {
 			if a.ArchivedAt == nil {
 				found = append(found, DispatchAgent{ID: a.Id, Cwd: a.Cwd})
@@ -100,7 +100,7 @@ func (Paseo) AbandonDispatch(ctx context.Context, d DispatchRef) (bool, error) {
 		if d.HostID != "" && c.ServerID() != d.HostID {
 			return errors.New("the dispatch's workspace is not on the local Paseo host")
 		}
-		agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"awf-dispatch": d.DispatchID}, IncludeBackground: true})
+		agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"agency-dispatch": d.DispatchID}, IncludeBackground: true})
 		if err != nil {
 			return err
 		}

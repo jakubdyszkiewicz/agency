@@ -4,11 +4,11 @@
 [Paseo](https://www.npmjs.com/package/@getpaseo/cli) daemon. It speaks the
 daemon's WebSocket protocol directly, so an operation costs a round trip of a
 millisecond or two instead of starting the Node.js `paseo` CLI (about half a
-second and half a CPU-second per call). AWF's server uses it for every Paseo
+second and half a CPU-second per call). Agency's server uses it for every Paseo
 operation, and the integration specs use it to prepare and inspect the daemon.
 
 The module lives in this repository as `paseo-go-sdk/` with its own `go.mod`
-and no dependency on AWF, so it can move to its own repository unchanged. AWF
+and no dependency on Agency, so it can move to its own repository unchanged. Agency
 depends on it through a `replace` directive in its `go.mod`.
 
 ## Usage
@@ -98,7 +98,7 @@ c, err := paseo.Dial(ctx, paseo.Options{Endpoint: daemon.Endpoint()})
 ```
 
 `go test ./...` in `paseo-go-sdk/` runs the SDK's unit tests; `mise run go:test`
-runs them with AWF's. `TestLiveDaemon` drives every operation against a real,
+runs them with Agency's. `TestLiveDaemon` drives every operation against a real,
 disposable daemon with the mock provider and a registered Git project at
 `/test/project`. It runs only when `PASEO_SDK_TEST_ENDPOINT` names the daemon:
 

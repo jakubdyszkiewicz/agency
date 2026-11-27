@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 // gatedRuntime holds every Send until release is closed and records what is
@@ -57,7 +57,7 @@ func runHandoffs(t *testing.T, s *tickets.Store, r tickets.HandoffExecutor) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); s.RunHandoffs(ctx, "http://awf", r) }()
+	go func() { defer close(done); s.RunHandoffs(ctx, "http://agency", r) }()
 	t.Cleanup(func() { cancel(); <-done })
 }
 

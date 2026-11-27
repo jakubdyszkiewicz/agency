@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/agentstate"
-	"awf/internal/github"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/agentstate"
+	"agency/internal/github"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type fakeHost struct {
@@ -81,7 +81,7 @@ const (
 	prHead1  = "a111111111111111111111111111111111111111"
 	prHead2  = "a222222222222222222222222222222222222222"
 	prHead3  = "a333333333333333333333333333333333333333"
-	prBranch = "awf/example-project-1-abc"
+	prBranch = "agency/example-project-1-abc"
 )
 
 type prFixture struct {
@@ -219,7 +219,7 @@ func (f *prFixture) poll() {
 
 func (f *prFixture) deliver() {
 	f.t.Helper()
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", f.rt); err != nil {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", f.rt); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -344,7 +344,7 @@ func TestStartingTheWatchRecordsTheAuthorAndYields(t *testing.T) {
 	f := newPRFixture(t, 5)
 	f.open()
 	result := f.start()
-	contains(t, result.Error, "AWF is watching PR #7", "bot")
+	contains(t, result.Error, "Agency is watching PR #7", "bot")
 	w := f.watch()
 	if w.Number != 7 || w.AgentLogin != "bot" || w.Round != 0 || w.RoundOpen || w.Status != "watching" || w.MaxRounds != 5 || w.BaseBranch != "main" || w.StageAgent != "developer" {
 		t.Fatalf("watch: %+v", w)
@@ -444,7 +444,7 @@ func TestObservationOpensARoundWithItemsAndConditions(t *testing.T) {
 		t.Fatalf("messages: %v", f.rt.messages)
 	}
 	message := f.rt.messages[0]
-	contains(t, message, "round 1 of 5", "https://github.com/example/project/pull/7", "T1 alice on a.go:3", "reply to comment ID", "C1 alice", "K1 unit failure", "workflow run 11", "merge origin/main", "awf ticket transition 1", "awf ticket pr escalate 1")
+	contains(t, message, "round 1 of 5", "https://github.com/example/project/pull/7", "T1 alice on a.go:3", "reply to comment ID", "C1 alice", "K1 unit failure", "workflow run 11", "merge origin/main", "agency ticket transition 1", "agency ticket pr escalate 1")
 	if f.rt.jobs[0].Purpose != "pull_request" || f.rt.jobs[0].PullRequestID != w.ID {
 		t.Fatalf("job: %+v", f.rt.jobs[0])
 	}
@@ -956,7 +956,7 @@ func TestMergeMovesTheTicketAndHandsOff(t *testing.T) {
 	}
 	verifications, _ := f.store.Verifications(f.ctx, f.id)
 	last := verifications[len(verifications)-1]
-	if last.Actor != "awf/pull-request" || last.Status != "passed" || last.From != "pull-request" || last.To != "testing" || last.PullRequest == nil {
+	if last.Actor != "agency/pull-request" || last.Status != "passed" || last.From != "pull-request" || last.To != "testing" || last.PullRequest == nil {
 		t.Fatalf("attempt: %+v", last)
 	}
 	// Idempotent: another poll changes nothing.
@@ -970,7 +970,7 @@ func TestMergeMovesTheTicketAndHandsOff(t *testing.T) {
 	transitions := 0
 	vs, _ := f.store.Verifications(f.ctx, f.id)
 	for _, v := range vs {
-		if v.Actor == "awf/pull-request" {
+		if v.Actor == "agency/pull-request" {
 			transitions++
 		}
 	}
@@ -1385,7 +1385,7 @@ func TestShowRemainsInTheStageAndYieldsWhileWaiting(t *testing.T) {
 	f := newPRFixture(t, 5)
 	// Before the PR exists the agent gets the pull request guidance.
 	ticket := f.ticket()
-	contains(t, ticket.Prompt, "gh pr create --base main", "Never merge, close or re-target the PR", "awf ticket pr escalate")
+	contains(t, ticket.Prompt, "gh pr create --base main", "Never merge, close or re-target the PR", "agency ticket pr escalate")
 	if ticket.NextAction == "yield" {
 		t.Fatal("the agent must open the PR")
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 )
 
 // TraceOptions selects what PrintTrace shows.
@@ -66,27 +66,27 @@ func buildTraceTree(spans []tracing.Span) []*traceNode {
 // traceKeys lists the attributes shown after a span's name, in order. Long IDs
 // are shortened; JSON output has everything.
 var traceKeys = []struct{ key, label string }{
-	{"awf.operation", ""}, {"awf.actor", ""}, {"awf.actor.role", "()"}, {"http.response.status_code", ""},
-	{"awf.project", "project"}, {"awf.workflow", "workflow"}, {"awf.stage", "stage"},
-	{"awf.stage.end_reason", "end"},
-	{"awf.transition.from", "from"}, {"awf.transition.to", "to"}, {"awf.attempt.status", "status"},
-	{"awf.check.name", "check"}, {"process.exit.code", "exit"}, {"awf.check.status", "status"},
-	{"awf.agent.name", "agent"}, {"awf.paseo.host.id", "host"}, {"awf.paseo.workspace.id", "workspace"}, {"awf.paseo.agent.id", "paseo_agent"},
-	{"awf.turn.start_reason", "start"}, {"awf.turn.wake_reason", "reason"}, {"awf.turn.end_reason", "end"},
-	{"awf.wait.for", "waiting_for"}, {"awf.wait.pull_request", "pr"}, {"awf.wait.gates", "gates"}, {"awf.wait.review_id", "review"}, {"awf.wait.end_reason", "end"},
-	{"awf.dispatch.id", "dispatch"}, {"awf.dispatch.status", "status"}, {"awf.dispatch.outcome", "outcome"},
-	{"awf.handoff.purpose", "purpose"}, {"awf.handoff.to", "to"}, {"awf.delivery.attempt", "attempt"}, {"awf.delivery.outcome", "outcome"}, {"awf.delivery.backoff_ms", "backoff_ms"},
-	{"awf.review.round", "round"}, {"awf.review.verdict", "verdict"}, {"awf.finding.number", "finding"},
-	{"awf.question.number", "question"}, {"awf.message.number", "message"},
-	{"awf.pull_request.repository", "repo"}, {"awf.pull_request.number", "pr"}, {"awf.pull_request.outcome", "outcome"}, {"awf.pull_request.poll_failures", "failures"},
-	{"awf.agent.state", "state"}, {"awf.agent.previous_state", "was"},
+	{"agency.operation", ""}, {"agency.actor", ""}, {"agency.actor.role", "()"}, {"http.response.status_code", ""},
+	{"agency.project", "project"}, {"agency.workflow", "workflow"}, {"agency.stage", "stage"},
+	{"agency.stage.end_reason", "end"},
+	{"agency.transition.from", "from"}, {"agency.transition.to", "to"}, {"agency.attempt.status", "status"},
+	{"agency.check.name", "check"}, {"process.exit.code", "exit"}, {"agency.check.status", "status"},
+	{"agency.agent.name", "agent"}, {"agency.paseo.host.id", "host"}, {"agency.paseo.workspace.id", "workspace"}, {"agency.paseo.agent.id", "paseo_agent"},
+	{"agency.turn.start_reason", "start"}, {"agency.turn.wake_reason", "reason"}, {"agency.turn.end_reason", "end"},
+	{"agency.wait.for", "waiting_for"}, {"agency.wait.pull_request", "pr"}, {"agency.wait.gates", "gates"}, {"agency.wait.review_id", "review"}, {"agency.wait.end_reason", "end"},
+	{"agency.dispatch.id", "dispatch"}, {"agency.dispatch.status", "status"}, {"agency.dispatch.outcome", "outcome"},
+	{"agency.handoff.purpose", "purpose"}, {"agency.handoff.to", "to"}, {"agency.delivery.attempt", "attempt"}, {"agency.delivery.outcome", "outcome"}, {"agency.delivery.backoff_ms", "backoff_ms"},
+	{"agency.review.round", "round"}, {"agency.review.verdict", "verdict"}, {"agency.finding.number", "finding"},
+	{"agency.question.number", "question"}, {"agency.message.number", "message"},
+	{"agency.pull_request.repository", "repo"}, {"agency.pull_request.number", "pr"}, {"agency.pull_request.outcome", "outcome"}, {"agency.pull_request.poll_failures", "failures"},
+	{"agency.agent.state", "state"}, {"agency.agent.previous_state", "was"},
 }
 
-var longIDKeys = map[string]bool{"awf.paseo.host.id": true, "awf.paseo.workspace.id": true, "awf.paseo.agent.id": true, "awf.dispatch.id": true, "awf.attempt.id": true, "awf.handoff.id": true}
+var longIDKeys = map[string]bool{"agency.paseo.host.id": true, "agency.paseo.workspace.id": true, "agency.paseo.agent.id": true, "agency.dispatch.id": true, "agency.attempt.id": true, "agency.handoff.id": true}
 
 func traceDetail(s tracing.Span) string {
 	if s.Name == "ticket" {
-		title, _ := s.Attr("awf.ticket.title")
+		title, _ := s.Attr("agency.ticket.title")
 		return strings.TrimSpace("#" + strconv.FormatInt(s.TicketID, 10) + " " + title.String())
 	}
 	// An API request reads "operation · actor (role) · status"; other spans list
@@ -95,7 +95,7 @@ func traceDetail(s tracing.Span) string {
 	for _, k := range traceKeys {
 		// A turn names its agent and what started and ended it; the stage is its
 		// parent and the Paseo IDs are in the JSON output.
-		if (s.Name == "agent.turn" || s.Name == "ticket.wait") && (k.key == "awf.stage" || strings.HasPrefix(k.key, "awf.paseo.")) {
+		if (s.Name == "agent.turn" || s.Name == "ticket.wait") && (k.key == "agency.stage" || strings.HasPrefix(k.key, "agency.paseo.")) {
 			continue
 		}
 		a, ok := s.Attr(k.key)
@@ -219,9 +219,9 @@ func pollFoldKey(n *traceNode) (string, bool) {
 	if sp.Name != "pull_request.poll" || sp.EndTime == nil || len(n.children) > 0 || n.orphan {
 		return "", false
 	}
-	repo, _ := sp.Attr("awf.pull_request.repository")
-	num, _ := sp.Attr("awf.pull_request.number")
-	outcome, _ := sp.Attr("awf.pull_request.outcome")
+	repo, _ := sp.Attr("agency.pull_request.repository")
+	num, _ := sp.Attr("agency.pull_request.number")
+	outcome, _ := sp.Attr("agency.pull_request.outcome")
 	return strings.Join([]string{repo.String(), num.String(), sp.Status, outcome.String(), sp.StatusMessage}, "\x00"), true
 }
 
@@ -300,7 +300,7 @@ func writeTraceNode(b *strings.Builder, n *traceNode, indent, branch, next strin
 	for _, l := range s.Links {
 		reason := ""
 		for _, a := range l.Attributes {
-			if a.Key == "awf.link.reason" {
+			if a.Key == "agency.link.reason" {
 				reason = a.String()
 			}
 		}
@@ -325,7 +325,7 @@ func turnStates(s tracing.Span, now time.Time) string {
 		case "turn.wake":
 			purpose := "approval"
 			for _, a := range e.Attributes {
-				if a.Key == "awf.handoff.purpose" {
+				if a.Key == "agency.handoff.purpose" {
 					purpose = a.String()
 				}
 			}
@@ -337,7 +337,7 @@ func turnStates(s tracing.Span, now time.Time) string {
 	for i, e := range states {
 		name := ""
 		for _, a := range e.Attributes {
-			if a.Key == "awf.agent.state" {
+			if a.Key == "agency.agent.state" {
 				name = a.String()
 			}
 		}
@@ -377,7 +377,7 @@ func isErrorLine(s tracing.Span) bool {
 			continue
 		}
 		for _, a := range e.Attributes {
-			if a.Key == "awf.agent.state" && (a.String() == "error" || a.String() == "missing") {
+			if a.Key == "agency.agent.state" && (a.String() == "error" || a.String() == "missing") {
 				return true
 			}
 		}

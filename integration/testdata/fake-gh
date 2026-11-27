@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// A stand-in for the gh CLI on the AWF server in the integration tests. It
-// answers the read-only GraphQL queries AWF sends from state files that the
+// A stand-in for the gh CLI on the Agency server in the integration tests. It
+// answers the read-only GraphQL queries Agency sends from state files that the
 // tests edit: /tmp/fake-gh/OWNER__NAME.json holds {"pullRequests": {"7": NODE}}
 // where each NODE has the shape of GitHub's PullRequest GraphQL object.
 // Every call is logged to /tmp/fake-gh/calls.log so that tests can check that
-// AWF only reads, with its own token and a controlled environment.
+// Agency only reads, with its own token and a controlled environment.
 const fs = require("fs");
 const dir = "/tmp/fake-gh";
 const args = process.argv.slice(2);
@@ -12,7 +12,7 @@ fs.mkdirSync(dir, { recursive: true });
 fs.appendFileSync(`${dir}/calls.log`, JSON.stringify({
   args: args.slice(0, 2),
   mutation: args.some(a => /\bmutation\b/.test(a)),
-  awfEnv: Object.keys(process.env).filter(k => k.startsWith("AWF_")),
+  agencyEnv: Object.keys(process.env).filter(k => k.startsWith("AGENCY_")),
   token: process.env.GH_TOKEN || "",
   // Whether the query asked for a comparison of the base with the head branch.
   compareRepos: [...args.join("\n").matchAll(/repository\(owner: "[^"]*", name: "([^"]*)"\) \{ pullRequest\(number: \d+\) \{ \.\.\.Watch baseRef/g)].map(m => m[1]),

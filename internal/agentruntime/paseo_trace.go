@@ -5,7 +5,7 @@ import (
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"

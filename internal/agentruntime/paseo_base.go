@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 	"go.opentelemetry.io/otel/attribute"
@@ -90,7 +90,7 @@ func fetchAndResolve(ctx context.Context, c *paseo.Client, workspaceID, dir, bas
 		out.Warning = fmt.Sprintf("could not fetch origin (%s); branching from the local %s, which may be behind the remote", detail, base)
 		fspan.AddEvent("fetch failed", trace.WithAttributes(attribute.String("message", detail)))
 	}
-	fspan.SetAttributes(attribute.Bool("awf.git.fetched", fetched))
+	fspan.SetAttributes(attribute.Bool("agency.git.fetched", fetched))
 	fspan.End()
 
 	check := workflow.Check{Name: "git-resolve-base", Kind: "command", Command: &workflow.Command{Run: resolveScript(base, fetched), Timeout: "60s"}}

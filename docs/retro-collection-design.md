@@ -1,9 +1,9 @@
 # Retro collection design
 
-Status: implemented. This document describes how AWF asks the agents of a ticket
+Status: implemented. This document describes how Agency asks the agents of a ticket
 for a retro when the ticket reaches `done`. It builds on
 [ticket-retros-design.md](ticket-retros-design.md), which added retro records,
-`awf ticket retro submit`, `awf ticket retro list`, their authorization and the
+`agency ticket retro submit`, `agency ticket retro list`, their authorization and the
 board's Retros section. This is the second of three increments; the third adds
 a project-wide view and lead synthesis.
 
@@ -15,14 +15,14 @@ agents that matter most: by the time a ticket is done, the agents of earlier
 stages have been released, and released sessions cannot submit.
 
 The goal is that the admin and the lead learn what went wrong and what would
-help, without changing stage prompts. When a ticket reaches `done`, AWF asks
+help, without changing stage prompts. When a ticket reaches `done`, Agency asks
 every stage agent that worked on it, once, for a free-text retro. Each agent
 keeps its own context, because its Paseo session is idle but resumable.
 
 ## Goals and boundaries
 
 - A new Project YAML section `spec.retro` with `enabled` (default `false`) and
-  an optional `prompt` appended to AWF's built-in retro prompt. Without it, or
+  an optional `prompt` appended to Agency's built-in retro prompt. Without it, or
   with `enabled: false`, behavior is unchanged.
 - Trigger: the ticket enters `done`. That can happen through a normal or
   verified final transition, through a merged pull request, or through an
@@ -31,12 +31,12 @@ keeps its own context, because its Paseo session is idle but resumable.
   covers the agents named by the workflow's stages, such as `ticket-owner` and
   `developer`. Reviewers are excluded. Each session is asked once.
 - Delivery is durable and idempotent, the same as handoffs and wake-ups: it
-  survives an AWF restart and never asks a session twice.
+  survives an Agency restart and never asks a session twice.
 - A failed delivery never changes the ticket's stage. It shows in the status
-  reason, in `awf ticket show` and on the board. An admin can ask again with
-  `awf ticket retro request`.
+  reason, in `agency ticket show` and on the board. An admin can ask again with
+  `agency ticket retro request`.
 - Archived tickets are never asked. Archiving cancels outstanding requests.
-- The request message includes a short summary of facts AWF already records
+- The request message includes a short summary of facts Agency already records
   about the ticket.
 
 Out of scope: per-workflow overrides, asking reviewers or the lead, reminders
@@ -47,7 +47,7 @@ and recording permission or idle waits. See Possible extensions.
 
 | Term | Meaning |
 | --- | --- |
-| Retro request | AWF's durable request to one session to write a retro, stored as an `agent_handoffs` row with purpose `retro`. |
+| Retro request | Agency's durable request to one session to write a retro, stored as an `agent_handoffs` row with purpose `retro`. |
 | Recipient | A Paseo session (named agent + runtime ID) that a retro request goes to. |
 | Stage agent | A named agent that a stage of the ticket's workflow names in `agent`. |
 | Asked session | A session that has a retro request on the ticket that is not canceled. |
@@ -70,7 +70,7 @@ submit retros while the ticket is not archived. No other operation changes.
 
 ### Recipients
 
-AWF selects recipients in the transaction that enters `done`:
+Agency selects recipients in the transaction that enters `done`:
 
 1. Stage agent names are the `agent` of every stage in the ticket's workflow,
    from the configuration that is current at that moment. Workflows are
@@ -82,7 +82,7 @@ AWF selects recipients in the transaction that enters `done`:
 3. Rows without a name (tickets claimed without a project agent) and rows of
    other runtimes are skipped.
 
-AWF reuses one session per named agent on a ticket, so the usual result is one
+Agency reuses one session per named agent on a ticket, so the usual result is one
 request per stage agent. A named agent with two sessions (for example after an
 admin's explicit re-claim) gets one request per session. Both sessions did
 work, and each has its own context.
@@ -100,7 +100,7 @@ it), so it is never asked.
   Inserts use `INSERT OR IGNORE`, so code paths that run again
   (an admin's request, a retried transaction) never create a second request.
 - A sent request is never sent again. Like every handoff, delivery is at least
-  once: a crash after Paseo accepted the message but before AWF recorded
+  once: a crash after Paseo accepted the message but before Agency recorded
   `sent` delivers the same request ID again after the lease expires. The
   message carries the request ID and tells the agent to end its turn if it has
   already answered that ID.
@@ -115,7 +115,7 @@ A retro request row has these values:
 | Column | Value |
 | --- | --- |
 | `purpose` | `retro` |
-| `from_agent` | `awf` |
+| `from_agent` | `agency` |
 | `to_agent` | the recipient's agent name |
 | `stage` | `done` |
 | `stage_version`, `workflow_digest` | as for other handoffs, informational |
@@ -134,7 +134,7 @@ The handoff runner (`claimHandoff` and `deliver` in `handoffs.go`) handles
   turning `spec.retro` off later does not cancel requests that are already
   queued. Archiving stops them.
 - **No session lookup or launch:** `agent_id` is set, so `Find` and `Create`
-  are never called. AWF never creates a session for a retro. If the session no
+  are never called. Agency never creates a session for a retro. If the session no
   longer exists, the send fails.
 - **No reassignment:** the ticket's `ticket_agents` rows are not changed, and
   collaboration is not canceled.
@@ -150,7 +150,7 @@ The handoff runner (`claimHandoff` and `deliver` in `handoffs.go`) handles
   observed.
 - **Retries:** as for stage handoffs. A failed send is retried with the
   existing backoff (2 s, 4 s), and after three attempts the request is
-  `failed`. Nothing waits on a retro, so AWF does not retry forever. Failed
+  `failed`. Nothing waits on a retro, so Agency does not retry forever. Failed
   requests stay visible until an admin asks again (below) or archives the
   ticket.
 
@@ -160,7 +160,7 @@ different sessions go out one after another within seconds.
 
 ### Stage-handoff filters
 
-`agent_handoffs` rows that are not stage handoffs are excluded wherever AWF
+`agent_handoffs` rows that are not stage handoffs are excluded wherever Agency
 looks for the ticket's stage handoff: `pendingHandoff`, `pendingHandoffCount`,
 the `t.Handoff` query in `loadExecution`, and the `agent_handoffs_active`
 unique index. Those places exclude `question` and `message` today; they will
@@ -188,7 +188,7 @@ Today a merge that moves the ticket into `done` queues a `pull_request_merged`
 wake-up. It tells the stage agent that the PR was merged, that it must stop
 working on it, and that the ticket is done. With retros enabled, that agent
 would get two messages in a row: "stop, end your turn" and then "write a
-retro". The second could arrive before AWF sees the first turn running.
+retro". The second could arrive before Agency sees the first turn running.
 
 With `spec.retro.enabled` and the stage agent's session a recipient,
 `moveTicket` therefore sends one combined message instead:
@@ -215,28 +215,28 @@ request.
 ticket when the request is sent. Example:
 
 ```text
-AWF retro request 7QK4…: ticket 42 "Add CSV export" is done.
+Agency retro request 7QK4…: ticket 42 "Add CSV export" is done.
 You worked on it as the developer agent (stages design and implement).
-AWF asks every stage agent of a ticket once for a retro. This is not a new
+Agency asks every stage agent of a ticket once for a retro. This is not a new
 assignment: do not change files, branches, pull requests or the ticket.
 If you have already answered this request ID, end your turn now.
 
 Write an honest retrospective of your work on this ticket, for the people who
-maintain this project and AWF. Its purpose is to make the next ticket go
+maintain this project and Agency. Its purpose is to make the next ticket go
 better, not to grade you. Cover, briefly and concretely:
 - where you were blocked, confused, or missing information, and what you
   needed;
 - what wasted time or effort, including repeated attempts, dead ends and
   waiting;
 - what would have helped: changes to the prompts and instructions, AGENTS.md,
-  the repository and its documentation, tooling and environment, or AWF
+  the repository and its documentation, tooling and environment, or Agency
   itself (its CLI, workflow, messages and guidance).
 Name specific files, commands, messages or steps. Say so if something worked
 well and should stay. Do not repeat the facts below; explain them.
 
 <spec.retro.prompt, when set, under "Project instructions for this retro:">
 
-Facts AWF recorded for this ticket:
+Facts Agency recorded for this ticket:
 - Stages: design 1h12m (developer), implement 3h40m (developer), test 25m (tester). Total 5h17m from start to done.
 - Failed transition attempts: implement → test 2 (check go-test failed 2 times; check lint failed once).
 - Review of design: 3 rounds of 3; 4 findings: 2 fixed, 1 dismissed by an admin, 1 upheld.
@@ -244,25 +244,25 @@ Facts AWF recorded for this ticket:
 - Questions: Q1 in design, answered by the lead after 4m; Q2 in implement, escalated to an admin, answered after 1h10m.
 - Messages: 1 from the lead, 2 from you and other agents.
 - Pull request #123: 4 rounds; 3 review threads, 1 comment, 2 failed checks; merged by alice 6h after it was opened.
-- Not recorded by AWF: tool permission prompts and idle time.
+- Not recorded by Agency: tool permission prompts and idle time.
 
 Submit the retro with:
-awf ticket retro submit 42 --file - <<'EOF'
+agency ticket retro submit 42 --file - <<'EOF'
 YOUR RETRO
 EOF
 Submit once, at most 16384 bytes. Then end your turn without further work.
-Other awf ticket commands may be denied to you now; you do not need them.
+Other agency ticket commands may be denied to you now; you do not need them.
 ```
 
 The built-in prompt (the part from "Write an honest retrospective" to "explain
 them.") is a constant in `internal/tickets/retro_requests.go`. It is quoted in
 the documentation (`docs/workflows.md`). The message never asks the agent to
-run `awf ticket show`: a released session cannot read the ticket, and the
+run `agency ticket show`: a released session cannot read the ticket, and the
 message has everything it needs.
 
 ### Facts summary
 
-The summary uses only data that AWF already stores and that a few indexed
+The summary uses only data that Agency already stores and that a few indexed
 queries per ticket can read. Lines with nothing to report are left out.
 
 | Line | Source |
@@ -278,7 +278,7 @@ queries per ticket can read. Lines with nothing to report are left out.
 | Not recorded | fixed line |
 
 Waits for tool permissions and for input are only observed live by the agent
-state monitor; AWF does not store them. The summary says so instead of
+state monitor; Agency does not store them. The summary says so instead of
 guessing. Gates and questions cover the recorded waits for people.
 
 Each list is capped (at most 10 entries per line, then "…and N more"), and the
@@ -318,7 +318,7 @@ is unchanged: the body rules, `ErrConflict` for archived tickets and
 
 An asked session may submit more than one retro, like the current agent. Its
 permission ends when the ticket is archived. A request that failed still lets
-the session submit: AWF cannot be sure the message did not arrive.
+the session submit: Agency cannot be sure the message did not arrive.
 
 ## Visibility and admin retry
 
@@ -360,7 +360,7 @@ The board snapshot reads one aggregate query (count of pending/delivering
 requests and the first failed request per ticket) for unarchived `done`
 tickets, so board status reasons match `getTicket`.
 
-### `awf ticket show`
+### `agency ticket show`
 
 The Retros section added by the previous increment now also lists requests
 when there are any:
@@ -368,24 +368,24 @@ when there are any:
 ```markdown
 ## Retros
 
-2 retros recorded. Read them with `awf ticket retro list 42`.
+2 retros recorded. Read them with `agency ticket retro list 42`.
 
-AWF asked 3 agents for a retro:
+Agency asked 3 agents for a retro:
 - the ticket-owner agent: sent, answered with R1
 - the developer agent: sent, no retro yet
 - the tester agent: failed after 3 attempts: paseo: agent 77b1… not found.
-  Ask again with `awf ticket retro request 42`.
+  Ask again with `agency ticket retro request 42`.
 ```
 
 The section appears when there are retros or requests. The front matter gains
 `retro_requests: 3` next to `retros: 2`.
 
-### Admin retry: `awf ticket retro request`
+### Admin retry: `agency ticket retro request`
 
 A new operation lets an admin ask again or ask for the first time:
 
 ```text
-awf ticket retro request [--server URL] [-o json] ID
+agency ticket retro request [--server URL] [-o json] ID
 ```
 
 `POST /api/v1/tickets/{id}/retros/requests` (`requestRetros`) needs the
@@ -435,7 +435,7 @@ spec:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `spec.retro.enabled` | `false` | Ask each stage agent of a ticket for a retro when the ticket reaches `done`. |
-| `spec.retro.prompt` | empty | Extra instructions appended to AWF's built-in retro prompt under "Project instructions for this retro:". |
+| `spec.retro.prompt` | empty | Extra instructions appended to Agency's built-in retro prompt under "Project instructions for this retro:". |
 
 Validation (`workflow.Config.Validate`): `enabled: true` requires a `paseo`
 `agentRuntime`, like `spec.lead` (`spec.retro requires a paseo
@@ -471,7 +471,7 @@ currency check before sending.
 
 - **Hand the done ticket to each stage agent in turn** (the option named in
   the previous design). Each recipient would become the ticket's current agent
-  in turn, so the normal credential rule would apply. AWF would then need to
+  in turn, so the normal credential rule would apply. Agency would then need to
   know when one agent has finished before it activates the next: wait for a
   retro, an idle observation or a timeout. That is slow, is fragile when an
   agent never answers, rewrites the ownership history of a finished ticket, and
@@ -515,7 +515,7 @@ currency check before sending.
 | `internal/tickets/store.go` | Migration 15; `Ticket.RetroRequests`; `Get` loads requests for non-worker views. |
 | `internal/server/auth.go` and a handler | `SubmitRetro` fallback; `RequestRetros` admin scope `tickets:manage`; handler. |
 | `internal/apimapping` | `ToRetroRequest`; `retro_requests` on `Ticket`; `Spec.retro` round-trip. |
-| `internal/cli/retro.go`, `internal/ticketoutput` | `awf ticket retro request`; requests in `ticket show`. |
+| `internal/cli/retro.go`, `internal/ticketoutput` | `agency ticket retro request`; requests in `ticket show`. |
 | `openapi/openapi.yaml` and generated code | See below. |
 | Board plugin | Schema, RPC, Retros section, banner. |
 | `e2e/` | A retro scenario (see Test plan). |
@@ -540,7 +540,7 @@ New schemas:
       description: Automatic retro collection when a ticket reaches done.
       properties:
         enabled: {type: boolean, description: Ask each stage agent of a ticket for a retro when the ticket reaches done. Default false.}
-        prompt: {type: string, description: Extra instructions appended to AWF's built-in retro prompt.}
+        prompt: {type: string, description: Extra instructions appended to Agency's built-in retro prompt.}
     RetroRequest:
       type: object
       additionalProperties: false
@@ -563,11 +563,11 @@ gains:
         retro_requests:
           type: array
           items: {$ref: '#/components/schemas/RetroRequest'}
-          description: Retro requests AWF sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
+          description: Retro requests Agency sent to the ticket's stage agents, oldest first. Returned by getTicket to admins and the project lead; absent for workers and in board snapshots.
 ```
 
 The `submitRetro` description changes to "The ticket's current agent, a stage
-agent session AWF asked for a retro, or an admin." `mise run generate`
+agent session Agency asked for a retro, or an admin." `mise run generate`
 regenerates the Go server and client and the board's TypeScript client.
 
 Authorization summary, extending the table in the previous design:
@@ -580,13 +580,13 @@ Authorization summary, extending the table in the previous design:
 
 ## CLI
 
-- `awf ticket retro request [--server URL] [-o json] ID`, in
+- `agency ticket retro request [--server URL] [-o json] ID`, in
   `internal/cli/retro.go`. Markdown output: front matter `kind:
   retro_request_list`, `ticket_id`, `count`; the heading `# Ticket 42: retro
   requests`; and the same list as in `ticket show`. `-o json` prints the
   array.
-- `awf ticket retro` usage lists `request`.
-- `awf ticket show` shows requests as above.
+- `agency ticket retro` usage lists `request`.
+- `agency ticket show` shows requests as above.
 - `docs/cli.md` is regenerated with `mise run docs:generate`.
 
 No environment variables change.
@@ -600,13 +600,13 @@ No environment variables change.
   (trigger, recipients, reviewers excluded, asked once, durable, combined with
   the merge notice, failure and retry, archived tickets), with a new diagram
   `docs/diagrams/retro.svg`: a ticket enters `done` (by transition or merge),
-  AWF queues one request per stage agent session, each session submits with
-  `awf ticket retro submit`, the admin and the lead read them; reviewers are
+  Agency queues one request per stage agent session, each session submits with
+  `agency ticket retro submit`, the admin and the lead read them; reviewers are
   not asked. Current boundaries: remove "no automatic collection", keep no
   project-wide view and no reminders.
 - `docs/workflows.md`: **Record a retro** gains "Collect retros automatically":
   enabling `spec.retro`, the built-in prompt verbatim, the facts summary,
-  `awf ticket retro request`, and archiving only after the retros arrive (the
+  `agency ticket retro request`, and archiving only after the retros arrive (the
   Paseo workspace and its sessions are archived with the ticket).
 - `docs/pull-requests.md` and `docs/pull-request-design.md`: a merge into
   `done` with retros enabled sends one combined message.
@@ -616,7 +616,7 @@ No environment variables change.
 - `docs/ticket-retros-design.md`: point "Letting released agents submit" and
   Possible extensions at this document.
 - `README.md`: one sentence in the Retros subsection.
-- `plugins/paseo-awf-board/OVERVIEW.md`: requests and Ask again.
+- `plugins/paseo-agency-ui/OVERVIEW.md`: requests and Ask again.
 - `docs/cli.md`: regenerated.
 - This document: status set to implemented, with implementation notes.
 
@@ -689,8 +689,8 @@ and collection happens after it, shown in the new retro diagram.
 
 ### Integration tests (`integration/`)
 
-All specs use the Paseo mock provider and assert on what AWF records and on
-the sessions' timelines (`agentLogs`), counting a request by its `AWF retro
+All specs use the Paseo mock provider and assert on what Agency records and on
+the sessions' timelines (`agentLogs`), counting a request by its `Agency retro
 request <ID>` line:
 
 1. **Normal transition, reviewers excluded.** A project with
@@ -712,9 +712,9 @@ request <ID>` line:
    requests; `retro_requests` is absent or empty; no timeline gets a request
    (checked with `Consistently` for a few seconds). The merged notification is
    unchanged.
-4. **Restart.** Ticket A reaches `done`; AWF is stopped right after the
+4. **Restart.** Ticket A reaches `done`; Agency is stopped right after the
    transition response and started again. Ticket B reaches `done`; all its
-   requests are `sent`; AWF is restarted. For both, every recipient's timeline
+   requests are `sent`; Agency is restarted. For both, every recipient's timeline
    contains exactly one request (checked again with `Consistently` after the
    restart), and an asked, released session can still submit after the
    restart.
@@ -723,9 +723,9 @@ request <ID>` line:
    before the ticket reaches `done`. If Paseo resumes archived sessions on
    send, the implementation picks another reliable way and records it in the
    implementation notes. The request ends `failed`; the ticket stays in
-   `done`; `status_reason` and `ticket show` report it. `awf ticket retro
-   request` resets it and AWF tries again. Archiving the ticket cancels
-   outstanding requests, `awf ticket retro request` then fails with 409, and
+   `done`; `status_reason` and `ticket show` report it. `agency ticket retro
+   request` resets it and Agency tries again. Archiving the ticket cancels
+   outstanding requests, `agency ticket retro request` then fails with 409, and
    the asked session can no longer submit.
 
 ### Board tests
@@ -750,7 +750,7 @@ not assert on wording. It runs once with `mise run e2e --
 
 `mise run generate` with a clean diff, `mise run docs:generate`,
 `mise run fmt`, `mise run check`, `mise run test`, `mise run docs:check`,
-`mise run integration`, `mise run board:test:e2e`, and the `retro` E2E
+`mise run integration`, `mise run ui:test:e2e`, and the `retro` E2E
 scenario.
 
 ## Possible extensions

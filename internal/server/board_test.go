@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func TestBoardSnapshot(t *testing.T) {

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"unicode"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
 )
 
 const maxAttachmentSize = 10 << 20

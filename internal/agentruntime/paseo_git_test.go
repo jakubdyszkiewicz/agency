@@ -83,7 +83,7 @@ func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "one")
 	first := gitIn(t, dir, "rev-parse", "HEAD")
-	gitIn(t, dir, "checkout", "-q", "-b", "awf/p-1-abc")
+	gitIn(t, dir, "checkout", "-q", "-b", "agency/p-1-abc")
 	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "two")
@@ -93,7 +93,7 @@ func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "elsewhere")
 	other := gitIn(t, dir, "rev-parse", "HEAD")
-	gitIn(t, dir, "checkout", "-q", "awf/p-1-abc")
+	gitIn(t, dir, "checkout", "-q", "agency/p-1-abc")
 	req := GitSnapshotRequest{Branch: true, Ancestors: []string{first, other, head, "0000000000000000000000000000000000000000"}}
 	snapshot := func() GitSnapshot {
 		cmd := exec.Command("sh", "-c", snapshotScript(req))
@@ -109,7 +109,7 @@ func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
 		return s
 	}
 	s := snapshot()
-	if s.Branch != "awf/p-1-abc" || s.Head != head || !s.AncestorOf[first] || s.AncestorOf[other] || !s.AncestorOf[head] || s.AncestorOf[req.Ancestors[3]] {
+	if s.Branch != "agency/p-1-abc" || s.Head != head || !s.AncestorOf[first] || s.AncestorOf[other] || !s.AncestorOf[head] || s.AncestorOf[req.Ancestors[3]] {
 		t.Fatalf("snapshot: %+v", s)
 	}
 	gitIn(t, dir, "checkout", "-q", "--detach")

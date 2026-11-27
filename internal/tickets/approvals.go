@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -108,10 +108,10 @@ func currentGates(ctx context.Context, tx *sql.Tx, t Ticket, c workflow.Config) 
 }
 
 func (s *Store) humanGate(ctx context.Context, t Ticket, result VerificationResult, name string) (HumanGate, error) {
-	ctx, span := tracing.Start(ctx, "transition.gate", trace.WithAttributes(attribute.String("awf.gate.name", name)))
+	ctx, span := tracing.Start(ctx, "transition.gate", trace.WithAttributes(attribute.String("agency.gate.name", name)))
 	g, err := s.evaluateGate(ctx, t, result, name)
 	if err == nil {
-		span.SetAttributes(attribute.String("awf.approval.id", g.ID), attribute.String("awf.gate.status", g.Status))
+		span.SetAttributes(attribute.String("agency.approval.id", g.ID), attribute.String("agency.gate.status", g.Status))
 	}
 	tracing.End(span, err)
 	return g, err
@@ -139,7 +139,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, rand.Text(), t.ID, t.Stage, stageVersion
 // Accept saves the operator decision and delivery intent in one transaction.
 // It never changes the stage or asks a runtime to send before the commit.
 func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (traceRes Acceptance, retErr error) {
-	ctx, span := tracing.Start(ctx, "gate.accept", trace.WithAttributes(attribute.String("awf.approval.id", approvalID), attribute.String(tracing.KeyActor, actorSubject(ctx))))
+	ctx, span := tracing.Start(ctx, "gate.accept", trace.WithAttributes(attribute.String("agency.approval.id", approvalID), attribute.String(tracing.KeyActor, actorSubject(ctx))))
 	defer func() {
 		tracing.End(span, retErr)
 	}()

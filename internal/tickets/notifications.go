@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tracing"
+	"agency/internal/agentruntime"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -52,7 +52,7 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 	if g.Status != "accepted" || g.agent == nil || !gateCurrent(g, t, c) {
 		var traceParent string
 		_ = tx.QueryRowContext(ctx, `SELECT trace_parent FROM approval_notifications WHERE approval_id = ?`, g.ID).Scan(&traceParent)
-		_, cspan := s.deliverySpan(ctx, g.TicketID, traceParent, "approval.notify", 0, attribute.String("awf.approval.id", g.ID))
+		_, cspan := s.deliverySpan(ctx, g.TicketID, traceParent, "approval.notify", 0, attribute.String("agency.approval.id", g.ID))
 		cspan.SetAttributes(attribute.String(tracing.KeyDeliveryOutcome, "canceled"))
 		tracing.End(cspan, nil)
 		_, err := tx.ExecContext(ctx, `UPDATE approval_notifications SET status = 'canceled', last_error = 'Ticket stage, workflow, or worker changed before delivery' WHERE approval_id = ?`, g.ID)
@@ -78,11 +78,11 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 		return err
 	}
 
-	message := fmt.Sprintf("AWF human approval %s was accepted for ticket %d, stage %s, check %s, transition to %s.\n\nThe decision is saved in AWF. Acceptance did not move the ticket. Read `awf ticket show %d` and confirm it is still assigned to your agent. If the assignment changed, stop. If this is still your current stage, retry:\n\nawf ticket transition %d\n\nFollow the response and any remaining checks. If the ticket has already advanced, do not repeat earlier work. This notification may be delivered more than once; approval ID %s identifies the same decision.", g.ID, g.TicketID, g.Stage, g.Name, g.To, g.TicketID, g.TicketID, g.ID)
+	message := fmt.Sprintf("Agency human approval %s was accepted for ticket %d, stage %s, check %s, transition to %s.\n\nThe decision is saved in Agency. Acceptance did not move the ticket. Read `agency ticket show %d` and confirm it is still assigned to your agent. If the assignment changed, stop. If this is still your current stage, retry:\n\nagency ticket transition %d\n\nFollow the response and any remaining checks. If the ticket has already advanced, do not repeat earlier work. This notification may be delivered more than once; approval ID %s identifies the same decision.", g.ID, g.TicketID, g.Stage, g.Name, g.To, g.TicketID, g.TicketID, g.ID)
 	var traceParent string
 	_ = s.db.QueryRowContext(ctx, `SELECT trace_parent FROM approval_notifications WHERE approval_id = ?`, g.ID).Scan(&traceParent)
 	spanCtx, span := s.deliverySpan(ctx, g.TicketID, traceParent, "approval.notify", g.Wakeup.Attempts+1,
-		attribute.String("awf.approval.id", g.ID), attribute.String(tracing.KeyAgentName, g.agent.Name))
+		attribute.String("agency.approval.id", g.ID), attribute.String(tracing.KeyAgentName, g.agent.Name))
 	span.SetAttributes(tracing.PaseoAgent(g.agent.HostID, g.agent.WorkspaceID, g.agent.AgentID)...)
 	sendCtx, cancel := context.WithTimeout(spanCtx, 30*time.Second)
 	if notify == nil {
@@ -93,7 +93,7 @@ ORDER BY next_attempt_at LIMIT 1`, now.Format(time.RFC3339Nano), now.Format(time
 	sendErr := notify(sendCtx, *g.agent, message)
 	cancel()
 	if sendErr == nil && !startedTurn {
-		s.traceWake(ctx, g.TicketID, g.agent.AgentID, attribute.String("awf.approval.id", g.ID))
+		s.traceWake(ctx, g.TicketID, g.agent.AgentID, attribute.String("agency.approval.id", g.ID))
 	}
 	status, detail := "sent", ""
 	if sendErr != nil {

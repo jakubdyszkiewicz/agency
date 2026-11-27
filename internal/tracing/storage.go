@@ -62,7 +62,7 @@ PRAGMA user_version = 1;`)
 
 func interruptRunning(db *sql.DB) error {
 	_, err := db.Exec(`UPDATE spans SET end_time = ?, status = 'error', status_message = ?,
-		attributes = json_insert(attributes, '$[#]', json('{"key":"awf.interrupted","type":"bool","value":true}'))
+		attributes = json_insert(attributes, '$[#]', json('{"key":"agency.interrupted","type":"bool","value":true}'))
 		WHERE end_time IS NULL AND durable = 0`, time.Now().UnixNano(), InterruptedMessage)
 	return err
 }
@@ -86,7 +86,7 @@ func (r *Recorder) store(batch []record) error {
 				mustJSON(e.ev), e.traceID, e.spanID, e.ev.Time, maxEvents)
 		case rec.interrupt != nil:
 			_, err = tx.Exec(`UPDATE spans SET end_time = ?, status = 'error', status_message = ?,
-				attributes = json_insert(attributes, '$[#]', json('{"key":"awf.interrupted","type":"bool","value":true}'))
+				attributes = json_insert(attributes, '$[#]', json('{"key":"agency.interrupted","type":"bool","value":true}'))
 				WHERE trace_id = ? AND span_id = ? AND end_time IS NULL`, time.Now().UnixNano(), InterruptedMessage, rec.interrupt.TraceID, rec.interrupt.SpanID)
 		case rec.durable && rec.end:
 			// The end of a durable span keeps the events written since it started.

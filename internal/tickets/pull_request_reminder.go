@@ -1,7 +1,7 @@
 package tickets
 
 import (
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentstate"
+	"agency/internal/agentstate"
 )
 
 // purposePullRequestOpen marks the wake-up that tells the stage agent of a
@@ -27,7 +27,7 @@ const purposePullRequestOpen = "pull_request_open"
 const notReminder = ` AND purpose <> '` + purposePullRequestOpen + `'`
 
 // SetIdleGrace sets how long an agent must be idle in a pull-request stage
-// before AWF reminds it to open the PR; it matches the server's idle grace.
+// before Agency reminds it to open the PR; it matches the server's idle grace.
 func (s *Store) SetIdleGrace(d time.Duration) { s.idleGrace = d }
 
 func (s *Store) graceOrDefault() time.Duration {
@@ -253,12 +253,12 @@ func pullRequestOpenCurrent(ctx context.Context, db dbq, j HandoffJob) (bool, er
 // an agent that stopped before opening the PR.
 func pullRequestOpenMessage(j HandoffJob, t Ticket) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "AWF reminder %s: you are the named agent %s for ticket %d, stage %s, and no pull request has been opened yet.\n", j.ID, j.ToAgent, t.ID, t.Stage)
-	fmt.Fprintf(&b, "Before doing any work, run:\nawf ticket show %d\n", t.ID)
-	fmt.Fprintf(&b, "Confirm agent.agent_id is %s (your assigned session ID) and stage is %s. If either differs, stop: this reminder is stale. If AWF already watches a PR for this stage, do nothing and end your turn.\n\n", j.AgentID, t.Stage)
+	fmt.Fprintf(&b, "Agency reminder %s: you are the named agent %s for ticket %d, stage %s, and no pull request has been opened yet.\n", j.ID, j.ToAgent, t.ID, t.Stage)
+	fmt.Fprintf(&b, "Before doing any work, run:\nagency ticket show %d\n", t.ID)
+	fmt.Fprintf(&b, "Confirm agent.agent_id is %s (your assigned session ID) and stage is %s. If either differs, stop: this reminder is stale. If Agency already watches a PR for this stage, do nothing and end your turn.\n\n", j.AgentID, t.Stage)
 	fmt.Fprintf(&b, "Ticket: %s\n%s\n\n", t.Title, t.Description)
 	fmt.Fprintf(&b, "Stage instructions:\n%s\n\n", t.Prompt)
-	fmt.Fprintf(&b, "Open the PR as the stage instructions describe, then run awf ticket transition %d and end your turn. AWF starts watching the PR and wakes you when it needs you.\n", t.ID)
+	fmt.Fprintf(&b, "Open the PR as the stage instructions describe, then run agency ticket transition %d and end your turn. Agency starts watching the PR and wakes you when it needs you.\n", t.ID)
 	b.WriteString(TransitionGuidance(t.ID))
 	b.WriteString("\n")
 	return b.String()

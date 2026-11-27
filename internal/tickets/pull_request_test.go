@@ -252,14 +252,14 @@ func (f *prFixture) ticket() tickets.Ticket {
 	return ticket
 }
 
-func (f *prFixture) sql(statement string, args ...any) {
+func (f *prFixture) sql(statement string) {
 	f.t.Helper()
 	db, err := sql.Open("sqlite", f.path)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(statement, args...); err != nil {
+	if _, err := db.Exec(statement); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -285,8 +285,9 @@ func threadOf(id string, comments ...github.ThreadComment) github.Thread {
 	return github.Thread{ID: id, Path: "a.go", Line: 3, Comments: comments}
 }
 
-func failedCheck(name, run string) github.Check {
-	return github.Check{Name: name, Status: "completed", Conclusion: "failure", RunID: run, URL: "https://github.com/example/project/actions/runs/" + run}
+// failedCheck is a failed "unit" check of a CI run.
+func failedCheck(run string) github.Check {
+	return github.Check{Name: "unit", Status: "completed", Conclusion: "failure", RunID: run, URL: "https://github.com/example/project/actions/runs/" + run}
 }
 
 func contains(t *testing.T, text string, parts ...string) {
@@ -395,7 +396,7 @@ func TestObservationOpensARoundWithItemsAndConditions(t *testing.T) {
 			{ID: "IC3", Kind: "comment", Author: "bot", AuthorType: "User", Body: "My own comment", URL: "u", CreatedAt: at(-2 * time.Hour)},
 			{ID: "RV1", Kind: "review", Author: "bob", AuthorType: "User", Body: "Overall: needs tests", URL: "https://github.com/x/pull/7#pullrequestreview-1", CreatedAt: at(-time.Hour)},
 		}
-		o.Checks = []github.Check{failedCheck("unit", "11"), {Name: "lint", Status: "in_progress"}, {Name: "e2e", Status: "completed", Conclusion: "success"}}
+		o.Checks = []github.Check{failedCheck("11"), {Name: "lint", Status: "in_progress"}, {Name: "e2e", Status: "completed", Conclusion: "success"}}
 		o.Mergeable, o.MergeStateStatus = "CONFLICTING", "BEHIND"
 	})
 	f.poll()
@@ -530,7 +531,7 @@ func TestSubmissionRules(t *testing.T) {
 		f.edit(func(o *github.Observation) {
 			o.Threads = []github.Thread{threadOf("TH1", comment("c1", "alice", "Rename this", at(-time.Hour)))}
 			o.Comments = []github.Comment{{ID: "IC1", Kind: "comment", Author: "alice", AuthorType: "User", Body: "Docs?", URL: "u", CreatedAt: at(-time.Hour)}}
-			o.Checks = []github.Check{failedCheck("unit", "11")}
+			o.Checks = []github.Check{failedCheck("11")}
 			o.Mergeable = "CONFLICTING"
 		})
 		f.poll()
@@ -664,7 +665,7 @@ func TestSubmissionRules(t *testing.T) {
 			t.Fatalf("K1: %s", got)
 		}
 		// The re-run fails again on the same head: the item reopens and a round follows.
-		f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("unit", "12")} })
+		f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("12")} })
 		f.poll()
 		pr := f.detail()
 		if item(t, pr, "K1").Status != "open" || item(t, pr, "K1").RunID != "12" || pr.Summary.Round != 2 || !pr.Summary.RoundOpen {
@@ -679,7 +680,7 @@ func TestSubmissionRules(t *testing.T) {
 			o.Mergeable = "MERGEABLE"
 			o.Threads[0].Comments = append(o.Threads[0].Comments, comment("c9", "bot", "Reply", at(time.Hour)))
 			o.Comments = append(o.Comments, github.Comment{ID: "IC9", Kind: "comment", Author: "bot", AuthorType: "User", Body: "Answer", URL: "u", CreatedAt: at(time.Hour)})
-			o.Checks = []github.Check{failedCheck("unit", "12")}
+			o.Checks = []github.Check{failedCheck("12")}
 		})
 		f.poll() // the agent re-ran the check and it failed again, all within the round
 		result, err := f.agentRequest()
@@ -1110,7 +1111,7 @@ func TestReadiness(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*github.Observation){
 		"draft":             func(o *github.Observation) { o.IsDraft = true },
-		"failed check":      func(o *github.Observation) { o.Checks = []github.Check{failedCheck("unit", "1")} },
+		"failed check":      func(o *github.Observation) { o.Checks = []github.Check{failedCheck("1")} },
 		"pending check":     func(o *github.Observation) { o.Checks = []github.Check{{Name: "unit", Status: "queued"}} },
 		"review required":   func(o *github.Observation) { o.ReviewDecision = "REVIEW_REQUIRED" },
 		"changes requested": func(o *github.Observation) { o.ReviewDecision = "CHANGES_REQUESTED" },

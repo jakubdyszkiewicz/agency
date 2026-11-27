@@ -163,10 +163,10 @@ func TestTraceTransitionRefusedForDeliveryIsNotAnError(t *testing.T) {
 	var req, transition *api.TraceSpan
 	spans := readTrace(t, h, h.adminToken, own+"/trace").Spans
 	for i, s := range spans {
-		switch {
-		case s.Name == "POST /api/v1/tickets/{id}/transitions":
+		switch s.Name {
+		case "POST /api/v1/tickets/{id}/transitions":
 			req = &spans[i]
-		case s.Name == "ticket.transition":
+		case "ticket.transition":
 			transition = &spans[i]
 		}
 	}

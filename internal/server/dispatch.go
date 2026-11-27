@@ -121,7 +121,7 @@ func dispatchInstructions(claimed tickets.Ticket) (string, error) {
 	return instructions.String(), nil
 }
 
-func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (resp api.LaunchDispatchResponseObject, retErr error) {
+func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchRequestObject) (api.LaunchDispatchResponseObject, error) {
 	id, err := ticketID(r.Id)
 	if err != nil {
 		return nil, err
@@ -130,109 +130,114 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	// stored on the dispatch row for the reconciler.
 	ctx, dspan := tracing.Start(ctx, "dispatch")
 	dispatchStatus := "failed"
+	var retErr error
 	defer func() {
 		dspan.SetAttributes(attribute.String("agency.dispatch.status", dispatchStatus))
 		tracing.End(dspan, retErr)
 	}()
-	options := *r.Body
-	if _, ok := leadProject(ctx); ok {
-		// A lead dispatches with the configured agent only: it cannot start a
-		// worker with a costlier model or a more permissive mode.
-		if value(options.Provider) != "" || value(options.Model) != "" || value(options.Thinking) != "" || value(options.Mode) != "" || value(options.Runtime) != "" {
-			return nil, fmt.Errorf("%w: a project lead may set --base only; provider, model, thinking, mode and runtime come from the configuration", tickets.ErrInvalid)
+	resp, err := func() (api.LaunchDispatchResponseObject, error) {
+		options := *r.Body
+		if _, ok := leadProject(ctx); ok {
+			// A lead dispatches with the configured agent only: it cannot start a
+			// worker with a costlier model or a more permissive mode.
+			if value(options.Provider) != "" || value(options.Model) != "" || value(options.Thinking) != "" || value(options.Mode) != "" || value(options.Runtime) != "" {
+				return nil, fmt.Errorf("%w: a project lead may set --base only; provider, model, thinking, mode and runtime come from the configuration", tickets.ErrInvalid)
+			}
 		}
-	}
-	if options.ServerUrl, err = s.dispatchServerURL(ctx, options.ServerUrl); err != nil {
-		return nil, err
-	}
-	ticket, err := s.store.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if ticket.Project == "" || ticket.Stage != "backlog" || ticket.Agent != nil {
-		return nil, fmt.Errorf("%w: dispatch requires an unclaimed backlog ticket with a project workflow", tickets.ErrInvalid)
-	}
-	config, err := s.store.Project(ctx, ticket.Project)
-	if err != nil {
-		return nil, err
-	}
-	if _, _, err = runtimeRequest(config, ticket.Workflow, options); err != nil {
-		return nil, fmt.Errorf("%w: %v", tickets.ErrInvalid, err)
-	}
-	dispatch, err := s.store.BeginDispatchWithBase(ctx, id, options.Base)
-	if err != nil {
-		return nil, err
-	}
-	dspan.SetAttributes(attribute.String("agency.dispatch.id", dispatch.ID))
-	// From here Agency finishes or fails the dispatch whether or not the client
-	// stays: paseoTimeout bounds each Paseo operation. A dispatch left
-	// unconfirmed is resolved by reconciliation.
-	ctx = context.WithoutCancel(ctx)
-	defer s.store.ReleaseDispatch(dispatch.ID)
-	preparing := true
-	defer func() {
-		if preparing {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = s.store.UpdateDispatch(cleanup, id, dispatch.ID, "failed", "dispatch preparation did not complete")
+		if options.ServerUrl, err = s.dispatchServerURL(ctx, options.ServerUrl); err != nil {
+			return nil, err
 		}
+		ticket, err := s.store.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if ticket.Project == "" || ticket.Stage != "backlog" || ticket.Agent != nil {
+			return nil, fmt.Errorf("%w: dispatch requires an unclaimed backlog ticket with a project workflow", tickets.ErrInvalid)
+		}
+		config, err := s.store.Project(ctx, ticket.Project)
+		if err != nil {
+			return nil, err
+		}
+		if _, _, err = runtimeRequest(config, ticket.Workflow, options); err != nil {
+			return nil, fmt.Errorf("%w: %v", tickets.ErrInvalid, err)
+		}
+		dispatch, err := s.store.BeginDispatchWithBase(ctx, id, options.Base)
+		if err != nil {
+			return nil, err
+		}
+		dspan.SetAttributes(attribute.String("agency.dispatch.id", dispatch.ID))
+		// From here Agency finishes or fails the dispatch whether or not the client
+		// stays: paseoTimeout bounds each Paseo operation. A dispatch left
+		// unconfirmed is resolved by reconciliation.
+		ctx = context.WithoutCancel(ctx)
+		defer s.store.ReleaseDispatch(dispatch.ID)
+		preparing := true
+		defer func() {
+			if preparing {
+				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = s.store.UpdateDispatch(cleanup, id, dispatch.ID, "failed", "dispatch preparation did not complete")
+			}
+		}()
+		in, runtime, err := runtimeRequest(dispatch.Project, dispatch.Ticket.Workflow, options)
+		if err != nil {
+			return nil, err
+		}
+		in.DispatchID, in.TicketID, in.Project, in.Title, in.ServerURL = dispatch.ID, id, dispatch.Ticket.Project, dispatch.Ticket.Title, options.ServerUrl
+		in.Token, err = tickets.AgentToken(in.Project, id, in.AgentName, dispatch.ID)
+		if err != nil {
+			return nil, dispatchFailure("issue agent credential: %v", err)
+		}
+		workspace, err := runtime.Prepare(ctx, in)
+		if err != nil {
+			return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
+		}
+		if err = s.store.RecordDispatchBase(ctx, id, dispatch.ID, workspace.Base.Commit); err != nil {
+			return nil, err
+		}
+		if err = s.store.DispatchLaunching(ctx, id, dispatch.ID, workspace.HostID, workspace.ID); err != nil {
+			return nil, err
+		}
+		preparing = false
+		in.Prompt = "Agency is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for Agency to send your assignment."
+		agent, err := runtime.Launch(ctx, in, workspace)
+		if err != nil {
+			// Paseo may have created the agent. The dispatch stays reserved so that a
+			// retry cannot launch a duplicate; Agency looks for the agent by its label.
+			_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", err.Error())
+			dispatchStatus = "unconfirmed"
+			return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; Agency reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
+		}
+		claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		claimed, err := s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
+		if err != nil {
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stopCancel()
+			stopErr := runtime.Stop(stopCtx, agent.ID)
+			_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", "agent association was not confirmed: "+err.Error())
+			dispatchStatus = "unconfirmed"
+			return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
+		}
+		instructionsForAgent, err := dispatchInstructions(claimed)
+		if err != nil {
+			return nil, dispatchFailure("agent %s was assigned but its instructions could not be built: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
+		}
+		// Delivery runs several Paseo CLI commands and is not retried, so it gets its
+		// own budget instead of what is left of the claim's.
+		notifyCtx, notifyCancel := context.WithTimeout(ctx, 60*time.Second)
+		defer notifyCancel()
+		if err := (agentruntime.Paseo{}).Notify(notifyCtx, workspace.HostID, agent.ID, instructionsForAgent); err != nil {
+			return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
+		}
+		dispatchStatus = "launched"
+		dspan.SetAttributes(tracing.PaseoAgent(workspace.HostID, workspace.ID, agent.ID)...)
+		dspan.SetAttributes(attribute.String(tracing.KeyAgentName, in.AgentName))
+		receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
+		receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID
+		receipt.Base.Requested, receipt.Base.Ref, receipt.Base.Commit, receipt.Base.Warning = options.Base, workspace.Base.Ref, workspace.Base.Commit, workspace.Base.Warning
+		return api.LaunchDispatch200JSONResponse(receipt), nil
 	}()
-	in, runtime, err := runtimeRequest(dispatch.Project, dispatch.Ticket.Workflow, options)
-	if err != nil {
-		return nil, err
-	}
-	in.DispatchID, in.TicketID, in.Project, in.Title, in.ServerURL = dispatch.ID, id, dispatch.Ticket.Project, dispatch.Ticket.Title, options.ServerUrl
-	in.Token, err = tickets.AgentToken(in.Project, id, in.AgentName, dispatch.ID)
-	if err != nil {
-		return nil, dispatchFailure("issue agent credential: %v", err)
-	}
-	workspace, err := runtime.Prepare(ctx, in)
-	if err != nil {
-		return nil, dispatchFailure("prepare dispatch: %v (created workspace, if any: %s)", err, workspace.ID)
-	}
-	if err = s.store.RecordDispatchBase(ctx, id, dispatch.ID, workspace.Base.Commit); err != nil {
-		return nil, err
-	}
-	if err = s.store.DispatchLaunching(ctx, id, dispatch.ID, workspace.HostID, workspace.ID); err != nil {
-		return nil, err
-	}
-	preparing = false
-	in.Prompt = "Agency is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for Agency to send your assignment."
-	agent, err := runtime.Launch(ctx, in, workspace)
-	if err != nil {
-		// Paseo may have created the agent. The dispatch stays reserved so that a
-		// retry cannot launch a duplicate; Agency looks for the agent by its label.
-		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", err.Error())
-		dispatchStatus = "unconfirmed"
-		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; Agency reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
-	}
-	claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	claimed, err := s.store.Claim(claimCtx, id, tickets.ClaimInput{Runtime: "paseo", HostID: workspace.HostID, WorkspaceID: workspace.ID, AgentID: agent.ID, DispatchID: dispatch.ID, AuthSessionID: dispatch.ID})
-	if err != nil {
-		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stopCancel()
-		stopErr := runtime.Stop(stopCtx, agent.ID)
-		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", "agent association was not confirmed: "+err.Error())
-		dispatchStatus = "unconfirmed"
-		return nil, dispatchFailure("agent %s launched but association was not confirmed: %v; stop result: %v; inspect dispatch %s before retrying", agent.ID, err, stopErr, dispatch.ID)
-	}
-	instructionsForAgent, err := dispatchInstructions(claimed)
-	if err != nil {
-		return nil, dispatchFailure("agent %s was assigned but its instructions could not be built: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
-	}
-	// Delivery runs several Paseo CLI commands and is not retried, so it gets its
-	// own budget instead of what is left of the claim's.
-	notifyCtx, notifyCancel := context.WithTimeout(ctx, 60*time.Second)
-	defer notifyCancel()
-	if err := (agentruntime.Paseo{}).Notify(notifyCtx, workspace.HostID, agent.ID, instructionsForAgent); err != nil {
-		return nil, dispatchFailure("agent %s was assigned but its instructions could not be delivered: %v; inspect dispatch %s", agent.ID, err, dispatch.ID)
-	}
-	dispatchStatus = "launched"
-	dspan.SetAttributes(tracing.PaseoAgent(workspace.HostID, workspace.ID, agent.ID)...)
-	dspan.SetAttributes(attribute.String(tracing.KeyAgentName, in.AgentName))
-	receipt := api.LaunchDispatchReceipt{TicketId: id, DispatchId: dispatch.ID, AgentRuntime: "paseo", Status: "launched", AgentId: agent.ID}
-	receipt.Workspace.WorkspaceId, receipt.Workspace.Directory, receipt.Workspace.Branch, receipt.Workspace.HostId = workspace.ID, workspace.Directory, workspace.Branch, workspace.HostID
-	receipt.Base.Requested, receipt.Base.Ref, receipt.Base.Commit, receipt.Base.Warning = options.Base, workspace.Base.Ref, workspace.Base.Commit, workspace.Base.Warning
-	return api.LaunchDispatch200JSONResponse(receipt), nil
+	retErr = err
+	return resp, err
 }

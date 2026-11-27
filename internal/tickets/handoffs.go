@@ -184,7 +184,9 @@ func queueHandoff(ctx context.Context, tx dbq, t *Ticket, c workflow.Config) err
 // stageHandoffRecipient is who a stage change hands the ticket to: from is the
 // agent that holds it, to the stage's assigned agent, and queued tells whether
 // a stage handoff is needed (the stage is not terminal and names another agent).
-func stageHandoffRecipient(t Ticket, c workflow.Config) (from, to string, queued bool) {
+func stageHandoffRecipient(t Ticket, c workflow.Config) (string, string, bool) {
+	var from string
+	var to string
 	if t.Agent == nil || c.Spec.Workflows[t.Workflow].StageDefinition(t.Stage).Terminal {
 		return "", "", false
 	}
@@ -318,7 +320,8 @@ type handoffDelivery struct {
 // claimHandoff leases the next due handoff of a ticket that has no delivery in
 // progress. claimed reports that a handoff was processed: it returns a delivery
 // to run, or nil when the handoff was stale and has been canceled.
-func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffDelivery, claimed bool, err error) {
+func (s *Store) claimHandoff(ctx context.Context, serverURL string) (*handoffDelivery, bool, error) {
+	var err error
 	// Claims are serialized so that the ticket check and the lease are one step.
 	s.handoffMu.Lock()
 	defer s.handoffMu.Unlock()
@@ -353,14 +356,15 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 	if err != nil {
 		return nil, false, err
 	}
-	if j.Purpose == purposeRetro {
+	switch {
+	case j.Purpose == purposeRetro:
 		if !retroRequestCurrent(t, c) {
 			if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='The ticket was archived or moved before the retro request was delivered' WHERE id=?`, j.ID); err != nil {
 				return nil, false, err
 			}
 			return nil, true, tx.Commit()
 		}
-	} else if j.collaboration() {
+	case j.collaboration():
 		current, err := collaborationCurrent(ctx, tx, j, t)
 		if err != nil {
 			return nil, false, err
@@ -377,7 +381,7 @@ func (s *Store) claimHandoff(ctx context.Context, serverURL string) (d *handoffD
 			}
 			return nil, true, tx.Commit()
 		}
-	} else if !jobCurrent(j, t, c) {
+	case !jobCurrent(j, t, c):
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status='canceled',last_error='Ticket, assignment, or workflow changed before delivery' WHERE id=?`, j.ID); err != nil {
 			return nil, false, err
 		}
@@ -642,7 +646,7 @@ func (s *Store) executeHandoff(ctx context.Context, j *HandoffJob, executor Hand
 		in := turnStart{Ticket: t.ID, Agent: *t.Agent, Session: j.authSessionID, Reason: turnStartHandoff,
 			HandoffID: j.ID, Purpose: j.purposeName(), StartedBy: tracing.SpanContext(ctx)}
 		start := !j.collaboration()
-		if wake := wakeReason(ctx, tx, *j, t, c, sameAgent); wake != "" {
+		if wake := wakeReason(ctx, tx, *j, sameAgent); wake != "" {
 			// The agent is told to act again, perhaps after the ticket waited for a
 			// human: a new turn, unless one is open or a handoff to another agent is
 			// pending for the ticket.
@@ -812,7 +816,7 @@ func (s *Store) RunHandoffs(ctx context.Context, serverURL string, executor Hand
 // that starts a turn when none is open: an answer, a message, a reminder or a
 // pull request event. It is empty for stage and review handoffs, the merge
 // notice and deliveries to another session.
-func wakeReason(ctx context.Context, db dbq, j HandoffJob, t Ticket, c workflow.Config, sameAgent bool) string {
+func wakeReason(ctx context.Context, db dbq, j HandoffJob, sameAgent bool) string {
 	switch {
 	case j.Purpose == purposeQuestion:
 		return "answer"
@@ -823,14 +827,14 @@ func wakeReason(ctx context.Context, db dbq, j HandoffJob, t Ticket, c workflow.
 	case j.Purpose == purposePullRequestOpen:
 		return "pull_request_open"
 	case j.Purpose == "pull_request":
-		return pullRequestWakeReason(ctx, db, j, t, c)
+		return pullRequestWakeReason(ctx, db, j)
 	}
 	return ""
 }
 
 // pullRequestWakeReason names what a pull request wake-up is about, from the
 // round it opened.
-func pullRequestWakeReason(ctx context.Context, db dbq, j HandoffJob, t Ticket, c workflow.Config) string {
+func pullRequestWakeReason(ctx context.Context, db dbq, j HandoffJob) string {
 	w, err := loadPullRequest(ctx, db, `id = ?`, j.PullRequestID)
 	if err != nil {
 		return "pull_request"

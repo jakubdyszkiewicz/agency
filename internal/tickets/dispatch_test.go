@@ -43,11 +43,12 @@ func TestDispatchReservationLifecycle(t *testing.T) {
 	close(dispatches)
 	successes, conflicts := 0, 0
 	for err := range results {
-		if err == nil {
+		switch {
+		case err == nil:
 			successes++
-		} else if errors.Is(err, tickets.ErrDispatchConflict) {
+		case errors.Is(err, tickets.ErrDispatchConflict):
 			conflicts++
-		} else {
+		default:
 			t.Fatal(err)
 		}
 	}

@@ -139,7 +139,9 @@ func TestReviewCommandsEndToEnd(t *testing.T) {
 		t.Fatalf("add: %s %v", out, err)
 	}
 	bulk := filepath.Join(t.TempDir(), "findings.yaml")
-	os.WriteFile(bulk, []byte("findings:\n  - severity: suggestion\n    title: Add a diagram\n    body: |\n      A sequence diagram helps.\n  - severity: blocking\n    file: design.md\n    line: 12\n    title: No rollback plan\n    body: How do we undo it?\n"), 0o600)
+	if err := os.WriteFile(bulk, []byte("findings:\n  - severity: suggestion\n    title: Add a diagram\n    body: |\n      A sequence diagram helps.\n  - severity: blocking\n    file: design.md\n    line: 12\n    title: No rollback plan\n    body: How do we undo it?\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if out, err = r.as("reviewer", "ticket", "review", "finding", "add", r.id, "-f", bulk); err != nil || !strings.Contains(out, "F3") {
 		t.Fatalf("bulk add: %s %v", out, err)
 	}
@@ -200,9 +202,11 @@ func TestReviewCommandsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.git.snap.ChangedFiles = nil
-	r.as("developer", "ticket", "transition", r.id)
+	_, _ = r.as("developer", "ticket", "transition", r.id) // hands the work to the reviewer
 	r.deliver()
-	r.as("reviewer", "ticket", "review", "reply", r.id, "F3", "--reopen", "-m", "no")
+	if _, err = r.as("reviewer", "ticket", "review", "reply", r.id, "F3", "--reopen", "-m", "no"); err != nil {
+		t.Fatal(err)
+	}
 	if out, err = r.as("reviewer", "ticket", "review", "submit", r.id); err != nil || !strings.Contains(out, "escalated") {
 		t.Fatalf("escalate: %s %v", out, err)
 	}

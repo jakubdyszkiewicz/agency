@@ -444,18 +444,6 @@ func (w *prRow) ready(requireUpToDate bool, items []PullRequestItem) bool {
 	return cmp != nil && cmp.BehindBy == 0
 }
 
-func commentAuthors(items []PullRequestItem, status string) string {
-	var names []string
-	seen := map[string]bool{}
-	for _, it := range items {
-		if it.Status == status && it.Author != "" && !seen[it.Author] {
-			seen[it.Author] = true
-			names = append(names, it.Author)
-		}
-	}
-	return strings.Join(names, ", ")
-}
-
 // waitingReason says what an idle watch waits for.
 func (w *prRow) waitingReason(requireUpToDate bool, items []PullRequestItem) string {
 	prefix := fmt.Sprintf("PR #%d", w.Number)

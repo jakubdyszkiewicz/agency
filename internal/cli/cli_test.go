@@ -194,7 +194,7 @@ func TestWorkflowCLI(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
 		var output bytes.Buffer
-		if !(len(args) > 1 && args[0] == "ticket" && args[1] == "delete") {
+		if len(args) <= 1 || args[0] != "ticket" || args[1] != "delete" {
 			args = append(args, "-o", "json")
 		}
 		if err := cli.Run(context.Background(), args, &output, io.Discard); err != nil {
@@ -334,5 +334,4 @@ func TestStagePrompts(t *testing.T) {
 	if unassigned := run("ticket", "create", "--title", "Unassigned"); unassigned["prompt"] != nil {
 		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
 	}
-
 }

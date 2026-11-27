@@ -138,63 +138,64 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, rand.Text(), t.ID, t.Stage, stageVersion
 
 // Accept saves the operator decision and delivery intent in one transaction.
 // It never changes the stage or asks a runtime to send before the commit.
-func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (traceRes Acceptance, retErr error) {
+func (s *Store) Accept(ctx context.Context, ticketID int64, approvalID string) (Acceptance, error) {
 	ctx, span := tracing.Start(ctx, "gate.accept", trace.WithAttributes(attribute.String("agency.approval.id", approvalID), attribute.String(tracing.KeyActor, actorSubject(ctx))))
-	defer func() {
+	return withSpan(func(traceRes Acceptance, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	if approvalID == "" {
-		return Acceptance{}, invalid("approval_id is required; refresh the ticket to get its pending human gate")
-	}
-	ctx = s.spanScope(ctx)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Acceptance{}, err
-	}
-	defer tx.Rollback()
-	g, err := scanGate(tx.QueryRowContext(ctx, `SELECT `+gateColumns+` FROM `+gateTables+` WHERE g.id = ? AND g.ticket_id = ?`, approvalID, ticketID))
-	if err != nil {
-		return Acceptance{}, err
-	}
-	t, err := readTicket(ctx, tx, ticketID)
-	if err != nil {
-		return Acceptance{}, err
-	}
-	c, err := projectConfig(ctx, tx, t.Project)
-	if err != nil {
-		return Acceptance{}, err
-	}
-	current := gateCurrent(g, t, c)
-	if g.Status == "accepted" {
-		if current && g.Wakeup != nil && g.Wakeup.Status == "failed" {
-			if _, err := tx.ExecContext(ctx, `UPDATE approval_notifications SET status = 'pending', last_error = '', next_attempt_at = ? WHERE approval_id = ? AND status = 'failed'`, time.Now().UTC().Format(time.RFC3339Nano), g.ID); err != nil {
-				return Acceptance{}, err
-			}
-			g.Wakeup.Status = "pending"
-			g.Wakeup.Error = ""
+	}, func() (Acceptance, error) {
+		if approvalID == "" {
+			return Acceptance{}, invalid("approval_id is required; refresh the ticket to get its pending human gate")
 		}
-		return Acceptance{Approval: g}, tx.Commit()
-	}
-	if !current {
-		return Acceptance{}, fmt.Errorf("%w: this approval no longer matches the current stage, workflow, or worker; refresh the ticket", ErrConflict)
-	}
-	if err := checkTransitionIdle(ctx, tx, ticketID); err != nil {
-		return Acceptance{}, err
-	}
-	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE human_approvals SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL`, now.Format(time.RFC3339Nano), g.ID); err != nil {
-		return Acceptance{}, err
-	}
-	g.AcceptedAt, g.Status = &now, "accepted"
-	g.Wakeup = &Wakeup{Status: "not_applicable"}
-	if g.agent != nil {
-		res, err := tx.ExecContext(ctx, `INSERT INTO approval_notifications (approval_id, status, next_attempt_at) VALUES (?, 'pending', ?)`, g.ID, now.Format(time.RFC3339Nano))
+		ctx = s.spanScope(ctx)
+		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return Acceptance{}, err
 		}
-		stampTraceParent(ctx, tx, "approval_notifications", res)
-		g.Wakeup.Status = "pending"
-	}
-	traceWaitEnd(ctx, tx, ticketID, "approved")
-	return Acceptance{Approval: g, Changed: true}, s.commit(ctx, tx)
+		defer tx.Rollback()
+		g, err := scanGate(tx.QueryRowContext(ctx, `SELECT `+gateColumns+` FROM `+gateTables+` WHERE g.id = ? AND g.ticket_id = ?`, approvalID, ticketID))
+		if err != nil {
+			return Acceptance{}, err
+		}
+		t, err := readTicket(ctx, tx, ticketID)
+		if err != nil {
+			return Acceptance{}, err
+		}
+		c, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Acceptance{}, err
+		}
+		current := gateCurrent(g, t, c)
+		if g.Status == "accepted" {
+			if current && g.Wakeup != nil && g.Wakeup.Status == "failed" {
+				if _, err := tx.ExecContext(ctx, `UPDATE approval_notifications SET status = 'pending', last_error = '', next_attempt_at = ? WHERE approval_id = ? AND status = 'failed'`, time.Now().UTC().Format(time.RFC3339Nano), g.ID); err != nil {
+					return Acceptance{}, err
+				}
+				g.Wakeup.Status = "pending"
+				g.Wakeup.Error = ""
+			}
+			return Acceptance{Approval: g}, tx.Commit()
+		}
+		if !current {
+			return Acceptance{}, fmt.Errorf("%w: this approval no longer matches the current stage, workflow, or worker; refresh the ticket", ErrConflict)
+		}
+		if err := checkTransitionIdle(ctx, tx, ticketID); err != nil {
+			return Acceptance{}, err
+		}
+		now := time.Now().UTC()
+		if _, err := tx.ExecContext(ctx, `UPDATE human_approvals SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL`, now.Format(time.RFC3339Nano), g.ID); err != nil {
+			return Acceptance{}, err
+		}
+		g.AcceptedAt, g.Status = &now, "accepted"
+		g.Wakeup = &Wakeup{Status: "not_applicable"}
+		if g.agent != nil {
+			res, err := tx.ExecContext(ctx, `INSERT INTO approval_notifications (approval_id, status, next_attempt_at) VALUES (?, 'pending', ?)`, g.ID, now.Format(time.RFC3339Nano))
+			if err != nil {
+				return Acceptance{}, err
+			}
+			stampTraceParent(ctx, tx, "approval_notifications", res)
+			g.Wakeup.Status = "pending"
+		}
+		traceWaitEnd(ctx, tx, ticketID, "approved")
+		return Acceptance{Approval: g, Changed: true}, s.commit(ctx, tx)
+	})
 }

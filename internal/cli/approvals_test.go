@@ -18,7 +18,7 @@ import (
 
 func humanFixture(t *testing.T) verificationFixture {
 	t.Helper()
-	f := newVerificationFixture(t, "printf 'tests passed\\n'", "5s")
+	f := newVerificationFixture(t, "printf 'tests passed\\n'")
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Stages {
 		if w.Stages[i].Verification.Required() {

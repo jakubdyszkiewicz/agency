@@ -56,7 +56,7 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 			return fs.Parse(options)
 		}
 		boolean, ok := option.Value.(interface{ IsBoolFlag() bool })
-		if !hasValue && !(ok && boolean.IsBoolFlag()) {
+		if !hasValue && (!ok || !boolean.IsBoolFlag()) {
 			if i+1 == len(args) {
 				return fs.Parse(options)
 			}
@@ -173,13 +173,6 @@ func printVerificationFailure(out io.Writer, format outputFormat, result tickets
 		body.WriteString("\nFix the reported issue and retry the transition.\n")
 	}
 	return printMarkdown(out, map[string]any{"kind": "verification", "action": "transition", "id": result.TicketID, "attempt_id": result.ID, "stage": result.From, "requested_stage": result.To, "status": result.Status}, body.String())
-}
-
-func serverArgument(baseURL string) string {
-	if baseURL == "http://127.0.0.1:8080" {
-		return ""
-	}
-	return " --server '" + strings.ReplaceAll(baseURL, "'", "'\"'\"'") + "'"
 }
 
 func printApply(out io.Writer, format outputFormat, result tickets.ApplyResult) error {

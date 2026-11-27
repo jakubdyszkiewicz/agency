@@ -1039,14 +1039,14 @@ spec:
 	}
 	// reusedFrom finds the attempt a final attempt reused, checking that the
 	// final attempt itself ran no checks.
-	reusedFrom := func(history api.VerificationList) (final api.VerificationResult, from string) {
-		final = history[len(history)-1]
+	reusedFrom := func(history api.VerificationList) string {
+		final := history[len(history)-1]
 		Expect(final.Status).To(Equal("passed"))
 		if final.Checks != nil {
 			Expect(*final.Checks).To(BeEmpty())
 		}
 		Expect(final.ChecksFrom).NotTo(BeNil())
-		return final, *final.ChecksFrom
+		return *final.ChecksFrom
 	}
 	It("runs command checks on the Paseo workspace and blocks failures", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
@@ -1231,7 +1231,7 @@ spec:
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 		code, output = run("ticket", "review", "decide", id, "F1", "--dismiss")
-		Expect(code).NotTo(Equal(0))
+		Expect(code).NotTo(Equal(0), output)
 		round := showReview(reviewer, id)
 		Expect(round.DiffRange).To(HaveValue(HaveSuffix(".." + first)))
 		Expect(agentCommand(reviewer, "ticket", "review", "show", id)).To(ContainSubstring("git diff " + *round.DiffRange))
@@ -1296,7 +1296,7 @@ spec:
 		Expect(history[0].Findings[0].Comments).NotTo(BeEmpty())
 		// The final attempt names the round-2 attempt that ran the checks.
 		attempts := verificationHistory(rt.developer, id)
-		_, from := reusedFrom(attempts)
+		from := reusedFrom(attempts)
 		var ranChecks []api.VerificationResult
 		for _, a := range attempts {
 			if a.Status == "waiting_for_review" && a.Checks != nil && len(*a.Checks) > 0 {
@@ -1323,7 +1323,7 @@ spec:
 		Expect(checkRuns(rt)).To(Equal(1))
 		attempts := verificationHistory(rt.developer, id)
 		Expect(attempts).To(HaveLen(2))
-		_, from := reusedFrom(attempts)
+		from := reusedFrom(attempts)
 		Expect(from).To(Equal(attempts[0].Id))
 		Expect(attempts[0].Checks).NotTo(BeNil())
 		Expect(*attempts[0].Checks).To(HaveLen(1))
@@ -2432,7 +2432,8 @@ spec:
 	}
 	asLead := func(env string, args ...string) (int, string) { return asAgent(env, args...) }
 	// A ticket the lead dispatches: the test then acts as its worker.
-	leadTicket := func(lead string) (id string, worker string, workerAgent string) {
+	leadTicket := func(lead string) (string, string, string) {
+		var id string
 		var created api.Ticket
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "create", "--workflow", "feature", "--title", "From the lead", "-o", "json")), &created)).To(Succeed())
 		id = strconv.FormatInt(created.Id, 10)
@@ -2741,7 +2742,7 @@ spec:
 		// Archiving stops it for good.
 		command("ticket", "archive", rt.id, "--force")
 		code, output = asAgent(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "Too late.")
-		Expect(code).NotTo(Equal(0))
+		Expect(code).NotTo(Equal(0), output)
 		code, output = run("ticket", "retro", "request", rt.id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
@@ -2774,7 +2775,7 @@ spec:
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", forced.id, "--force", "-o", "json")), &archived)).To(Succeed())
 		Expect(archived.Ticket.Status).To(Equal(api.TicketStatusArchived))
 		code, output = asAgent(forced.developer, "ticket", "retro", "submit", forced.id, "-m", "Too late.")
-		Expect(code).NotTo(Equal(0))
+		Expect(code).NotTo(Equal(0), output)
 	})
 	It("asks no one when spec.retro is absent or disabled", func() {
 		for _, retro := range []string{"", retroBlock(false)} {
@@ -2889,7 +2890,7 @@ spec:
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		code, output = asAgent(worker, "ticket", "retro", "submit", id, "--file", testDir+"/blank.txt")
-		Expect(code).NotTo(Equal(0))
+		Expect(code).NotTo(Equal(0), output)
 		code, output = asAgent(worker, "ticket", "retro", "submit", id, "-m", "a", "--file", testDir+"/retro.md")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("exactly one"))
@@ -3075,7 +3076,7 @@ spec:
 		Expect(agentCommand(lead, "ticket", "message", "list", id)).To(And(ContainSubstring("Q1"), ContainSubstring("M1"), ContainSubstring("M2")))
 		// Another worker's token reaches nothing here: workers have no channel between them.
 		code, output = asAgent(agentEnv(id, "developer", "some-other-session"), "ticket", "message", "send", id, "-m", "hi")
-		Expect(code).NotTo(Equal(0))
+		Expect(code).NotTo(Equal(0), output)
 	})
 	It("escalates a question to an admin who answers it, and tells the lead", func() {
 		leadWorkflow(true)
@@ -4499,7 +4500,9 @@ func withPaseo(endpoint string, fn func(context.Context, *paseo.Client) error) e
 
 // addPaseoProject registers the repository at path, a path in the Paseo
 // container, and returns its project ID and key.
-func addPaseoProject(endpoint, path string) (id, key string) {
+func addPaseoProject(endpoint, path string) (string, string) {
+	var id string
+	var key string
 	GinkgoHelper()
 	Expect(withPaseo(endpoint, func(ctx context.Context, c *paseo.Client) error {
 		project, err := c.AddProject(ctx, path)

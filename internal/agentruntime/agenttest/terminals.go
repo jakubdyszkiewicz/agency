@@ -3,6 +3,7 @@ package agenttest
 
 import (
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,7 +56,7 @@ func (f *Terminals) Install(s *paseotest.Server) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.Created++
-		id := "term-" + string(rune('0'+f.Created))
+		id := "term-" + strconv.Itoa(f.Created)
 		f.text[id] = ""
 		return paseotest.Response{Type: "create_terminal_response", Payload: map[string]any{"terminal": map[string]any{"id": id, "name": r.Field("name"), "cwd": r.Field("cwd")}, "error": nil}}
 	})

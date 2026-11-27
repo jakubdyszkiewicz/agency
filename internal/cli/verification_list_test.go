@@ -20,7 +20,7 @@ func verificationStub(t *testing.T, status int, body string) *string {
 	t.Helper()
 	var token string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/api/v1/tickets/7/verifications" {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/tickets/7/verifications" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		token = r.Header.Get("Authorization")

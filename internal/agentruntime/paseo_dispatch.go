@@ -104,7 +104,7 @@ func (Paseo) AbandonDispatch(ctx context.Context, d DispatchRef) (bool, error) {
 		if err != nil {
 			return err
 		}
-		workspace, directory := d.WorkspaceID, ""
+		var workspace, directory string
 		for _, a := range agents {
 			if a.ArchivedAt != nil {
 				continue

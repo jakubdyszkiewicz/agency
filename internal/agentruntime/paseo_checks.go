@@ -109,97 +109,101 @@ const (
 	maxCapturePoll   = 500 * time.Millisecond
 )
 
-func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root string, check workflow.Check) (r verification.CheckResult) {
+func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root string, check workflow.Check) verification.CheckResult {
 	start := time.Now()
-	r = verification.CheckResult{Name: check.Name, Kind: check.Kind, Status: "error", Command: check.Command.Run, Directory: filepath.Join(root, check.Command.WorkingDirectory)}
-	defer func() { r.DurationMS = time.Since(start).Milliseconds() }()
-	duration, err := check.Command.Duration()
-	if err != nil {
-		r.Error = err.Error()
-		return
-	}
-	createCtx, created := context.WithTimeout(ctx, paseoTimeout)
-	terminal, err := c.CreateTerminal(createCtx, workspaceID, root, "agency-check")
-	created()
-	if err != nil {
-		r.Error = err.Error()
-		return
-	}
-	defer func() {
-		cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer done()
-		_ = c.KillTerminal(cleanup, terminal.ID)
-	}()
-	marker := "AGENCY_" + rand.Text()
-	input, err := terminalCheckInput(marker, check)
-	if err != nil {
-		r.Error = err.Error()
-		return
-	}
-	if err = c.SendTerminalInput(terminal.ID, input); err != nil {
-		r.Error = err.Error()
-		return
-	}
-	checkCtx, cancel := context.WithTimeoutCause(ctx, duration, errCheckTimeout)
-	defer cancel()
-	poll := firstCapturePoll
-	for {
-		captureCtx, captured := context.WithTimeout(checkCtx, paseoTimeout)
-		capture, err := c.CaptureTerminal(captureCtx, terminal.ID, 0)
-		captured()
-		if err == nil {
-			begin := -1
-			for i, line := range capture.Lines {
-				if line == marker+"_BEGIN" {
-					begin = i + 1
-					continue
-				}
-				if strings.HasPrefix(line, marker+":") {
-					code, e := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, marker+":")))
-					if e != nil || code < 0 || code > 255 {
+	r := verification.CheckResult{Name: check.Name, Kind: check.Kind, Status: "error", Command: check.Command.Run, Directory: filepath.Join(root, check.Command.WorkingDirectory)}
+	// Every early return leaves this closure; the duration covers all of it.
+	func() {
+		duration, err := check.Command.Duration()
+		if err != nil {
+			r.Error = err.Error()
+			return
+		}
+		createCtx, created := context.WithTimeout(ctx, paseoTimeout)
+		terminal, err := c.CreateTerminal(createCtx, workspaceID, root, "agency-check")
+		created()
+		if err != nil {
+			r.Error = err.Error()
+			return
+		}
+		defer func() {
+			cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer done()
+			_ = c.KillTerminal(cleanup, terminal.ID)
+		}()
+		marker := "AGENCY_" + rand.Text()
+		input, err := terminalCheckInput(marker, check)
+		if err != nil {
+			r.Error = err.Error()
+			return
+		}
+		if err = c.SendTerminalInput(terminal.ID, input); err != nil {
+			r.Error = err.Error()
+			return
+		}
+		checkCtx, cancel := context.WithTimeoutCause(ctx, duration, errCheckTimeout)
+		defer cancel()
+		poll := firstCapturePoll
+		for {
+			captureCtx, captured := context.WithTimeout(checkCtx, paseoTimeout)
+			capture, err := c.CaptureTerminal(captureCtx, terminal.ID, 0)
+			captured()
+			if err == nil {
+				begin := -1
+				for i, line := range capture.Lines {
+					if line == marker+"_BEGIN" {
+						begin = i + 1
 						continue
 					}
-					r.ExitCode = &code
-					if begin >= 0 && begin <= i {
-						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[begin:i], false)
-					} else {
-						// The begin marker scrolled out, and the echo of Agency's
-						// input before it scrolled out first, so what is left
-						// is all check output.
-						r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[:i], true)
+					if strings.HasPrefix(line, marker+":") {
+						code, e := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, marker+":")))
+						if e != nil || code < 0 || code > 255 {
+							continue
+						}
+						r.ExitCode = &code
+						if begin >= 0 && begin <= i {
+							r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[begin:i], false)
+						} else {
+							// The begin marker scrolled out, and the echo of Agency's
+							// input before it scrolled out first, so what is left
+							// is all check output.
+							r.Stdout, r.StdoutTruncated = keepEnd(capture.Lines[:i], true)
+						}
+						if code == 0 {
+							r.Status = "passed"
+						} else {
+							r.Status = "failed"
+							r.Error = fmt.Sprintf("command exited with status %d", code)
+						}
+						return
 					}
-					if code == 0 {
-						r.Status = "passed"
-					} else {
-						r.Status = "failed"
-						r.Error = fmt.Sprintf("command exited with status %d", code)
-					}
-					return
 				}
+			} else if checkCtx.Err() == nil {
+				r.Error = "capture Paseo terminal: " + err.Error()
+				return
 			}
-		} else if checkCtx.Err() == nil {
-			r.Error = "capture Paseo terminal: " + err.Error()
-			return
-		}
-		timer := time.NewTimer(poll)
-		select {
-		case <-checkCtx.Done():
-			timer.Stop()
-			// Only the check's own deadline is its timeout; the caller's
-			// deadline or cancellation may stop it sooner.
-			r.Stdout, r.StdoutTruncated = stoppedOutput(ctx, c, terminal.ID, marker)
-			if context.Cause(checkCtx) == errCheckTimeout {
-				r.Status = "timed_out"
-				r.Error = fmt.Sprintf("command exceeded its timeout (%s)", duration)
-			} else {
-				r.Status = "canceled"
-				r.Error = fmt.Sprintf("verification stopped after %s, before the command finished: %v", time.Since(start).Round(time.Millisecond), context.Cause(checkCtx))
+			timer := time.NewTimer(poll)
+			select {
+			case <-checkCtx.Done():
+				timer.Stop()
+				// Only the check's own deadline is its timeout; the caller's
+				// deadline or cancellation may stop it sooner.
+				r.Stdout, r.StdoutTruncated = stoppedOutput(ctx, c, terminal.ID, marker)
+				if context.Cause(checkCtx) == errCheckTimeout {
+					r.Status = "timed_out"
+					r.Error = fmt.Sprintf("command exceeded its timeout (%s)", duration)
+				} else {
+					r.Status = "canceled"
+					r.Error = fmt.Sprintf("verification stopped after %s, before the command finished: %v", time.Since(start).Round(time.Millisecond), context.Cause(checkCtx))
+				}
+				return
+			case <-timer.C:
 			}
-			return
-		case <-timer.C:
+			poll = min(2*poll, maxCapturePoll)
 		}
-		poll = min(2*poll, maxCapturePoll)
-	}
+	}()
+	r.DurationMS = time.Since(start).Milliseconds()
+	return r
 }
 
 // terminalCheckInput is parsed by the user's interactive shell, which may be

@@ -195,14 +195,18 @@ PRAGMA user_version = 1;`); err != nil {
 	if err := r.db.QueryRow(`SELECT durable FROM spans`).Scan(&durable); err != nil || durable != 0 {
 		t.Fatalf("durable=%d err=%v", durable, err)
 	}
-	r.db.QueryRow(`PRAGMA user_version`).Scan(&version)
+	if err := r.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
 	if version != 2 {
 		t.Fatalf("version %d", version)
 	}
 	r.Close(context.Background())
 
 	db, _ = sql.Open("sqlite", path)
-	db.Exec(`PRAGMA user_version = 3`)
+	if _, err := db.Exec(`PRAGMA user_version = 3`); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	if _, err := Open(path); err == nil {
 		t.Fatal("version 3 must be refused")

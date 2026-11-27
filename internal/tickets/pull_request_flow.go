@@ -270,7 +270,7 @@ func (s *Store) startWatch(ctx context.Context, tx *sql.Tx, t Ticket, config wor
 			return err.Error()
 		}
 		if !snap.Clean {
-			return fmt.Sprintf("The worktree has uncommitted changes (%s). Commit your work and push it, then request the transition again.", firstLines(snap.Status, 5))
+			return fmt.Sprintf("The worktree has uncommitted changes (%s). Commit your work and push it, then request the transition again.", firstLines(snap.Status))
 		}
 		if snap.Branch == "" {
 			return "HEAD is not on a branch. Check out the ticket branch (git switch BRANCH), push it and open the PR from it, then request the transition again."
@@ -500,7 +500,7 @@ func (s *Store) completeRound(ctx context.Context, t Ticket, config workflow.Con
 		if fresh.Round != roundNumber || !fresh.RoundOpen || fresh.Status != PRWatching {
 			return nil, errors.New("the round changed while it was being checked")
 		}
-		submitted := obs.HeadOID
+		var submitted string
 		if obs.Merged || obs.State != "OPEN" {
 			submitted = fresh.SubmittedHead
 		} else {
@@ -582,7 +582,7 @@ func itemByLabel(items []PullRequestItem, label string) *PullRequestItem {
 func evaluateRound(w *prRow, round PullRequestRound, items []PullRequestItem, obs *github.Observation, snap agentruntime.GitSnapshot, requireUpToDate bool) []string {
 	var problems []string
 	if !snap.Clean {
-		problems = append(problems, fmt.Sprintf("The worktree has uncommitted changes (%s). Commit them and push.", firstLines(snap.Status, 5)))
+		problems = append(problems, fmt.Sprintf("The worktree has uncommitted changes (%s). Commit them and push.", firstLines(snap.Status)))
 	}
 	switch {
 	case obs.HeadOID == snap.Head:

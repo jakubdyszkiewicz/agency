@@ -75,7 +75,7 @@ func RunDispatchReconciler(ctx context.Context, store *tickets.Store) {
 
 // reconcileDispatch makes one attempt to resolve the dispatch. It reports false
 // when it could not decide and should be retried with backoff.
-func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.UnconfirmedDispatch) (resolved bool) {
+func reconcileDispatch(ctx context.Context, store *tickets.Store, d tickets.UnconfirmedDispatch) bool {
 	ctx, span := store.Tracer().Continue(ctx, d.Ref.TicketID, d.TraceParent, "dispatch.reconcile",
 		trace.WithAttributes(attribute.String("agency.dispatch.id", d.Ref.DispatchID), attribute.String("agency.dispatch.status", d.Status)))
 	outcome, lastErr := "unconfirmed", ""

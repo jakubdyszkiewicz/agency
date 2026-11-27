@@ -255,13 +255,13 @@ func TestTokenFileIsReadForEachCommand(t *testing.T) {
 	}
 }
 
-func compareJSON(base, head, headTarget string, behind int) string {
+func compareJSON(base, headTarget string, behind int) string {
 	return fmt.Sprintf(`,"baseRef":{"target":{"oid":%q},"compare":{"status":"DIVERGED","aheadBy":2,"behindBy":%d,"headTarget":{"oid":%q}}}`, base, behind, headTarget)
 }
 
 func TestObserveComparesTheBaseOnlyWhenAsked(t *testing.T) {
 	f := &fakeRunner{handle: func(q string) (string, string, error) {
-		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, compareJSON("base1", "abc", "abc", 3)) + `},"pr1":{"pullRequest":` + prJSON(2, "") + `}}}`, "", nil
+		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, compareJSON("base1", "abc", 3)) + `},"pr1":{"pullRequest":` + prJSON(2, "") + `}}}`, "", nil
 	}}
 	g := &GH{Token: "t", Run: f.run}
 	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1, CompareHead: "agency/ticket-1"}, {Repo: Repo{Owner: "o", Name: "r"}, Number: 2}})
@@ -309,7 +309,7 @@ func TestObserveIgnoresComparisonsGitHubCannotAnswer(t *testing.T) {
 	cases := map[string]string{
 		"no base ref":       `,"baseRef":null`,
 		"unresolvable head": `,"baseRef":{"target":{"oid":"base1"},"compare":null}`,
-		"another head":      compareJSON("base1", "abc", "older", 2),
+		"another head":      compareJSON("base1", "older", 2),
 	}
 	for name, extra := range cases {
 		t.Run(name, func(t *testing.T) {

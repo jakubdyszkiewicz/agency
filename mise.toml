@@ -5,6 +5,7 @@ node = "24"
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.33.1"
 hugo-extended = "0.170"
 lychee = "0.24"
+golangci-lint = "2.15"
 
 [tasks.build]
 description = "Build the Agency CLI with the embedded documentation site"
@@ -60,6 +61,10 @@ run = "mise run docs:generate"
 [tasks.fmt]
 description = "Format Go source files"
 run = "gofmt -w $(git ls-files '*.go')"
+
+[tasks.'go:lint']
+description = "Lint Go code with golangci-lint (.golangci.yml)"
+run = ["golangci-lint run", "cd paseo-go-sdk && golangci-lint run --config ../.golangci.yml"]
 
 [tasks.'go:check']
 description = "Check Go formatting and run go vet"
@@ -123,8 +128,8 @@ description = "Run ui:test:e2e only when the branch changes something the UI dep
 run = "./scripts/ui-e2e-if-changed.sh"
 
 [tasks.check]
-description = "Check Go and UI code"
-depends = ["go:check", "ui:check"]
+description = "Check Go formatting, vet and lint, and type-check the UI"
+depends = ["go:check", "go:lint", "ui:check"]
 
 [tasks.test]
 description = "Run Go and UI unit tests"

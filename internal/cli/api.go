@@ -48,7 +48,7 @@ func requestTimeout(op string) time.Duration {
 	return 10 * time.Second
 }
 
-func apiCall(ctx context.Context, base, op, id, extra string, input any, status int, output any) error {
+func apiCall(ctx context.Context, base, op, id string, input any, status int, output any) error {
 	c, e := newAPI(base, requestTimeout(op))
 	if e != nil {
 		return e
@@ -86,14 +86,6 @@ func apiCall(ctx context.Context, base, op, id, extra string, input any, status 
 		resp, e = c.TransitionTicket(ctx, id, body)
 	case "launchDispatch":
 		resp, e = c.LaunchDispatch(ctx, id, input.(api.LaunchDispatchRequest))
-	case "beginDispatch":
-		resp, e = c.BeginDispatch(ctx, id)
-	case "updateDispatch":
-		body := func() api.UpdateDispatch {
-			v := input.(map[string]string)
-			return api.UpdateDispatch{Status: api.UpdateDispatchStatus(v["status"]), Error: v["error"]}
-		}()
-		resp, e = c.UpdateDispatch(ctx, id, extra, body)
 	default:
 		return fmt.Errorf("unknown API operation %q", op)
 	}

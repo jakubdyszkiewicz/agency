@@ -311,7 +311,7 @@ func TestReviewChangedFilesRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.git.snap.ChangedFiles = []string{"a.md"}
-	f.request(head2)
+	_, _ = f.request(head2) // waits for the review; the result is checked below
 	f.deliver()
 	r = f.review()
 	_, err := f.store.CreateFinding(f.ctx, f.ticket.ID, r.ID, reviewer, tickets.FindingInput{Severity: "blocking", File: "untouched.md", Title: "Out of scope", Body: "x"})
@@ -420,7 +420,7 @@ func escalate(f *reviewFixture) tickets.Review {
 		}
 	}
 	f.git.snap.ChangedFiles = nil
-	f.request(head1)
+	_, _ = f.request(head1) // waits for the review; the result is checked below
 	f.deliver()
 	r = f.review()
 	for n := int64(1); n <= 2; n++ {
@@ -651,7 +651,7 @@ func TestReviewRecordFailureFinishesTheAttempt(t *testing.T) {
 // dispatch recorded, not with the ref --base named.
 func TestReviewComparesWithTheRecordedBaseCommit(t *testing.T) {
 	f := newReviewFixture(t, 2, false)
-	f.request(head1)
+	_, _ = f.request(head1) // waits for the review; the result is checked below
 	if f.git.base != "main" {
 		t.Fatalf("a dispatch without a recorded commit compares with %q, want the base ref", f.git.base)
 	}
@@ -664,7 +664,7 @@ func TestReviewComparesWithTheRecordedBaseCommit(t *testing.T) {
 	if _, err := db.Exec(`UPDATE ticket_dispatches SET base_commit = ?`, baseCommit); err != nil {
 		t.Fatal(err)
 	}
-	g.request(head1)
+	_, _ = g.request(head1) // waits for the review; the result is checked below
 	if g.git.base != baseCommit {
 		t.Fatalf("review compares with %q, want the recorded commit %s", g.git.base, baseCommit)
 	}

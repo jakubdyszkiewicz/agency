@@ -24,11 +24,6 @@ const purposeRetro = "retro"
 // wake-ups, as opposed to answers, messages and retro requests.
 const stageHandoffPurposes = `purpose NOT IN ('question','message','retro')`
 
-// retroAttempts is how many sends a retro request gets before it is failed.
-// Nothing waits on a retro, so a missing session is not retried forever; an
-// admin asks again with RequestRetros.
-const retroAttempts = 3
-
 // RetroRequest is Agency's durable request to one stage agent session to write a
 // retro.
 type RetroRequest struct {
@@ -117,7 +112,9 @@ func enteredDone(c workflow.Config, t Ticket, target string) bool {
 // moved the ticket: the request for the session that owns the ticket carries
 // the merge notice and replaces the pull_request_merged wake-up. It returns
 // whether such a combined request exists.
-func queueRetros(ctx context.Context, tx dbq, t Ticket, c workflow.Config, merged *prRow) (combined bool, err error) {
+func queueRetros(ctx context.Context, tx dbq, t Ticket, c workflow.Config, merged *prRow) (bool, error) {
+	var combined bool
+	var err error
 	if !c.RetroEnabled() {
 		return false, nil
 	}
@@ -157,53 +154,54 @@ func insertRetroRequest(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 // the requests that are missing and retries the failed ones. A session that
 // was asked is never asked twice. It is an explicit admin action and does not
 // need spec.retro to be enabled.
-func (s *Store) RequestRetros(ctx context.Context, id int64) (traceRes []RetroRequest, retErr error) {
+func (s *Store) RequestRetros(ctx context.Context, id int64) ([]RetroRequest, error) {
 	ctx, span := tracing.Start(ctx, "retro.request")
-	defer func() {
+	return withSpan(func(traceRes []RetroRequest, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	t, err := readTicket(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkProjectScope(ctx, t); err != nil {
-		return nil, err
-	}
-	if t.ArchivedAt != nil {
-		return nil, fmt.Errorf("%w: archived tickets are not asked for retros", ErrConflict)
-	}
-	if t.Project == "" {
-		return nil, fmt.Errorf("%w: the ticket has no project", ErrConflict)
-	}
-	c, err := projectConfig(ctx, tx, t.Project)
-	if err != nil {
-		return nil, err
-	}
-	if !terminalStage(c, t) {
-		return nil, fmt.Errorf("%w: retros are requested when the ticket is done", ErrConflict)
-	}
-	recipients, err := retroRecipients(ctx, tx, t, c)
-	if err != nil {
-		return nil, err
-	}
-	for _, a := range recipients {
-		if err := insertRetroRequest(ctx, tx, t, c, a, "queue", ""); err != nil {
+	}, func() ([]RetroRequest, error) {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
 			return nil, err
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'pending', attempts = 0, last_error = '', next_attempt_at = ? WHERE ticket_id = ? AND purpose = 'retro' AND status = 'failed'`, timeText(time.Now().UTC()), id); err != nil {
-		return nil, err
-	}
-	requests, err := loadRetroRequests(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	return requests, tx.Commit()
+		defer tx.Rollback()
+		t, err := readTicket(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkProjectScope(ctx, t); err != nil {
+			return nil, err
+		}
+		if t.ArchivedAt != nil {
+			return nil, fmt.Errorf("%w: archived tickets are not asked for retros", ErrConflict)
+		}
+		if t.Project == "" {
+			return nil, fmt.Errorf("%w: the ticket has no project", ErrConflict)
+		}
+		c, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return nil, err
+		}
+		if !terminalStage(c, t) {
+			return nil, fmt.Errorf("%w: retros are requested when the ticket is done", ErrConflict)
+		}
+		recipients, err := retroRecipients(ctx, tx, t, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range recipients {
+			if err := insertRetroRequest(ctx, tx, t, c, a, "queue", ""); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_handoffs SET status = 'pending', attempts = 0, last_error = '', next_attempt_at = ? WHERE ticket_id = ? AND purpose = 'retro' AND status = 'failed'`, timeText(time.Now().UTC()), id); err != nil {
+			return nil, err
+		}
+		requests, err := loadRetroRequests(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		return requests, tx.Commit()
+	})
 }
 
 // loadRetroRequests lists a ticket's retro requests, oldest first, with the
@@ -359,8 +357,10 @@ func (s *Store) AuthRetroAgent(ctx context.Context, ticketID int64, project, age
 
 // askedSession finds the latest ticket_agents row of a session that has a
 // retro request on the unarchived ticket. runtimeID, when set, must match.
-func askedSession(ctx context.Context, db dbq, ticketID int64, project, agentName, sessionID, runtimeID string) (row int64, agentID string, err error) {
-	err = db.QueryRowContext(ctx, `SELECT a.id, a.agent_id FROM ticket_agents a JOIN tickets t ON t.id = a.ticket_id
+func askedSession(ctx context.Context, db dbq, ticketID int64, project, agentName, sessionID, runtimeID string) (int64, string, error) {
+	var row int64
+	var agentID string
+	err := db.QueryRowContext(ctx, `SELECT a.id, a.agent_id FROM ticket_agents a JOIN tickets t ON t.id = a.ticket_id
  WHERE t.id = ? AND t.project = ? AND t.archived_at IS NULL AND a.name = ? AND a.auth_session_id = ? AND (? = '' OR a.agent_id = ?)
  AND EXISTS (SELECT 1 FROM agent_handoffs h WHERE h.ticket_id = t.id AND h.purpose = 'retro' AND h.agent_id = a.agent_id AND h.status <> 'canceled')
  ORDER BY a.id DESC LIMIT 1`, ticketID, project, agentName, sessionID, runtimeID, runtimeID).Scan(&row, &agentID)
@@ -427,7 +427,7 @@ func (s *Store) retroMessage(ctx context.Context, j HandoffJob, t Ticket, c work
 			b.WriteString("\nProject instructions for this retro:\n" + p + "\n")
 		}
 	}
-	facts, err := retroFacts(ctx, s.db, t, c, j.ToAgent)
+	facts, err := retroFacts(ctx, s.db, t, c)
 	if err != nil {
 		return "", err
 	}
@@ -493,7 +493,7 @@ func parseStamp(s string) time.Time {
 // retroFacts summarizes what Agency already records about the ticket, one line per
 // kind of fact. Kinds with nothing to report are left out. It reads only
 // indexed per-ticket data.
-func retroFacts(ctx context.Context, db dbq, t Ticket, c workflow.Config, recipient string) ([]string, error) {
+func retroFacts(ctx context.Context, db dbq, t Ticket, c workflow.Config) ([]string, error) {
 	var facts []string
 	w := c.Spec.Workflows[t.Workflow]
 

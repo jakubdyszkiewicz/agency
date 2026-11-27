@@ -16,7 +16,7 @@ type dispatchOptions struct{ Runtime, Provider, Model, Thinking, Mode, Base stri
 func dispatchTicket(ctx context.Context, id int64, serverURL string, options dispatchOptions, format outputFormat, out, stderr io.Writer) error {
 	body := api.LaunchDispatchRequest{ServerUrl: serverURL, Base: options.Base, Runtime: apimapping.Opt(options.Runtime), Provider: apimapping.Opt(options.Provider), Model: apimapping.Opt(options.Model), Thinking: apimapping.Opt(options.Thinking), Mode: apimapping.Opt(options.Mode)}
 	var receipt api.LaunchDispatchReceipt
-	if err := apiCall(ctx, serverURL, "launchDispatch", strconv.FormatInt(id, 10), "", body, http.StatusOK, &receipt); err != nil {
+	if err := apiCall(ctx, serverURL, "launchDispatch", strconv.FormatInt(id, 10), body, http.StatusOK, &receipt); err != nil {
 		return err
 	}
 	if format == "json" {

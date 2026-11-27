@@ -143,15 +143,16 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 		}
 		fmt.Fprintf(&text, "\nTo refresh the ticket and its current instructions, execute:\n\n```sh\nagency ticket show%s %d\n```\n", serverArgument(baseURL), t.ID)
 	}
-	if t.ArchivedAt != nil {
+	switch {
+	case t.ArchivedAt != nil:
 		text.WriteString("\n## Next steps\n\nThis ticket is archived. No further work is required.\n")
-	} else if t.NextAction == "yield" && t.PullRequest != nil && t.PullRequest.Stage == t.Stage && t.PullRequest.RoundOpen == false && isActivePullRequest(*t.PullRequest) {
+	case t.NextAction == "yield" && t.PullRequest != nil && t.PullRequest.Stage == t.Stage && !t.PullRequest.RoundOpen && isActivePullRequest(*t.PullRequest):
 		fmt.Fprintf(&text, "\n## Next steps\n\nNo round is open. Agency watches PR #%d and wakes you when something needs you. End your turn now; do not poll GitHub or change repository files.\n", t.PullRequest.Number)
-	} else if !lead && t.NextAction == "yield" && t.Question != nil && (t.Question.Status == tickets.QuestionOpen || t.Question.Status == tickets.QuestionEscalated) {
+	case !lead && t.NextAction == "yield" && t.Question != nil && (t.Question.Status == tickets.QuestionOpen || t.Question.Status == tickets.QuestionEscalated):
 		fmt.Fprintf(&text, "\n## Waiting for an answer\n\nYou asked %s. End your turn now; Agency wakes you with the answer. Do not transition the ticket, poll, or change repository files while you wait.\n", t.Question.Label)
-	} else if lead && t.Project != "" {
+	case lead && t.Project != "":
 		fmt.Fprintf(&text, "\n## Next steps\n\nYou are viewing this ticket as the project lead. Dispatch a backlog ticket with `agency ticket dispatch %d`, send its worker a message with `agency ticket message send %d -m MESSAGE`, and read questions and messages with `agency ticket question show %d` and `agency ticket message list %d`. Stage transitions belong to the worker.\n", t.ID, t.ID, t.ID, t.ID)
-	} else if t.NextAction == "yield" {
+	case t.NextAction == "yield":
 		text.WriteString("\n## Agent handoff\n\nYour turn is complete. End your turn now; do not perform the destination stage or change repository files. Agency will create or resume the assigned agent and send its instructions. No idle acknowledgement is needed.\n")
 		if t.Handoff != nil {
 			fmt.Fprintf(&text, "\n%s → %s · stage %s · **%s** (handoff %s).\n", t.Handoff.FromAgent, t.Handoff.ToAgent, t.Handoff.Stage, t.Handoff.Status, t.Handoff.ID)
@@ -159,9 +160,9 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 				fmt.Fprintf(&text, "\n%s\n", t.Handoff.Error)
 			}
 		}
-	} else if t.Project == "" {
+	case t.Project == "":
 		text.WriteString("\n## Next steps\n\nThis ticket has no project workflow. Stage transitions are unavailable.\n")
-	} else {
+	default:
 		if t.Prompt != "" {
 			text.WriteString("\n## Stage instructions\n\n")
 			text.WriteString(t.Prompt)
@@ -170,17 +171,18 @@ func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets
 			}
 		}
 		text.WriteString("\n## Next steps\n\n")
-		if reviewTurn {
+		switch {
+		case reviewTurn:
 			fmt.Fprintf(&text, "You are the reviewer. Do not modify files, commit, switch branches or transition the ticket.\n\n1. Show the review: `agency ticket review show %d`\n2. Inspect the exact changes with `git diff %s`.\n3. Add findings: `agency ticket review finding add %d --severity blocking|suggestion [--file FILE --line N] --title TITLE -m BODY`.\n4. In later rounds, resolve or reopen each fixed or disputed finding: `agency ticket review reply %d F1 --resolve` or `--reopen -m MESSAGE`.\n5. End the round with `agency ticket review submit %d -m SUMMARY`, then end your turn.\n", t.ID, t.Review.DiffRange, t.ID, t.ID, t.ID)
-		} else if t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim" {
+		case t.Stage == "backlog" && t.Agent == nil && action != "instructions" && action != "claim":
 			fmt.Fprintf(&text, "Dispatch an agent to start this ticket:\n\n```sh\nagency ticket dispatch%s %d\n```\n", serverArgument(baseURL), t.ID)
-		} else if t.Terminal {
+		case t.Terminal:
 			text.WriteString("This is a terminal stage. No next transition is required.\n")
-		} else if len(t.NextStages) > 0 {
+		case len(t.NextStages) > 0:
 			text.WriteString("When the stage work is complete, execute:\n\n```sh\nagency ticket transition")
 			text.WriteString(serverArgument(baseURL))
 			fmt.Fprintf(&text, " %d\n```\n\n%s\n", t.ID, tickets.TransitionGuidance(t.ID))
-		} else {
+		default:
 			text.WriteString("No other stage is defined in this workflow.\n")
 		}
 	}

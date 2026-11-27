@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestBoardSnapshot(t *testing.T) {
 	read := func() tickets.Board {
 		t.Helper()
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/board", nil))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/board", nil))
 		if response.Code != 200 {
 			t.Fatalf("board: %d %s", response.Code, response.Body)
 		}
@@ -125,7 +126,7 @@ func TestTicketStatusUsesObservedAgentState(t *testing.T) {
 	get := func(path string, into any) {
 		t.Helper()
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != 200 {
 			t.Fatalf("%s: %d %s", path, response.Code, response.Body)
 		}

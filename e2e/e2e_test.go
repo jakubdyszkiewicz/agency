@@ -26,7 +26,7 @@ var _ = Describe("Agency with real agents", func() {
 
 	It("completes a single-stage ticket", Label("smoke"), func() {
 		s.apply("single-stage.yaml")
-		id := s.createTicket("feature", "Say hello", `Create a file hello.txt that contains exactly one line: hello from Agency`)
+		id := s.createTicket("Say hello", `Create a file hello.txt that contains exactly one line: hello from Agency`)
 		receipt := s.dispatch(id)
 		s.await(id, "the ticket to finish", done)
 		Expect(s.file(receipt.Workspace.Branch, "hello.txt")).To(Equal("hello from Agency\n"))
@@ -38,7 +38,7 @@ var _ = Describe("Agency with real agents", func() {
 		// ticket does not mention, so the agent must learn it from the failure.
 		Expect(s.paseo.CopyToContainer(s.ctx, []byte(checkChangelog), "/opt/e2e/check-changelog.sh", 0o755)).To(Succeed())
 		s.apply("checked.yaml")
-		id := s.createTicket("feature", "Changelog for 1.2.0", `Add a CHANGELOG.md with an entry for version 1.2.0 that says "Added greetings".`)
+		id := s.createTicket("Changelog for 1.2.0", `Add a CHANGELOG.md with an entry for version 1.2.0 that says "Added greetings".`)
 		receipt := s.dispatch(id)
 		s.await(id, "the ticket to pass its check and finish", done)
 		Expect(s.file(receipt.Workspace.Branch, "CHANGELOG.md")).To(ContainSubstring("Release-Train: aurora"))
@@ -49,7 +49,7 @@ var _ = Describe("Agency with real agents", func() {
 
 	It("hands off to a tester and finishes after human acceptance", Label("handoff", "gate"), func() {
 		s.apply("handoff.yaml")
-		id := s.createTicket("feature", "Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
+		id := s.createTicket("Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
 		receipt := s.dispatch(id)
 		gated := s.await(id, "the tester to request acceptance", func(t api.Ticket) bool {
 			return t.Status == api.TicketStatusAwaitingGate && t.HumanGates != nil && len(*t.HumanGates) == 1
@@ -65,7 +65,7 @@ var _ = Describe("Agency with real agents", func() {
 
 	It("asks the admin a question and uses the answer", Label("question"), func() {
 		s.apply("single-stage.yaml")
-		id := s.createTicket("feature", "Record the codename", `Create a file CODENAME that contains only the release codename on one line. The codename is not written anywhere in the repository; only the admin knows it, so ask the admin through Agency before you write the file.`)
+		id := s.createTicket("Record the codename", `Create a file CODENAME that contains only the release codename on one line. The codename is not written anywhere in the repository; only the admin knows it, so ask the admin through Agency before you write the file.`)
 		receipt := s.dispatch(id)
 		asked := s.await(id, "the agent to ask the admin", func(t api.Ticket) bool {
 			// Without a running lead, Agency escalates the question to the admin at once.
@@ -78,7 +78,7 @@ var _ = Describe("Agency with real agents", func() {
 
 	It("asks each stage agent once for a retro after the ticket is done", Label("retro"), func() {
 		s.apply("retro.yaml")
-		id := s.createTicket("feature", "Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
+		id := s.createTicket("Greeting script", `Add an executable POSIX shell script greet.sh. "sh greet.sh NAME" prints "Hello, NAME!" followed by a newline.`)
 		s.dispatch(id)
 		s.await(id, "the tester to finish", done)
 		// The stage prompts never mention retros: the agents act on Agency's request.
@@ -107,7 +107,7 @@ var _ = Describe("Agency with real agents", func() {
 
 	It("passes an agent review before advancing", Label("review"), func() {
 		s.apply("review.yaml")
-		id := s.createTicket("feature", "Sum script", `Add a POSIX shell script add.sh. "sh add.sh A B" prints the sum of the integers A and B. With any other number of arguments it prints "usage: add.sh A B" to stderr and exits with status 2.`)
+		id := s.createTicket("Sum script", `Add a POSIX shell script add.sh. "sh add.sh A B" prints the sum of the integers A and B. With any other number of arguments it prints "usage: add.sh A B" to stderr and exits with status 2.`)
 		receipt := s.dispatch(id)
 		s.await(id, "the review to approve and the ticket to finish", done)
 		var reviews api.ReviewList

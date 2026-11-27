@@ -201,6 +201,7 @@ func (r *Recorder) Spans(ctx context.Context, ticketID int64, q Query) (Page, er
 		args = append(args, k.Start, k.Start, k.Trace, k.Trace, k.Span)
 	}
 	args = append(args, limit+1)
+	//nolint:gosec // the query joins constant fragments; every value is a placeholder argument
 	rows, err := r.db.QueryContext(ctx, `SELECT trace_id, span_id, parent_span_id, ticket_id, name, kind, start_time, end_time, status, status_message, attributes, events, links
 		FROM spans WHERE `+strings.Join(where, " AND ")+` ORDER BY start_time, trace_id, span_id LIMIT ?`, args...)
 	if err != nil {

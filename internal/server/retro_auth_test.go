@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -56,7 +55,7 @@ func TestProjectRetroListAuthorization(t *testing.T) {
 			}
 			for _, r := range list {
 				if r.TicketTitle == "" || r.TicketWorkflow != "feature" || r.Body == "" {
-					t.Fatal(fmt.Sprintf("incomplete: %+v", r))
+					t.Fatalf("incomplete: %+v", r)
 				}
 			}
 		})

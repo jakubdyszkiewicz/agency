@@ -87,7 +87,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := c.Spec.Workflows["feature"].Transitions[1].Verification.Checks[0]
+	check := c.Spec.Workflows["feature"].Transitions[1].Checks[0]
 	if check.Command.Run != "mise run test:unit" || check.Name != "unit-tests" {
 		t.Fatalf("wrong check: %+v", check)
 	}
@@ -368,7 +368,7 @@ func TestLeadValidation(t *testing.T) {
 			}
 		})
 	}
-	without := strings.Replace(strings.Replace(valid, "  lead:\n    agent: lead\n    prompt: |\n      Prefer finishing features over starting new ones.\n", "", 1), "kind: claude", "kind: claude", 1)
+	without := strings.Replace(valid, "  lead:\n    agent: lead\n    prompt: |\n      Prefer finishing features over starting new ones.\n", "", 1)
 	if c, err := workflow.Parse(strings.NewReader(without)); err != nil || c.Spec.Lead != nil {
 		t.Fatalf("a project without spec.lead must stay valid: %v", err)
 	}

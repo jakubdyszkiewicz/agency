@@ -45,7 +45,7 @@ export AGENCY_TOKEN="$(./bin/agency token issue --name operator)"
 Run project tasks through mise; `mise tasks` lists them all.
 
 ```sh
-mise run check          # Go formatting and vet, UI type-check
+mise run check          # Go formatting, vet and lint, UI type-check
 mise run test           # Go race tests and UI unit tests
 mise run generate       # API code, the UI client and the CLI reference
 mise run integration    # Docker-based server, CLI and Paseo tests

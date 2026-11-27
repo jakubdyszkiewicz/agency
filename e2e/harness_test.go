@@ -165,10 +165,11 @@ func (s *stack) apply(fixture string) {
 	s.agencyCLI("apply", "-f", "/test/"+fixture)
 }
 
-func (s *stack) createTicket(workflow, title, description string) string {
+// createTicket creates a ticket in the e2e project's feature workflow.
+func (s *stack) createTicket(title, description string) string {
 	GinkgoHelper()
 	var ticket api.Ticket
-	Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "create", "--project", "e2e", "--workflow", workflow, "--title", title, "--description", description, "-o", "json")), &ticket)).To(Succeed())
+	Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "create", "--project", "e2e", "--workflow", "feature", "--title", title, "--description", description, "-o", "json")), &ticket)).To(Succeed())
 	id := strconv.FormatInt(ticket.Id, 10)
 	s.tickets = append(s.tickets, id)
 	return id

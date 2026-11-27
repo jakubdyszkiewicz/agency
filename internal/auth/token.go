@@ -18,6 +18,11 @@ import (
 
 const Issuer = "agency"
 const Audience = "agency-api"
+
+// Tokens issued before the project was renamed from AWF carry these claims.
+// They stay valid with the same signing key.
+const legacyIssuer = "awf"
+const legacyAudience = "awf-api"
 const FullAdminScopes = "projects:read projects:manage tickets:read tickets:manage workers:manage guards:approve"
 
 type Claims struct {
@@ -90,7 +95,7 @@ func Verify(key []byte, token string) (Claims, error) {
 		return Claims{}, errors.New("invalid claims")
 	}
 	now := time.Now().Unix()
-	if c.Issuer != Issuer || c.Audience != Audience || c.Subject == "" || c.Role == "" || c.ID == "" || c.IssuedAt <= 0 || c.IssuedAt > now || c.NotBefore > now || c.ExpiresAt <= now || c.ExpiresAt <= c.IssuedAt {
+	if !knownIssuer(c.Issuer, c.Audience) || c.Subject == "" || c.Role == "" || c.ID == "" || c.IssuedAt <= 0 || c.IssuedAt > now || c.NotBefore > now || c.ExpiresAt <= now || c.ExpiresAt <= c.IssuedAt {
 		return Claims{}, errors.New("invalid claims")
 	}
 	return c, nil
@@ -148,4 +153,10 @@ func Peek(token string) (Claims, bool) {
 		return Claims{}, false
 	}
 	return c, true
+}
+
+// knownIssuer reports whether iss and aud are the current pair or the pair
+// used before the rename from AWF.
+func knownIssuer(iss, aud string) bool {
+	return (iss == Issuer && aud == Audience) || (iss == legacyIssuer && aud == legacyAudience)
 }

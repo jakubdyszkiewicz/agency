@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"agency/internal/agentruntime"
 	"agency/internal/tracing"
 	"agency/internal/workflow"
 
@@ -35,6 +36,15 @@ func (s *Store) Apply(ctx context.Context, config workflow.Config) (ApplyResult,
 	config = config.Normalized()
 	if err := config.Validate(); err != nil {
 		return ApplyResult{}, invalid("%s", err)
+	}
+	for name, w := range config.Spec.Workflows {
+		for _, stage := range w.Stages {
+			for _, check := range stage.Verification.Checks {
+				if err := agentruntime.CheckFitsTerminal(check); err != nil {
+					return ApplyResult{}, invalid("workflow %q, stage %s: check %q: %s; move the commands into a script in the repository", name, stage.Name, check.Name, err)
+				}
+			}
+		}
 	}
 	data, err := json.Marshal(config)
 	if err != nil {

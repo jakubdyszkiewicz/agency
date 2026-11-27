@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 
 	"agency/internal/tracing"
 	"agency/internal/workflow"
@@ -24,7 +25,14 @@ type ResolvedBase struct {
 	Warning string
 }
 
-const fetchTimeout = "90s"
+// fetchTimeout bounds the fetch; a fetch that hangs (an SSH prompt, a slow
+// network) falls back to the local ref. It is a variable so tests can shorten it.
+var fetchTimeout = 90 * time.Second
+
+// prepareTimeout bounds a whole dispatch preparation: the Paseo calls around
+// the fetch keep their own budget, so a fetch that runs to its timeout still
+// leaves time to resolve the base and create the worktree.
+func prepareTimeout() time.Duration { return 2*paseoTimeout + fetchTimeout }
 
 // fetchScript updates the remote-tracking refs of origin and nothing else: it
 // never touches the checkout, the index or a local branch. A repository
@@ -68,7 +76,7 @@ func resolveBase(ctx context.Context, c *paseo.Client, workspaceID, projectPath,
 }
 
 func fetchAndResolve(ctx context.Context, c *paseo.Client, workspaceID, dir, base string) (ResolvedBase, error) {
-	fetch := workflow.Check{Name: "git-fetch", Kind: "command", Command: &workflow.Command{Run: fetchScript, Timeout: fetchTimeout}}
+	fetch := workflow.Check{Name: "git-fetch", Kind: "command", Command: &workflow.Command{Run: fetchScript, Timeout: fetchTimeout.String()}}
 	fctx, fspan := tracing.Start(ctx, "paseo.git.fetch", trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attribute.String(tracing.KeyServerAddress, paseoHost()), attribute.String(tracing.KeyWorkingDirectory, dir), attribute.String(tracing.KeyCommandLine, "git fetch origin")))
 	r := runTerminalCheck(fctx, c, workspaceID, dir, fetch)

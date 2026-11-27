@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"time"
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 
@@ -16,9 +17,14 @@ import (
 // recording span in ctx nothing is stored. fn may add the workspace and agent
 // IDs it learns to the span in its context with tracePaseoIDs.
 func withPaseoSpan(ctx context.Context, name string, kv []attribute.KeyValue, fn func(context.Context, *paseo.Client) error) error {
+	return withPaseoSpanFor(ctx, name, kv, paseoTimeout, fn)
+}
+
+// withPaseoSpanFor is withPaseoSpan with another budget for the operation.
+func withPaseoSpanFor(ctx context.Context, name string, kv []attribute.KeyValue, budget time.Duration, fn func(context.Context, *paseo.Client) error) error {
 	ctx, span := tracing.Start(ctx, name, trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attribute.String(tracing.KeyServerAddress, paseoHost())), trace.WithAttributes(kv...))
-	err := withPaseo(ctx, fn)
+	err := withPaseoFor(ctx, budget, fn)
 	tracing.End(span, err)
 	return err
 }

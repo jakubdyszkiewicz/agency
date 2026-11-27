@@ -16,10 +16,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// DispatchLaunchBudget is how long a dispatch may take to launch. Prepare and
-// Launch are each bounded by one Paseo timeout, so an agent that Paseo has not
-// created by then is not coming. It is a variable for tests.
-var DispatchLaunchBudget = 3 * time.Minute
+// DispatchLaunchBudget is how long a dispatch may take to launch. Prepare is
+// bounded by two Paseo timeouts and the fetch timeout (3.5 minutes), Launch by
+// one Paseo timeout, so an agent that Paseo has not created by then is not
+// coming. It is a variable for tests.
+var DispatchLaunchBudget = 5 * time.Minute
 
 const (
 	dispatchReconcileInterval = 5 * time.Second
@@ -46,6 +47,9 @@ func RunDispatchReconciler(ctx context.Context, store *tickets.Store) {
 		case <-timer.C:
 		}
 		list, err := store.UnconfirmedDispatches(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("dispatch reconciliation: list unconfirmed dispatches", "error", err)
+		}
 		live := map[string]bool{}
 		for _, d := range list {
 			live[d.Ref.DispatchID] = true

@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"awf/internal/tickets"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/tickets"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 const (
@@ -148,7 +148,7 @@ func writeStageVerification(text *strings.Builder, t tickets.Ticket, lead bool) 
 	if lead {
 		you, your, workspace = "the worker", "the worker's", "the worker's workspace"
 	}
-	run := fmt.Sprintf("When %s %s `awf ticket transition %d`", you, map[bool]string{true: "runs", false: "run"}[lead], t.ID)
+	run := fmt.Sprintf("When %s %s `agency ticket transition %d`", you, map[bool]string{true: "runs", false: "run"}[lead], t.ID)
 	fmt.Fprintf(text, "\n## Verification when leaving %s\n\n", t.Stage)
 	var then []string
 	if r := v.Review; r != nil {
@@ -166,7 +166,7 @@ func writeStageVerification(text *strings.Builder, t tickets.Ticket, lead bool) 
 		then = append(then, "a human must accept: "+strings.Join(names, ", "))
 	}
 	if len(v.Checks) > 0 {
-		fmt.Fprintf(text, "%s, AWF runs these checks in %s, in order, and stops at the first failure:\n\n", run, workspace)
+		fmt.Fprintf(text, "%s, Agency runs these checks in %s, in order, and stops at the first failure:\n\n", run, workspace)
 		for _, c := range v.Checks {
 			command := ""
 			where := ""
@@ -182,9 +182,9 @@ func writeStageVerification(text *strings.Builder, t tickets.Ticket, lead bool) 
 			fmt.Fprintf(text, "\nThen %s.\n", s)
 		}
 		if lead {
-			fmt.Fprintf(text, "\nAWF reports each check's result and output, so the worker does not need to repeat checks that already passed. Past attempts: `awf ticket verification list %d`.\n", t.ID)
+			fmt.Fprintf(text, "\nAgency reports each check's result and output, so the worker does not need to repeat checks that already passed. Past attempts: `agency ticket verification list %d`.\n", t.ID)
 		} else {
-			fmt.Fprintf(text, "\nAWF reports each check's result and output, so you do not need to run these checks yourself just before transitioning, and you do not need to repeat checks that already passed. Run whatever you need while working. Past attempts: `awf ticket verification list %d`.\n", t.ID)
+			fmt.Fprintf(text, "\nAgency reports each check's result and output, so you do not need to run these checks yourself just before transitioning, and you do not need to repeat checks that already passed. Run whatever you need while working. Past attempts: `agency ticket verification list %d`.\n", t.ID)
 		}
 		return
 	}
@@ -214,7 +214,7 @@ func writeVerificationSummary(text *strings.Builder, t tickets.Ticket, result ti
 		}
 	}
 	if len(result.Checks) > 0 {
-		fmt.Fprintf(text, "\nRead the output with `awf ticket verification list %d`.\n", t.ID)
+		fmt.Fprintf(text, "\nRead the output with `agency ticket verification list %d`.\n", t.ID)
 	}
 }
 
@@ -243,7 +243,7 @@ func PrintVerificationList(out io.Writer, id int64, list []tickets.VerificationR
 		}
 	}
 	if shortened {
-		fmt.Fprintf(&b, "\nOutput is shortened. The full output of every check (up to 32 KiB per stream) is in `awf ticket verification list %d -o json`.\n", id)
+		fmt.Fprintf(&b, "\nOutput is shortened. The full output of every check (up to 32 KiB per stream) is in `agency ticket verification list %d -o json`.\n", id)
 	}
 	return printMarkdown(out, meta, b.String())
 }

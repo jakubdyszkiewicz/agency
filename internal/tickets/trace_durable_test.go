@@ -1,7 +1,7 @@
 package tickets_test
 
 import (
-	"awf/internal/github"
+	"agency/internal/github"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 // tracedFixture is the two-agent workflow of newHandoffFixture with a recorder
@@ -198,12 +198,12 @@ func TestTraceTurnsStagesAndRoot(t *testing.T) {
 
 	// Delivering the handoff opens the tester's turn, linked to the delivery. A failed then retried delivery opens one turn.
 	r := &handoffRuntime{sendErr: errBoom}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	retryNow(t, f.path)
 	r.sendErr = nil
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	spans = f.spans(t)
@@ -249,7 +249,7 @@ func TestTraceTicketDoneEndsRoot(t *testing.T) {
 	}
 	f.transition("testing")
 	r := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(context.Background(), "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(context.Background(), "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	// An admin moves the ticket on: no agent restriction applies.
@@ -260,7 +260,7 @@ func TestTraceTicketDoneEndsRoot(t *testing.T) {
 	if attrString(byName(spans, "agent.turn")[3], tracing.KeyTurnEnd) != "stage_ended" {
 		t.Fatalf("turns: %+v", byName(spans, "agent.turn"))
 	}
-	if err := f.store.DeliverHandoffs(context.Background(), "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(context.Background(), "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	last := byName(f.spans(t), "agent.turn")[4]
@@ -360,7 +360,7 @@ func TestTraceAgentStatesAreEventsOnTheTurn(t *testing.T) {
 		t.Fatal("agent state must not be a span on a ticket with a root")
 	}
 	turn := only(t, spans, "agent.turn")
-	if len(turn.Events) != 2 || turn.Events[0].Name != "agent.state" || attrOf(turn.Events[1].Attributes, "awf.agent.state") != "idle" || attrOf(turn.Events[1].Attributes, "awf.agent.previous_state") != "running" {
+	if len(turn.Events) != 2 || turn.Events[0].Name != "agent.state" || attrOf(turn.Events[1].Attributes, "agency.agent.state") != "idle" || attrOf(turn.Events[1].Attributes, "agency.agent.previous_state") != "running" {
 		t.Fatalf("events: %+v", turn.Events)
 	}
 	// A session without an open turn on a ticket with a root is not recorded.
@@ -580,7 +580,7 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 		t.Fatalf("routine polls were recorded: %+v", got)
 	}
 
-	// A failing check is something AWF acts on: a round opens under the developer's turn.
+	// A failing check is something Agency acts on: a round opens under the developer's turn.
 	f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("unit", "12")} })
 	f.poll()
 	spans := traceSpans(t, rec, f.id)
@@ -589,7 +589,7 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 		t.Fatalf("polls: %+v", got)
 	}
 	poll := got[0]
-	if attrString(poll, "awf.pull_request.outcome") != "round_opened" {
+	if attrString(poll, "agency.pull_request.outcome") != "round_opened" {
 		t.Fatalf("outcome: %+v", poll.Attributes)
 	}
 	// The agent yielded after opening the PR: its turn ended and the poll hangs under the wait.
@@ -599,7 +599,7 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 	}
 	var events []string
 	for _, e := range poll.Events {
-		events = append(events, e.Name+":"+attrOf(e.Attributes, "awf.pull_request.item.label"))
+		events = append(events, e.Name+":"+attrOf(e.Attributes, "agency.pull_request.item.label"))
 	}
 	if len(events) != 2 || events[0] != "pull_request.item:K1" || events[1] != "pull_request.round_opened:" {
 		t.Fatalf("events: %v", events)
@@ -627,7 +627,7 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 	spans = traceSpans(t, rec, f.id)
 	var mergePoll tracing.Span
 	for _, p := range byName(spans, "pull_request.poll") {
-		if attrString(p, "awf.pull_request.outcome") == "merged" {
+		if attrString(p, "agency.pull_request.outcome") == "merged" {
 			mergePoll = p
 		}
 	}
@@ -673,7 +673,7 @@ func TestTraceMessageWakesTheTurnWithoutStartingOne(t *testing.T) {
 			panic(err)
 		}
 	})
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", &handoffRuntime{}); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", &handoffRuntime{}); err != nil {
 		t.Fatal(err)
 	}
 	spans := f.spans(t)
@@ -715,7 +715,7 @@ func TestTraceRepeatedDeliveryFailuresAreDeferred(t *testing.T) {
 	})
 	r := &handoffRuntime{sendErr: errBoom}
 	for i := 0; i < 14; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 		retryNow(t, f.path)
@@ -732,7 +732,7 @@ func TestTraceRepeatedDeliveryFailuresAreDeferred(t *testing.T) {
 	}
 	// A different error is recorded again, under the same producer, with its attempt number.
 	r.sendErr = errors.New("Paseo is down for maintenance")
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	deliveries = byName(f.spans(t), "handoff.deliver")

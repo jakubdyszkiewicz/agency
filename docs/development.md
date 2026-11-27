@@ -4,30 +4,30 @@ Run project tasks through mise from the repository root:
 
 ```sh
 mise install
-mise run board:install
+mise run ui:install
 mise tasks
 mise run build
 mise run check
 mise run test
 ```
 
-`go:check` / `go:test` and `board:check` / `board:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. Its specs run in parallel against one shared AWF server and Paseo daemon, with one Ginkgo process per CPU Docker can use by default; set `AWF_INTEGRATION_PROCS` to override it, and pass Ginkgo flags in `GINKGO_FLAGS`, for example `GINKGO_FLAGS=--focus=review.loop mise run integration`. To run a subset, pass Ginkgo flags after `--`, for example `mise run integration -- --focus retro`; with no arguments the whole suite runs, as in AWF's verification check. Specs use the [Go Paseo SDK](../paseo-go-sdk/README.md) to prepare and inspect the daemon, which Compose publishes on a loopback port. The Dockerfiles keep Go module and build caches between builds, which needs BuildKit (Compose always uses it). `mise run e2e` runs [real-agent E2E tests](../e2e/README.md) on demand: real OpenCode agents work tickets through AWF, so the tests are not deterministic, call a paid model, and run only when asked. See [the Compose guide](../dev/README.md) and [board browser tests](../plugins/paseo-awf-board/e2e/README.md).
+`go:check` / `go:test` and `ui:check` / `ui:test` run the corresponding checks separately. Go tests use the race detector. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. Its specs run in parallel against one shared Agency server and Paseo daemon, with one Ginkgo process per CPU Docker can use by default; set `AGENCY_INTEGRATION_PROCS` to override it, and pass Ginkgo flags in `GINKGO_FLAGS`, for example `GINKGO_FLAGS=--focus=review.loop mise run integration`. To run a subset, pass Ginkgo flags after `--`, for example `mise run integration -- --focus retro`; with no arguments the whole suite runs, as in Agency's verification check. Specs use the [Go Paseo SDK](../paseo-go-sdk/README.md) to prepare and inspect the daemon, which Compose publishes on a loopback port. The Dockerfiles keep Go module and build caches between builds, which needs BuildKit (Compose always uses it). `mise run e2e` runs [real-agent E2E tests](../e2e/README.md) on demand: real OpenCode agents work tickets through Agency, so the tests are not deterministic, call a paid model, and run only when asked. See [the Compose guide](../dev/README.md) and [UI browser tests](../plugins/paseo-agency-ui/e2e/README.md).
 
 [IDEAS.md](../IDEAS.md) lists measured but deferred improvements, such as faster integration builds.
 
-The repository has no CI. Run the relevant checks locally before committing: `mise run check` and `mise run test`, `mise run generate` followed by a clean `git diff` for API, CLI or documentation changes, `mise run integration` for server and CLI changes, and `mise run board:test:e2e` for board changes.
+The repository has no CI. Run the relevant checks locally before committing: `mise run check` and `mise run test`, `mise run generate` followed by a clean `git diff` for API, CLI or documentation changes, `mise run integration` for server and CLI changes, and `mise run ui:test:e2e` for UI changes.
 
-`mise run board:test:e2e` first runs `board:test:e2e:deps` (`scripts/prepare-board-e2e.sh`), so no manual step is needed. It installs the Chromium build pinned by `@playwright/test` into Playwright's browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), which does nothing when it is present. It then launches headless Chromium once (about a second, no apt commands); only when that fails does it run `npx playwright install-deps chromium` to install the system libraries, which needs root and apt, so the first run in a new container takes longer. Without root or apt it fails at once with instructions to install the libraries yourself.
+`mise run ui:test:e2e` first runs `ui:test:e2e:deps` (`scripts/prepare-ui-e2e.sh`), so no manual step is needed. It installs the Chromium build pinned by `@playwright/test` into Playwright's browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), which does nothing when it is present. It then launches headless Chromium once (about a second, no apt commands); only when that fails does it run `npx playwright install-deps chromium` to install the system libraries, which needs root and apt, so the first run in a new container takes longer. Without root or apt it fails at once with instructions to install the libraries yourself.
 
-`mise run board:test:e2e:if-changed` runs those tests only when the branch changes something the board or its e2e stack depends on (the board plugin, `openapi/`, server Go code and modules, docs, and the compose and build files); otherwise it prints `skipped: no board changes` and exits 0. It compares committed changes with the merge base of `origin/main` (set `AWF_BASE_BRANCH` to use another base), never fetches, and runs the tests when no merge base is found. It is meant as a stage verification check.
+`mise run ui:test:e2e:if-changed` runs those tests only when the branch changes something the UI or its e2e stack depends on (the UI plugin, `openapi/`, server Go code and modules, docs, and the compose and build files); otherwise it prints `skipped: no UI changes` and exits 0. It compares committed changes with the merge base of `origin/main` (set `AGENCY_BASE_BRANCH` to use another base), never fetches, and runs the tests when no merge base is found. It is meant as a stage verification check.
 
-Run long commands (`integration`, `board:test:e2e`, `awf ticket transition`) as a single foreground command with a shell timeout long enough for them.
+Run long commands (`integration`, `ui:test:e2e`, `agency ticket transition`) as a single foreground command with a shell timeout long enough for them.
 
 ## Architecture
 
-The Go server owns SQLite and applies workflow and authorization rules. The CLI performs data operations over HTTP. The Paseo board consumes the same generated API client. Paseo manages projects, worktrees, agent sessions, and command execution; AWF tracks their association to tickets.
+The Go server owns SQLite and applies workflow and authorization rules. The CLI performs data operations over HTTP. The Agency UI plugin consumes the same generated API client. Paseo manages projects, worktrees, agent sessions, and command execution; Agency tracks their association to tickets.
 
-`openapi/openapi.yaml` is the source of truth for the API. Start API contract changes there, then run `mise run generate`. Include generated Go server/client and board TypeScript client changes with the contract; do not edit generated files by hand. Extend `integration/` for runtime and CLI/server contracts.
+`openapi/openapi.yaml` is the source of truth for the API. Start API contract changes there, then run `mise run generate`. Include generated Go server/client and UI TypeScript client changes with the contract; do not edit generated files by hand. Extend `integration/` for runtime and CLI/server contracts.
 
 ## Documentation site
 
@@ -38,9 +38,9 @@ mise run docs:serve
 PORT=4322 HOST=127.0.0.1 mise run docs:serve
 ```
 
-The static output is `internal/docsite/dist` (git-ignored), served by `docs:serve` on port 4321 by default. The `awf` binary embeds that directory and serves it at `/docs/`; `mise run build` and the Dockerfile run the docs build before compiling Go, so rebuild the binary to publish documentation changes. A plain `go build` without a docs build still compiles, and the server answers `404` at `/docs/`. Copy the directory for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
+The static output is `internal/docsite/dist` (git-ignored), served by `docs:serve` on port 4321 by default. The `agency` binary embeds that directory and serves it at `/docs/`; `mise run build` and the Dockerfile run the docs build before compiling Go, so rebuild the binary to publish documentation changes. A plain `go build` without a docs build still compiles, and the server answers `404` at `/docs/`. Copy the directory for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
 
-Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, board test guide, and runnable example downloads so links work when hosted independently of the repository.
+Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, UI test guide, and runnable example downloads so links work when hosted independently of the repository.
 
 ## Generated references
 

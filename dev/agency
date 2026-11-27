@@ -1,0 +1,3 @@
+#!/bin/sh
+# The host builds the executable mounted for agent commands.
+exec /opt/agency-bin/agency "$@"

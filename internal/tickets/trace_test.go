@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 // traceFixture is a recorder in the test's temp directory.
@@ -117,12 +117,12 @@ func TestTraceHandoffDeliveryRetries(t *testing.T) {
 	}
 	tracing.End(root, nil)
 	r := &handoffRuntime{sendErr: errors.New("Paseo is unavailable")}
-	if err := f.store.DeliverHandoffs(context.Background(), "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(context.Background(), "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	retryNow(t, f.path)
 	r.sendErr = nil
-	if err := f.store.DeliverHandoffs(context.Background(), "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(context.Background(), "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	spans := traceSpans(t, rec, f.ticket.ID)
@@ -196,7 +196,7 @@ func TestTraceFailedAttempt(t *testing.T) {
 		t.Fatalf("spans: %d attempts, %d transitions", len(attempts), len(transitions))
 	}
 	a := attempts[0]
-	if a.Status != "error" || a.StatusMessage == "" || a.ParentSpanID != transitions[0].SpanID || attrString(a, "awf.attempt.status") != "failed" {
+	if a.Status != "error" || a.StatusMessage == "" || a.ParentSpanID != transitions[0].SpanID || attrString(a, "agency.attempt.status") != "failed" {
 		t.Fatalf("attempt: %+v", a)
 	}
 	if transitions[0].Status != "error" {
@@ -210,7 +210,7 @@ func TestTracePullRequestPollFailure(t *testing.T) {
 	f.store.SetTrace(rec)
 	f.open()
 	f.start()
-	f.host.errs[7] = errors.New("gh: example/project#7: pull request not found or not readable with AWF_SERVER_GITHUB_TOKEN")
+	f.host.errs[7] = errors.New("gh: example/project#7: pull request not found or not readable with AGENCY_SERVER_GITHUB_TOKEN")
 	f.poll()
 	spans := traceSpans(t, rec, f.id)
 	polls := byName(spans, "pull_request.poll")
@@ -218,7 +218,7 @@ func TestTracePullRequestPollFailure(t *testing.T) {
 		t.Fatalf("polls: %d", len(polls))
 	}
 	p := polls[0]
-	if p.Status != "error" || p.StatusMessage == "" || attrString(p, "awf.pull_request.poll_failures") != "1" || attrString(p, "awf.pull_request.next_poll_at") == "" || attrString(p, "error.type") != "not_found" {
+	if p.Status != "error" || p.StatusMessage == "" || attrString(p, "agency.pull_request.poll_failures") != "1" || attrString(p, "agency.pull_request.next_poll_at") == "" || attrString(p, "error.type") != "not_found" {
 		t.Fatalf("failed poll: %+v", p)
 	}
 	delete(f.host.errs, 7)
@@ -243,11 +243,11 @@ func TestTraceRecordAgentStates(t *testing.T) {
 	}
 	var idle tracing.Span
 	for _, s := range spans {
-		if attrString(s, "awf.agent.state") == "idle" {
+		if attrString(s, "agency.agent.state") == "idle" {
 			idle = s
 		}
 	}
-	if attrString(idle, "awf.agent.previous_state") != "running" || attrString(idle, tracing.KeyPaseoAgent) != "developer-session" || attrString(idle, tracing.KeyPaseoHost) != "host" || idle.EndTime == nil || *idle.EndTime != idle.StartTime {
+	if attrString(idle, "agency.agent.previous_state") != "running" || attrString(idle, tracing.KeyPaseoAgent) != "developer-session" || attrString(idle, tracing.KeyPaseoHost) != "host" || idle.EndTime == nil || *idle.EndTime != idle.StartTime {
 		t.Fatalf("idle span: %+v", idle)
 	}
 }
@@ -270,7 +270,7 @@ func TestTraceStorageFailureDoesNotFailOperations(t *testing.T) {
 		t.Fatalf("transition failed because of tracing: %v", err)
 	}
 	tracing.End(root, nil)
-	if err := f.store.DeliverHandoffs(context.Background(), "http://awf", &handoffRuntime{}); err != nil {
+	if err := f.store.DeliverHandoffs(context.Background(), "http://agency", &handoffRuntime{}); err != nil {
 		t.Fatalf("delivery failed because of tracing: %v", err)
 	}
 	if _, err := f.store.Create(ctx, tickets.CreateInput{Title: "Still works"}); err != nil {
@@ -318,7 +318,7 @@ func TestTraceAttachments(t *testing.T) {
 	tracing.End(root, nil)
 	spans := traceSpans(t, rec, tk.ID)
 	up, del := byName(spans, "attachment.upload"), byName(spans, "attachment.delete")
-	if len(up) != 1 || len(del) != 1 || attrString(up[0], "awf.attachment.size") != "5" || attrString(up[0], "awf.attachment.mime") != "text/plain" || attrString(del[0], "awf.attachment.id") == "" {
+	if len(up) != 1 || len(del) != 1 || attrString(up[0], "agency.attachment.size") != "5" || attrString(up[0], "agency.attachment.mime") != "text/plain" || attrString(del[0], "agency.attachment.id") == "" {
 		t.Fatalf("attachment spans: %+v %+v", up, del)
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 type CheckResult struct {

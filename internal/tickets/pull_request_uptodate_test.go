@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/github"
-	"awf/internal/tickets"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/github"
+	"agency/internal/tickets"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 const prBaseHead = "b111111111111111111111111111111111111111"
 
-// upToDateRunner records and answers the checks AWF runs after an update.
+// upToDateRunner records and answers the checks Agency runs after an update.
 type upToDateRunner struct {
 	mu     sync.Mutex
 	calls  [][]workflow.Check
@@ -107,7 +107,7 @@ func TestRequireUpToDateOffKeepsTodaysBehavior(t *testing.T) {
 	}
 	f.deliver()
 	contains(t, f.rt.messages[0], "the branch is behind main: it must contain main's latest commit")
-	if strings.Contains(f.rt.messages[0], "branch protection") || strings.Contains(f.rt.messages[0], "AWF runs the") {
+	if strings.Contains(f.rt.messages[0], "branch protection") || strings.Contains(f.rt.messages[0], "Agency runs the") {
 		t.Fatalf("message: %s", f.rt.messages[0])
 	}
 }
@@ -141,7 +141,7 @@ func TestBehindBranchIsNotReadyAndWakesTheAgentOnceOtherwiseReady(t *testing.T) 
 		t.Fatalf("status: %s %q", ticket.Status, ticket.StatusReason)
 	}
 	f.deliver()
-	contains(t, f.rt.messages[0], "it must contain main's latest commit", "After you merge main, AWF runs the implement stage's checks on your HEAD", "unit-tests (`go test ./...`)", "awf ticket pr escalate")
+	contains(t, f.rt.messages[0], "it must contain main's latest commit", "After you merge main, Agency runs the implement stage's checks on your HEAD", "unit-tests (`go test ./...`)", "agency ticket pr escalate")
 	ticket = f.ticket()
 	contains(t, ticket.StatusReason, "round 1/5", "the developer agent is updating the branch with main")
 	// Another poll does not open a second round.
@@ -426,7 +426,7 @@ func TestUpdateChecksOnlyRunWhenTheyApply(t *testing.T) {
 		f, runner := newUpToDateFixture(t, true, false)
 		openUpdateRound(t, f, 1)
 		f.deliver()
-		if strings.Contains(f.rt.messages[0], "AWF runs the") {
+		if strings.Contains(f.rt.messages[0], "Agency runs the") {
 			t.Fatalf("message: %s", f.rt.messages[0])
 		}
 		merged(f, 0)
@@ -457,7 +457,7 @@ func TestUpdateChecksOnlyRunWhenTheyApply(t *testing.T) {
 		f.edit(func(o *github.Observation) { o.Mergeable, o.MergeStateStatus = "CONFLICTING", "DIRTY" })
 		f.poll()
 		f.deliver()
-		contains(t, f.rt.messages[0], "AWF runs the implement stage's checks")
+		contains(t, f.rt.messages[0], "Agency runs the implement stage's checks")
 		merged(f, 0)
 		f.edit(func(o *github.Observation) { o.Mergeable, o.MergeStateStatus = "MERGEABLE", "CLEAN" })
 		if result, err := f.agentRequest(); err == nil || result.Status != "waiting_for_pull_request" || runner.count() != 1 {
@@ -479,7 +479,7 @@ func TestHeadChangingDuringTheUpdateChecksFailsTheAttempt(t *testing.T) {
 	close(runner.block)
 	err := <-done
 	var failure *tickets.VerificationFailure
-	if !errors.As(err, &failure) || failure.Result.Status != "failed" || !strings.Contains(failure.Result.Error, "HEAD changed while AWF ran the checks") {
+	if !errors.As(err, &failure) || failure.Result.Status != "failed" || !strings.Contains(failure.Result.Error, "HEAD changed while Agency ran the checks") {
 		t.Fatalf("%+v", err)
 	}
 	if !f.watch().RoundOpen {

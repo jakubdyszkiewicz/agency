@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/github"
-	"awf/internal/tracing"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/github"
+	"agency/internal/tracing"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -118,7 +118,7 @@ func (s *Store) syncItems(ctx context.Context, tx dbq, w *prRow, o *github.Obser
 		if it.Status == status {
 			return nil
 		}
-		notePollEvent(ctx, "pull_request.item", attribute.String("awf.pull_request.item.kind", it.Kind), attribute.String("awf.pull_request.item.label", it.Label), attribute.String("awf.pull_request.item.status", status))
+		notePollEvent(ctx, "pull_request.item", attribute.String("agency.pull_request.item.kind", it.Kind), attribute.String("agency.pull_request.item.label", it.Label), attribute.String("agency.pull_request.item.status", status))
 		it.Status = status
 		_, err := tx.ExecContext(ctx, `UPDATE pull_request_items SET status = ? WHERE id = ?`, status, it.id)
 		return err
@@ -138,7 +138,7 @@ func (s *Store) syncItems(ctx context.Context, tx dbq, w *prRow, o *github.Obser
 			return err
 		}
 		id, _ := res.LastInsertId()
-		notePollEvent(ctx, "pull_request.item", attribute.String("awf.pull_request.item.kind", kind), attribute.String("awf.pull_request.item.label", label), attribute.String("awf.pull_request.item.status", status))
+		notePollEvent(ctx, "pull_request.item", attribute.String("agency.pull_request.item.kind", kind), attribute.String("agency.pull_request.item.label", label), attribute.String("agency.pull_request.item.status", status))
 		items = append(items, PullRequestItem{Label: label, Kind: kind, URL: url, Author: author, Path: path, Line: line, Excerpt: excerpt, RunID: runID, ReplyTo: replyTo, Status: status, id: id, externalID: external, lastExternalAt: lastExternal, lastAgentAt: lastAgent})
 		return nil
 	}
@@ -598,8 +598,8 @@ func (s *Store) recordPollFailure(ctx context.Context, id string, failure error,
 		message = message[:2000]
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE pull_requests SET poll_failures = ?, poll_error = ?, next_poll_at = ? WHERE id = ? AND status IN (`+activePRStatuses+`)`, failures, message, timeText(next), id)
-	trace.SpanFromContext(ctx).SetAttributes(attribute.Int("awf.pull_request.poll_failures", failures), attribute.String("awf.pull_request.next_poll_at", timeText(next)),
-		attribute.Int64("awf.pull_request.backoff_ms", next.Sub(now).Milliseconds()))
+	trace.SpanFromContext(ctx).SetAttributes(attribute.Int("agency.pull_request.poll_failures", failures), attribute.String("agency.pull_request.next_poll_at", timeText(next)),
+		attribute.Int64("agency.pull_request.backoff_ms", next.Sub(now).Milliseconds()))
 	return err
 }
 
@@ -612,7 +612,7 @@ func pollBackoff(interval time.Duration, failures int) time.Duration {
 	return min(delay, MaxPollBackoff)
 }
 
-// UsePullRequestHost replaces how AWF reads GitHub; tests use it.
+// UsePullRequestHost replaces how Agency reads GitHub; tests use it.
 func (s *Store) UsePullRequestHost(h github.PullRequestHost) { s.host = h }
 
 // WakePullRequests asks the poll loop to poll now.
@@ -770,10 +770,10 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 			result.Err = errors.New("GitHub returned no result")
 		}
 		pollCtx, span := s.pollSpan(ctx, t.ticketID, t.stageAgent, t.id, t.ref.Repo.Owner+"/"+t.ref.Repo.Name, t.ref.Number, polledAt)
-		span.SetAttributes(attribute.Int("awf.github.batch_size", len(targets)), attribute.Int("awf.github.requests", result.Requests))
+		span.SetAttributes(attribute.Int("agency.github.batch_size", len(targets)), attribute.Int("agency.github.requests", result.Requests))
 		if rl := result.RateLimit; rl != nil {
-			span.SetAttributes(attribute.Int("awf.github.rate_limit.remaining", rl.Remaining), attribute.Int("awf.github.rate_limit.cost", rl.Cost),
-				attribute.String("awf.github.rate_limit.reset", rl.ResetAt.UTC().Format(time.RFC3339)))
+			span.SetAttributes(attribute.Int("agency.github.rate_limit.remaining", rl.Remaining), attribute.Int("agency.github.rate_limit.cost", rl.Cost),
+				attribute.String("agency.github.rate_limit.reset", rl.ResetAt.UTC().Format(time.RFC3339)))
 		}
 		if result.Err != nil {
 			err := s.recordPollFailure(pollCtx, t.id, result.Err, s.pollInterval)
@@ -786,9 +786,9 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		before, _ := loadPullRequest(pollCtx, s.db, `id = ?`, t.id)
 		err := s.applyAndAdvance(pollCtx, t.id, result.Observation)
 		outcome := s.notePollOutcome(pollCtx, t.id, before, result.Observation)
-		span.SetAttributes(attribute.String("awf.pull_request.outcome", outcome))
+		span.SetAttributes(attribute.String("agency.pull_request.outcome", outcome))
 		if n, _ := pollCtx.Value(pollNotesKey{}).(*pollNotes); err == nil && outcome == "unchanged" && (n == nil || n.events == 0) {
-			// A routine poll found nothing AWF acts on: it is not recorded.
+			// A routine poll found nothing Agency acts on: it is not recorded.
 			tracing.Discard(span)
 		}
 		tracing.End(span, err)
@@ -823,11 +823,11 @@ func (s *Store) RunPullRequests(ctx context.Context, interval time.Duration) {
 // pollSpan starts the root span of one poll of one watched pull request. All
 // pull requests of a batch share its start time.
 func (s *Store) pollSpan(ctx context.Context, ticketID int64, stageAgent, id, repository string, number int, start time.Time) (context.Context, trace.Span) {
-	// A deferred span: only a poll that finds something AWF acts on, or that
+	// A deferred span: only a poll that finds something Agency acts on, or that
 	// fails, is recorded. It hangs under the stage agent's turn.
 	parent := s.TraceParent(ctx, ticketID, TraceCaller{Agent: stageAgent})
 	ctx, span := s.trace.StartDeferred(ctx, ticketID, parent, "pull_request.poll", trace.WithSpanKind(trace.SpanKindClient), trace.WithTimestamp(start), trace.WithAttributes(
-		attribute.String("awf.pull_request.id", id), attribute.String("awf.pull_request.repository", repository), attribute.Int("awf.pull_request.number", number),
+		attribute.String("agency.pull_request.id", id), attribute.String("agency.pull_request.repository", repository), attribute.Int("agency.pull_request.number", number),
 		attribute.String(tracing.KeyServerAddress, "api.github.com"), attribute.String("graphql.operation.type", "query")))
 	return context.WithValue(ctx, pollNotesKey{}, &pollNotes{}), span
 }
@@ -857,7 +857,7 @@ func pollErrorClass(err error) string {
 }
 
 // notePollOutcome says what a successful poll did to the watch and records
-// it as events on the poll's span. "unchanged" means nothing AWF acts on.
+// it as events on the poll's span. "unchanged" means nothing Agency acts on.
 func (s *Store) notePollOutcome(ctx context.Context, id string, before *prRow, o *github.Observation) string {
 	after, err := loadPullRequest(ctx, s.db, `id = ?`, id)
 	if err != nil || before == nil || after == nil {
@@ -867,10 +867,10 @@ func (s *Store) notePollOutcome(ctx context.Context, id string, before *prRow, o
 		}
 		return "unchanged"
 	}
-	pr := attribute.Int("awf.pull_request.number", after.Number)
+	pr := attribute.Int("agency.pull_request.number", after.Number)
 	switch {
 	case o != nil && o.Merged:
-		notePollEvent(ctx, "pull_request.merged", pr, attribute.String("awf.pull_request.merged_by", after.MergedBy), attribute.String("awf.git.merge_commit", after.MergeCommit))
+		notePollEvent(ctx, "pull_request.merged", pr, attribute.String("agency.pull_request.merged_by", after.MergedBy), attribute.String("agency.git.merge_commit", after.MergeCommit))
 		return "merged"
 	case before.Status != after.Status:
 		switch {
@@ -884,9 +884,9 @@ func (s *Store) notePollOutcome(ctx context.Context, id string, before *prRow, o
 		}
 		return string(after.Status)
 	case !before.RoundOpen && after.RoundOpen:
-		kv := []attribute.KeyValue{pr, attribute.Int("awf.pull_request.round", after.Round)}
+		kv := []attribute.KeyValue{pr, attribute.Int("agency.pull_request.round", after.Round)}
 		if round, err := currentRound(ctx, s.db, after); err == nil && round != nil {
-			kv = append(kv, attribute.StringSlice("awf.pull_request.items", append([]string{}, round.Items...)), attribute.StringSlice("awf.pull_request.conditions", append([]string{}, round.Conditions...)))
+			kv = append(kv, attribute.StringSlice("agency.pull_request.items", append([]string{}, round.Items...)), attribute.StringSlice("agency.pull_request.conditions", append([]string{}, round.Conditions...)))
 		}
 		notePollEvent(ctx, "pull_request.round_opened", kv...)
 		return "round_opened"

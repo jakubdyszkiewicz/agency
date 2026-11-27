@@ -170,11 +170,11 @@ func TestRequestShapes(t *testing.T) {
 		t.Fatalf("worktree source: %v", source)
 	}
 
-	if agents, err := c.ListAgents(ctx(t), paseo.AgentFilter{Labels: map[string]string{"awf-handoff": "h"}}); err != nil || len(agents) != 1 {
+	if agents, err := c.ListAgents(ctx(t), paseo.AgentFilter{Labels: map[string]string{"agency-handoff": "h"}}); err != nil || len(agents) != 1 {
 		t.Fatalf("list agents: %v %v", agents, err)
 	}
 	filter := s.Requests("fetch_agents_request")[0].Field("filter").(map[string]any)
-	if filter["labels"].(map[string]any)["awf-handoff"] != "h" {
+	if filter["labels"].(map[string]any)["agency-handoff"] != "h" {
 		t.Fatalf("label filter: %v", filter)
 	}
 

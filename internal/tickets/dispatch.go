@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/workflow"
 )
 
 var ErrDispatchConflict = errors.New("ticket dispatch conflicts")
@@ -104,7 +104,7 @@ func (d activeDispatch) blocks() string {
 	if d.InFlight {
 		return fmt.Sprintf("dispatch %s is in progress", d.ID)
 	}
-	return fmt.Sprintf("dispatch %s has an unconfirmed launch outcome; AWF is reconciling it with Paseo, or archive the ticket to abandon it", d.ID)
+	return fmt.Sprintf("dispatch %s has an unconfirmed launch outcome; Agency is reconciling it with Paseo, or archive the ticket to abandon it", d.ID)
 }
 
 const activeDispatchStatuses = `('preparing', 'launching', 'unconfirmed')`

@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 // A ticket's verification is readable by whoever may read the ticket: the
 // worker sees its own ticket's current stage and history, never the project.
 func TestVerificationVisibilityAuthorization(t *testing.T) {
 	h := newLeadHarness(t)
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

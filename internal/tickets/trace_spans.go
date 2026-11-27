@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -48,7 +48,7 @@ const (
 	turnEndWaitingForReviewDecision = "waiting_for_review_decision"
 )
 
-// What a ticket.wait span waits for (awf.wait.for).
+// What a ticket.wait span waits for (agency.wait.for).
 const (
 	waitForPullRequest    = "pull_request"
 	waitForApproval       = "approval"
@@ -325,7 +325,7 @@ type turnStart struct {
 	Reason    string
 	HandoffID string
 	Purpose   string
-	// WakeReason is why AWF woke the agent, for a wakeup turn.
+	// WakeReason is why Agency woke the agent, for a wakeup turn.
 	WakeReason string
 	StartedBy  trace.SpanContext
 }

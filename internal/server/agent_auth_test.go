@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/auth"
-	"awf/internal/server"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/auth"
+	"agency/internal/server"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func TestAgentTokenCannotCrossAssignmentOrUseReplacedSession(t *testing.T) {

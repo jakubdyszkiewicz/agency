@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/auth"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/auth"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 // A lead's dispatch hands the worker's credential to the server URL the admin
@@ -23,7 +23,7 @@ func TestDispatchServerURLForLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestDispatchServerURLForLeads(t *testing.T) {
 	if _, err := store.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	r, err := store.ReserveLead(ctx, c.Metadata.Project, "admin/alice", "http://awf.internal:8080", false)
+	r, err := store.ReserveLead(ctx, c.Metadata.Project, "admin/alice", "http://agency.internal:8080", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestDispatchServerURLForLeads(t *testing.T) {
 	admin := as("admin", "", "admin", "alice")
 
 	h := &handler{store: store}
-	if got, err := h.dispatchServerURL(lead, "https://evil.example"); err != nil || got != "http://awf.internal:8080" {
+	if got, err := h.dispatchServerURL(lead, "https://evil.example"); err != nil || got != "http://agency.internal:8080" {
 		t.Fatalf("lead dispatch used %q, %v; want the URL recorded at lead start", got, err)
 	}
 	if got, err := h.dispatchServerURL(admin, "http://admin.example"); err != nil || got != "http://admin.example" {

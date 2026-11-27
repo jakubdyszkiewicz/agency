@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -28,7 +28,7 @@ func (s *Store) Edit(ctx context.Context, id int64, in EditInput) (Ticket, error
 	if in.Description != nil {
 		changed = append(changed, "description")
 	}
-	span.SetAttributes(attribute.StringSlice("awf.ticket.changed", changed))
+	span.SetAttributes(attribute.StringSlice("agency.ticket.changed", changed))
 	t, err := s.edit(ctx, id, in)
 	tracing.End(span, err)
 	return t, err

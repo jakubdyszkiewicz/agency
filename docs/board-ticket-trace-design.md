@@ -5,15 +5,15 @@ stage panel's verification and review queries through `client/queries.ts`; the
 folded-polls browser spec asserts that the expanded rows match the folded
 count (at least 2) instead of at least 3, because the poll outcomes of the first
 cycles vary. This document describes how the board's ticket details show
-the trace AWF records for a ticket ([ticket traces](ticket-traces.md),
-[design](ticket-trace-design.md)), so the admin can follow every operation AWF
+the trace Agency records for a ticket ([ticket traces](ticket-traces.md),
+[design](ticket-trace-design.md)), so the admin can follow every operation Agency
 performed for a ticket without the CLI.
 
 ## Problem
 
 Ticket 35 records a span for every API mutation, dispatch and Paseo call,
 transition and check, delivery attempt, review step, GitHub poll and agent
-state change. Only `awf ticket trace ID` shows them. An admin who works from
+state change. Only `agency ticket trace ID` shows them. An admin who works from
 the board has to switch to a terminal, with a token, to see why a handoff was
 retried, which check of an attempt failed or how long dispatch took.
 
@@ -103,16 +103,16 @@ Out of scope:
 
 | Component | Change |
 | --- | --- |
-| `plugins/paseo-awf-board/shared/trace.ts` (new) | Zod schema for spans and the RPC output, and pure functions: time parsing, page merge, tree, folding, errors filter, key attributes, durations, bar geometry, default expansion, refresh cursor, check, review and pull request targets. |
-| `plugins/paseo-awf-board/shared/trace.test.ts` (new) | Unit tests (below). |
-| `plugins/paseo-awf-board/shared/board.ts` | `getTicketTrace` RPC definition (`ticket.trace`). |
-| `plugins/paseo-awf-board/server/api-client.ts` | Errors carry the HTTP status (`AwfHttpError`, a subclass of `Error` with `status`); the message is unchanged. |
-| `plugins/paseo-awf-board/server/tickets.ts`, `tickets.test.ts` | `readTicketTrace`; tests. |
-| `plugins/paseo-awf-board/index.server.ts` | `server.handle(getTicketTrace, …)` with the saved connection, like every ticket read. |
-| `plugins/paseo-awf-board/client/trace.tsx` (new) | `Trace` section, `useTicketTrace` hook, rows, span details. |
-| `plugins/paseo-awf-board/client/ticket-details.tsx` | Renders `Trace` below the stage panel. Takes `onViewStage` and a `focus` target so trace links can switch the stage and open a check, review or pull request. |
-| `plugins/paseo-awf-board/client/board.tsx` | Passes `setViewStage` to `TicketDetails`. |
-| `plugins/paseo-awf-board/e2e/fixture.ts`, `board.spec.ts` | A helper to publish fake GitHub state in the AWF container; two specs. |
+| `plugins/paseo-agency-ui/shared/trace.ts` (new) | Zod schema for spans and the RPC output, and pure functions: time parsing, page merge, tree, folding, errors filter, key attributes, durations, bar geometry, default expansion, refresh cursor, check, review and pull request targets. |
+| `plugins/paseo-agency-ui/shared/trace.test.ts` (new) | Unit tests (below). |
+| `plugins/paseo-agency-ui/shared/board.ts` | `getTicketTrace` RPC definition (`ticket.trace`). |
+| `plugins/paseo-agency-ui/server/api-client.ts` | Errors carry the HTTP status (`AgencyHttpError`, a subclass of `Error` with `status`); the message is unchanged. |
+| `plugins/paseo-agency-ui/server/tickets.ts`, `tickets.test.ts` | `readTicketTrace`; tests. |
+| `plugins/paseo-agency-ui/index.server.ts` | `server.handle(getTicketTrace, …)` with the saved connection, like every ticket read. |
+| `plugins/paseo-agency-ui/client/trace.tsx` (new) | `Trace` section, `useTicketTrace` hook, rows, span details. |
+| `plugins/paseo-agency-ui/client/ticket-details.tsx` | Renders `Trace` below the stage panel. Takes `onViewStage` and a `focus` target so trace links can switch the stage and open a check, review or pull request. |
+| `plugins/paseo-agency-ui/client/board.tsx` | Passes `setViewStage` to `TicketDetails`. |
+| `plugins/paseo-agency-ui/e2e/fixture.ts`, `board.spec.ts` | A helper to publish fake GitHub state in the Agency container; two specs. |
 | Docs | See [Documentation](#documentation). |
 
 No Go, OpenAPI, CLI, Project YAML, environment or database changes.
@@ -149,7 +149,7 @@ export const getTicketTrace = defineRpc({
     pageToken: z.string().min(1).max(4096).optional(),
   }),
   output: z.object({
-    disabled: z.boolean(),               // true when AWF answered 503
+    disabled: z.boolean(),               // true when Agency answered 503
     spans: z.array(traceSpanSchema),
     next_page_token: z.string().optional(),
   }),
@@ -163,16 +163,16 @@ optional `parent_span_id`, `name`, `kind`, `start_time`, optional
 `links`. `readTicketTrace` in `server/tickets.ts`:
 
 1. Calls `getTicketTrace({ id, since, traceId, pageToken, limit: 1000 })`.
-2. On `AwfHttpError` with status `503`, returns
+2. On `AgencyHttpError` with status `503`, returns
    `{ disabled: true, spans: [] }`.
-3. On status `404`, throws "AWF has no trace for this ticket: it was deleted,
+3. On status `404`, throws "Agency has no trace for this ticket: it was deleted,
    or the server predates ticket traces (GET /api/v1/tickets/{id}/trace)."
-4. Other errors keep the client's message (`AWF server returned HTTP 400:
+4. Other errors keep the client's message (`Agency server returned HTTP 400:
    …`), as the other reads do.
-5. A response that fails the schema throws "AWF returned an incompatible
-   trace. Update the AWF server to one with GET /api/v1/tickets/{id}/trace."
+5. A response that fails the schema throws "Agency returned an incompatible
+   trace. Update the Agency server to one with GET /api/v1/tickets/{id}/trace."
 
-`AwfHttpRequest` throws `AwfHttpError(status, message)` instead of a plain
+`AgencyHttpRequest` throws `AgencyHttpError(status, message)` instead of a plain
 `Error`. Every existing caller only reads `message`, which does not change.
 
 ## Loading and refresh
@@ -181,7 +181,7 @@ optional `parent_span_id`, `name`, `kind`, `start_time`, optional
 
 The `useTicketTrace(serverUrl, ticketId, window, enabled)` hook keeps one
 react-query entry under
-`["awf-trace", serverUrl, ticketId, window.key]`:
+`["agency-trace", serverUrl, ticketId, window.key]`:
 
 ```ts
 type TraceState = {
@@ -224,10 +224,10 @@ cached spans at once and refreshes them.
   server's clock, never the board's. The 60 s margin covers a span that ended
   just before a refresh but was written after the server's flush. Without
   spans, the refresh repeats the first load (empty, cheap).
-- **Disabled.** AWF answered `503`. The section shows "Tracing is disabled on
-  the AWF server. Ticket operations are unaffected; the server log says why
+- **Disabled.** Agency answered `503`. The section shows "Tracing is disabled on
+  the Agency server. Ticket operations are unaffected; the server log says why
   (`ticket trace disabled`)." in muted text, not as an alert. The refresh
-  keeps asking, so the section recovers once AWF is restarted with a working
+  keeps asking, so the section recovers once Agency is restarted with a working
   trace file.
 - **Error.** A failed request shows its message in red above the spans, as the
   Checks and Reviews sections do, and keeps the spans already loaded. The next
@@ -265,7 +265,7 @@ A window can exclude a span's parent: the server drops spans that ended
 before `since`. Such a span is a root marked "parent not loaded" with a
 **Load whole trace** action that fetches its trace by `trace_id` (all pages,
 without `since`) and merges it. With **Errors only**, the board does this by
-itself, like `awf ticket trace --errors --since`: each error span whose parent
+itself, like `agency ticket trace --errors --since`: each error span whose parent
 is missing has its trace fetched once (`fetchedTraces`).
 
 A forward page boundary cannot separate a span from its parent, because a
@@ -353,7 +353,7 @@ removes successful polls, so it never shows a folded row.
 drops everything else (`keepErrors` in the CLI). The counts in the header stay
 those of the whole loaded trace.
 
-**Empty states.** "No spans recorded. The trace starts with the AWF version
+**Empty states.** "No spans recorded. The trace starts with the Agency version
 that introduced it." when the loaded trace is empty, and "No errors in the
 loaded spans." when **Errors only** leaves nothing.
 
@@ -374,7 +374,7 @@ The panel, labelled "Span details" for assistive technology, shows:
   joined with commas, booleans and numbers printed as JSON. The full value is
   shown, without shortening.
 - Events: name, local time and attributes.
-- Links: trace and span ID and `awf.link.reason`. When the linked span is
+- Links: trace and span ID and `agency.link.reason`. When the linked span is
   loaded, **Show linked span** selects it and expands its ancestors. When it
   is not, **Load linked trace** fetches it by `trace_id`.
 - Board links, below.
@@ -384,17 +384,17 @@ The panel, labelled "Span details" for assistive technology, shows:
 | Span | Link | Target |
 | --- | --- | --- |
 | `transition.check` | **Show output** | The check in the Checks section of the attempt's stage. |
-| Spans with `awf.review.id` (`review.*`, `review.finding.*`) | **Show review** | The review in the stage panel of the review's stage. |
-| Spans with `awf.pull_request.id`, or `pull_request.*` with a repository and number | **Show pull request** and **Open on GitHub** | The pull request panel of the watch's stage, and the PR URL. |
-| Spans with `awf.paseo.agent.id` of an agent in `ticket.agents` | **Open agent thread** | The existing `openAgent` action, disabled with its label when it is unavailable. |
+| Spans with `agency.review.id` (`review.*`, `review.finding.*`) | **Show review** | The review in the stage panel of the review's stage. |
+| Spans with `agency.pull_request.id`, or `pull_request.*` with a repository and number | **Show pull request** and **Open on GitHub** | The pull request panel of the watch's stage, and the PR URL. |
+| Spans with `agency.paseo.agent.id` of an agent in `ticket.agents` | **Open agent thread** | The existing `openAgent` action, disabled with its label when it is unavailable. |
 
-**Check output.** The check span carries `awf.check.name` and
-`awf.check.index`. The attempt ID (`awf.attempt.id`) is on its
+**Check output.** The check span carries `agency.check.name` and
+`agency.check.index`. The attempt ID (`agency.attempt.id`) is on its
 `transition.attempt` ancestor, not on the check span itself, so the board
 takes it from the nearest ancestor that has it. (The user guide's statement
 that the check span carries it is corrected.) The board looks the attempt up
 in the verification history, which the stage panel already loads under
-`["awf-verifications", serverUrl, ticketId, …]`. A check matches when its
+`["agency-verifications", serverUrl, ticketId, …]`. A check matches when its
 index in the attempt's `checks` holds a check with the same name, or else the
 first check with that name. Then:
 
@@ -414,13 +414,13 @@ first check with that name. Then:
 The update checks of a pull request round work the same way. `submitRound`
 records the round's attempt in `transition_attempts`
 (`beginPullRequestAttempt`, with `from` the pull request stage) and runs the
-checks under a `transition.attempt` span with its `awf.attempt.id`, so
+checks under a `transition.attempt` span with its `agency.attempt.id`, so
 **Show output** opens them in the pull request stage's Checks section.
 
 **Review and pull request.** **Show review** finds the review in the reviews
 query (`listReviews`) by ID and shows its stage, then scrolls to the REVIEW
 card or the "Earlier reviews" entry. **Show pull request** applies when
-`ticket.pull_request` is the span's watch (by `awf.pull_request.id`, or by
+`ticket.pull_request` is the span's watch (by `agency.pull_request.id`, or by
 repository and number). It shows the watch's stage and scrolls to the PULL
 REQUEST panel. **Open on GitHub** opens the summary's URL, or
 `https://github.com/{repository}/pull/{number}` built from the span's
@@ -452,14 +452,14 @@ stages keeps the trace's state.
   is, rows and statuses, expansion, folded polls, Errors only, the time
   window, loading more, refresh, span details and board links, and the
   disabled message. Correct "A check span refers to its verification record
-  (`awf.attempt.id`, `awf.check.index`)": the attempt ID is on the parent
+  (`agency.attempt.id`, `agency.check.index`)": the attempt ID is on the parent
   `transition.attempt` span.
-- `plugins/paseo-awf-board/OVERVIEW.md`: a paragraph on the Trace section, in
+- `plugins/paseo-agency-ui/OVERVIEW.md`: a paragraph on the Trace section, in
   the style of the Retros paragraph.
 - `docs/features.md`: the Ticket trace and Board sections mention the board's
   trace view.
 - `README.md`: the Ticket trace section mentions the board.
-- `plugins/paseo-awf-board/e2e/README.md`: coverage lists the trace specs.
+- `plugins/paseo-agency-ui/e2e/README.md`: coverage lists the trace specs.
 - `docs/ticket-trace-design.md`: its out-of-scope note on the board points to
   this design.
 - This design: status set to implemented, with any differences noted.
@@ -529,12 +529,12 @@ Against a local HTTP server, as the existing tests do:
 - `404` throws the update hint. `400` keeps the server's message.
 - A response missing `spans`, or with a span without `span_id`, throws the
   incompatible-trace message.
-- `AwfHttpError` carries the status and the unchanged message for an existing
+- `AgencyHttpError` carries the status and the unchanged message for an existing
   read (for example `listTicketVerifications`).
 
 ### Browser specs: `e2e/board.spec.ts`
 
-`mise run board:test:e2e` on the Compose stack. Checks run in the worker's
+`mise run ui:test:e2e` on the Compose stack. Checks run in the worker's
 Paseo workspace (`execution: worker-workspace`), as in the integration suite.
 
 1. **"shows a ticket's trace with nesting, a failed check linked to its
@@ -554,7 +554,7 @@ Paseo workspace (`execution: worker-workspace`), as in the integration suite.
      - **Durations.** The check row shows a duration that matches the CLI
        format.
    - Select the check row. The span details show `process.exit.code` and
-     `awf.check.index`. **Show output** opens the design stage's Checks with
+     `agency.check.index`. **Show output** opens the design stage's Checks with
      the `tests` check expanded and `missing check-pass` visible.
    - **Errors only** hides the dispatch row and keeps the transition's path.
      Turn it off again.
@@ -570,13 +570,13 @@ Paseo workspace (`execution: worker-workspace`), as in the integration suite.
    - In the Paseo container: create a bare `origin`, commit and push the
      ticket branch.
    - Publish an open, mergeable pull request #7 with a passing check to the
-     fake `gh` state in the AWF container. A new fixture helper,
+     fake `gh` state in the Agency container. A new fixture helper,
      `publishPullRequest`, writes `/tmp/fake-gh/acme__trace-pr.json` (paths
      outside `/tmp/fake-gh/` are refused) with the node shape the
      integration suite's `ghPR.node` uses.
-   - Transition as the developer agent. AWF starts watching (status
+   - Transition as the developer agent. Agency starts watching (status
      `waiting_for_pull_request`). The stack polls every second
-     (`AWF_SERVER_GITHUB_POLL_INTERVAL=1s`).
+     (`AGENCY_SERVER_GITHUB_POLL_INTERVAL=1s`).
    - Wait until the API trace has at least four `pull_request.poll` spans with
      outcome `unchanged`.
    - Open the ticket and expand **Trace**. A row reads `pull_request.poll ×N`
@@ -592,13 +592,13 @@ The fixture's new helper is the only harness change. Its stack and isolation
 are unchanged.
 
 Not covered in the browser: the disabled message. Disabling tracing needs an
-AWF restart with a broken trace file, which would affect the worker's other
+Agency restart with a broken trace file, which would affect the worker's other
 specs that share the stack. The `503` mapping is covered by the server unit
 test, and the message is a fixed string chosen from the RPC result.
 
 ### Other checks
 
-`mise run board:check`, `mise run board:test` and `mise run board:test:e2e`.
+`mise run ui:check`, `mise run ui:test` and `mise run ui:test:e2e`.
 `mise run docs:check` for the documentation. No Go code changes, so `mise run
 integration` and `mise run generate` are not affected. They run anyway if the
 implementation touches anything outside the board.

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestDurationSettings(t *testing.T) {
@@ -12,11 +12,11 @@ func TestDurationSettings(t *testing.T) {
 		name     string
 		def, max time.Duration
 	}{
-		{"AWF_SERVER_GITHUB_POLL_INTERVAL", time.Minute, maxGitHubPollInterval},
-		{"AWF_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming},
-		{"AWF_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming},
-		{"AWF_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay},
-		{"AWF_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout},
+		{"AGENCY_SERVER_GITHUB_POLL_INTERVAL", time.Minute, maxGitHubPollInterval},
+		{"AGENCY_SERVER_AGENT_STATE_INTERVAL", defaultAgentStateInterval, maxAgentTiming},
+		{"AGENCY_SERVER_AGENT_IDLE_GRACE", tickets.IdleGrace, maxAgentTiming},
+		{"AGENCY_SERVER_RETRO_NOTIFY_DELAY", tickets.RetroNoticeDelay, maxRetroNoticeDelay},
+		{"AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT", tickets.RetroArchiveTimeout, maxRetroArchiveTimeout},
 	} {
 		for _, tc := range []struct {
 			value string

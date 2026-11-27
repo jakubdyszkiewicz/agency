@@ -1,4 +1,4 @@
-// Package auth provides AWF access token signing and verification.
+// Package auth provides Agency access token signing and verification.
 package auth
 
 import (
@@ -16,8 +16,8 @@ import (
 	"unicode/utf8"
 )
 
-const Issuer = "awf"
-const Audience = "awf-api"
+const Issuer = "agency"
+const Audience = "agency-api"
 const FullAdminScopes = "projects:read projects:manage tickets:read tickets:manage workers:manage guards:approve"
 
 type Claims struct {

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tracing"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/tracing"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -207,7 +207,7 @@ func verificationStatus(err error) string {
 // a human or a pull request is a normal outcome.
 func endAttemptSpan(span trace.Span, err error) {
 	status := verificationStatus(err)
-	span.SetAttributes(attribute.String("awf.attempt.status", status))
+	span.SetAttributes(attribute.String("agency.attempt.status", status))
 	if status == "passed" || strings.HasPrefix(status, "waiting_for_") {
 		tracing.End(span, nil)
 		return
@@ -243,7 +243,7 @@ func (s *Store) detachAttempt(ctx context.Context, ticketID int64, target, actor
 // CheckRunner runs command checks in a worker workspace.
 type CheckRunner func(ctx context.Context, hostID, workspaceID, agentID string, checks []workflow.Check) (string, []verification.CheckResult, error)
 
-// UseCheckRunner replaces how AWF runs command checks; tests use it.
+// UseCheckRunner replaces how Agency runs command checks; tests use it.
 func (s *Store) UseCheckRunner(r CheckRunner) { s.checkRunner = r }
 
 func (s *Store) runChecks(ctx context.Context, hostID, workspaceID, agentID string, checks []workflow.Check) (string, []verification.CheckResult, error) {
@@ -312,7 +312,7 @@ func interruptedAttempts(db *sql.DB) error {
 		if err := json.Unmarshal([]byte(r.raw), &result); err != nil {
 			return err
 		}
-		result.Status, result.Error, result.FinishedAt = "failed", "AWF restarted before verification finished; request the transition again", &now
+		result.Status, result.Error, result.FinishedAt = "failed", "Agency restarted before verification finished; request the transition again", &now
 		data, err := json.Marshal(result)
 		if err != nil {
 			return err
@@ -372,7 +372,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 		haveSnap = false
 	}
 	if err == nil && spec.Review != nil && result.Status == "passed" {
-		// The review covers committed work: AWF inspects Git itself.
+		// The review covers committed work: Agency inspects Git itself.
 		if !haveSnap {
 			snap, err = s.snapshot(checkCtx, ticket, rev)
 		}
@@ -380,7 +380,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 			result.Commit = snap.Head
 			if plan, err = decideReview(rev, snap); err == nil && plan.kind != "pass" {
 				result.Status = "waiting_for_review"
-				err = errors.New("Your work is committed and handed to the reviewer. End your turn now; AWF wakes you with the verdict. Do not poll or change repository files while waiting.")
+				err = errors.New("Your work is committed and handed to the reviewer. End your turn now; Agency wakes you with the verdict. Do not poll or change repository files while waiting.")
 			}
 		}
 	}
@@ -398,14 +398,14 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 			}
 		}
 		if result.Status == "waiting_for_human" && err == nil {
-			err = errors.New("Waiting for a human to accept this stage. End your turn and wait for AWF to wake you. Do not approve the gate yourself, poll, or change repository files while waiting.")
+			err = errors.New("Waiting for a human to accept this stage. End your turn and wait for Agency to wake you. Do not approve the gate yourself, poll, or change repository files while waiting.")
 		}
 	}
 	if err == nil {
 		err = checkCtx.Err()
 	}
 	if err != nil && s.lifetime.Err() != nil {
-		err = errors.New("AWF shut down during verification; request the transition again")
+		err = errors.New("Agency shut down during verification; request the transition again")
 	}
 	if err != nil {
 		if result.Status != "waiting_for_human" && result.Status != "waiting_for_review" {
@@ -440,7 +440,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 		if _, err := finish.ExecContext(finishCtx, `SAVEPOINT review_plan`); err != nil {
 			return Ticket{}, err
 		}
-		planCtx, planSpan := tracing.Start(finishCtx, "review.plan", trace.WithAttributes(attribute.String("awf.review.plan", plan.kind)))
+		planCtx, planSpan := tracing.Start(finishCtx, "review.plan", trace.WithAttributes(attribute.String("agency.review.plan", plan.kind)))
 		summary, reason, err := applyReviewPlan(planCtx, finish, ticket, config, *spec.Review, plan, plan.snap.Head)
 		planErr := err
 		if planErr == nil && reason != "" {

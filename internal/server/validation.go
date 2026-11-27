@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"awf/internal/api"
+	"agency/internal/api"
 	middleware "github.com/oapi-codegen/nethttp-middleware"
 )
 

@@ -1,4 +1,4 @@
-// Package github reads pull requests from GitHub for AWF's pull request
+// Package github reads pull requests from GitHub for Agency's pull request
 // stage. Access is read only and goes through the PullRequestHost interface so
 // that the gh implementation can be replaced.
 package github
@@ -168,7 +168,7 @@ type RateLimit struct {
 	ResetAt                time.Time
 }
 
-// RateLimitError means GitHub asked AWF to wait until Reset.
+// RateLimitError means GitHub asked Agency to wait until Reset.
 type RateLimitError struct {
 	Reset   time.Time
 	Message string
@@ -181,7 +181,7 @@ func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("%s (resets at %s)", e.Message, e.Reset.UTC().Format(time.RFC3339))
 }
 
-// PullRequestHost is AWF's read-only view of a code host.
+// PullRequestHost is Agency's read-only view of a code host.
 type PullRequestHost interface {
 	// FindPullRequests lists the open and merged pull requests whose head
 	// branch is branch, newest first.

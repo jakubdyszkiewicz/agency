@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestVerificationsListEveryAttemptOldestFirst(t *testing.T) {

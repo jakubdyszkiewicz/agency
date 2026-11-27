@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 type handler struct {

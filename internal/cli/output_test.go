@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/cli"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -24,7 +24,7 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	defer store.Close()
 	srv := httptest.NewServer(authenticatedTestHandler(t, store, ""))
 	defer srv.Close()
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	run := func(args ...string) string {
 		t.Helper()
 		var out bytes.Buffer
@@ -72,21 +72,21 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	}
 	beforeDispatch := run("ticket", "show", "1", "-o", "json")
 	dispatched := run("ticket", "instructions", "1")
-	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with awf", "Read the transition response", "## Stage instructions", "AWF assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "awf ticket show 1", "awf ticket transition 1"} {
+	for _, want := range []string{"action: instructions", "You have been assigned ticket 1.", "## Working with agency", "Read the transition response", "## Stage instructions", "Agency assigns the agent during dispatch; agents should not claim the ticket themselves.", "transition to design", "agency ticket show 1", "agency ticket transition 1"} {
 		if !strings.Contains(dispatched, want) {
 			t.Fatalf("dispatch missing %q:\n%s", want, dispatched)
 		}
 	}
-	// AWF_SERVER already names the server, so commands do not repeat it; an
+	// AGENCY_SERVER already names the server, so commands do not repeat it; an
 	// explicit --server elsewhere is kept.
 	if strings.Contains(dispatched, "--server") {
-		t.Fatalf("dispatch repeats AWF_SERVER:\n%s", dispatched)
+		t.Fatalf("dispatch repeats AGENCY_SERVER:\n%s", dispatched)
 	}
-	t.Setenv("AWF_SERVER", "http://127.0.0.1:1")
-	if explicit := run("ticket", "instructions", "--server", srv.URL, "1"); !strings.Contains(explicit, "awf ticket show --server '"+srv.URL+"' 1") {
+	t.Setenv("AGENCY_SERVER", "http://127.0.0.1:1")
+	if explicit := run("ticket", "instructions", "--server", srv.URL, "1"); !strings.Contains(explicit, "agency ticket show --server '"+srv.URL+"' 1") {
 		t.Fatalf("explicit server missing:\n%s", explicit)
 	}
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	var handoff struct {
 		Ticket       tickets.Ticket `json:"ticket"`
 		Instructions string         `json:"instructions"`
@@ -94,29 +94,29 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(run("ticket", "instructions", "1", "-o", "json")), &handoff); err != nil {
 		t.Fatal(err)
 	}
-	if handoff.Ticket.ID != 1 || handoff.Ticket.Stage != "backlog" || !strings.Contains(handoff.Instructions, "You have been assigned ticket 1.") || !strings.Contains(handoff.Instructions, "awf ticket transition") {
+	if handoff.Ticket.ID != 1 || handoff.Ticket.Stage != "backlog" || !strings.Contains(handoff.Instructions, "You have been assigned ticket 1.") || !strings.Contains(handoff.Instructions, "agency ticket transition") {
 		t.Fatalf("JSON handoff: %+v", handoff)
 	}
 	if after := run("ticket", "show", "1", "-o", "json"); after != beforeDispatch {
 		t.Fatalf("dispatch changed ticket:\nbefore: %s\nafter: %s", beforeDispatch, after)
 	}
-	for _, want := range []string{"Ticket 1 successfully created in stage backlog.", "## Stage instructions\n\n", "## Next steps\n\n", "```sh\n", "transition to design", "awf ticket dispatch 1"} {
+	for _, want := range []string{"Ticket 1 successfully created in stage backlog.", "## Stage instructions\n\n", "## Next steps\n\n", "```sh\n", "transition to design", "agency ticket dispatch 1"} {
 		if !strings.Contains(created, want) {
 			t.Fatalf("create missing %q:\n%s", want, created)
 		}
 	}
 	run("ticket", "transition", "1")
 	transitioned := run("ticket", "transition", "1")
-	for _, want := range []string{"Ticket 1 successfully transitioned from design to implement.", "Implement the approved design and add tests.\nAddress findings", "awf ticket transition 1"} {
+	for _, want := range []string{"Ticket 1 successfully transitioned from design to implement.", "Implement the approved design and add tests.\nAddress findings", "agency ticket transition 1"} {
 		if !strings.Contains(transitioned, want) {
 			t.Fatalf("transition missing %q:\n%s", want, transitioned)
 		}
 	}
 	shown := run("ticket", "show", "1")
-	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "awf ticket transition") {
+	if !strings.Contains(shown, "stage: implement") || !strings.Contains(shown, "agency ticket transition") {
 		t.Fatal(shown)
 	}
-	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the approved design and add tests.") || !strings.Contains(resumed, "awf ticket transition") {
+	if resumed := run("ticket", "instructions", "1"); !strings.Contains(resumed, "Implement the approved design and add tests.") || !strings.Contains(resumed, "agency ticket transition") {
 		t.Fatal(resumed)
 	}
 
@@ -133,17 +133,17 @@ func TestMarkdownOutputAndNextCommands(t *testing.T) {
 	if structured.PreviousStage != "implement" || structured.Stage != "done" || !structured.Terminal {
 		t.Fatalf("JSON transition: %+v", structured)
 	}
-	if terminal := run("ticket", "show", "1"); !strings.Contains(terminal, "No next transition is required") || strings.Contains(terminal, "awf ticket transition") {
+	if terminal := run("ticket", "show", "1"); !strings.Contains(terminal, "No next transition is required") || strings.Contains(terminal, "agency ticket transition") {
 		t.Fatal(terminal)
 	}
-	if terminal := run("ticket", "instructions", "1"); !strings.Contains(terminal, "No next transition is required") || strings.Contains(terminal, "awf ticket transition") {
+	if terminal := run("ticket", "instructions", "1"); !strings.Contains(terminal, "No next transition is required") || strings.Contains(terminal, "agency ticket transition") {
 		t.Fatal(terminal)
 	}
 	unassigned := run("ticket", "create", "--title", "Unassigned")
-	if !strings.Contains(unassigned, "Ticket 2 successfully created.") || !strings.Contains(unassigned, "no project workflow") || strings.Contains(unassigned, "awf ticket transition") {
+	if !strings.Contains(unassigned, "Ticket 2 successfully created.") || !strings.Contains(unassigned, "no project workflow") || strings.Contains(unassigned, "agency ticket transition") {
 		t.Fatal(unassigned)
 	}
-	if unassigned := run("ticket", "instructions", "2"); !strings.Contains(unassigned, "Report this to the requester") || strings.Contains(unassigned, "awf ticket transition") {
+	if unassigned := run("ticket", "instructions", "2"); !strings.Contains(unassigned, "Report this to the requester") || strings.Contains(unassigned, "agency ticket transition") {
 		t.Fatal(unassigned)
 	}
 	var deleted struct {

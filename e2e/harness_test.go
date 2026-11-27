@@ -3,7 +3,7 @@
 package e2e_test
 
 import (
-	"awf/internal/api"
+	"agency/internal/api"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,16 +35,16 @@ var cfg config
 
 func loadConfig() {
 	cfg = config{
-		Image:      os.Getenv("AWF_E2E_IMAGE"),
-		SigningKey: os.Getenv("AWF_E2E_SIGNING_KEY"),
-		Token:      os.Getenv("AWF_E2E_TOKEN"),
-		APIKey:     os.Getenv("AWF_E2E_OPENCODE_API_KEY"),
-		Model:      os.Getenv("AWF_E2E_MODEL"),
-		Artifacts:  os.Getenv("AWF_E2E_ARTIFACTS"),
-		Timeout:    duration("AWF_E2E_TIMEOUT", 10*time.Minute),
-		Stall:      duration("AWF_E2E_STALL_TIMEOUT", 90*time.Second),
+		Image:      os.Getenv("AGENCY_E2E_IMAGE"),
+		SigningKey: os.Getenv("AGENCY_E2E_SIGNING_KEY"),
+		Token:      os.Getenv("AGENCY_E2E_TOKEN"),
+		APIKey:     os.Getenv("AGENCY_E2E_OPENCODE_API_KEY"),
+		Model:      os.Getenv("AGENCY_E2E_MODEL"),
+		Artifacts:  os.Getenv("AGENCY_E2E_ARTIFACTS"),
+		Timeout:    duration("AGENCY_E2E_TIMEOUT", 10*time.Minute),
+		Stall:      duration("AGENCY_E2E_STALL_TIMEOUT", 90*time.Second),
 	}
-	for name, value := range map[string]string{"AWF_E2E_IMAGE": cfg.Image, "AWF_E2E_SIGNING_KEY": cfg.SigningKey, "AWF_E2E_TOKEN": cfg.Token, "AWF_E2E_OPENCODE_API_KEY": cfg.APIKey, "AWF_E2E_MODEL": cfg.Model, "AWF_E2E_ARTIFACTS": cfg.Artifacts} {
+	for name, value := range map[string]string{"AGENCY_E2E_IMAGE": cfg.Image, "AGENCY_E2E_SIGNING_KEY": cfg.SigningKey, "AGENCY_E2E_TOKEN": cfg.Token, "AGENCY_E2E_OPENCODE_API_KEY": cfg.APIKey, "AGENCY_E2E_MODEL": cfg.Model, "AGENCY_E2E_ARTIFACTS": cfg.Artifacts} {
 		Expect(value).NotTo(BeEmpty(), "%s is not set; run the suite with mise run e2e", name)
 	}
 }
@@ -59,16 +59,16 @@ func duration(name string, fallback time.Duration) time.Duration {
 	return d
 }
 
-// stack is one spec's own AWF server and Paseo daemon with a real provider.
+// stack is one spec's own Agency server and Paseo daemon with a real provider.
 // Agents run for minutes, so a few seconds of startup per spec buys isolation
 // and simple cleanup.
 type stack struct {
-	ctx        context.Context
-	paseo, awf testcontainers.Container
-	projectKey string
-	artifacts  string
-	tickets    []string
-	timeline   *os.File
+	ctx           context.Context
+	paseo, agency testcontainers.Container
+	projectKey    string
+	artifacts     string
+	tickets       []string
+	timeline      *os.File
 }
 
 const projectPath = "/test/project"
@@ -87,24 +87,24 @@ func startStack() *stack {
 	nw, err := network.New(ctx)
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { Expect(nw.Remove(context.Background())).To(Succeed()) })
-	s.awf, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+	s.agency, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image: cfg.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-			Env:      map[string]string{"AWF_SIGNING_KEY": cfg.SigningKey, "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": "paseo:6767", "AWF_SERVER_ADVERTISED_URL": "http://awf:8080"},
-			Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
+			Image: cfg.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/agency"}, Cmd: []string{"serve"},
+			Env:      map[string]string{"AGENCY_SIGNING_KEY": cfg.SigningKey, "AGENCY_SERVER_ADDR": "0.0.0.0:8080", "AGENCY_SERVER_DB_PATH": "/tmp/agency.db", "AGENCY_SERVER_PASEO_HOST": "paseo:6767", "AGENCY_SERVER_ADVERTISED_URL": "http://agency:8080"},
+			Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"agency"}},
 			WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
 		}, Started: true,
 	})
 	Expect(err).NotTo(HaveOccurred())
-	DeferCleanup(func() { Expect(s.awf.Terminate(context.Background())).To(Succeed()) })
+	DeferCleanup(func() { Expect(s.agency.Terminate(context.Background())).To(Succeed()) })
 	s.paseo, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image: cfg.Image,
 			Env: map[string]string{
-				"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": cfg.Token, "PASEO_HOSTNAMES": "paseo",
-				"AWF_TEST_PROVIDERS": "opencode", "OPENCODE_API_KEY": cfg.APIKey,
-				"GIT_AUTHOR_NAME": "AWF E2E Agent", "GIT_AUTHOR_EMAIL": "e2e-agent@example.invalid",
-				"GIT_COMMITTER_NAME": "AWF E2E Agent", "GIT_COMMITTER_EMAIL": "e2e-agent@example.invalid",
+				"AGENCY_SERVER": "http://agency:8080", "AGENCY_TOKEN": cfg.Token, "PASEO_HOSTNAMES": "paseo",
+				"AGENCY_TEST_PROVIDERS": "opencode", "OPENCODE_API_KEY": cfg.APIKey,
+				"GIT_AUTHOR_NAME": "Agency E2E Agent", "GIT_AUTHOR_EMAIL": "e2e-agent@example.invalid",
+				"GIT_COMMITTER_NAME": "Agency E2E Agent", "GIT_COMMITTER_EMAIL": "e2e-agent@example.invalid",
 			},
 			Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}},
 			WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(180 * time.Second),
@@ -149,10 +149,10 @@ func (s *stack) mustExec(args ...string) string {
 	return output
 }
 
-// awfCLI runs the real CLI as the admin.
-func (s *stack) awfCLI(args ...string) string {
+// agencyCLI runs the real CLI as the admin.
+func (s *stack) agencyCLI(args ...string) string {
 	GinkgoHelper()
-	return s.mustExec(append([]string{"awf"}, args...)...)
+	return s.mustExec(append([]string{"agency"}, args...)...)
 }
 
 // apply installs a testdata workflow for this stack's Paseo project and model.
@@ -162,13 +162,13 @@ func (s *stack) apply(fixture string) {
 	Expect(err).NotTo(HaveOccurred())
 	text := strings.NewReplacer("PROJECT_KEY", s.projectKey, "MODEL", cfg.Model).Replace(string(data))
 	Expect(s.paseo.CopyToContainer(s.ctx, []byte(text), "/test/"+fixture, 0o644)).To(Succeed())
-	s.awfCLI("apply", "-f", "/test/"+fixture)
+	s.agencyCLI("apply", "-f", "/test/"+fixture)
 }
 
 func (s *stack) createTicket(workflow, title, description string) string {
 	GinkgoHelper()
 	var ticket api.Ticket
-	Expect(json.Unmarshal([]byte(s.awfCLI("ticket", "create", "--project", "e2e", "--workflow", workflow, "--title", title, "--description", description, "-o", "json")), &ticket)).To(Succeed())
+	Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "create", "--project", "e2e", "--workflow", workflow, "--title", title, "--description", description, "-o", "json")), &ticket)).To(Succeed())
 	id := strconv.FormatInt(ticket.Id, 10)
 	s.tickets = append(s.tickets, id)
 	return id
@@ -177,7 +177,7 @@ func (s *stack) createTicket(workflow, title, description string) string {
 func (s *stack) dispatch(id string) api.LaunchDispatchReceipt {
 	GinkgoHelper()
 	var receipt api.LaunchDispatchReceipt
-	Expect(json.Unmarshal([]byte(s.awfCLI("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+	Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 	s.logf("ticket %s dispatched to agent %s on branch %s", id, receipt.AgentId, receipt.Workspace.Branch)
 	return receipt
 }
@@ -185,7 +185,7 @@ func (s *stack) dispatch(id string) api.LaunchDispatchReceipt {
 func (s *stack) ticket(id string) api.Ticket {
 	GinkgoHelper()
 	var ticket api.Ticket
-	Expect(json.Unmarshal([]byte(s.awfCLI("ticket", "show", id, "-o", "json")), &ticket)).To(Succeed())
+	Expect(json.Unmarshal([]byte(s.agencyCLI("ticket", "show", id, "-o", "json")), &ticket)).To(Succeed())
 	return ticket
 }
 
@@ -268,13 +268,13 @@ type session struct {
 	Mode     string `json:"Mode"`
 }
 
-// sessions are the Paseo agents AWF started for a ticket.
+// sessions are the Paseo agents Agency started for a ticket.
 func (s *stack) sessions(id string) []session {
 	GinkgoHelper()
 	var listed []struct {
 		ID string `json:"id"`
 	}
-	Expect(json.Unmarshal([]byte(s.mustExec("paseo", "ls", "--global", "--label", "awf-ticket="+id, "--json")), &listed)).To(Succeed())
+	Expect(json.Unmarshal([]byte(s.mustExec("paseo", "ls", "--global", "--label", "agency-ticket="+id, "--json")), &listed)).To(Succeed())
 	result := make([]session, 0, len(listed))
 	for _, agent := range listed {
 		var inspected session
@@ -316,8 +316,8 @@ func (s *stack) collect() {
 	report := CurrentSpecReport()
 	save("result.txt", fmt.Sprintf("%s\nstate: %s\nduration: %s\nmodel: %s\n%s\n", report.FullText(), report.State, report.RunTime.Round(time.Second), cfg.Model, report.Failure.Message))
 	for _, id := range s.tickets {
-		save("ticket-"+id+".json", run("awf", "ticket", "show", id, "-o", "json"))
-		save("ticket-"+id+"-reviews.json", run("node", "--input-type=module", "-e", `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); console.log(await r.text());`, id))
+		save("ticket-"+id+".json", run("agency", "ticket", "show", id, "-o", "json"))
+		save("ticket-"+id+"-reviews.json", run("node", "--input-type=module", "-e", `const r = await fetch(process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AGENCY_TOKEN}}); console.log(await r.text());`, id))
 	}
 	var agents []struct {
 		ID string `json:"id"`
@@ -329,7 +329,7 @@ func (s *stack) collect() {
 		}
 	}
 	save("git.txt", run("git", "-C", projectPath, "log", "--all", "--stat", "--format=fuller"))
-	for name, container := range map[string]testcontainers.Container{"paseo.log": s.paseo, "awf.log": s.awf} {
+	for name, container := range map[string]testcontainers.Container{"paseo.log": s.paseo, "agency.log": s.agency} {
 		if logs, err := container.Logs(context.Background()); err == nil {
 			data, _ := io.ReadAll(logs)
 			_ = logs.Close()

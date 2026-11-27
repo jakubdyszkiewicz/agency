@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type handoffRuntime struct {

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
 )
 
 type pullRequestClient struct {
@@ -35,7 +35,7 @@ func newPullRequestClient(base, id string) (*pullRequestClient, error) {
 
 func (p *pullRequestClient) call(resp *http.Response, err error, status int, out any) error {
 	if err != nil {
-		return fmt.Errorf("contact awf server: %w", err)
+		return fmt.Errorf("contact agency server: %w", err)
 	}
 	defer resp.Body.Close()
 	return decodeAPIResponse(resp, status, out)
@@ -59,7 +59,7 @@ func (p *pullRequestClient) active(ctx context.Context) (tickets.PullRequestSumm
 
 func pullRequestCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket pr escalate or resume; run awf --help")
+		return errors.New("expected ticket pr escalate or resume; run agency --help")
 	}
 	switch args[0] {
 	case "escalate":
@@ -78,7 +78,7 @@ func pullRequestEscalate(ctx context.Context, args []string, out, stderr io.Writ
 		return err
 	}
 	if fs.NArg() != 1 || strings.TrimSpace(*message) == "" {
-		return errors.New("usage: awf ticket pr escalate -m MESSAGE [--server URL] ID")
+		return errors.New("usage: agency ticket pr escalate -m MESSAGE [--server URL] ID")
 	}
 	pc, err := newPullRequestClient(*base, fs.Arg(0))
 	if err != nil {
@@ -105,7 +105,7 @@ func pullRequestResume(ctx context.Context, args []string, out, stderr io.Writer
 		return err
 	}
 	if fs.NArg() != 1 || *rounds < 0 {
-		return errors.New("usage: awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID")
+		return errors.New("usage: agency ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID")
 	}
 	pc, err := newPullRequestClient(*base, fs.Arg(0))
 	if err != nil {
@@ -142,9 +142,9 @@ func printPullRequest(out io.Writer, format outputFormat, action string, p ticke
 	}
 	switch {
 	case yield:
-		b.WriteString("\nAn admin was asked to act. End your turn now; AWF wakes you if the admin resumes the PR.\n")
+		b.WriteString("\nAn admin was asked to act. End your turn now; Agency wakes you if the admin resumes the PR.\n")
 	case action == "resume":
-		b.WriteString("\nAWF polls the PR and opens a round at the next poll that finds work. For a closed PR, the stage agent was asked to open a new one.\n")
+		b.WriteString("\nAgency polls the PR and opens a round at the next poll that finds work. For a closed PR, the stage agent was asked to open a new one.\n")
 	}
 	metadata := map[string]any{"kind": "pull_request", "action": action, "id": p.TicketID, "pull_request_id": p.ID, "number": p.Number, "status": p.Status, "round": p.Round, "max_rounds": p.MaxRounds}
 	if yield {

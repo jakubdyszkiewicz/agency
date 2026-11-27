@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type fakeGit struct {
@@ -123,7 +123,7 @@ func (f *reviewFixture) request(head string) (tickets.VerificationResult, error)
 
 func (f *reviewFixture) deliver() {
 	f.t.Helper()
-	if err := f.store.DeliverHandoffs(f.ctx, "http://awf", f.rt); err != nil {
+	if err := f.store.DeliverHandoffs(f.ctx, "http://agency", f.rt); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -218,7 +218,7 @@ func TestReviewLoopToApprovalThenAdvance(t *testing.T) {
 		t.Fatal(err)
 	}
 	// So does the suggestion, which never blocks approval but needs a decision.
-	if _, err = f.request(head2); err == nil || !strings.Contains(err.Error(), "Suggestions F2 need your decision") || !strings.Contains(err.Error(), "awf ticket review reply 1 F2 --declined -m REASON") {
+	if _, err = f.request(head2); err == nil || !strings.Contains(err.Error(), "Suggestions F2 need your decision") || !strings.Contains(err.Error(), "agency ticket review reply 1 F2 --declined -m REASON") {
 		t.Fatalf("undecided suggestion: %v", err)
 	}
 	if _, err := f.store.ReplyToFinding(f.ctx, f.ticket.ID, r.ID, 2, stageAgent, tickets.ReplyInput{Action: "declined", Message: "out of scope"}); err != nil {
@@ -242,7 +242,7 @@ func TestReviewLoopToApprovalThenAdvance(t *testing.T) {
 	if r.Status != "approved" || r.ApprovedCommit != head2 || r.OpenBlockingFindings != 0 {
 		t.Fatalf("approval: %+v", r)
 	}
-	if got := f.rt.messages[len(f.rt.messages)-1]; !strings.Contains(got, "APPROVED") || !strings.Contains(got, "awf ticket transition") {
+	if got := f.rt.messages[len(f.rt.messages)-1]; !strings.Contains(got, "APPROVED") || !strings.Contains(got, "agency ticket transition") {
 		t.Fatalf("result message: %q", got)
 	}
 	moved, err := f.store.TransitionAs(f.ctx, f.ticket.ID, "", "developer-session")

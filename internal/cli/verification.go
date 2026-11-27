@@ -9,17 +9,17 @@ import (
 	"strconv"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/ticketoutput"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/ticketoutput"
+	"agency/internal/tickets"
 )
 
-const verificationUsage = "usage: awf ticket verification list [--server URL] [-o json] ID"
+const verificationUsage = "usage: agency ticket verification list [--server URL] [-o json] ID"
 
 // verificationCommand shows the verification attempts of a ticket.
 func verificationCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || args[0] != "list" {
-		return errors.New("expected ticket verification list; run awf --help")
+		return errors.New("expected ticket verification list; run agency --help")
 	}
 	fs := flags("ticket verification list", stderr)
 	base, format := serverFlag(fs), outputFlag(fs)

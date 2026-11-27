@@ -1,4 +1,4 @@
-apiVersion: awf/v1
+apiVersion: agency/v1
 kind: Project
 metadata:
   project: e2e
@@ -6,7 +6,7 @@ spec:
   repository: github.com/example/e2e
   agentRuntime: {type: paseo, paseo: {projectKey: "PROJECT_KEY"}}
   agents:
-    # MODEL is AWF_E2E_MODEL; full-access auto-approves OpenCode tool prompts.
+    # MODEL is AGENCY_E2E_MODEL; full-access auto-approves OpenCode tool prompts.
     - name: developer
       provider: {kind: opencode, opencode: {model: MODEL, mode: full-access}}
       prompt: You work in a small Git repository. Commit your work before you move the ticket on.
@@ -17,7 +17,7 @@ spec:
           agent: developer
           prompt: |
             Do what the ticket description asks, commit it, then move the ticket on.
-            AWF runs the project's checks on the transition. If one fails, use its
+            Agency runs the project's checks on the transition. If one fails, use its
             output to fix your work, commit, and retry.
           verification:
             execution: worker-workspace

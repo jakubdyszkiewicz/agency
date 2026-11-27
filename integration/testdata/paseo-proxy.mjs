@@ -1,25 +1,25 @@
 // A WebSocket proxy in front of the Paseo daemon that lets a spec interfere
-// with an agent launch. AWF reaches the daemon only through it. Paseo still
-// creates the agent; the proxy controls what AWF hears about it.
+// with an agent launch. Agency reaches the daemon only through it. Paseo still
+// creates the agent; the proxy controls what Agency hears about it.
 //
 // The mode file selects what happens to an agent.create.response:
 //   pass       forward it (the default)
 //   hold       forward it once the release file exists; the held file says
 //              that the proxy holds one
-//   drop-down  drop it, close AWF's connection and refuse every later
+//   drop-down  drop it, close Agency's connection and refuse every later
 //              connection until the mode changes (Paseo is unreachable)
 //
 // The mode file is read for each message and connection, so a spec's change
 // applies at once. Specs rely on these timing assumptions:
-// - In drop-down, the proxy keeps refusing connections, however often AWF
-//   retries, until the spec writes another mode. Until then AWF cannot reach
+// - In drop-down, the proxy keeps refusing connections, however often Agency
+//   retries, until the spec writes another mode. Until then Agency cannot reach
 //   Paseo, and its launch and any reconciliation fail. Any mode other than
 //   drop-down accepts the next connection.
-// - AWF opens a new daemon connection for each operation, so the dropped
+// - Agency opens a new daemon connection for each operation, so the dropped
 //   response ends only the launch's connection. The agent exists in Paseo
 //   regardless.
-// - In hold, the response waits only while AWF keeps the connection open. If
-//   AWF closes it, the response is discarded.
+// - In hold, the response waits only while Agency keeps the connection open. If
+//   Agency closes it, the response is discarded.
 import { createRequire } from "node:module";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
@@ -40,7 +40,7 @@ server.on("connection", (client, request) => {
     return;
   }
   down = false;
-  // The daemon accepts its own origin; AWF's would name the proxy.
+  // The daemon accepts its own origin; Agency's would name the proxy.
   const target = new WebSocket(upstream + request.url, { origin: upstream.replace(/^ws/, "http"), perMessageDeflate: false });
   const pending = [];
   target.on("open", () => { for (const [data, binary] of pending.splice(0)) target.send(data, { binary }); });

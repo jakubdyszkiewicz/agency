@@ -10,20 +10,20 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime/agenttest"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime/agenttest"
+	"agency/internal/workflow"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/paseotest"
 )
 
 // fakeDaemon starts a fake Paseo daemon that the runtime reaches through
-// AWF_SERVER_PASEO_HOST, as host "host".
+// AGENCY_SERVER_PASEO_HOST, as host "host".
 func fakeDaemon(t *testing.T) *paseotest.Server {
 	t.Helper()
 	s := paseotest.New(t)
 	s.ServerID = "host"
-	t.Setenv("AWF_SERVER_PASEO_HOST", s.Endpoint())
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
+	t.Setenv("AGENCY_SERVER_PASEO_HOST", s.Endpoint())
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "")
 	return s
 }
 
@@ -54,15 +54,15 @@ func decode(t *testing.T, r paseotest.Request) map[string]any {
 func TestDaemonConnectionUsesServerSettingsOnly(t *testing.T) {
 	s := fakeDaemon(t)
 	s.Password = "server-password"
-	// An agent session's own Paseo settings must not redirect or authenticate AWF.
+	// An agent session's own Paseo settings must not redirect or authenticate Agency.
 	t.Setenv("PASEO_HOST", "wrong:1")
 	t.Setenv("PASEO_PASSWORD", "wrong-password")
 	s.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": agentPayload("target", "/w"), "error": nil}))
 	s.Handle("send_agent_message_request", paseotest.Reply("send_agent_message_response", map[string]any{"agentId": "target", "accepted": true, "error": nil}))
-	if err := (Paseo{}).Notify(testContext(t), "host", "target", "x"); err == nil || !strings.Contains(err.Error(), "AWF_SERVER_PASEO_PASSWORD") {
+	if err := (Paseo{}).Notify(testContext(t), "host", "target", "x"); err == nil || !strings.Contains(err.Error(), "AGENCY_SERVER_PASEO_PASSWORD") {
 		t.Fatalf("connected without the server password: %v", err)
 	}
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "server-password")
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "server-password")
 	if err := (Paseo{}).Notify(testContext(t), "host", "target", "x"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +82,9 @@ func TestNotificationSendsMessageVerbatimToAnActiveAgent(t *testing.T) {
 		return paseotest.Response{Type: "fetch_agent_response", Payload: map[string]any{"agent": agent, "error": nil}}
 	})
 	s.Handle("send_agent_message_request", paseotest.Reply("send_agent_message_response", map[string]any{"agentId": "target", "accepted": true, "error": nil}))
-	// The agent's session supplies AWF_SERVER, AWF_TOKEN and PASEO_AGENT_ID, so
+	// The agent's session supplies AGENCY_SERVER, AGENCY_TOKEN and PASEO_AGENT_ID, so
 	// the message is delivered as written.
-	const message = "Run awf ticket show 3 and awf project show p.\n> quoted"
+	const message = "Run agency ticket show 3 and agency project show p.\n> quoted"
 	if err := (Paseo{}).Notify(testContext(t), "host", "target", message); err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +170,10 @@ func TestPrepareCreatesABranchWorktreeOfTheProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.ID != "w1" || w.Directory != "/worktrees/w1" || w.Branch != "awf/proj-7-abcdefgh" || w.HostID != "host" {
+	if w.ID != "w1" || w.Directory != "/worktrees/w1" || w.Branch != "agency/proj-7-abcdefgh" || w.HostID != "host" {
 		t.Fatalf("workspace: %+v", w)
 	}
-	if source["kind"] != "worktree" || source["action"] != "branch-off" || source["cwd"] != r.dir || source["projectId"] != "p1" || source["branchName"] != "awf/proj-7-abcdefgh" {
+	if source["kind"] != "worktree" || source["action"] != "branch-off" || source["cwd"] != r.dir || source["projectId"] != "p1" || source["branchName"] != "agency/proj-7-abcdefgh" {
 		t.Fatalf("source: %v", source)
 	}
 	if _, err := (Paseo{}).Prepare(testContext(t), Request{DispatchID: "ABCDEFGH1234", ProjectKey: "unknown"}); err == nil {
@@ -249,22 +249,22 @@ func TestCreateHandoffStartsTheAgentInTheWorkspaceWithItsToken(t *testing.T) {
 	s := fakeDaemon(t)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("workspace", "/worktrees/ws", "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
 	s.Handle("agent.create.request", paseotest.Reply("agent.create.response", map[string]any{"agent": agentPayload("session", "/worktrees/ws"), "error": nil}))
-	id, err := (Paseo{}).CreateHandoffAgent(testContext(t), Request{Token: "test-credential", AgentName: "tester", Provider: "codex", DispatchID: "dispatch", HandoffID: "handoff", TicketID: 1, Project: "project", Title: "Ticket", ServerURL: "http://awf:8080", Model: "m"}, "host", "workspace")
+	id, err := (Paseo{}).CreateHandoffAgent(testContext(t), Request{Token: "test-credential", AgentName: "tester", Provider: "codex", DispatchID: "dispatch", HandoffID: "handoff", TicketID: 1, Project: "project", Title: "Ticket", ServerURL: "http://agency:8080", Model: "m"}, "host", "workspace")
 	if err != nil || id != "session" {
 		t.Fatalf("handoff launch: %s %v", id, err)
 	}
 	req := decode(t, s.Requests("agent.create.request")[0])
 	config, env, labels := req["config"].(map[string]any), req["env"].(map[string]any), req["labels"].(map[string]any)
-	if config["provider"] != "codex" || config["cwd"] != "/worktrees/ws" || config["model"] != "m" || config["modeId"] != "auto-review" || config["title"] != "AWF #1: tester: Ticket" || req["workspaceId"] != "workspace" {
+	if config["provider"] != "codex" || config["cwd"] != "/worktrees/ws" || config["model"] != "m" || config["modeId"] != "auto-review" || config["title"] != "Agency #1: tester: Ticket" || req["workspaceId"] != "workspace" {
 		t.Fatalf("config: %v", req)
 	}
-	if env["AWF_TOKEN"] != "test-credential" || env["AWF_SERVER"] != "http://awf:8080" || env["AWF_PASEO_HOST_ID"] != "host" || env["AWF_PASEO_WORKSPACE_ID"] != "workspace" || env["AWF_DISPATCH_ID"] != "dispatch" {
+	if env["AGENCY_TOKEN"] != "test-credential" || env["AGENCY_SERVER"] != "http://agency:8080" || env["AGENCY_PASEO_HOST_ID"] != "host" || env["AGENCY_PASEO_WORKSPACE_ID"] != "workspace" || env["AGENCY_DISPATCH_ID"] != "dispatch" {
 		t.Fatalf("env: %v", env)
 	}
-	if labels["awf-handoff"] != "handoff" || labels["awf-agent"] != "tester" || labels["awf-ticket"] != "1" || labels["awf-project"] != "project" {
+	if labels["agency-handoff"] != "handoff" || labels["agency-agent"] != "tester" || labels["agency-ticket"] != "1" || labels["agency-project"] != "project" {
 		t.Fatalf("labels: %v", labels)
 	}
-	if !strings.Contains(req["initialPrompt"].(string), "AWF is preparing a ticket handoff") {
+	if !strings.Contains(req["initialPrompt"].(string), "Agency is preparing a ticket handoff") {
 		t.Fatalf("prompt: %v", req["initialPrompt"])
 	}
 	if _, err := (Paseo{}).CreateHandoffAgent(testContext(t), Request{AgentName: "tester"}, "other-host", "workspace"); err == nil {
@@ -272,13 +272,13 @@ func TestCreateHandoffStartsTheAgentInTheWorkspaceWithItsToken(t *testing.T) {
 	}
 }
 
-func TestLaunchLeadGivesTheLeadAWFSettingsAndNoPaseoCredentials(t *testing.T) {
+func TestLaunchLeadGivesTheLeadAgencySettingsAndNoPaseoCredentials(t *testing.T) {
 	s := fakeDaemon(t)
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "")
 	t.Setenv("PASEO_PASSWORD", "ambient")
 	s.Handle("agent.create.request", paseotest.Reply("agent.create.response", map[string]any{"agent": agentPayload("lead-session", "/repo"), "error": nil}))
 	agent, err := (Paseo{}).LaunchLead(testContext(t), LeadRequest{
-		Project: "project", AgentName: "lead", SessionID: "session-1", ServerURL: "http://awf:8080", Token: "lead-credential", Prompt: "wait",
+		Project: "project", AgentName: "lead", SessionID: "session-1", ServerURL: "http://agency:8080", Token: "lead-credential", Prompt: "wait",
 		Provider: "mock", Model: "m", Mode: "load-test",
 	}, Workspace{ID: "main-workspace", Directory: "/repo", HostID: "host"})
 	if err != nil || agent.ID != "lead-session" {
@@ -287,17 +287,17 @@ func TestLaunchLeadGivesTheLeadAWFSettingsAndNoPaseoCredentials(t *testing.T) {
 	r := s.Requests("agent.create.request")[0]
 	req := decode(t, r)
 	env := req["env"].(map[string]any)
-	if len(env) != 2 || env["AWF_SERVER"] != "http://awf:8080" || env["AWF_TOKEN"] != "lead-credential" {
+	if len(env) != 2 || env["AGENCY_SERVER"] != "http://agency:8080" || env["AGENCY_TOKEN"] != "lead-credential" {
 		t.Fatalf("the lead's environment: %v", env)
 	}
 	labels := req["labels"].(map[string]any)
-	if labels["awf-project"] != "project" || labels["awf-lead"] != "session-1" || labels["awf-server"] != "http://awf:8080" || labels["awf-agent"] != "lead" {
+	if labels["agency-project"] != "project" || labels["agency-lead"] != "session-1" || labels["agency-server"] != "http://agency:8080" || labels["agency-agent"] != "lead" {
 		t.Fatalf("labels: %v", labels)
 	}
 	if config := req["config"].(map[string]any); config["cwd"] != "/repo" || config["modeId"] != "load-test" || req["workspaceId"] != "main-workspace" {
 		t.Fatalf("config: %v", req)
 	}
-	for _, forbidden := range []string{"PASEO_HOST", "PASEO_PASSWORD", "ambient", "AWF_PASEO", "worktree"} {
+	for _, forbidden := range []string{"PASEO_HOST", "PASEO_PASSWORD", "ambient", "AGENCY_PASEO", "worktree"} {
 		if strings.Contains(string(r.Raw), forbidden) {
 			t.Fatalf("the lead launch carries %q: %s", forbidden, r.Raw)
 		}
@@ -327,7 +327,7 @@ func TestPrepareLeadReusesTheProjectsLocalWorkspace(t *testing.T) {
 		t.Fatalf("create: %+v %v", w, err)
 	}
 	req := decode(t, s.Requests("workspace.create.request")[0])
-	if source := req["source"].(map[string]any); source["kind"] != "directory" || source["path"] != "/repo" || source["projectId"] != "p1" || req["title"] != "AWF lead: project" {
+	if source := req["source"].(map[string]any); source["kind"] != "directory" || source["path"] != "/repo" || source["projectId"] != "p1" || req["title"] != "Agency lead: project" {
 		t.Fatalf("workspace.create.request: %v", req)
 	}
 }
@@ -345,7 +345,7 @@ func TestFindLabeledAgents(t *testing.T) {
 	if id, err := (Paseo{}).FindLeadAgent(testContext(t), "host", "session-9"); err != nil || id != "found" {
 		t.Fatalf("one: %q %v", id, err)
 	}
-	if filter := decode(t, s.Requests("fetch_agents_request")[0])["filter"].(map[string]any); filter["labels"].(map[string]any)["awf-lead"] != "session-9" {
+	if filter := decode(t, s.Requests("fetch_agents_request")[0])["filter"].(map[string]any); filter["labels"].(map[string]any)["agency-lead"] != "session-9" {
 		t.Fatalf("label filter: %v", filter)
 	}
 	entries = append(entries, entries[0])
@@ -404,7 +404,7 @@ func TestRunChecksInWorkspaceTerminals(t *testing.T) {
 	if terminals.Created != 2 || len(terminals.Killed) != 2 {
 		t.Fatalf("terminals: created %d, killed %v", terminals.Created, terminals.Killed)
 	}
-	if create := decode(t, s.Requests("create_terminal_request")[0]); create["cwd"] != dir || create["workspaceId"] != "ws" || create["name"] != "awf-check" {
+	if create := decode(t, s.Requests("create_terminal_request")[0]); create["cwd"] != dir || create["workspaceId"] != "ws" || create["name"] != "agency-check" {
 		t.Fatalf("create_terminal_request: %v", create)
 	}
 	// The saved agent must still own the workspace.
@@ -468,7 +468,7 @@ func TestRunChecksDistinguishesCallerDeadlineFromCheckTimeout(t *testing.T) {
 }
 
 // A check fails with an error at the end of its output, so the recorded output
-// keeps its end, whether the output is longer than AWF's 32 KiB limit or longer
+// keeps its end, whether the output is longer than Agency's 32 KiB limit or longer
 // than the terminal's scrollback, and says when anything was dropped.
 func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 	s := fakeDaemon(t)
@@ -484,7 +484,7 @@ func TestRunChecksKeepTheEndOfLongOutput(t *testing.T) {
 		{"short", 100, false},
 		// About 44 KB in 9000 lines: the terminal keeps it all.
 		{"longer than 32 KiB", 9000, true},
-		// The start of the output, with AWF's begin marker, leaves the scrollback.
+		// The start of the output, with Agency's begin marker, leaves the scrollback.
 		{"longer than the scrollback", 20000, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

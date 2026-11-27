@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/github"
-	"awf/internal/workflow"
+	"agency/internal/github"
+	"agency/internal/workflow"
 )
 
 // Pull request watch statuses. Watching, escalated and closed are active.
@@ -31,8 +31,8 @@ const PullRequestPollFailureLimit = 5
 // MaxPollBackoff bounds the delay between polls of a failing watch.
 const MaxPollBackoff = 15 * time.Minute
 
-// PullRequestActor is the actor recorded when AWF moves a ticket on a merge.
-const PullRequestActor = "awf/pull-request"
+// PullRequestActor is the actor recorded when Agency moves a ticket on a merge.
+const PullRequestActor = "agency/pull-request"
 
 const activePRStatuses = `'watching', 'escalated', 'closed'`
 
@@ -301,7 +301,7 @@ const (
 	ConditionHeadMoved = "head_moved"
 )
 
-// requireUpToDate reports whether the watch's stage asks AWF to require the
+// requireUpToDate reports whether the watch's stage asks Agency to require the
 // branch to contain the base.
 func (w *prRow) requireUpToDate(c workflow.Config, t Ticket) bool {
 	cfg, _ := pullRequestConfig(c, t, w.Stage)
@@ -622,7 +622,7 @@ func pullRequestSummaryOf(ctx context.Context, db dbq, t Ticket, c workflow.Conf
 }
 
 // attachPullRequest loads the ticket's pull request, adds the pull request
-// guidance to the prompt of its stage and makes the agent yield while AWF
+// guidance to the prompt of its stage and makes the agent yield while Agency
 // waits on GitHub.
 func attachPullRequest(ctx context.Context, db dbq, t *Ticket, c workflow.Config) error {
 	t.PullRequest = nil
@@ -684,7 +684,7 @@ func upToDateGuidance(c workflow.Config, t Ticket, cfg workflow.PullRequest) str
 	if !cfg.RequireUpToDate {
 		return ""
 	}
-	text := "This project requires the branch to contain the current base branch before the PR is ready: when the base moves, AWF wakes you to merge it"
+	text := "This project requires the branch to contain the current base branch before the PR is ready: when the base moves, Agency wakes you to merge it"
 	if previous, ok := c.Spec.Workflows[t.Workflow].PreviousStage(t.Stage); ok {
 		for _, check := range previous.Verification.Checks {
 			if check.Command != nil {
@@ -704,13 +704,13 @@ func pullRequestGuidance(base, upToDate string) string {
 	}
 	text := fmt.Sprintf(`## Pull request
 
-This stage ends when a human merges the pull request. You do all the work on GitHub with gh and git, with the GitHub account configured in your environment; never log in to gh with another account. AWF watches the PR, wakes you when something needs you, and moves the ticket when the PR is merged.
+This stage ends when a human merges the pull request. You do all the work on GitHub with gh and git, with the GitHub account configured in your environment; never log in to gh with another account. Agency watches the PR, wakes you when something needs you, and moves the ticket when the PR is merged.
 
-Entering the stage: push the branch and open the PR yourself with %s, following the stage instructions for the title, body, reviewers and labels. %s Then run awf ticket transition and end your turn.
+Entering the stage: push the branch and open the PR yourself with %s, following the stage instructions for the title, body, reviewers and labels. %s Then run agency ticket transition and end your turn.
 
-On every wake-up: run awf ticket show to see the round, then read the threads and comments in full with gh. Handle conditions first: pull if someone else pushed; otherwise merge the base branch into yours (never rebase, never force-push). Then fix failed checks, using gh run view RUN --log-failed. Re-run a check only if its failure is unrelated to the change, and say why in a PR comment. Then answer every item in its thread: either fix it and reply "Fixed in COMMIT" and what changed, or explain why no change is made. Disagree when a suggestion is wrong, out of scope or conflicts with the design, and say what would change your mind; never answer only to please the reviewer. Commit and push, then run awf ticket transition and end your turn.
+On every wake-up: run agency ticket show to see the round, then read the threads and comments in full with gh. Handle conditions first: pull if someone else pushed; otherwise merge the base branch into yours (never rebase, never force-push). Then fix failed checks, using gh run view RUN --log-failed. Re-run a check only if its failure is unrelated to the change, and say why in a PR comment. Then answer every item in its thread: either fix it and reply "Fixed in COMMIT" and what changed, or explain why no change is made. Disagree when a suggestion is wrong, out of scope or conflicts with the design, and say what would change your mind; never answer only to please the reviewer. Commit and push, then run agency ticket transition and end your turn.
 
-Never merge, close or re-target the PR, never resolve other people's threads, never change the PR's reviewers after opening it, and never rebase or force-push. Use awf ticket pr escalate -m MESSAGE when you cannot make progress: a failure not caused by this change, a request that contradicts the ticket, or a decision only a human can make. Never poll GitHub while waiting; AWF wakes you. After a "PR merged" notification, stop.`, create, target)
+Never merge, close or re-target the PR, never resolve other people's threads, never change the PR's reviewers after opening it, and never rebase or force-push. Use agency ticket pr escalate -m MESSAGE when you cannot make progress: a failure not caused by this change, a request that contradicts the ticket, or a decision only a human can make. Never poll GitHub while waiting; Agency wakes you. After a "PR merged" notification, stop.`, create, target)
 	if upToDate != "" {
 		text += "\n\n" + upToDate
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 // wantTransitionGuidance checks the parts of the transition guidance an agent
@@ -19,9 +19,9 @@ func wantTransitionGuidance(t *testing.T, text string, id string) {
 		"can take several minutes",
 		"as a single command, not chained with other commands",
 		"as a foreground command with a shell timeout long enough for the checks",
-		"the checks keep running: run `awf ticket transition " + id + "` again to wait for the same attempt",
+		"the checks keep running: run `agency ticket transition " + id + "` again to wait for the same attempt",
 		"409 \"transition verification is already running\"",
-		"wait a few minutes, then read its result under Last transition verification in `awf ticket show " + id + "`",
+		"wait a few minutes, then read its result under Last transition verification in `agency ticket show " + id + "`",
 		// Ticket 33: an agent that cut the response off missed the next stage's instructions.
 		"Read the whole response and do not truncate it",
 		"the next stage's instructions",
@@ -86,7 +86,7 @@ func TestBusyTransitionExplainsWhatToDo(t *testing.T) {
 	}
 	defer func() { close(g.release); settledAttempt(t, f.store, f.ticket.ID) }()
 	_, err := f.store.TransitionAs(f.ctx, f.ticket.ID, "", "other-session")
-	if !errors.Is(err, tickets.ErrVerificationBusy) || !strings.Contains(err.Error(), "transition verification is already running") || !strings.Contains(err.Error(), "wait for it to finish, then read its result with awf ticket show "+strconv.FormatInt(f.ticket.ID, 10)) {
+	if !errors.Is(err, tickets.ErrVerificationBusy) || !strings.Contains(err.Error(), "transition verification is already running") || !strings.Contains(err.Error(), "wait for it to finish, then read its result with agency ticket show "+strconv.FormatInt(f.ticket.ID, 10)) {
 		t.Fatalf("busy error: %v", err)
 	}
 }

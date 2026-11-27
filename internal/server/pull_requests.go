@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
+	"agency/internal/api"
+	"agency/internal/apimapping"
 )
 
 func (s *handler) ListPullRequests(ctx context.Context, r api.ListPullRequestsRequestObject) (api.ListPullRequestsResponseObject, error) {

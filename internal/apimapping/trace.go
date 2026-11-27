@@ -3,8 +3,8 @@ package apimapping
 import (
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/tracing"
+	"agency/internal/api"
+	"agency/internal/tracing"
 )
 
 func ToTraceAttrs(in []tracing.Attr) []api.TraceAttribute {

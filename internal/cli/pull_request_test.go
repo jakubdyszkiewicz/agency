@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/auth"
-	"awf/internal/cli"
-	"awf/internal/github"
-	"awf/internal/server"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/auth"
+	"agency/internal/cli"
+	"agency/internal/github"
+	"agency/internal/server"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type prHost struct {
@@ -52,9 +52,9 @@ func (g *prGit) Snapshot(_ context.Context, _ tickets.Agent, req agentruntime.Gi
 func TestPullRequestCommandsEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	key := []byte("test-signing-key-for-pull-request-32-bytes")
-	t.Setenv("AWF_SIGNING_KEY", string(key))
+	t.Setenv("AGENCY_SIGNING_KEY", string(key))
 	t.Setenv("PASEO_AGENT_ID", "")
-	data, err := os.ReadFile("../../examples/awf-workflow-pull-request.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-pull-request.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,14 +67,14 @@ func TestPullRequestCommandsEndToEnd(t *testing.T) {
 	w.Stages[0].Verification = workflow.Verification{}
 	config.Spec.Workflows["feature"] = w
 	config = config.Normalized()
-	store, err := tickets.Open(filepath.Join(t.TempDir(), "awf.db"))
+	store, err := tickets.Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
 	const head = "1111111111111111111111111111111111111111"
-	git := &prGit{agentruntime.GitSnapshot{Clean: true, Head: head, Branch: "awf/example-project-1-abc"}}
-	obs := &github.Observation{Number: 12, URL: "https://github.com/example/project/pull/12", State: "OPEN", Author: "bot", HeadBranch: "awf/example-project-1-abc", HeadOID: head, BaseBranch: "main",
+	git := &prGit{agentruntime.GitSnapshot{Clean: true, Head: head, Branch: "agency/example-project-1-abc"}}
+	obs := &github.Observation{Number: 12, URL: "https://github.com/example/project/pull/12", State: "OPEN", Author: "bot", HeadBranch: "agency/example-project-1-abc", HeadOID: head, BaseBranch: "main",
 		Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN", ChecksHead: head, Checks: []github.Check{{Name: "unit", Status: "completed", Conclusion: "success"}}}
 	host := &prHost{found: []github.Found{{Number: 12, URL: obs.URL, State: "OPEN", Author: "bot", HeadBranch: obs.HeadBranch, HeadOID: head, BaseBranch: "main"}}, obs: obs}
 	store.UseGitInspector(git)
@@ -103,13 +103,13 @@ func TestPullRequestCommandsEndToEnd(t *testing.T) {
 	}
 	srv := httptest.NewServer(server.NewAuthenticated(store, "", key, nil))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
+	t.Setenv("AGENCY_SERVER", srv.URL)
 	tokens := map[string]string{}
 	tokens["developer"], _ = tickets.AgentToken(config.Metadata.Project, ticket.ID, "developer", "developer-binding")
 	tokens["admin"], _ = auth.Sign(key, auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("admin", "ops"), Role: "admin", Scope: auth.FullAdminScopes, IssuedAt: 1, ExpiresAt: 1 << 40, ID: "t"})
 	as := func(who string, args ...string) (string, error) {
 		t.Helper()
-		t.Setenv("AWF_TOKEN", tokens[who])
+		t.Setenv("AGENCY_TOKEN", tokens[who])
 		var out bytes.Buffer
 		err := cli.Run(ctx, args, &out, io.Discard)
 		return out.String(), err
@@ -140,16 +140,16 @@ func TestPullRequestCommandsEndToEnd(t *testing.T) {
 		t.Fatalf("escalate without a round: %s %v", out, err)
 	}
 
-	// A reviewer comments; AWF opens a round.
+	// A reviewer comments; Agency opens a round.
 	obs.Threads = []github.Thread{{ID: "TH1", Path: "a.go", Line: 3, Comments: []github.ThreadComment{{ID: "c1", DatabaseID: 5, Author: "alice", AuthorType: "User", Body: "Rename this", URL: "https://github.com/example/project/pull/12#discussion_r5", CreatedAt: time.Now().Add(-time.Hour)}}}}
 	if err := store.PollPullRequests(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DeliverHandoffs(ctx, "http://awf", reviewRuntime{}); err != nil {
+	if err := store.DeliverHandoffs(ctx, "http://agency", reviewRuntime{}); err != nil {
 		t.Fatal(err)
 	}
 	out, err = as("developer", "ticket", "show", "1")
-	if err != nil || !strings.Contains(out, "round 1 of 20") || !strings.Contains(out, "T1 [thread] **open**") || !strings.Contains(out, "awf ticket pr escalate 1") || strings.Contains(out, "\nnext_action: yield\n") {
+	if err != nil || !strings.Contains(out, "round 1 of 20") || !strings.Contains(out, "T1 [thread] **open**") || !strings.Contains(out, "agency ticket pr escalate 1") || strings.Contains(out, "\nnext_action: yield\n") {
 		t.Fatalf("show during the round: %s %v", out, err)
 	}
 	out, err = as("developer", "ticket", "show", "1", "-o", "json")
@@ -210,7 +210,7 @@ func TestPullRequestHelpDocumentsTheCommands(t *testing.T) {
 	if err := cli.Run(context.Background(), []string{"--help"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ticket pr escalate", "ticket pr resume", "AWF_SERVER_GITHUB_TOKEN", "AWF_SERVER_GITHUB_POLL_INTERVAL"} {
+	for _, want := range []string{"ticket pr escalate", "ticket pr resume", "AGENCY_SERVER_GITHUB_TOKEN", "AGENCY_SERVER_GITHUB_POLL_INTERVAL"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("usage lacks %q", want)
 		}

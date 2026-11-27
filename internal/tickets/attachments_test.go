@@ -1,7 +1,7 @@
 package tickets
 
 import (
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 	"context"
 	"path/filepath"
 	"testing"
@@ -9,7 +9,7 @@ import (
 
 func TestAttachmentPersistenceAndTicketDeletion(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "awf.db")
+	path := filepath.Join(t.TempDir(), "agency.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -43,12 +43,12 @@ func TestAttachmentPersistenceAndTicketDeletion(t *testing.T) {
 
 func TestAttachmentStagesFollowTicketAndListAcrossStages(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "awf.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "agency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	c := workflow.Config{APIVersion: "awf/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "test"}, Spec: workflow.Spec{Repository: "github.com/example/project", Workflows: map[string]workflow.Workflow{"feature": {Stages: []workflow.Stage{{Name: "work"}}}}}}
+	c := workflow.Config{APIVersion: "agency/v1", Kind: "Project", Metadata: workflow.Metadata{Project: "test"}, Spec: workflow.Spec{Repository: "github.com/example/project", Workflows: map[string]workflow.Workflow{"feature": {Stages: []workflow.Stage{{Name: "work"}}}}}}
 	if _, err := s.Apply(ctx, c); err != nil {
 		t.Fatal(err)
 	}

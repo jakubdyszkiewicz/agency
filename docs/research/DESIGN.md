@@ -1,10 +1,10 @@
-# Agentic Workflow (awf)
+# Agentic Workflow (agency)
 
 Status: initial design notes. This document will evolve through questions, conversation, and research.
 
 ## Starting facts
 
-- awf is inspired by the project at `/Users/jakub/dev/ai-workflow-engine`.
+- agency is inspired by the project at `/Users/jakub/dev/ai-workflow-engine`.
 - The product has a board that is fully driven by agents.
 - Humans do not move issues around the board or progress them through the workflow.
 - A human may create an issue or delete it completely. Whether these actions are available to humans remains to be decided.
@@ -18,10 +18,10 @@ Status: initial design notes. This document will evolve through questions, conve
 
 ## Board backend
 
-- awf implements its own board, backed by SQLite.
+- agency implements its own board, backed by SQLite.
 - Ticket data is stored in SQLite rather than Markdown files and JSON sidecars.
-- `awf serve` starts an HTTP server that hosts the board and exposes an API for managing it.
-- Agents use the `awf` CLI to read and modify board data through that API. The server owns access to SQLite.
+- `agency serve` starts an HTTP server that hosts the board and exposes an API for managing it.
+- Agents use the `agency` CLI to read and modify board data through that API. The server owns access to SQLite.
 - Workers on other machines must be able to use the board from day one by connecting to the HTTP server.
 - Remote access uses the same server and API as local access. Making the server reachable from other machines is a networking/deployment concern; workers do not need direct access to the database file.
 
@@ -31,7 +31,7 @@ The server owns ticket data and enforces workflow rules. The board displays the 
 
 - GitHub Issues: dependence on GitHub availability was a concern raised by the user.
 - Linear: its scope may exceed our needs, and its flexibility for our workflow was uncertain.
-- Markdown files and JSON sidecars: used by the reference project; awf will use SQLite instead.
+- Markdown files and JSON sidecars: used by the reference project; agency will use SQLite instead.
 
 ### Reference project observations
 
@@ -41,7 +41,7 @@ Its core ticket operations are local-file based, not CLI requests to an authorit
 
 ## Configurable workflow
 
-awf will support a YAML workflow definition inspired by `issue-cli`. The definition describes the workflow stages and the transitions between them, including what happens during a transition. The workflow is configurable rather than a fixed lifecycle built into awf.
+agency will support a YAML workflow definition inspired by `issue-cli`. The definition describes the workflow stages and the transitions between them, including what happens during a transition. The workflow is configurable rather than a fixed lifecycle built into agency.
 
 The exact YAML schema and supported transition behavior remain to be designed.
 
@@ -49,7 +49,7 @@ The exact YAML schema and supported transition behavior remain to be designed.
 
 - Each project has its own configuration containing multiple named workflow definitions, which can be updated dynamically.
 - Workflow configuration is managed declaratively in YAML, following an infrastructure-as-code approach.
-- `awf apply -f awf-workflow.yaml` submits a definition to the server to create or update a project's workflow without restarting the server.
+- `agency apply -f agency-workflow.yaml` submits a definition to the server to create or update a project's workflow without restarting the server.
 - The server stores the applied workflow in SQLite and uses it for that project. Workers use the server's applied definition rather than requiring local copies of the YAML file.
 - Editing the source file takes effect when it is applied, rather than through automatic file watching.
 
@@ -69,7 +69,7 @@ In `ai-workflow-engine/workflow.yaml.example` and `docs/workflow.md`:
 
 - `statuses` defines stages, with descriptions and prompts that guide agents working in a stage.
 - `transitions` describes moves using `from` and `to`, with an ordered list of `actions`.
-- Actions include validation, appending issue sections, setting fields, and providing additional prompts. The reference also supports human approval gates; these are not an awf requirement.
+- Actions include validation, appending issue sections, setting fields, and providing additional prompts. The reference also supports human approval gates; these are not an agency requirement.
 
 ### Proposed direction
 
@@ -78,13 +78,13 @@ Pending discussion:
 - Use stages to describe where a ticket is and give the worker guidance for that stage.
 - Use explicit transitions to describe allowed moves, their prerequisites, and their effects. Board column order alone should not grant permission to move between stages.
 - Enforce the configured rules on the server so local and remote workers use the same workflow. The CLI should expose the current stage, available transitions, and reasons a transition is blocked.
-- Keep the source workflow configuration in YAML, with the applied definition and ticket state stored in SQLite. Configuration is loaded through `awf apply`; the effect of updates on existing tickets remains open.
+- Keep the source workflow configuration in YAML, with the applied definition and ticket state stored in SQLite. Configuration is loaded through `agency apply`; the effect of updates on existing tickets remains open.
 
 ## Ticket contents — exploration
 
 Agreed core fields: stable ID, project, title, stage, owning worker, and creation/update timestamps. Detailed types and the rest of the ticket schema remain open.
 
-History is required. awf needs full observability, including every agent transition and telemetry. The history, event, and telemetry models remain to be designed.
+History is required. agency needs full observability, including every agent transition and telemetry. The history, event, and telemetry models remain to be designed.
 
 Illustrative ticket YAML snapshots live in `examples/tickets/feature.yaml` and `examples/tickets/bug.yaml`, explained in `examples/tickets/README.md`. They make ownership, repository context, concrete artifact submissions, and server-produced check results visible. This is a modeling aid, not a decision to store tickets as YAML or expose all related records inline. SQLite remains the backend; relational tables versus JSON documents versus a hybrid remains open.
 
@@ -100,7 +100,7 @@ Based on `ai-workflow-engine/docs/issue-format.md` and `docs/data-store.md`, an 
 - Optional structured sidecar data: finding rows with descriptions, statuses, tiers, and comments, plus proof links for acceptance criteria.
 - Workflow bookkeeping such as approval fields and start/completion timestamps.
 
-These are reference capabilities, not an agreed awf feature set. SQLite storage does not prevent awf from using Markdown for ticket text.
+These are reference capabilities, not an agreed agency feature set. SQLite storage does not prevent agency from using Markdown for ticket text.
 
 ### How reference checks target content
 
@@ -122,7 +122,7 @@ The reference uses transition actions with `type: validate` and a named `rule`. 
 - Approval: `approved_for` / `human_approval` rules, plus the separate `require_human_approval` action.
 - External execution: `command_succeeds`, opt-in through `allow_shell: true`, checks a shell command's exit code with a configurable timeout.
 
-These validate the current issue and related state, rather than an immutable submission. There is no built-in `agent-review` transition action in the inspected action catalog; awf's managed asynchronous reviewer is a separate proposed capability.
+These validate the current issue and related state, rather than an immutable submission. There is no built-in `agent-review` transition action in the inspected action catalog; agency's managed asynchronous reviewer is a separate proposed capability.
 
 Repository inspection exists through two mechanisms:
 
@@ -139,7 +139,7 @@ Repository revision checks and the applicability of a review to an exact commit 
 
 ### Check execution — proposed direction
 
-- The awf server is authoritative for checks and transition acceptance. CLI checks may provide early feedback, but a client-reported pass cannot authorize a transition.
+- The agency server is authoritative for checks and transition acceptance. CLI checks may provide early feedback, but a client-reported pass cannot authorize a transition.
 - The server validates the submitted artifact and transition prerequisites against the applied workflow. Failed checks leave the ticket in its current stage.
 - Acceptance must refer to the exact artifact revision and workflow revision checked. A changed artifact or workflow must not reuse an obsolete validation result.
 - Transition attempts and check outcomes should be observable, including failed attempts; the detailed event model remains open.
@@ -149,14 +149,14 @@ Repository revision checks and the applicability of a review to an exact commit 
 
 ## Asynchronous transition requests
 
-Reference human-approval handoff: `ai-workflow-engine/docs/agent-dispatch.md` and `handlers_issue_mutate.go` describe a stop-and-resume model. A missing approval makes `issue-cli` fail with an approval link; the agent asks the human and ends its turn rather than polling. Clicking Approve persists approval, then the viewer attempts to send a conversational nudge into the assigned agent's tmux session. The agent reruns the transition/start command; the click does not itself perform that transition. If the session is unreachable, approval remains recorded and the human must notify the agent separately. The old `start`/`transition --wait` polling behavior was removed in v0.49.0. awf's notification/wakeup transport remains undecided and is separate from durable transition-request status.
+Reference human-approval handoff: `ai-workflow-engine/docs/agent-dispatch.md` and `handlers_issue_mutate.go` describe a stop-and-resume model. A missing approval makes `issue-cli` fail with an approval link; the agent asks the human and ends its turn rather than polling. Clicking Approve persists approval, then the viewer attempts to send a conversational nudge into the assigned agent's tmux session. The agent reruns the transition/start command; the click does not itself perform that transition. If the session is unreachable, approval remains recorded and the human must notify the agent separately. The old `start`/`transition --wait` polling behavior was removed in v0.49.0. agency's notification/wakeup transport remains undecided and is separate from durable transition-request status.
 
 Agreed interaction model:
 
 - The worker submits an intention to transition to a target stage, with the context needed for evaluation.
 - The server accepts the request for evaluation and returns a stable transition request ID. Accepting a request does not mean the transition has been approved or completed.
 - The worker uses that ID to wait for or retrieve the request's status and eventual result.
-- The awf server judges whether the requested transition is allowed, runs the required checks/reviews, and performs the transition only when accepted.
+- The agency server judges whether the requested transition is allowed, runs the required checks/reviews, and performs the transition only when accepted.
 - The ticket stays in its current stage while the decision is pending. Request evaluation status is separate from the ticket's workflow stage.
 - Asynchronous review is part of evaluating the transition request. The worker-facing ID identifies the overall transition request; internal review attempts can have their own IDs.
 
@@ -177,7 +177,7 @@ CLI status/wait operations can remain useful for inspection and recovery; pollin
 
 ## Agent runtime dependencies
 
-Runtime-backend evaluation (2026-10-29): see [RUNTIME-EVALUATION.md](RUNTIME-EVALUATION.md) for the delegated Paseo/T3 Code comparison. The research recommendation is to test Paseo's public SDK as the first runtime adapter, with awf retaining workflow and acceptance authority. T3 Code has genuine external orchestration and remote capabilities and remains an alternative. No runtime backend has been selected; restart recovery, structured verdicts, exact-commit execution, permissions, and multi-host behavior need a version-pinned integration spike.
+Runtime-backend evaluation (2026-10-29): see [RUNTIME-EVALUATION.md](RUNTIME-EVALUATION.md) for the delegated Paseo/T3 Code comparison. The research recommendation is to test Paseo's public SDK as the first runtime adapter, with agency retaining workflow and acceptance authority. T3 Code has genuine external orchestration and remote capabilities and remains an alternative. No runtime backend has been selected; restart recovery, structured verdicts, exact-commit execution, permissions, and multi-host behavior need a version-pinned integration spike.
 
 The comparison was extended on 2026-10-31 with Paradev (formerly Superset). It provides headless hosts, CLI/MCP control, and an early-alpha SDK, but its structured-review integration, recovery, telemetry coverage, and ELv2 licensing need further evaluation. The recommendation to test Paseo first remains provisional.
 
@@ -185,18 +185,18 @@ Human-approval handoff uses runtime-backed push notification as described above.
 
 Inspection of the reference project identifies these runtime/session integrations:
 
-- Dispatch workers and project leads: `internal/agentrun/agentrun.go` builds Claude/Codex launch commands, passes model flags and initial prompts, and creates tmux sessions/windows. `cmd/issue-cli/cmd_health_review.go` also uses this launcher for project health review agents, distinct from awf's proposed stage review checks.
+- Dispatch workers and project leads: `internal/agentrun/agentrun.go` builds Claude/Codex launch commands, passes model flags and initial prompts, and creates tmux sessions/windows. `cmd/issue-cli/cmd_health_review.go` also uses this launcher for project health review agents, distinct from agency's proposed stage review checks.
 - Re-send a briefing into a live worker: `internal/agentrun/dispatch.go` and `agentrun.Paste` use tmux paste/Enter and pane capture to check prompt delivery.
 - Approval wakeups: the viewer writes approval then sends a tmux nudge.
 - Lead-to-agent communication: `cmd/issue-cli/cmd_lead.go` routes Codex messages through tmux paste, while directing Claude callers to runtime-native SendMessage/ListAgents tools.
 - Session monitoring and terminal attachment: `internal/agentrun/tmux.go` lists sessions/windows, detects agent processes, captures panes, and opens/attaches terminals. Session existence alone does not establish worker progress.
 
-Proposed awf boundary:
+Proposed agency boundary:
 
 - Keep ticket, artifact, transition, and stage-guidance contracts independent of a specific runtime. Expose guidance through CLI/API responses and deliver human-approval wakeups through the runtime adapter.
 - Server-managed reviewer execution necessarily needs a model-provider/runtime adapter. Keep it separate from optional control of worker runtimes. Whether fix verification reuses a reviewer session remains open.
 - Worker wakeup requires runtime integration and is now part of the human-approval direction. Worker launch, forced interruption, automatic restart/resume, and enforced subagent/model selection may require further capabilities. Prompt guidance alone does not enforce Sonnet delegation.
-- Workflow events and command-check telemetry can be recorded directly by awf. Complete worker transcripts, internal tool/subagent activity, and token/cost data require runtime-reported events or adapters; polling transition status does not provide these. Define observability coverage explicitly rather than inferring it from session/process existence.
+- Workflow events and command-check telemetry can be recorded directly by agency. Complete worker transcripts, internal tool/subagent activity, and token/cost data require runtime-reported events or adapters; polling transition status does not provide these. Define observability coverage explicitly rather than inferring it from session/process existence.
 - Local workspace coordination is a separate execution concern: API ownership/heartbeats can support a cooperative protocol, while forcibly pausing a running worker requires process/runtime control.
 
 ## Agent review — proposed execution details
@@ -235,24 +235,24 @@ The example now illustrates `fullReviews: 1`, `fixVerifications: 1`, and `onExha
 
 Open questions:
 
-- For fix verification, should awf resume the original Opus review session or start a fresh Opus session supplied with the original artifact, findings, corrected artifact, diff, and worker responses? No choice has been made. Consider context continuity, session recovery, reproducibility, cost, and keeping verification focused on the original findings and correction-induced regressions.
+- For fix verification, should agency resume the original Opus review session or start a fresh Opus session supplied with the original artifact, findings, corrected artifact, diff, and worker responses? No choice has been made. Consider context continuity, session recovery, reproducibility, cost, and keeping verification focused on the original findings and correction-induced regressions.
 
 ## Command checks and repository execution
 
 Requirements from discussion:
 
 - Implement → Test must support running `mise run test:unit` as a server-managed check.
-- Support running directly in the worker's working directory for quick iteration. Initially, awf and workers are expected to commonly share a machine.
-- Also support fetching the repository and checking out the submitted revision in a separate execution directory, including when awf runs on a different machine.
+- Support running directly in the worker's working directory for quick iteration. Initially, agency and workers are expected to commonly share a machine.
+- Also support fetching the repository and checking out the submitted revision in a separate execution directory, including when agency runs on a different machine.
 
 Proposed YAML and execution semantics:
 
 - Each transition groups its checks under `verification`, with one `execution` setting and an ordered `checks` list. Execution is configured once for the verification group, not repeated per check. All checks remain server-managed; reviewer entries no longer need a redundant `runner: server` field.
 - Every check has an explicit `name` alongside `kind`, unique within its transition's verification group. Check results, logs, and review attempts identify the check by this name, not its list position. Names are user-defined and do not determine check behavior.
 - A `kind: command` check holds settings under `command`, including `run`, `workingDirectory`, and `timeout`.
-- `execution: worker-workspace` runs in the ticket's registered worker workspace, resolved by awf. `workingDirectory: .` means that workspace's repository root. Workspace registration and path validation remain to be designed.
+- `execution: worker-workspace` runs in the ticket's registered worker workspace, resolved by agency. `workingDirectory: .` means that workspace's repository root. Workspace registration and path validation remain to be designed.
 - `execution: git-checkout` fetches the repository and creates a separate checkout at the exact submitted commit SHA, not a moving branch head. Dependency setup, environment configuration, caching, and cleanup remain open; a checkout alone is not a sandbox.
-- Local workspace execution must match the submitted commit and reject conflicting local source changes. awf must coordinate exclusive use of the workspace during checks: the worker pauses repository writes, and command checks/review execution cannot race each other. Ticket ownership alone does not coordinate filesystem access. Enforcement and recovery of this workspace coordination remain open.
+- Local workspace execution must match the submitted commit and reject conflicting local source changes. agency must coordinate exclusive use of the workspace during checks: the worker pauses repository writes, and command checks/review execution cannot race each other. Ticket ownership alone does not coordinate filesystem access. Enforcement and recovery of this workspace coordination remain open.
 - Check commands may write generated output. Record source-state checks before/after execution and reject results if source changes invalidate the submitted snapshot. Local execution can still depend on ignored files, existing dependencies, and machine state, so it has weaker reproducibility than a separately prepared checkout. Exact dirty/untracked-file policy remains open.
 - Never silently run in an unrelated server directory if a remote worker's workspace is unavailable. Select checkout execution or report a configuration error.
 - The example runs command checks before agent review, avoiding a review invocation when unit tests already fail. Commands must rerun against corrected submissions; their executions do not consume the full-review/fix-verification budget.
@@ -269,7 +269,7 @@ Agreed direction:
 - A project can define multiple named workflows, such as `feature` and `bugfix`.
 - Each ticket is assigned a workflow within its project.
 - Each workflow defines its own stages, transitions, and checks. Workflows do not need to fit into one shared ordered list of stages.
-- Project workflows are managed through the YAML configuration and `awf apply -f` model described above.
+- Project workflows are managed through the YAML configuration and `agency apply -f` model described above.
 
 Use cases raised in discussion:
 
@@ -298,18 +298,18 @@ Use cases raised in discussion:
 
 ## Feature workflow YAML sketch
 
-See `examples/awf-workflow.yaml` for an illustrative configuration, not an implemented or finalized schema.
+See `examples/agency-workflow.yaml` for an illustrative configuration, not an implemented or finalized schema.
 
 Example requirements:
 
 - Design → Implement → Test → Done.
-- Opus reviews the Design submission through awf server-managed execution.
-- Codex Sol reviews the Implement submission through awf server-managed execution.
+- Opus reviews the Design submission through agency server-managed execution.
+- Codex Sol reviews the Implement submission through agency server-managed execution.
 - Leaving Test requires human approval.
 
 Proposed semantics illustrated by the file:
 
-- Each stage's `prompt` defines instructions supplied to the worker on entry and when resuming work in that stage, alongside ticket context and relevant review results. Transition-request status/result responses should make the resulting stage guidance available to the worker; this does not require awf to launch the worker itself.
+- Each stage's `prompt` defines instructions supplied to the worker on entry and when resuming work in that stage, alongside ticket context and relevant review results. Transition-request status/result responses should make the resulting stage guidance available to the worker; this does not require agency to launch the worker itself.
 - The example Implement prompt tells the worker to use a Sonnet subagent for implementation while remaining the sole ticket writer. This is worker guidance, not a server-executed reviewer job or an enforced model-selection policy. Runtime support and model resolution for worker subagents remain to be designed.
 - `opus` and `codex-sol` are server-configured reviewer aliases, not claims about provider API model IDs. Runtime credentials and alias resolution belong to server configuration.
 - A human approval authorizes a specific transition request and its exact submission. The server then performs the transition; the human does not directly move the ticket. This expands the initial human interaction model to include approval gates.
@@ -319,6 +319,6 @@ Proposed semantics illustrated by the file:
 
 ## Design process
 
-We will develop this design incrementally, recording decisions as we discuss them. Research into `ai-workflow-engine` will inform the design; its behavior and architecture are not automatically requirements for awf.
+We will develop this design incrementally, recording decisions as we discuss them. Research into `ai-workflow-engine` will inform the design; its behavior and architecture are not automatically requirements for agency.
 
-Workflow stages, detailed board behavior, CLI commands beyond `awf serve` and `awf apply -f`, agent coordination, and remaining implementation choices have not been decided yet.
+Workflow stages, detailed board behavior, CLI commands beyond `agency serve` and `agency apply -f`, agent coordination, and remaining implementation choices have not been decided yet.

@@ -1,11 +1,11 @@
 # Project YAML reference
 
-Apply one Project document with `awf apply -f FILE`. The CLI parses YAML strictly: unknown fields and multiple documents are rejected. The server accepts the corresponding JSON object through `PUT /api/v1/projects`; the [OpenAPI reference](api.md) describes that transport.
+Apply one Project document with `agency apply -f FILE`. The CLI parses YAML strictly: unknown fields and multiple documents are rejected. The server accepts the corresponding JSON object through `PUT /api/v1/projects`; the [OpenAPI reference](api.md) describes that transport.
 
 ## Minimal document
 
 ```yaml
-apiVersion: awf/v1
+apiVersion: agency/v1
 kind: Project
 metadata:
   project: my-project
@@ -24,7 +24,7 @@ Agents and the runtime are optional for manual workflows. For dispatch, configur
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `apiVersion` | Yes | Exactly `awf/v1`. |
+| `apiVersion` | Yes | Exactly `agency/v1`. |
 | `kind` | Yes | Exactly `Project`. |
 | `metadata.project` | Yes | Project name and identity for apply/show/create. |
 | `spec.repository` | Yes | Repository as `HOST/OWNER/NAME`, without a URL scheme or clone syntax. |
@@ -52,7 +52,7 @@ spec:
     type: paseo
 ```
 
-This is a field fragment; include it in a complete Project document. For this repository, AWF infers `remote:github.com/example/project`. Override `paseo.projectKey` only when the registered Paseo project uses another key.
+This is a field fragment; include it in a complete Project document. For this repository, Agency infers `remote:github.com/example/project`. Override `paseo.projectKey` only when the registered Paseo project uses another key.
 
 ## Agents
 
@@ -67,7 +67,7 @@ This is a field fragment; include it in a complete Project document. For this re
 | `provider.<kind>.mode` | No | Permission mode passed to Paseo. Codex dispatch defaults to `auto-review`. |
 | `prompt` | No | Standing instructions combined with stage guidance. |
 
-Model, thinking, and mode values depend on the configured Paseo provider. AWF does not define a fixed model catalog. Dispatch flags override launch settings; later handoffs use each named agent's configured provider. Resumed sessions keep their existing runtime settings.
+Model, thinking, and mode values depend on the configured Paseo provider. Agency does not define a fixed model catalog. Dispatch flags override launch settings; later handoffs use each named agent's configured provider. Resumed sessions keep their existing runtime settings.
 
 ## Project lead
 
@@ -76,9 +76,9 @@ Model, thinking, and mode values depend on the configured Paseo provider. AWF do
 | `agent` | Yes | Reference to an agent in `spec.agents` that no stage or reviewer uses. |
 | `prompt` | No | Project-specific lead instructions, added to the named agent's standing prompt. |
 
-A lead requires `spec.agentRuntime.type: paseo`. It runs in the project's main directory, while dispatched workers use ticket worktrees. Start it explicitly with `awf project lead start PROJECT`; apply alone does not launch it.
+A lead requires `spec.agentRuntime.type: paseo`. It runs in the project's main directory, while dispatched workers use ticket worktrees. Start it explicitly with `agency project lead start PROJECT`; apply alone does not launch it.
 
-Removing `spec.lead` or changing `lead.agent` ends the current session and invalidates its credential on subsequent requests. Other prompt/provider changes take effect on the next session; use `awf project lead start PROJECT --replace` to pick them up. See [Project leads](project-leads.md) for a complete example and collaboration commands.
+Removing `spec.lead` or changing `lead.agent` ends the current session and invalidates its credential on subsequent requests. Other prompt/provider changes take effect on the next session; use `agency project lead start PROJECT --replace` to pick them up. See [Project leads](project-leads.md) for a complete example and collaboration commands.
 
 ## Retros
 
@@ -94,10 +94,10 @@ spec:
 | Field under `spec.retro` | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Ask each stage agent of a ticket for a retro when the ticket reaches `done`. |
-| `prompt` | empty | Extra instructions appended to AWF's built-in retro prompt under "Project instructions for this retro:". |
-| `notifyLead` | `false` | Send the project lead a notice in its thread when retros are recorded, batched by `AWF_SERVER_RETRO_NOTIFY_DELAY`. Requires `spec.lead`. With `false`, retros are still recorded and the lead reads them when the admin asks. |
+| `prompt` | empty | Extra instructions appended to Agency's built-in retro prompt under "Project instructions for this retro:". |
+| `notifyLead` | `false` | Send the project lead a notice in its thread when retros are recorded, batched by `AGENCY_SERVER_RETRO_NOTIFY_DELAY`. Requires `spec.lead`. With `false`, retros are still recorded and the lead reads them when the admin asks. |
 
-Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. `notifyLead` is independent of `enabled`: it covers every retro recorded in the project, including those submitted with `awf ticket retro submit` when `enabled` is false, so `notifyLead: true` without `enabled` is valid. It does need `spec.lead`; applying it without one is rejected. **Behavior change:** projects used to notify the lead of every retro; add `notifyLead: true` to keep that. Setting it to `false` or removing it cancels notices that are still queued; they are not delivered. See [Collect retros automatically](workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
+Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. `notifyLead` is independent of `enabled`: it covers every retro recorded in the project, including those submitted with `agency ticket retro submit` when `enabled` is false, so `notifyLead: true` without `enabled` is valid. It does need `spec.lead`; applying it without one is rejected. **Behavior change:** projects used to notify the lead of every retro; add `notifyLead: true` to keep that. Setting it to `false` or removing it cancels notices that are still queued; they are not delivered. See [Collect retros automatically](workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
 
 ## Workflows and stages
 
@@ -110,7 +110,7 @@ Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is ask
 | `stages[].verification` | No | Requirements for leaving a regular stage; cannot be combined with `pullRequest`. |
 | `stages[].pullRequest` | No | Watch a GitHub PR until a human merges it; see below. |
 
-New tickets start in `backlog`, then advance through the list to `done`. Do not supply `initialStage`, `startStage`, `transitions`, or `terminal`; AWF derives the route. Verification on a stage applies to its outgoing transition.
+New tickets start in `backlog`, then advance through the list to `done`. Do not supply `initialStage`, `startStage`, `transitions`, or `terminal`; Agency derives the route. Verification on a stage applies to its outgoing transition.
 
 ## Command checks
 
@@ -123,7 +123,7 @@ New tickets start in `backlog`, then advance through the list to `done`. Do not 
 | `checks[].command.run` | Yes | Nonblank shell command executed in the worker workspace. |
 | `checks[].command.workingDirectory` | No | Relative directory inside the workspace; defaults to workspace root. Absolute paths and paths escaping through `..` are rejected. |
 | `checks[].command.timeout` | No | Positive Go duration, at most `30m`; default `10m`. Examples: `30s`, `5m`, `1m30s`. |
-| (all checks of a stage) | — | The timeouts of a stage's checks, defaults included, may add up to at most `2h`; a longer total is rejected when the project is applied. AWF allows the checks' timeouts plus 5 minutes for the work around them (workspace lookup, Git snapshot, gates), so a check is never cut off before its own timeout. `awf ticket transition` and the transition API request block for as long as the checks run, up to about 2h 5m. Verification does not depend on that request: if the client disconnects (for example an agent's shell tool times out), the attempt still runs to completion and its outcome is applied. The ticket's agent can repeat `awf ticket transition` while the attempt runs to wait for its result; check `awf ticket show` for the outcome. A server restart or shutdown during verification records the attempt as failed ("request the transition again"). |
+| (all checks of a stage) | — | The timeouts of a stage's checks, defaults included, may add up to at most `2h`; a longer total is rejected when the project is applied. Agency allows the checks' timeouts plus 5 minutes for the work around them (workspace lookup, Git snapshot, gates), so a check is never cut off before its own timeout. `agency ticket transition` and the transition API request block for as long as the checks run, up to about 2h 5m. Verification does not depend on that request: if the client disconnects (for example an agent's shell tool times out), the attempt still runs to completion and its outcome is applied. The ticket's agent can repeat `agency ticket transition` while the attempt runs to wait for its result; check `agency ticket show` for the outcome. A server restart or shutdown during verification records the attempt as failed ("request the transition again"). |
 
 ```yaml
 verification:
@@ -137,7 +137,7 @@ verification:
         timeout: 10m
 ```
 
-Checks require an assigned worker workspace and run through Paseo, not in the AWF server checkout. Use commands appropriate for the target repository.
+Checks require an assigned worker workspace and run through Paseo, not in the Agency server checkout. Use commands appropriate for the target repository.
 
 ## Agent review
 
@@ -164,16 +164,16 @@ verification:
     - name: human-acceptance
 ```
 
-A pending gate is created only after earlier verification succeeds. Accept with `awf ticket accept ID`, or specify `--approval APPROVAL_ID` for an exact gate. Acceptance wakes the agent to retry; it does not advance the ticket.
+A pending gate is created only after earlier verification succeeds. Accept with `agency ticket accept ID`, or specify `--approval APPROVAL_ID` for an exact gate. Acceptance wakes the agent to retry; it does not advance the ticket.
 
 ## Pull request stages
 
-A `pullRequest` block makes the stage agent open and maintain a PR until a human merges it. It is a stage, separate from command checks and AWF agent review. See [the pull request guide](pull-requests.md).
+A `pullRequest` block makes the stage agent open and maintain a PR until a human merges it. It is a stage, separate from command checks and Agency agent review. See [the pull request guide](pull-requests.md).
 
 | Field under `stages[].pullRequest` | Required | Meaning |
 | --- | --- | --- |
 | `maxRounds` | No | Maximum agent wake-up rounds before admin escalation. Defaults to 20; positive values are 1–100. Omitted or zero selects the default. |
-| `requireUpToDate` | No | When `true`, the PR is ready to merge only when its branch contains the current head of its base branch, whether or not GitHub requires it. When the branch is behind, AWF wakes the agent to merge the base, then runs the previous stage's command checks on the result before it accepts the round. Defaults to `false`: only GitHub's own `BEHIND` state wakes the agent. |
+| `requireUpToDate` | No | When `true`, the PR is ready to merge only when its branch contains the current head of its base branch, whether or not GitHub requires it. When the branch is behind, Agency wakes the agent to merge the base, then runs the previous stage's command checks on the result before it accepts the round. Defaults to `false`: only GitHub's own `BEHIND` state wakes the agent. |
 
 ```yaml
 - name: pull-request
@@ -188,7 +188,7 @@ This is a stage-list fragment. The project must declare `spec.repository` on `gi
 
 Applying YAML does not contact GitHub. A missing server token or `gh` executable is reported when starting the watch. An empty `pullRequest: {}` enables the stage with defaults.
 
-`requireUpToDate` must be a boolean. It takes effect at the next poll of existing watches, like `maxRounds`: turning it off makes a PR that was only behind by AWF's measure ready again, and an update round that is already open stays open until the agent submits it. A previous stage without command checks is allowed; the update then only has to contain the base. See [Keep the branch up to date](pull-requests.md#keep-the-branch-up-to-date).
+`requireUpToDate` must be a boolean. It takes effect at the next poll of existing watches, like `maxRounds`: turning it off makes a PR that was only behind by Agency's measure ready again, and an update round that is already open stays open until the agent submits it. A previous stage without command checks is allowed; the update then only has to contain the base. See [Keep the branch up to date](pull-requests.md#keep-the-branch-up-to-date).
 
 ## Migration from earlier documents
 
@@ -197,9 +197,9 @@ Every newly applied Project now requires `spec.repository`, including manual wor
 ## Apply and replacement
 
 ```sh
-awf apply -f project.yaml
-awf apply -f project.yaml -o json
-awf project show my-project
+agency apply -f project.yaml
+agency apply -f project.yaml -o json
+agency project show my-project
 ```
 
 Apply replaces the definition identified by `metadata.project`; it is not a field merge. An unchanged normalized definition returns `changed: false`. Workflow updates must remain compatible with existing tickets: referenced workflows and current working stages cannot be removed while tickets rely on them. Inspect and migrate affected work before removing those definitions.

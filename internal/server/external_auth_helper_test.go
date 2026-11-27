@@ -1,9 +1,9 @@
 package server_test
 
 import (
-	"awf/internal/auth"
-	"awf/internal/server"
-	"awf/internal/tickets"
+	"agency/internal/auth"
+	"agency/internal/server"
+	"agency/internal/tickets"
 	"net/http"
 	"testing"
 	"time"

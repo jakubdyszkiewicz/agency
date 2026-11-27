@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/cli"
+	"agency/internal/api"
+	"agency/internal/cli"
 )
 
 const verificationBody = `[{"id":"ATT1","ticket_id":7,"from":"implement","to":"testing","status":"failed","workflow_digest":"d","definition":{"checks":[{"name":"test","kind":"command","command":{"run":"mise run test"}}]},"checks":[{"name":"test","kind":"command","status":"failed","command":"mise run test","working_directory":".","exit_code":2,"stdout":"FAIL here\n","stderr":"","duration_ms":3400}],"error":"check \"test\" failed: exit status 2","started_at":"2026-11-12T18:40:00Z","finished_at":"2026-11-12T18:40:04Z"},{"id":"ATT2","ticket_id":7,"from":"implement","to":"testing","status":"passed","workflow_digest":"d","definition":{"checks":[{"name":"test","kind":"command","command":{"run":"mise run test"}}]},"checks":[],"checks_from":"ATT1","started_at":"2026-11-12T19:40:00Z"}]`
@@ -29,8 +29,8 @@ func verificationStub(t *testing.T, status int, body string) *string {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
-	t.Setenv("AWF_TOKEN", "worker-token")
+	t.Setenv("AGENCY_SERVER", srv.URL)
+	t.Setenv("AGENCY_TOKEN", "worker-token")
 	return &token
 }
 
@@ -110,7 +110,7 @@ func TestVerificationListUsage(t *testing.T) {
 			t.Errorf("%s: expected an error, got %q %v", name, out, err)
 		}
 	}
-	if _, err := runVerification("list"); err == nil || !strings.Contains(err.Error(), "usage: awf ticket verification list [--server URL] [-o json] ID") {
+	if _, err := runVerification("list"); err == nil || !strings.Contains(err.Error(), "usage: agency ticket verification list [--server URL] [-o json] ID") {
 		t.Fatalf("usage text: %v", err)
 	}
 	if _, err := runVerification(); err == nil || !strings.Contains(err.Error(), "expected ticket verification list") {

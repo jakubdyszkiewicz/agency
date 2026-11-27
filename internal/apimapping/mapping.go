@@ -1,12 +1,12 @@
 package apimapping
 
 import (
-	"awf/internal/agentstate"
-	"awf/internal/api"
-	"awf/internal/github"
-	"awf/internal/tickets"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/api"
+	"agency/internal/github"
+	"agency/internal/tickets"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 func Opt[T comparable](v T) *T {

@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/ticketoutput"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/ticketoutput"
+	"agency/internal/tickets"
 )
 
-const retroUsage = "usage: awf ticket retro submit (-m TEXT | --file FILE) [--server URL] ID"
+const retroUsage = "usage: agency ticket retro submit (-m TEXT | --file FILE) [--server URL] ID"
 
 // retroBody returns the retro text from exactly one of -m and --file.
 func retroBody(message, file string, hasMessage, hasFile bool, stdin io.Reader) (string, error) {
@@ -58,7 +58,7 @@ func retroAuthor(r api.TicketRetro) string {
 
 func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "submit" && args[0] != "list" && args[0] != "request") {
-		return errors.New("expected ticket retro submit, list or request; run awf --help")
+		return errors.New("expected ticket retro submit, list or request; run agency --help")
 	}
 	action := args[0]
 	fs := flags("ticket retro "+action, stderr)
@@ -75,7 +75,7 @@ func retroCommand(ctx context.Context, args []string, out, stderr io.Writer) err
 		if action == "submit" {
 			return errors.New(retroUsage)
 		}
-		return errors.New("usage: awf ticket retro " + action + " [--server URL] ID")
+		return errors.New("usage: agency ticket retro " + action + " [--server URL] ID")
 	}
 	id, err := ticketArg(fs.Arg(0))
 	if err != nil {
@@ -174,9 +174,9 @@ func parseSince(value string, now time.Time) (time.Time, error) {
 }
 
 func projectRetroCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
-	const usage = "usage: awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]"
+	const usage = "usage: agency project retro list [--since TIME] [--server URL] [-o json] [PROJECT]"
 	if len(args) == 0 || args[0] != "list" {
-		return errors.New("expected project retro list; run awf --help")
+		return errors.New("expected project retro list; run agency --help")
 	}
 	fs := flags("project retro list", stderr)
 	base, format := serverFlag(fs), outputFlag(fs)

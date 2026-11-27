@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/auth"
-	"awf/internal/server"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/auth"
+	"agency/internal/server"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 type leadHarness struct {
@@ -36,13 +36,13 @@ func newLeadHarness(t *testing.T) *leadHarness {
 	t.Helper()
 	ctx := context.Background()
 	key := "01234567890123456789012345678901"
-	t.Setenv("AWF_SIGNING_KEY", key)
+	t.Setenv("AGENCY_SIGNING_KEY", key)
 	store, err := tickets.Open(filepath.Join(t.TempDir(), "lead.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func newLeadHarness(t *testing.T) *leadHarness {
 	h.own, h.foreign, h.backlog, h.otherBack = mk("example-project", true), mk("other", true), mk("example-project", false), mk("other", false)
 	h.session = h.startLead("lead-agent")
 	// The other project has a lead too, so a token for it would be valid.
-	if r, err := store.ReserveLead(ctx, "other", "admin/alice", "http://awf.test", false); err != nil {
+	if r, err := store.ReserveLead(ctx, "other", "admin/alice", "http://agency.test", false); err != nil {
 		t.Fatal(err)
 	} else if err := store.MarkLeadLaunching(ctx, r.Session.ID, "host", "ws"); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func newLeadHarness(t *testing.T) *leadHarness {
 }
 
 func (h *leadHarness) startLead(agentID string) tickets.LeadSession {
-	r, err := h.store.ReserveLead(h.ctx, "example-project", "admin/alice", "http://awf.test", true)
+	r, err := h.store.ReserveLead(h.ctx, "example-project", "admin/alice", "http://agency.test", true)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestLeadAuthorizationTable(t *testing.T) {
 			{"board", "GET", "/api/v1/board", "", 200},
 			{"own project", "GET", "/api/v1/projects/example-project", "", 200},
 			{"other project", "GET", "/api/v1/projects/other", "", 404},
-			{"apply", "PUT", "/api/v1/projects", `{"apiVersion":"awf/v1","kind":"Project","metadata":{"project":"example-project"},"spec":{"repository":"github.com/a/b","workflows":{"f":{"stages":[{"name":"a"}]}}}}`, 403},
+			{"apply", "PUT", "/api/v1/projects", `{"apiVersion":"agency/v1","kind":"Project","metadata":{"project":"example-project"},"spec":{"repository":"github.com/a/b","workflows":{"f":{"stages":[{"name":"a"}]}}}}`, 403},
 			{"own ticket", "GET", fmt.Sprintf("/api/v1/tickets/%d", own), "", 200},
 			{"other ticket", "GET", fmt.Sprintf("/api/v1/tickets/%d", foreign), "", 404},
 			{"missing ticket", "GET", "/api/v1/tickets/9999", "", 404},

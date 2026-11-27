@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 // A stage that applies is never cut off before its checks' own timeouts: the

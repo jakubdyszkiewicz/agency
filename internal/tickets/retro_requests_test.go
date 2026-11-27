@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/github"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/github"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 // retroFixture is the two-agent handoff fixture with retro collection on,
@@ -37,13 +37,13 @@ func (f *handoffFixture) finish(t *testing.T) *handoffRuntime {
 	if _, err := f.store.TransitionAs(ctx, f.ticket.ID, "testing", "developer-session"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.TransitionAs(ctx, f.ticket.ID, "rework", "tester-session"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	r.jobs, r.messages = nil, nil
@@ -177,7 +177,7 @@ func TestRetroRequestsAreDeliveredOnceToTheirOwnSessionsWithoutChangingTheTicket
 	sent := map[string]string{}
 	r.onSend = func(a tickets.Agent) { sent[a.AgentID] = a.Name }
 	for i := 0; i < 4; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -194,14 +194,14 @@ func TestRetroRequestsAreDeliveredOnceToTheirOwnSessionsWithoutChangingTheTicket
 		}
 	}
 	for _, m := range r.messages {
-		for _, want := range []string{"AWF retro request ", `"Two agents" is done`, "Say whether the design template fit.", "Project instructions for this retro:",
-			"Write an honest retrospective", "itself (its CLI, workflow, messages and guidance)", "Facts AWF recorded for this ticket:", "Stages: design", "implement", "testing 0s (tester)", "Not recorded by AWF: tool permission prompts and idle time.",
-			"awf ticket retro submit", "end your turn without further work"} {
+		for _, want := range []string{"Agency retro request ", `"Two agents" is done`, "Say whether the design template fit.", "Project instructions for this retro:",
+			"Write an honest retrospective", "itself (its CLI, workflow, messages and guidance)", "Facts Agency recorded for this ticket:", "Stages: design", "implement", "testing 0s (tester)", "Not recorded by Agency: tool permission prompts and idle time.",
+			"agency ticket retro submit", "end your turn without further work"} {
 			if !strings.Contains(m, want) {
 				t.Fatalf("message lacks %q:\n%s", want, m)
 			}
 		}
-		if strings.Contains(m, "awf ticket show") {
+		if strings.Contains(m, "agency ticket show") {
 			t.Fatalf("the message sends a released session to ticket show:\n%s", m)
 		}
 	}
@@ -216,13 +216,13 @@ func TestRetroRequestRedeliveryAfterAnExpiredLeaseKeepsTheRequestID(t *testing.T
 	f.finish(t)
 	f.done(t)
 	r := &handoffRuntime{sendErr: errors.New("connection lost")}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	retryNow(t, f.path)
 	r.sendErr = nil
 	for i := 0; i < 3; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestFailedRetroRequestsLeaveTheTicketInDoneAndAdminsCanAskAgain(t *testing.
 	for i := 0; i < 3; i++ {
 		retryNow(t, f.path)
 		for j := 0; j < 2; j++ {
-			if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+			if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -265,7 +265,7 @@ func TestFailedRetroRequestsLeaveTheTicketInDoneAndAdminsCanAskAgain(t *testing.
 		t.Fatalf("ask again: %+v %v", asked, err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -277,7 +277,7 @@ func TestFailedRetroRequestsLeaveTheTicketInDoneAndAdminsCanAskAgain(t *testing.
 	if _, err := f.store.RequestRetros(ctx, f.ticket.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil || len(r.messages) != failedSends+2 {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil || len(r.messages) != failedSends+2 {
 		t.Fatalf("asked twice: %d %v", len(r.messages), err)
 	}
 }
@@ -291,7 +291,7 @@ func TestArchivingCancelsRetroRequestsAndStopsAsking(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil || len(r.messages) != 0 {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil || len(r.messages) != 0 {
 		t.Fatalf("archived ticket was asked: %v %v", r.messages, err)
 	}
 	if _, err := f.store.RequestRetros(ctx, f.ticket.ID); !errors.Is(err, tickets.ErrConflict) {
@@ -407,7 +407,7 @@ func TestObservedAgentsIncludeRecipientsOfOutstandingRetroRequests(t *testing.T)
 	}
 	r := &handoffRuntime{}
 	for i := 0; i < 2; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -426,7 +426,7 @@ func TestQueuedRetroRequestWaitsWhileItsRecipientIsRunning(t *testing.T) {
 	})
 	r := &handoffRuntime{}
 	for i := 0; i < 4; i++ {
-		if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+		if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -434,7 +434,7 @@ func TestQueuedRetroRequestWaitsWhileItsRecipientIsRunning(t *testing.T) {
 		t.Fatalf("only the idle tester is asked while the developer runs: %d", len(r.messages))
 	}
 	f.store.SetAgentObserver(nil)
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil || len(r.messages) != 2 {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil || len(r.messages) != 2 {
 		t.Fatalf("developer after its turn: %d %v", len(r.messages), err)
 	}
 }
@@ -469,7 +469,7 @@ func TestMergeIntoDoneSendsOneCombinedMessageWhenRetrosAreEnabled(t *testing.T) 
 			t.Fatalf("merge notice missing:\n%s", m)
 		}
 		if enabled {
-			if !strings.Contains(m, "AWF retro request ") || !strings.HasPrefix(m, "PR #7") {
+			if !strings.Contains(m, "Agency retro request ") || !strings.HasPrefix(m, "PR #7") {
 				t.Fatalf("combined message:\n%s", m)
 			}
 			if strings.Contains(m, "The ticket is done; no further work is required") {
@@ -484,7 +484,7 @@ func TestMergeIntoDoneSendsOneCombinedMessageWhenRetrosAreEnabled(t *testing.T) 
 	}
 }
 
-func TestRetroFactsSummarizeWhatAWFRecorded(t *testing.T) {
+func TestRetroFactsSummarizeWhatAgencyRecorded(t *testing.T) {
 	f := newRetroFixture(t, true)
 	ctx := context.Background()
 	f.finish(t)
@@ -502,7 +502,7 @@ INSERT INTO ticket_messages (ticket_id, number, stage, sender, direction, body, 
 		id, id, id, id, id, id, id, id)
 	f.done(t)
 	r := &handoffRuntime{}
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	m := r.messages[0]
@@ -553,7 +553,7 @@ func TestArchivingADoneTicketWaitsForOutstandingRetrosUnlessForced(t *testing.T)
 		t.Fatal("refused archive changed the ticket")
 	}
 	// Sent requests still block until the session answers.
-	if err := f.store.DeliverHandoffs(ctx, "http://awf", r); err != nil {
+	if err := f.store.DeliverHandoffs(ctx, "http://agency", r); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Archive(ctx, f.ticket.ID, false); !errors.Is(err, tickets.ErrRetrosPending) {

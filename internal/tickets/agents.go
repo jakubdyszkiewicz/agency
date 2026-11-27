@@ -1,7 +1,7 @@
 package tickets
 
 import (
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 	"context"
 	"errors"
 	"fmt"

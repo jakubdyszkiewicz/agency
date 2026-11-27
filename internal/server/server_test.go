@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestInvalidRequests(t *testing.T) {

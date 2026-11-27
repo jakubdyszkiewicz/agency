@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tickets"
+	"agency/internal/agentruntime"
+	"agency/internal/tickets"
 )
 
 // blockingGit holds the review's Git snapshot until the test releases it. Like
@@ -52,7 +52,7 @@ func settledAttempt(t *testing.T, s *tickets.Store, id int64) tickets.Verificati
 	}
 }
 
-// The client of `awf ticket transition` (an agent's shell tool with a timeout)
+// The client of `agency ticket transition` (an agent's shell tool with a timeout)
 // may disconnect while verification runs. Verification must not depend on the
 // request: it runs to completion and its outcome is applied as usual.
 func TestVerificationOutlivesTheRequest(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/cli"
+	"agency/internal/api"
+	"agency/internal/cli"
 )
 
 func span(trace, id, parent, name, status string, start time.Time, dur time.Duration, attrs ...api.TraceAttribute) api.TraceSpan {
@@ -86,8 +86,8 @@ func runTrace(t *testing.T, stub *traceStub, args ...string) string {
 	t.Helper()
 	srv := httptest.NewServer(stub.handler(t))
 	t.Cleanup(srv.Close)
-	t.Setenv("AWF_SERVER", srv.URL)
-	t.Setenv("AWF_TOKEN", "t")
+	t.Setenv("AGENCY_SERVER", srv.URL)
+	t.Setenv("AGENCY_TOKEN", "t")
 	var out bytes.Buffer
 	if err := cli.Run(context.Background(), append([]string{"ticket", "trace"}, args...), &out, io.Discard); err != nil {
 		t.Fatal(err)
@@ -98,17 +98,17 @@ func runTrace(t *testing.T, stub *traceStub, args ...string) string {
 func sampleSpans(now time.Time) []api.TraceSpan {
 	t0 := now.Add(-2 * time.Hour).Truncate(time.Second)
 	spans := []api.TraceSpan{
-		span("a1", "r1", "", "POST /api/v1/tickets/{id}/transitions", "error", t0, 4*time.Minute, str("awf.operation", "transitionTicket"), str("awf.actor", "project/awf/ticket/35/agent/developer"), str("awf.actor.role", "project_agent")),
+		span("a1", "r1", "", "POST /api/v1/tickets/{id}/transitions", "error", t0, 4*time.Minute, str("agency.operation", "transitionTicket"), str("agency.actor", "project/agency/ticket/35/agent/developer"), str("agency.actor.role", "project_agent")),
 		span("a1", "r2", "r1", "ticket.transition", "error", t0.Add(time.Millisecond), 4*time.Minute),
 		span("a1", "r3", "r2", "transition.attempt", "error", t0.Add(2*time.Millisecond), 4*time.Minute),
-		span("a1", "r4", "r3", "transition.check", "ok", t0.Add(time.Second), 3*time.Second, str("awf.check.name", "test")),
-		span("a1", "r5", "r3", "transition.check", "error", t0.Add(5*time.Second), 3*time.Minute, str("awf.check.name", "integration")),
-		span("b1", "r6", "", "agent.state", "ok", t0.Add(10*time.Minute), 0, str("awf.agent.state", "idle")),
-		span("c1", "r7", "", "transition.check", "unset", t0.Add(time.Hour), -1, str("awf.check.name", "slow")),
+		span("a1", "r4", "r3", "transition.check", "ok", t0.Add(time.Second), 3*time.Second, str("agency.check.name", "test")),
+		span("a1", "r5", "r3", "transition.check", "error", t0.Add(5*time.Second), 3*time.Minute, str("agency.check.name", "integration")),
+		span("b1", "r6", "", "agent.state", "ok", t0.Add(10*time.Minute), 0, str("agency.agent.state", "idle")),
+		span("c1", "r7", "", "transition.check", "unset", t0.Add(time.Hour), -1, str("agency.check.name", "slow")),
 	}
 	for i := 0; i < 3; i++ {
 		spans = append(spans, span(fmt.Sprintf("p%d", i), fmt.Sprintf("poll%d", i), "", "pull_request.poll", "ok", t0.Add(80*time.Minute+time.Duration(i)*time.Minute), time.Second,
-			str("awf.pull_request.repository", "example/repo"), str("awf.pull_request.outcome", "unchanged")))
+			str("agency.pull_request.repository", "example/repo"), str("agency.pull_request.outcome", "unchanged")))
 	}
 	return spans
 }
@@ -118,7 +118,7 @@ func TestTraceTree(t *testing.T) {
 	out := runTrace(t, stub, "35")
 	for _, want := range []string{
 		"kind: ticket_trace", "ticket_id: 35", "running: 1", "errors: 4",
-		"POST /api/v1/tickets/{id}/transitions · transitionTicket · project/awf/ticket/35/agent/developer (project_agent)",
+		"POST /api/v1/tickets/{id}/transitions · transitionTicket · project/agency/ticket/35/agent/developer (project_agent)",
 		"└─ ticket.transition", "   └─ transition.attempt", "├─ transition.check · check=test", "└─ transition.check · check=integration",
 		`✗ check "integration" failed: exit code 1`, "agent.state · state=idle", "▶", "running for", "×3", "pull_request.poll",
 	} {
@@ -203,23 +203,23 @@ func event(name string, at time.Time, attrs ...api.TraceAttribute) api.TraceEven
 // it and repeated failed polls.
 func ticketSpans(now time.Time) []api.TraceSpan {
 	t0 := now.Add(-3 * time.Hour).Truncate(time.Second)
-	root := span("t1", "root", "", "ticket", "unset", t0, -1, str("awf.ticket.title", "Trace everything"))
-	backlog := span("t1", "st0", "root", "ticket.stage", "ok", t0, time.Minute, str("awf.stage", "backlog"), str("awf.stage.end_reason", "transition"), str("awf.transition.to", "implement"))
-	stage := span("t1", "st1", "root", "ticket.stage", "unset", t0.Add(time.Minute), -1, str("awf.stage", "implement"))
-	turn := span("t1", "turn1", "st1", "agent.turn", "unset", t0.Add(time.Minute), -1, str("awf.agent.name", "developer"), str("awf.turn.start_reason", "stage"), str("awf.stage", "implement"), str("awf.paseo.agent.id", "619ca22d-1111-2222"))
+	root := span("t1", "root", "", "ticket", "unset", t0, -1, str("agency.ticket.title", "Trace everything"))
+	backlog := span("t1", "st0", "root", "ticket.stage", "ok", t0, time.Minute, str("agency.stage", "backlog"), str("agency.stage.end_reason", "transition"), str("agency.transition.to", "implement"))
+	stage := span("t1", "st1", "root", "ticket.stage", "unset", t0.Add(time.Minute), -1, str("agency.stage", "implement"))
+	turn := span("t1", "turn1", "st1", "agent.turn", "unset", t0.Add(time.Minute), -1, str("agency.agent.name", "developer"), str("agency.turn.start_reason", "stage"), str("agency.stage", "implement"), str("agency.paseo.agent.id", "619ca22d-1111-2222"))
 	turn.Events = &[]api.TraceEvent{
-		event("agent.state", t0.Add(time.Minute), str("awf.agent.state", "running")),
-		event("agent.state", t0.Add(11*time.Minute), str("awf.agent.state", "idle")),
-		event("agent.state", t0.Add(12*time.Minute), str("awf.agent.state", "running")),
-		event("turn.wake", t0.Add(13*time.Minute), str("awf.handoff.purpose", "question")),
+		event("agent.state", t0.Add(time.Minute), str("agency.agent.state", "running")),
+		event("agent.state", t0.Add(11*time.Minute), str("agency.agent.state", "idle")),
+		event("agent.state", t0.Add(12*time.Minute), str("agency.agent.state", "running")),
+		event("turn.wake", t0.Add(13*time.Minute), str("agency.handoff.purpose", "question")),
 	}
-	closed := span("t1", "turn0", "st0", "agent.turn", "ok", t0, time.Minute, str("awf.agent.name", "developer"), str("awf.turn.start_reason", "dispatch"), str("awf.turn.end_reason", "stage_ended"))
-	request := span("t1", "req", "turn1", "POST /api/v1/tickets/{id}/transitions", "error", t0.Add(30*time.Minute), time.Minute, str("awf.operation", "transitionTicket"))
-	check := span("t1", "chk", "req", "transition.check", "error", t0.Add(31*time.Minute), time.Second, str("awf.check.name", "integration"))
+	closed := span("t1", "turn0", "st0", "agent.turn", "ok", t0, time.Minute, str("agency.agent.name", "developer"), str("agency.turn.start_reason", "dispatch"), str("agency.turn.end_reason", "stage_ended"))
+	request := span("t1", "req", "turn1", "POST /api/v1/tickets/{id}/transitions", "error", t0.Add(30*time.Minute), time.Minute, str("agency.operation", "transitionTicket"))
+	check := span("t1", "chk", "req", "transition.check", "error", t0.Add(31*time.Minute), time.Second, str("agency.check.name", "integration"))
 	spans := []api.TraceSpan{span("c1", "create", "", "POST /api/v1/tickets", "ok", t0.Add(-time.Hour), time.Millisecond), root, backlog, closed, stage, turn, request, check}
 	for i := 0; i < 3; i++ {
 		p := span(fmt.Sprintf("t1"), fmt.Sprintf("poll%d", i), "turn1", "pull_request.poll", "error", t0.Add(time.Hour+time.Duration(i)*time.Minute), time.Second,
-			str("awf.pull_request.repository", "example/repo"), str("awf.pull_request.number", "7"))
+			str("agency.pull_request.repository", "example/repo"), str("agency.pull_request.number", "7"))
 		msg := "gh: rate limited"
 		p.StatusMessage = &msg
 		spans = append(spans, p)
@@ -271,7 +271,7 @@ func TestTraceErrorsKeepTicketStageAndTurn(t *testing.T) {
 	spans := ticketSpans(time.Now())
 	for i := range spans {
 		if spans[i].Name == "agent.turn" && spans[i].SpanId == "turn0" {
-			spans[i].Events = &[]api.TraceEvent{event("agent.state", spans[i].StartTime, str("awf.agent.state", "missing"))}
+			spans[i].Events = &[]api.TraceEvent{event("agent.state", spans[i].StartTime, str("agency.agent.state", "missing"))}
 		}
 	}
 	out = runTrace(t, &traceStub{spans: spans}, "35", "--errors")

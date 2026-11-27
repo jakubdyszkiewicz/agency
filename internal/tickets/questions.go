@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 // MaxCollaborationText bounds a question, answer or message.
@@ -129,10 +129,10 @@ func decorateQuestion(ctx context.Context, db dbq, q *Question, c workflow.Confi
 }
 
 // workerDeliveryFailure is what a worker sees instead of the raw error.
-const workerDeliveryFailure = "AWF cannot reach the project lead and keeps retrying"
+const workerDeliveryFailure = "Agency cannot reach the project lead and keeps retrying"
 
 // deliveryFailureAttempts is how many failed attempts make a delivery a failure
-// that the ticket status reports. AWF keeps retrying.
+// that the ticket status reports. Agency keeps retrying.
 const deliveryFailureAttempts = 5
 
 // attachQuestion adds the open or most recent question of the stage visit.
@@ -155,7 +155,7 @@ func attachQuestion(ctx context.Context, db dbq, t *Ticket, c workflow.Config) e
 	}
 	t.Question = &q
 	if q.active() && t.ArchivedAt == nil {
-		// The worker has asked and waits; AWF wakes it with the answer.
+		// The worker has asked and waits; Agency wakes it with the answer.
 		t.NextAction, t.NextStages = "yield", nil
 	}
 	return nil
@@ -202,7 +202,7 @@ func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body 
 	ctx, span := tracing.Start(ctx, "question.ask", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int("awf.question.number", traceRes.Number), attribute.String("awf.question.routed", string(traceRes.Status)))
+			span.SetAttributes(attribute.Int("agency.question.number", traceRes.Number), attribute.String("agency.question.routed", string(traceRes.Status)))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -383,7 +383,7 @@ func (o *questionTx) finish(ctx context.Context) (Question, error) {
 // AnswerQuestion records the answer and queues its delivery to the worker. The
 // project lead answers open questions; an admin answers open and escalated ones.
 func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
-	ctx, span := tracing.Start(ctx, "question.answer", trace.WithAttributes(attribute.Int("awf.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
+	ctx, span := tracing.Start(ctx, "question.answer", trace.WithAttributes(attribute.Int("agency.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -433,7 +433,7 @@ func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, 
 
 // EscalateQuestion hands an open question to the admin with the lead's note.
 func (s *Store) EscalateQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
-	ctx, span := tracing.Start(ctx, "question.escalate", trace.WithAttributes(attribute.Int("awf.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
+	ctx, span := tracing.Start(ctx, "question.escalate", trace.WithAttributes(attribute.Int("agency.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()

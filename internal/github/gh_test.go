@@ -88,7 +88,7 @@ func TestObserveBatchesAndNormalizes(t *testing.T) {
 	}
 	for _, env := range f.envs {
 		joined := strings.Join(env, "\n")
-		if !strings.Contains(joined, "GH_TOKEN=secret") || strings.Contains(joined, "AWF_") {
+		if !strings.Contains(joined, "GH_TOKEN=secret") || strings.Contains(joined, "AGENCY_") {
 			t.Fatalf("environment: %v", env)
 		}
 	}
@@ -175,20 +175,20 @@ func TestRateLimitCarriesReset(t *testing.T) {
 func TestMissingTokenIsExplained(t *testing.T) {
 	g := &GH{}
 	results := g.Observe(context.Background(), []Ref{{Repo: Repo{"o", "r"}, Number: 1}})
-	if results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "AWF_SERVER_GITHUB_TOKEN") {
+	if results[0].Err == nil || !strings.Contains(results[0].Err.Error(), "AGENCY_SERVER_GITHUB_TOKEN") {
 		t.Fatalf("got %v", results[0].Err)
 	}
 }
 
 func TestFindPullRequests(t *testing.T) {
 	f := &fakeRunner{handle: func(q string) (string, string, error) {
-		if !strings.Contains(q, `headRefName: "awf/p-1-ab"`) || !strings.Contains(q, `owner: "o"`) {
+		if !strings.Contains(q, `headRefName: "agency/p-1-ab"`) || !strings.Contains(q, `owner: "o"`) {
 			t.Errorf("query: %s", q)
 		}
-		return `{"data":{"repository":{"pullRequests":{"nodes":[{"number":5,"url":"https://github.com/o/r/pull/5","state":"OPEN","isDraft":true,"author":{"__typename":"User","login":"bot"},"headRefName":"awf/p-1-ab","headRefOid":"abc","baseRefName":"main","isCrossRepository":false}]}}}}`, "", nil
+		return `{"data":{"repository":{"pullRequests":{"nodes":[{"number":5,"url":"https://github.com/o/r/pull/5","state":"OPEN","isDraft":true,"author":{"__typename":"User","login":"bot"},"headRefName":"agency/p-1-ab","headRefOid":"abc","baseRefName":"main","isCrossRepository":false}]}}}}`, "", nil
 	}}
 	g := &GH{Token: "t", Run: f.run}
-	found, err := g.FindPullRequests(context.Background(), Repo{Owner: "o", Name: "r"}, "awf/p-1-ab")
+	found, err := g.FindPullRequests(context.Background(), Repo{Owner: "o", Name: "r"}, "agency/p-1-ab")
 	if err != nil || len(found) != 1 || found[0].Number != 5 || found[0].Author != "bot" || !found[0].IsDraft || found[0].BaseBranch != "main" {
 		t.Fatalf("found: %+v %v", found, err)
 	}
@@ -241,7 +241,7 @@ func TestTokenFileIsReadForEachCommand(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := g.run(context.Background(), "api", "user"); err == nil || !strings.Contains(err.Error(), "AWF_SERVER_GITHUB_TOKEN_FILE") {
+	if _, _, err := g.run(context.Background(), "api", "user"); err == nil || !strings.Contains(err.Error(), "AGENCY_SERVER_GITHUB_TOKEN_FILE") {
 		t.Fatalf("missing file: %v", err)
 	}
 	if len(tokens) != 2 {
@@ -264,9 +264,9 @@ func TestObserveComparesTheBaseOnlyWhenAsked(t *testing.T) {
 		return `{"data":{"pr0":{"pullRequest":` + prJSON(1, compareJSON("base1", "abc", "abc", 3)) + `},"pr1":{"pullRequest":` + prJSON(2, "") + `}}}`, "", nil
 	}}
 	g := &GH{Token: "t", Run: f.run}
-	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1, CompareHead: "awf/ticket-1"}, {Repo: Repo{Owner: "o", Name: "r"}, Number: 2}})
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1, CompareHead: "agency/ticket-1"}, {Repo: Repo{Owner: "o", Name: "r"}, Number: 2}})
 	q := f.queries[0]
-	if strings.Count(q, "compare(headRef:") != 1 || !strings.Contains(q, `pullRequest(number: 1) { ...Watch baseRef { target { oid } compare(headRef: "refs/heads/awf/ticket-1") { status aheadBy behindBy headTarget { oid } } } }`) {
+	if strings.Count(q, "compare(headRef:") != 1 || !strings.Contains(q, `pullRequest(number: 1) { ...Watch baseRef { target { oid } compare(headRef: "refs/heads/agency/ticket-1") { status aheadBy behindBy headTarget { oid } } } }`) {
 		t.Fatalf("query: %s", q)
 	}
 	if !strings.Contains(q, "pullRequest(number: 2) { ...Watch } }") {

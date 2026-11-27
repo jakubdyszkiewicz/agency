@@ -8,65 +8,65 @@ Regenerate this file with `mise run docs:generate` after changing CLI commands o
 
 ```text
 Usage:
-  awf serve
-  awf token issue --name NAME [--scope SCOPES]
-  awf apply -f FILE [--server URL]
-  awf project show [--server URL] [PROJECT]
-  awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
-  awf project lead start [--replace] [--server URL] PROJECT
-  awf project lead stop [--server URL] PROJECT
-  awf project lead show [--server URL] PROJECT
-  awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
-  awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
-  awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
-  awf ticket show [--server URL] ID
-  awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
-  awf ticket instructions [--server URL] ID
-  awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
-  awf ticket transition [--server URL] ID
-  awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
-  awf ticket delete [--server URL] ID
-  awf ticket archive [--force] [--server URL] ID
-  awf ticket review show [--round N] [--server URL] ID
-  awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
-  awf ticket review submit [-m SUMMARY] [--server URL] ID
-  awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
-  awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
-  awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
-  awf ticket review finding delete [--server URL] ID FINDING
-  awf ticket pr escalate -m MESSAGE [--server URL] ID
-  awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
-  awf ticket question ask -m MESSAGE [--server URL] ID
-  awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
-  awf ticket question show [--server URL] ID [Q1]
-  awf ticket question answer -m MESSAGE [--server URL] ID Q1
-  awf ticket question escalate -m MESSAGE [--server URL] ID Q1
-  awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
-  awf ticket message list [--server URL] ID
-  awf ticket verification list [--server URL] [-o json] ID
-  awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
-  awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
-  awf ticket retro list [--server URL] ID
-  awf ticket retro request [--server URL] [-o json] ID
-  awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
-  awf ticket attachment list ID [--server URL]
-  awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
-  awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
+  agency serve
+  agency token issue --name NAME [--scope SCOPES]
+  agency apply -f FILE [--server URL]
+  agency project show [--server URL] [PROJECT]
+  agency project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
+  agency project lead start [--replace] [--server URL] PROJECT
+  agency project lead stop [--server URL] PROJECT
+  agency project lead show [--server URL] PROJECT
+  agency ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
+  agency ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+  agency ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
+  agency ticket show [--server URL] ID
+  agency ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
+  agency ticket instructions [--server URL] ID
+  agency ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
+  agency ticket transition [--server URL] ID
+  agency ticket accept [--approval APPROVAL_ID] [--server URL] ID
+  agency ticket delete [--server URL] ID
+  agency ticket archive [--force] [--server URL] ID
+  agency ticket review show [--round N] [--server URL] ID
+  agency ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+  agency ticket review submit [-m SUMMARY] [--server URL] ID
+  agency ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+  agency ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+  agency ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+  agency ticket review finding delete [--server URL] ID FINDING
+  agency ticket pr escalate -m MESSAGE [--server URL] ID
+  agency ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+  agency ticket question ask -m MESSAGE [--server URL] ID
+  agency ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+  agency ticket question show [--server URL] ID [Q1]
+  agency ticket question answer -m MESSAGE [--server URL] ID Q1
+  agency ticket question escalate -m MESSAGE [--server URL] ID Q1
+  agency ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+  agency ticket message list [--server URL] ID
+  agency ticket verification list [--server URL] [-o json] ID
+  agency ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
+  agency ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
+  agency ticket retro list [--server URL] ID
+  agency ticket retro request [--server URL] [-o json] ID
+  agency ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
+  agency ticket attachment list ID [--server URL]
+  agency ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
+  agency ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
-AWF_SERVER sets the default server URL (http://127.0.0.1:8080).
-AWF_TOKEN supplies the bearer token for API requests.
-AWF_SIGNING_KEY supplies the signing key for offline admin token issuance.
+AGENCY_SERVER sets the default server URL (http://127.0.0.1:8080).
+AGENCY_TOKEN supplies the bearer token for API requests.
+AGENCY_SIGNING_KEY supplies the signing key for offline admin token issuance.
 Verification list shows every verification attempt of a ticket: each check's result, command and the tail of the output of failed checks; -o json has the complete output. Ticket show summarizes the last attempt's checks and what leaving the stage verifies.
-Ticket trace prints every operation AWF performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
-AWF_SERVER_TRACE_DB_PATH sets the SQLite file awf serve records ticket traces in (default: the database path with -trace.db).
+Ticket trace prints every operation Agency performed for a ticket as a tree with start time, duration, status and key attributes; --errors keeps failed spans and their ancestors, --since limits it to spans running since then, -o json has every span and attribute.
+AGENCY_SERVER_TRACE_DB_PATH sets the SQLite file agency serve records ticket traces in (default: the database path with -trace.db).
 Review commands run the agent review of a stage: the reviewer adds findings and submits, the stage agent replies, an admin decides escalations.
 Pull request commands belong to a pull request stage: the stage agent escalates when it cannot make progress, an admin resumes the PR or starts over after it was closed.
-AWF_SERVER_GITHUB_TOKEN, AWF_SERVER_GITHUB_TOKEN_FILE and AWF_SERVER_GITHUB_POLL_INTERVAL configure how awf serve reads GitHub for pull request stages.
-AWF_SERVER_AGENT_STATE_INTERVAL sets how often awf serve observes ticket agents; AWF_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
-AWF_SERVER_RETRO_ARCHIVE_TIMEOUT sets how long after a retro request was created archiving its done ticket needs --force (default 15m, at most 24h).
-AWF_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m); it applies only to projects with spec.retro.notifyLead: true.
+AGENCY_SERVER_GITHUB_TOKEN, AGENCY_SERVER_GITHUB_TOKEN_FILE and AGENCY_SERVER_GITHUB_POLL_INTERVAL configure how agency serve reads GitHub for pull request stages.
+AGENCY_SERVER_AGENT_STATE_INTERVAL sets how often agency serve observes ticket agents; AGENCY_SERVER_AGENT_IDLE_GRACE how long an agent stays idle before its ticket awaits input.
+AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT sets how long after a retro request was created archiving its done ticket needs --force (default 15m, at most 24h).
+AGENCY_SERVER_RETRO_NOTIFY_DELAY sets how long a project lead's notice of new retros waits so that retros recorded close together share it (default 1m, at most 10m); it applies only to projects with spec.retro.notifyLead: true.
 Project retro list shows the retros of every ticket of a project, archived ones included; --since limits it to an RFC 3339 time or a duration such as 36h or 7d. Admins and the project's lead may read it.
-The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through AWF. A worker asks with question ask and ends its turn; AWF wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
+The project lead is an optional long-lived agent per project (spec.lead). An admin starts it with project lead start; it runs in the project's main directory, creates and dispatches tickets of its project, answers the workers' questions and steers them with messages. Every message between the lead and a worker goes through Agency. A worker asks with question ask and ends its turn; Agency wakes it with the answer. Without a running lead, questions go to the admin and worker messages stay on the ticket.
 Dispatch launches an agent in a new worktree; instructions prints a handoff without launching.
 Output defaults to Markdown with YAML frontmatter, stage instructions and next-transition commands.
 Use -o json or --output json on any data command for structured output.
@@ -77,78 +77,78 @@ Options may appear before or after positional arguments.
 
 | Variable | Behavior |
 | --- | --- |
-| `AWF_SERVER_ADDR` | Server listen address. Defaults to `127.0.0.1:8080`. |
-| `AWF_SERVER_DB_PATH` | Server database path. Defaults to `awf.db`. |
-| `AWF_SERVER_TRACE_DB_PATH` | SQLite file for ticket traces. Defaults to the database path with `.db` replaced by `-trace.db`. |
-| `AWF_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
-| `AWF_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
-| `AWF_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
-| `AWF_SERVER_GITHUB_TOKEN` | Read-only GitHub token for pull request observations. |
-| `AWF_SERVER_GITHUB_TOKEN_FILE` | File containing a GitHub token; read for every command and takes precedence over `AWF_SERVER_GITHUB_TOKEN`. |
-| `AWF_SERVER_GITHUB_POLL_INTERVAL` | PR polling interval; defaults to `60s`, at most `15m`. |
-| `AWF_SERVER_AGENT_STATE_INTERVAL` | How often the server observes ticket agents; defaults to `3s`, at most `10m`. |
-| `AWF_SERVER_AGENT_IDLE_GRACE` | How long an agent stays idle before its ticket awaits input; defaults to `10s`, at most `10m`. |
-| `AWF_SERVER_RETRO_NOTIFY_DELAY` | How long a project lead's notice of new retros waits before its first send; defaults to `1m`, at most `10m`. |
-| `AWF_SERVER_RETRO_ARCHIVE_TIMEOUT` | How long after a retro request was created archiving its done ticket needs `--force`; defaults to `15m`, at most `24h`. |
-| `AWF_TOKEN` | Bearer token used for API requests. |
-| `AWF_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |
-| `AWF_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
+| `AGENCY_SERVER_ADDR` | Server listen address. Defaults to `127.0.0.1:8080`. |
+| `AGENCY_SERVER_DB_PATH` | Server database path. Defaults to `agency.db`. |
+| `AGENCY_SERVER_TRACE_DB_PATH` | SQLite file for ticket traces. Defaults to the database path with `.db` replaced by `-trace.db`. |
+| `AGENCY_SERVER_ADVERTISED_URL` | Server URL reachable by Paseo agents. |
+| `AGENCY_SERVER_PASEO_HOST` | Paseo daemon endpoint used by the server. Defaults to `127.0.0.1:6767`. |
+| `AGENCY_SERVER_PASEO_PASSWORD` | Paseo daemon password used by the server. |
+| `AGENCY_SERVER_GITHUB_TOKEN` | Read-only GitHub token for pull request observations. |
+| `AGENCY_SERVER_GITHUB_TOKEN_FILE` | File containing a GitHub token; read for every command and takes precedence over `AGENCY_SERVER_GITHUB_TOKEN`. |
+| `AGENCY_SERVER_GITHUB_POLL_INTERVAL` | PR polling interval; defaults to `60s`, at most `15m`. |
+| `AGENCY_SERVER_AGENT_STATE_INTERVAL` | How often the server observes ticket agents; defaults to `3s`, at most `10m`. |
+| `AGENCY_SERVER_AGENT_IDLE_GRACE` | How long an agent stays idle before its ticket awaits input; defaults to `10s`, at most `10m`. |
+| `AGENCY_SERVER_RETRO_NOTIFY_DELAY` | How long a project lead's notice of new retros waits before its first send; defaults to `1m`, at most `10m`. |
+| `AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT` | How long after a retro request was created archiving its done ticket needs `--force`; defaults to `15m`, at most `24h`. |
+| `AGENCY_TOKEN` | Bearer token used for API requests. |
+| `AGENCY_SIGNING_KEY` | Signing key required by the server and for offline admin token issuance (at least 32 bytes). |
+| `AGENCY_SERVER` | Default client server URL; overridden by `--server`. Falls back to `http://127.0.0.1:8080`. |
 | `PASEO_AGENT_ID` | Default claim agent ID; also identifies the agent requesting a transition. |
-| `AWF_PASEO_HOST_ID` | Default claim host ID; otherwise discovered from the local daemon. |
-| `AWF_PASEO_WORKSPACE_ID` | Default optional claim workspace ID. |
-| `AWF_DISPATCH_ID` | Associates a claim with its dispatch. |
+| `AGENCY_PASEO_HOST_ID` | Default claim host ID; otherwise discovered from the local daemon. |
+| `AGENCY_PASEO_WORKSPACE_ID` | Default optional claim workspace ID. |
+| `AGENCY_DISPATCH_ID` | Associates a claim with its dispatch. |
 
 ## Commands
 
-- [awf serve](#awf-serve)
-- [awf token issue](#awf-token-issue)
-- [awf apply](#awf-apply)
-- [awf project show](#awf-project-show)
-- [awf project retro list](#awf-project-retro-list)
-- [awf project lead start](#awf-project-lead-start)
-- [awf project lead stop](#awf-project-lead-stop)
-- [awf project lead show](#awf-project-lead-show)
-- [awf ticket create](#awf-ticket-create)
-- [awf ticket list](#awf-ticket-list)
-- [awf ticket edit](#awf-ticket-edit)
-- [awf ticket show](#awf-ticket-show)
-- [awf ticket dispatch](#awf-ticket-dispatch)
-- [awf ticket instructions](#awf-ticket-instructions)
-- [awf ticket claim](#awf-ticket-claim)
-- [awf ticket transition](#awf-ticket-transition)
-- [awf ticket accept](#awf-ticket-accept)
-- [awf ticket delete](#awf-ticket-delete)
-- [awf ticket archive](#awf-ticket-archive)
-- [awf ticket review show](#awf-ticket-review-show)
-- [awf ticket review reply](#awf-ticket-review-reply)
-- [awf ticket review submit](#awf-ticket-review-submit)
-- [awf ticket review decide](#awf-ticket-review-decide)
-- [awf ticket review finding add](#awf-ticket-review-finding-add)
-- [awf ticket review finding edit](#awf-ticket-review-finding-edit)
-- [awf ticket review finding delete](#awf-ticket-review-finding-delete)
-- [awf ticket pr escalate](#awf-ticket-pr-escalate)
-- [awf ticket pr resume](#awf-ticket-pr-resume)
-- [awf ticket question ask](#awf-ticket-question-ask)
-- [awf ticket question list](#awf-ticket-question-list)
-- [awf ticket question show](#awf-ticket-question-show)
-- [awf ticket question answer](#awf-ticket-question-answer)
-- [awf ticket question escalate](#awf-ticket-question-escalate)
-- [awf ticket message send](#awf-ticket-message-send)
-- [awf ticket message list](#awf-ticket-message-list)
-- [awf ticket verification list](#awf-ticket-verification-list)
-- [awf ticket trace](#awf-ticket-trace)
-- [awf ticket retro submit](#awf-ticket-retro-submit)
-- [awf ticket retro list](#awf-ticket-retro-list)
-- [awf ticket retro request](#awf-ticket-retro-request)
-- [awf ticket attachment upload](#awf-ticket-attachment-upload)
-- [awf ticket attachment list](#awf-ticket-attachment-list)
-- [awf ticket attachment download](#awf-ticket-attachment-download)
-- [awf ticket attachment delete](#awf-ticket-attachment-delete)
+- [agency serve](#agency-serve)
+- [agency token issue](#agency-token-issue)
+- [agency apply](#agency-apply)
+- [agency project show](#agency-project-show)
+- [agency project retro list](#agency-project-retro-list)
+- [agency project lead start](#agency-project-lead-start)
+- [agency project lead stop](#agency-project-lead-stop)
+- [agency project lead show](#agency-project-lead-show)
+- [agency ticket create](#agency-ticket-create)
+- [agency ticket list](#agency-ticket-list)
+- [agency ticket edit](#agency-ticket-edit)
+- [agency ticket show](#agency-ticket-show)
+- [agency ticket dispatch](#agency-ticket-dispatch)
+- [agency ticket instructions](#agency-ticket-instructions)
+- [agency ticket claim](#agency-ticket-claim)
+- [agency ticket transition](#agency-ticket-transition)
+- [agency ticket accept](#agency-ticket-accept)
+- [agency ticket delete](#agency-ticket-delete)
+- [agency ticket archive](#agency-ticket-archive)
+- [agency ticket review show](#agency-ticket-review-show)
+- [agency ticket review reply](#agency-ticket-review-reply)
+- [agency ticket review submit](#agency-ticket-review-submit)
+- [agency ticket review decide](#agency-ticket-review-decide)
+- [agency ticket review finding add](#agency-ticket-review-finding-add)
+- [agency ticket review finding edit](#agency-ticket-review-finding-edit)
+- [agency ticket review finding delete](#agency-ticket-review-finding-delete)
+- [agency ticket pr escalate](#agency-ticket-pr-escalate)
+- [agency ticket pr resume](#agency-ticket-pr-resume)
+- [agency ticket question ask](#agency-ticket-question-ask)
+- [agency ticket question list](#agency-ticket-question-list)
+- [agency ticket question show](#agency-ticket-question-show)
+- [agency ticket question answer](#agency-ticket-question-answer)
+- [agency ticket question escalate](#agency-ticket-question-escalate)
+- [agency ticket message send](#agency-ticket-message-send)
+- [agency ticket message list](#agency-ticket-message-list)
+- [agency ticket verification list](#agency-ticket-verification-list)
+- [agency ticket trace](#agency-ticket-trace)
+- [agency ticket retro submit](#agency-ticket-retro-submit)
+- [agency ticket retro list](#agency-ticket-retro-list)
+- [agency ticket retro request](#agency-ticket-retro-request)
+- [agency ticket attachment upload](#agency-ticket-attachment-upload)
+- [agency ticket attachment list](#agency-ticket-attachment-list)
+- [agency ticket attachment download](#agency-ticket-attachment-download)
+- [agency ticket attachment delete](#agency-ticket-attachment-delete)
 
-### awf serve
+### agency serve
 
 ```text
-awf serve
+agency serve
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -157,10 +157,10 @@ Flags (from command help; single and double dashes are accepted):
 Usage of serve:
 ```
 
-### awf token issue
+### agency token issue
 
 ```text
-awf token issue --name NAME [--scope SCOPES]
+agency token issue --name NAME [--scope SCOPES]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -173,10 +173,10 @@ Usage of token issue:
         space-separated admin scopes (default "projects:read projects:manage tickets:read tickets:manage workers:manage guards:approve")
 ```
 
-### awf apply
+### agency apply
 
 ```text
-awf apply -f FILE [--server URL]
+agency apply -f FILE [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -190,13 +190,13 @@ Usage of apply:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf project show
+### agency project show
 
 ```text
-awf project show [--server URL] [PROJECT]
+agency project show [--server URL] [PROJECT]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -208,13 +208,13 @@ Usage of project show:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf project retro list
+### agency project retro list
 
 ```text
-awf project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
+agency project retro list [--since TIME] [--server URL] [-o json] [PROJECT]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -226,15 +226,15 @@ Usage of project retro list:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -since string
         only retros recorded at or after this RFC 3339 time or this long ago (36h, 7d)
 ```
 
-### awf project lead start
+### agency project lead start
 
 ```text
-awf project lead start [--replace] [--server URL] PROJECT
+agency project lead start [--replace] [--server URL] PROJECT
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -248,13 +248,13 @@ Usage of project lead start:
   -replace
         end the current lead session and start a new one
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf project lead stop
+### agency project lead stop
 
 ```text
-awf project lead stop [--server URL] PROJECT
+agency project lead stop [--server URL] PROJECT
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -266,13 +266,13 @@ Usage of project lead stop:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf project lead show
+### agency project lead show
 
 ```text
-awf project lead show [--server URL] PROJECT
+agency project lead show [--server URL] PROJECT
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -284,13 +284,13 @@ Usage of project lead show:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket create
+### agency ticket create
 
 ```text
-awf ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
+agency ticket create --title TITLE [--description TEXT] [--project PROJECT] [--workflow WORKFLOW] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -306,17 +306,17 @@ Usage of ticket create:
   -project string
         project name (requires --workflow)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -title string
         ticket title (required)
   -workflow string
         workflow name (requires --project)
 ```
 
-### awf ticket list
+### agency ticket list
 
 ```text
-awf ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
+agency ticket list [--project PROJECT] [--workflow WORKFLOW] [--status STATUS] [--archived] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -332,17 +332,17 @@ Usage of ticket list:
   -project string
         only tickets of this project (defaults to the lead's project)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -status string
         only tickets with this status, such as working or awaiting_input
   -workflow string
         only tickets of this workflow
 ```
 
-### awf ticket edit
+### agency ticket edit
 
 ```text
-awf ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
+agency ticket edit [--title TITLE] [--description TEXT | --description-file FILE] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -358,15 +358,15 @@ Usage of ticket edit:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -title string
         new title
 ```
 
-### awf ticket show
+### agency ticket show
 
 ```text
-awf ticket show [--server URL] ID
+agency ticket show [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -378,13 +378,13 @@ Usage of ticket show:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket dispatch
+### agency ticket dispatch
 
 ```text
-awf ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
+agency ticket dispatch [--agent-runtime=paseo] [--paseo-provider=PROVIDER] [--paseo-thinking=LEVEL] [--base=main] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -408,13 +408,13 @@ Usage of ticket dispatch:
   -paseo-thinking string
         override Paseo thinking effort
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket instructions
+### agency ticket instructions
 
 ```text
-awf ticket instructions [--server URL] ID
+agency ticket instructions [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -426,13 +426,13 @@ Usage of ticket instructions:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket claim
+### agency ticket claim
 
 ```text
-awf ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
+agency ticket claim [--agent-id ID] [--host-id ID] [--workspace-id ID] [--handoff] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -444,7 +444,7 @@ Usage of ticket claim:
   -handoff
         explicitly replace the ticket's current agent association
   -host-id string
-        Paseo host ID (defaults to AWF_PASEO_HOST_ID or daemon discovery)
+        Paseo host ID (defaults to AGENCY_PASEO_HOST_ID or daemon discovery)
   -o value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -output value
@@ -452,15 +452,15 @@ Usage of ticket claim:
   -runtime string
         agent runtime (default "paseo")
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -workspace-id string
         optional Paseo workspace ID
 ```
 
-### awf ticket transition
+### agency ticket transition
 
 ```text
-awf ticket transition [--server URL] ID
+agency ticket transition [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -472,13 +472,13 @@ Usage of ticket transition:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket accept
+### agency ticket accept
 
 ```text
-awf ticket accept [--approval APPROVAL_ID] [--server URL] ID
+agency ticket accept [--approval APPROVAL_ID] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -492,13 +492,13 @@ Usage of ticket accept:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket delete
+### agency ticket delete
 
 ```text
-awf ticket delete [--server URL] ID
+agency ticket delete [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -510,13 +510,13 @@ Usage of ticket delete:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket archive
+### agency ticket archive
 
 ```text
-awf ticket archive [--force] [--server URL] ID
+agency ticket archive [--force] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -530,13 +530,13 @@ Usage of ticket archive:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket review show
+### agency ticket review show
 
 ```text
-awf ticket review show [--round N] [--server URL] ID
+agency ticket review show [--round N] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -550,13 +550,13 @@ Usage of ticket review show:
   -round int
         show the Git range of this round instead of the current one
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket review reply
+### agency ticket review reply
 
 ```text
-awf ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
+agency ticket review reply [--fixed] [--dispute] [--resolve] [--reopen] [-m MESSAGE] [--server URL] ID FINDING
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -582,13 +582,13 @@ Usage of ticket review reply:
   -resolve
         reviewer: the fix or dispute resolves the finding
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket review submit
+### agency ticket review submit
 
 ```text
-awf ticket review submit [-m SUMMARY] [--server URL] ID
+agency ticket review submit [-m SUMMARY] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -602,13 +602,13 @@ Usage of ticket review submit:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket review decide
+### agency ticket review decide
 
 ```text
-awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
+agency ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -626,15 +626,15 @@ Usage of ticket review decide:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -uphold
         keep the finding; it must be fixed
 ```
 
-### awf ticket review finding add
+### agency ticket review finding add
 
 ```text
-awf ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
+agency ticket review finding add [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [-f FILE] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -654,17 +654,17 @@ Usage of ticket review finding add:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -severity string
         blocking or suggestion
   -title string
         one-line title
 ```
 
-### awf ticket review finding edit
+### agency ticket review finding edit
 
 ```text
-awf ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
+agency ticket review finding edit [--severity S] [--file FILE] [--line N] [--title TITLE] [-m BODY] [--server URL] ID FINDING
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -682,17 +682,17 @@ Usage of ticket review finding edit:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -severity string
         blocking or suggestion
   -title string
         one-line title
 ```
 
-### awf ticket review finding delete
+### agency ticket review finding delete
 
 ```text
-awf ticket review finding delete [--server URL] ID FINDING
+agency ticket review finding delete [--server URL] ID FINDING
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -710,17 +710,17 @@ Usage of ticket review finding delete:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -severity string
         blocking or suggestion
   -title string
         one-line title
 ```
 
-### awf ticket pr escalate
+### agency ticket pr escalate
 
 ```text
-awf ticket pr escalate -m MESSAGE [--server URL] ID
+agency ticket pr escalate -m MESSAGE [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -734,13 +734,13 @@ Usage of ticket pr escalate:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket pr resume
+### agency ticket pr resume
 
 ```text
-awf ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
+agency ticket pr resume [--rounds N] [-m MESSAGE] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -756,13 +756,13 @@ Usage of ticket pr resume:
   -rounds int
         extra rounds to grant (defaults to one when the rounds are used up)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket question ask
+### agency ticket question ask
 
 ```text
-awf ticket question ask -m MESSAGE [--server URL] ID
+agency ticket question ask -m MESSAGE [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -776,13 +776,13 @@ Usage of ticket question ask:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket question list
+### agency ticket question list
 
 ```text
-awf ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
+agency ticket question list [--status open|escalated] [--project PROJECT] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -796,15 +796,15 @@ Usage of ticket question list:
   -project string
         only questions of this project (defaults to the lead's project)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -status string
         only questions with this status: open or escalated
 ```
 
-### awf ticket question show
+### agency ticket question show
 
 ```text
-awf ticket question show [--server URL] ID [Q1]
+agency ticket question show [--server URL] ID [Q1]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -816,13 +816,13 @@ Usage of ticket question show:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket question answer
+### agency ticket question answer
 
 ```text
-awf ticket question answer -m MESSAGE [--server URL] ID Q1
+agency ticket question answer -m MESSAGE [--server URL] ID Q1
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -836,13 +836,13 @@ Usage of ticket question answer:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket question escalate
+### agency ticket question escalate
 
 ```text
-awf ticket question escalate -m MESSAGE [--server URL] ID Q1
+agency ticket question escalate -m MESSAGE [--server URL] ID Q1
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -856,13 +856,13 @@ Usage of ticket question escalate:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket message send
+### agency ticket message send
 
 ```text
-awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID
+agency ticket message send [--interrupt] -m MESSAGE [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -878,13 +878,13 @@ Usage of ticket message send:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket message list
+### agency ticket message list
 
 ```text
-awf ticket message list [--server URL] ID
+agency ticket message list [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -896,13 +896,13 @@ Usage of ticket message list:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket verification list
+### agency ticket verification list
 
 ```text
-awf ticket verification list [--server URL] [-o json] ID
+agency ticket verification list [--server URL] [-o json] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -914,13 +914,13 @@ Usage of ticket verification list:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket trace
+### agency ticket trace
 
 ```text
-awf ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
+agency ticket trace [--since TIME] [--errors] [--all] [--server URL] [-o json] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -936,15 +936,15 @@ Usage of ticket trace:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
   -since string
         only spans running at or after this RFC 3339 time or duration such as 2h or 7d
 ```
 
-### awf ticket retro submit
+### agency ticket retro submit
 
 ```text
-awf ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
+agency ticket retro submit [-m TEXT] [--file FILE] [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -960,13 +960,13 @@ Usage of ticket retro submit:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket retro list
+### agency ticket retro list
 
 ```text
-awf ticket retro list [--server URL] ID
+agency ticket retro list [--server URL] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -978,13 +978,13 @@ Usage of ticket retro list:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket retro request
+### agency ticket retro request
 
 ```text
-awf ticket retro request [--server URL] [-o json] ID
+agency ticket retro request [--server URL] [-o json] ID
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -996,13 +996,13 @@ Usage of ticket retro request:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket attachment upload
+### agency ticket attachment upload
 
 ```text
-awf ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
+agency ticket attachment upload ID FILE [--commit COMMIT] [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -1018,13 +1018,13 @@ Usage of attachment upload:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket attachment list
+### agency ticket attachment list
 
 ```text
-awf ticket attachment list ID [--server URL]
+agency ticket attachment list ID [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -1040,13 +1040,13 @@ Usage of attachment list:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket attachment download
+### agency ticket attachment download
 
 ```text
-awf ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
+agency ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -1062,13 +1062,13 @@ Usage of attachment download:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```
 
-### awf ticket attachment delete
+### agency ticket attachment delete
 
 ```text
-awf ticket attachment delete ID ATTACHMENT_ID [--server URL]
+agency ticket attachment delete ID ATTACHMENT_ID [--server URL]
 ```
 
 Flags (from command help; single and double dashes are accepted):
@@ -1084,5 +1084,5 @@ Usage of attachment delete:
   -output value
         output format: markdown or json (text is an alias for markdown) (default markdown)
   -server string
-        awf server URL (default "http://127.0.0.1:8080")
+        agency server URL (default "http://127.0.0.1:8080")
 ```

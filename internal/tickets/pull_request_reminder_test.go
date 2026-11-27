@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/tickets"
+	"agency/internal/agentstate"
+	"agency/internal/tickets"
 )
 
 // observeDeveloper reports the developer session in state since the given time.
@@ -51,7 +51,7 @@ func TestAgentThatStopsWithoutOpeningThePullRequestIsRemindedOnce(t *testing.T) 
 		t.Fatalf("a working or briefly idle agent is not woken: %q", f.rt.messages)
 	}
 
-	// Idle past the grace without a PR: AWF queues one round-0 wake-up and the
+	// Idle past the grace without a PR: Agency queues one round-0 wake-up and the
 	// ticket is working while it is on its way.
 	idle := observeDeveloper(agentstate.Idle, time.Now().Add(-time.Hour))
 	f.store.SetAgentObserver(idle)
@@ -64,7 +64,7 @@ func TestAgentThatStopsWithoutOpeningThePullRequestIsRemindedOnce(t *testing.T) 
 	if len(f.rt.messages) != 1 {
 		t.Fatalf("the idle agent is woken once into round 0: %q", f.rt.messages)
 	}
-	contains(t, f.rt.messages[0], "pull-request", "gh pr create", "awf ticket transition 1")
+	contains(t, f.rt.messages[0], "pull-request", "gh pr create", "agency ticket transition 1")
 
 	// The wake-up is in the ticket's history like other wake-ups.
 	reminded := f.statusWith(idle)

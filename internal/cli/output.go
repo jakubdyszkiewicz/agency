@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/ticketoutput"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/ticketoutput"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -168,7 +168,7 @@ func printVerificationFailure(out io.Writer, format outputFormat, result tickets
 	}
 	writeVerificationChecks(&body, result)
 	if result.Status == "waiting_for_human" {
-		body.WriteString("\nEnd your turn and wait. AWF will send a wake-up message after human acceptance; then retry the transition.\n")
+		body.WriteString("\nEnd your turn and wait. Agency will send a wake-up message after human acceptance; then retry the transition.\n")
 	} else {
 		body.WriteString("\nFix the reported issue and retry the transition.\n")
 	}

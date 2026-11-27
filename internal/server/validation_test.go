@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/tickets"
 )
 
 func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
@@ -18,7 +18,7 @@ func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
 	if err := spec.Validate(t.Context()); err != nil {
 		t.Fatalf("invalid OpenAPI contract: %v", err)
 	}
-	store, err := tickets.Open(t.TempDir() + "/awf.db")
+	store, err := tickets.Open(t.TempDir() + "/agency.db")
 	if err != nil {
 		t.Fatal(err)
 	}

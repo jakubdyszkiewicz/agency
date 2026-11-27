@@ -1,4 +1,4 @@
-name: awf-dev
+name: agency-dev
 services:
   paseo:
     build:
@@ -6,11 +6,11 @@ services:
       dockerfile: dev/Dockerfile
     command: ["paseo", "daemon", "run", "--home", "/state/home/.paseo"]
     environment:
-      - AWF_WORKSPACE=${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+      - AGENCY_WORKSPACE=${AGENCY_DEV_WORKSPACE:-${PWD}/.dev/workspace}
       - HOME=/state/home
       - PASEO_HOME=/state/home/.paseo
       - PASEO_LISTEN=0.0.0.0:6767
-      - PASEO_HOSTNAMES=${AWF_DEV_PASEO_HOSTNAMES:-paseo}
+      - PASEO_HOSTNAMES=${AGENCY_DEV_PASEO_HOSTNAMES:-paseo}
       - PASEO_RELAY_ENABLED=0
       - PASEO_WEB_UI_ENABLED=true
       - PASEO_DICTATION_ENABLED=false
@@ -18,35 +18,35 @@ services:
       - PASEO_SERVICE_PROXY_ENABLED=false
       - NODE_ENV=development
       - PASEO_NODE_ENV=development
-      - AWF_SERVER=http://awf:8080
+      - AGENCY_SERVER=http://agency:8080
       - OPENAI_API_KEY
       - ANTHROPIC_API_KEY
     ports:
-      - "0.0.0.0:${AWF_DEV_PASEO_PORT:-16767}:6767"
+      - "0.0.0.0:${AGENCY_DEV_PASEO_PORT:-16767}:6767"
     volumes:
-      - ./bin:/opt/awf-bin:ro
-      - ./.dev/board:/opt/awf-board:ro
+      - ./bin:/opt/agency-bin:ro
+      - ./.dev/ui:/opt/agency-ui:ro
       - ./.dev/paseo-home:/state/home/.paseo
       - type: bind
-        source: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
-        target: ${AWF_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+        source: ${AGENCY_DEV_WORKSPACE:-${PWD}/.dev/workspace}
+        target: ${AGENCY_DEV_WORKSPACE:-${PWD}/.dev/workspace}
       - type: bind
-        source: ${AWF_DEV_CODEX_HOME:?Run via dev/compose.sh}
+        source: ${AGENCY_DEV_CODEX_HOME:?Run via dev/compose.sh}
         target: /state/home/.codex
         bind:
           create_host_path: false
       - type: bind
-        source: ${AWF_DEV_OPENCODE_DATA:?Run via dev/compose.sh}
+        source: ${AGENCY_DEV_OPENCODE_DATA:?Run via dev/compose.sh}
         target: /state/home/.local/share/opencode
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD", "node", "/opt/awf-dev/health.mjs"]
+      test: ["CMD", "node", "/opt/agency-dev/health.mjs"]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 15s
-  awf:
+  agency:
     build:
       context: .
       dockerfile: Dockerfile
@@ -54,24 +54,24 @@ services:
       paseo:
         condition: service_healthy
     environment:
-      - AWF_SIGNING_KEY=${AWF_DEV_SIGNING_KEY:-}
-      - AWF_TOKEN=${AWF_DEV_ADMIN_TOKEN:-}
-      - AWF_SERVER_ADDR=0.0.0.0:8080
-      - AWF_SERVER_DB_PATH=/state/awf.db
-      - AWF_SERVER_PASEO_HOST=paseo:6767
-      - AWF_SERVER_ADVERTISED_URL=http://awf:8080
-      - AWF_SERVER_GITHUB_TOKEN
-      - AWF_SERVER_GITHUB_POLL_INTERVAL
+      - AGENCY_SIGNING_KEY=${AGENCY_DEV_SIGNING_KEY:-}
+      - AGENCY_TOKEN=${AGENCY_DEV_ADMIN_TOKEN:-}
+      - AGENCY_SERVER_ADDR=0.0.0.0:8080
+      - AGENCY_SERVER_DB_PATH=/state/agency.db
+      - AGENCY_SERVER_PASEO_HOST=paseo:6767
+      - AGENCY_SERVER_ADVERTISED_URL=http://agency:8080
+      - AGENCY_SERVER_GITHUB_TOKEN
+      - AGENCY_SERVER_GITHUB_POLL_INTERVAL
     ports:
-      - "127.0.0.1:${AWF_DEV_SERVER_PORT:-18080}:8080"
+      - "127.0.0.1:${AGENCY_DEV_SERVER_PORT:-18080}:8080"
     volumes:
-      - awf-server-state:/state
+      - agency-server-state:/state
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/board', {headers:{authorization:'Bearer '+process.env.AWF_TOKEN}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/board', {headers:{authorization:'Bearer '+process.env.AGENCY_TOKEN}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 8s
       retries: 60
       start_period: 10s
     restart: unless-stopped
 volumes:
-  awf-server-state:
+  agency-server-state:

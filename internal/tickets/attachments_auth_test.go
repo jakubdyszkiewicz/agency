@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestBoundAttachmentsEnforceCurrentAgentAndOwner(t *testing.T) {

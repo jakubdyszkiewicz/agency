@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"awf/internal/agentruntime"
+	"agency/internal/agentruntime"
 )
 
 type State string
@@ -24,7 +24,7 @@ const (
 	Closed State = "closed"
 	// Missing means the runtime no longer has the session or it is archived.
 	Missing State = "missing"
-	// Unknown means AWF could not observe the agent; Detail says why.
+	// Unknown means Agency could not observe the agent; Detail says why.
 	Unknown State = "unknown"
 )
 

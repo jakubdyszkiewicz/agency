@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func acceptTicket(ctx context.Context, id int64, approvalID, serverURL string, format outputFormat, out io.Writer) error {

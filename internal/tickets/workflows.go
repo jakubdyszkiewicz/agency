@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -280,7 +280,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 	case err == nil:
 		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, t.PreviousStage), attribute.String(tracing.KeyTransitionTo, t.Stage))
 	case errors.As(err, &failure):
-		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, failure.Result.From), attribute.String(tracing.KeyTransitionTo, failure.Result.To), attribute.String("awf.attempt.status", failure.Result.Status))
+		span.SetAttributes(attribute.String(tracing.KeyTransitionFrom, failure.Result.From), attribute.String(tracing.KeyTransitionTo, failure.Result.To), attribute.String("agency.attempt.status", failure.Result.Status))
 		outcome = "failed"
 		if strings.HasPrefix(failure.Result.Status, "waiting_for_") {
 			outcome = failure.Result.Status
@@ -304,7 +304,7 @@ func (s *Store) transitionAs(ctx context.Context, id int64, target, actor, proje
 }
 
 // isRefusal reports whether err is a routine refusal that the API answers with
-// a 4xx status: the caller must act on it, AWF did not fail.
+// a 4xx status: the caller must act on it, Agency did not fail.
 func isRefusal(err error) bool {
 	for _, target := range []error{ErrInvalid, ErrForbidden, ErrNotFound, ErrProjectNotFound, ErrNoLead, ErrConflict, ErrAgentConflict, ErrDispatchConflict, ErrVerificationBusy, ErrLeadConflict, ErrRetrosPending} {
 		if errors.Is(err, target) {
@@ -507,7 +507,7 @@ func addStageGuidance(t *Ticket, w workflow.Workflow, agents ...workflow.AgentDe
 		return
 	}
 	if t.Stage == "backlog" {
-		instruction := fmt.Sprintf("This ticket is in backlog. AWF assigns the agent during dispatch; agents should not claim the ticket themselves. Once assigned, transition to %s and follow its instructions.", w.StartStage)
+		instruction := fmt.Sprintf("This ticket is in backlog. Agency assigns the agent during dispatch; agents should not claim the ticket themselves. Once assigned, transition to %s and follow its instructions.", w.StartStage)
 		if t.Prompt != "" {
 			t.Prompt += "\n\n"
 		}

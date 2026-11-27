@@ -1,12 +1,12 @@
 package server
 
 import (
-	"awf/internal/agentruntime"
-	"awf/internal/api"
-	"awf/internal/ticketoutput"
-	"awf/internal/tickets"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/api"
+	"agency/internal/ticketoutput"
+	"agency/internal/tickets"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 	"bytes"
 	"context"
 	"errors"
@@ -86,7 +86,7 @@ func runtimeRequest(config workflow.Config, workflowName string, options api.Lau
 	return in, agentruntime.Paseo{}, nil
 }
 
-// dispatchServerURL is the AWF URL a dispatched worker gets with its
+// dispatchServerURL is the Agency URL a dispatched worker gets with its
 // credential. The advertised URL wins. A lead's dispatch uses the URL the admin
 // started the lead with and ignores the requested one; a lead could otherwise
 // send a worker's token to another server.
@@ -103,7 +103,7 @@ func (s *handler) dispatchServerURL(ctx context.Context, requested string) (stri
 		return "", err
 	}
 	if url == "" {
-		return "", fmt.Errorf("%w: this lead session has no recorded server URL; restart it with awf project lead start --replace", tickets.ErrConflict)
+		return "", fmt.Errorf("%w: this lead session has no recorded server URL; restart it with agency project lead start --replace", tickets.ErrConflict)
 	}
 	return url, nil
 }
@@ -131,7 +131,7 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	ctx, dspan := tracing.Start(ctx, "dispatch")
 	dispatchStatus := "failed"
 	defer func() {
-		dspan.SetAttributes(attribute.String("awf.dispatch.status", dispatchStatus))
+		dspan.SetAttributes(attribute.String("agency.dispatch.status", dispatchStatus))
 		tracing.End(dspan, retErr)
 	}()
 	options := *r.Body
@@ -163,8 +163,8 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 	if err != nil {
 		return nil, err
 	}
-	dspan.SetAttributes(attribute.String("awf.dispatch.id", dispatch.ID))
-	// From here AWF finishes or fails the dispatch whether or not the client
+	dspan.SetAttributes(attribute.String("agency.dispatch.id", dispatch.ID))
+	// From here Agency finishes or fails the dispatch whether or not the client
 	// stays: paseoTimeout bounds each Paseo operation. A dispatch left
 	// unconfirmed is resolved by reconciliation.
 	ctx = context.WithoutCancel(ctx)
@@ -197,14 +197,14 @@ func (s *handler) LaunchDispatch(ctx context.Context, r api.LaunchDispatchReques
 		return nil, err
 	}
 	preparing = false
-	in.Prompt = "AWF is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for AWF to send your assignment."
+	in.Prompt = "Agency is preparing your ticket assignment. Do not run commands or change files yet. End this turn and wait for Agency to send your assignment."
 	agent, err := runtime.Launch(ctx, in, workspace)
 	if err != nil {
 		// Paseo may have created the agent. The dispatch stays reserved so that a
-		// retry cannot launch a duplicate; AWF looks for the agent by its label.
+		// retry cannot launch a duplicate; Agency looks for the agent by its label.
 		_ = s.store.UpdateDispatch(ctx, id, dispatch.ID, "unconfirmed", err.Error())
 		dispatchStatus = "unconfirmed"
-		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; AWF reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
+		return nil, dispatchFailure("launch outcome could not be confirmed: %v; dispatch %s remains reserved to prevent duplicates; Agency reconciles it with Paseo, or archive the ticket to abandon it (Paseo workspace %s)", err, dispatch.ID, workspace.ID)
 	}
 	claimCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

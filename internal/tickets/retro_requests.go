@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 // purposeRetro marks an agent_handoffs row that asks one stage agent session
@@ -29,7 +29,7 @@ const stageHandoffPurposes = `purpose NOT IN ('question','message','retro')`
 // admin asks again with RequestRetros.
 const retroAttempts = 3
 
-// RetroRequest is AWF's durable request to one stage agent session to write a
+// RetroRequest is Agency's durable request to one stage agent session to write a
 // retro.
 type RetroRequest struct {
 	ID        string    `json:"id"`
@@ -145,10 +145,10 @@ func insertRetroRequest(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 	id := rand.Text()
 	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_handoffs
  (id, ticket_id, from_agent, to_agent, stage, stage_version, workflow_digest, source_agent, agent_id, purpose, behavior, pull_request_id, next_attempt_at, created_at)
- VALUES (?, ?, 'awf', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+ VALUES (?, ?, 'agency', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, t.ID, a.Name, t.Stage, stageVersion(t), configDigest(c), agentJSON(&a), a.AgentID, purposeRetro, behavior, pullRequest, now, now)
 	if err == nil {
-		stampHandoffQueue(ctx, tx, res, id, purposeRetro, "awf", a.Name, t.Stage)
+		stampHandoffQueue(ctx, tx, res, id, purposeRetro, "agency", a.Name, t.Stage)
 	}
 	return err
 }
@@ -300,7 +300,7 @@ func attachRetroRequests(ctx context.Context, db dbq, t *Ticket, list bool, time
 
 // RetroArchiveTimeout is the default time after a retro request was created
 // during which archiving its done ticket needs --force.
-// AWF_SERVER_RETRO_ARCHIVE_TIMEOUT overrides it on the server.
+// AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT overrides it on the server.
 const RetroArchiveTimeout = 15 * time.Minute
 
 // SetRetroArchiveTimeout sets how long after its creation a retro request
@@ -346,7 +346,7 @@ func retroRequestCurrent(t Ticket, c workflow.Config) bool {
 	return t.ArchivedAt == nil && terminalStage(c, t)
 }
 
-// AuthRetroAgent resolves a released stage agent session that AWF asked for a
+// AuthRetroAgent resolves a released stage agent session that Agency asked for a
 // retro. It authorizes only the submitRetro operation, until the ticket is
 // archived.
 func (s *Store) AuthRetroAgent(ctx context.Context, ticketID int64, project, agentName, sessionID string) (string, error) {
@@ -380,16 +380,16 @@ func retroRecipientOf(ctx context.Context, db dbq, t Ticket, c Caller) (int64, e
 	return row, err
 }
 
-// retroPrompt is AWF's built-in retro prompt. The documentation quotes it.
+// retroPrompt is Agency's built-in retro prompt. The documentation quotes it.
 const retroPrompt = `Write an honest retrospective of your work on this ticket, for the people who
-maintain this project and AWF. Its purpose is to make the next ticket go
+maintain this project and Agency. Its purpose is to make the next ticket go
 better, not to grade you. Cover, briefly and concretely:
 - where you were blocked, confused, or missing information, and what you
   needed;
 - what wasted time or effort, including repeated attempts, dead ends and
   waiting;
 - what would have helped: changes to the prompts and instructions, AGENTS.md,
-  the repository and its documentation, tooling and environment, or AWF
+  the repository and its documentation, tooling and environment, or Agency
   itself (its CLI, workflow, messages and guidance).
 Name specific files, commands, messages or steps. Say so if something worked
 well and should stay. Do not repeat the facts below; explain them.`
@@ -405,7 +405,7 @@ func (s *Store) retroMessage(ctx context.Context, j HandoffJob, t Ticket, c work
 		}
 		fmt.Fprintf(&b, "PR #%d (%s) was MERGED. Stop working on it: do not push, comment or run gh on it any more.\n\n", w.Number, w.URL)
 	}
-	fmt.Fprintf(&b, "AWF retro request %s: ticket %d %q is done.\n", j.ID, t.ID, t.Title)
+	fmt.Fprintf(&b, "Agency retro request %s: ticket %d %q is done.\n", j.ID, t.ID, t.Title)
 	w := c.Spec.Workflows[t.Workflow]
 	var stages []string
 	for _, def := range w.Stages {
@@ -418,7 +418,7 @@ func (s *Store) retroMessage(ctx context.Context, j HandoffJob, t Ticket, c work
 	} else {
 		fmt.Fprintf(&b, "You worked on it as the %s agent.\n", j.ToAgent)
 	}
-	b.WriteString("AWF asks every stage agent of a ticket once for a retro. This is not a new assignment: do not change files, branches, pull requests or the ticket.\n")
+	b.WriteString("Agency asks every stage agent of a ticket once for a retro. This is not a new assignment: do not change files, branches, pull requests or the ticket.\n")
 	b.WriteString("If you have already answered this request ID, end your turn now. If you submitted a retro earlier, add only what is new.\n\n")
 	b.WriteString(retroPrompt)
 	b.WriteString("\n")
@@ -431,13 +431,13 @@ func (s *Store) retroMessage(ctx context.Context, j HandoffJob, t Ticket, c work
 	if err != nil {
 		return "", err
 	}
-	b.WriteString("\nFacts AWF recorded for this ticket:\n")
+	b.WriteString("\nFacts Agency recorded for this ticket:\n")
 	for _, line := range facts {
 		b.WriteString("- " + line + "\n")
 	}
-	fmt.Fprintf(&b, "\nSubmit the retro with:\nawf ticket retro submit %d --file - <<'EOF'\nYOUR RETRO\nEOF\n", t.ID)
+	fmt.Fprintf(&b, "\nSubmit the retro with:\nagency ticket retro submit %d --file - <<'EOF'\nYOUR RETRO\nEOF\n", t.ID)
 	fmt.Fprintf(&b, "Submit once, at most %d bytes. Then end your turn without further work.\n", MaxRetroText)
-	b.WriteString("Other awf ticket commands may be denied to you now; you do not need them.\n")
+	b.WriteString("Other agency ticket commands may be denied to you now; you do not need them.\n")
 	return b.String(), nil
 }
 
@@ -490,7 +490,7 @@ func parseStamp(s string) time.Time {
 	return t
 }
 
-// retroFacts summarizes what AWF already records about the ticket, one line per
+// retroFacts summarizes what Agency already records about the ticket, one line per
 // kind of fact. Kinds with nothing to report are left out. It reads only
 // indexed per-ticket data.
 func retroFacts(ctx context.Context, db dbq, t Ticket, c workflow.Config, recipient string) ([]string, error) {
@@ -785,7 +785,7 @@ func retroFacts(ctx context.Context, db dbq, t Ticket, c workflow.Config, recipi
 		facts = append(facts, line+".")
 	}
 
-	facts = append(facts, "Not recorded by AWF: tool permission prompts and idle time.")
+	facts = append(facts, "Not recorded by Agency: tool permission prompts and idle time.")
 	return facts, nil
 }
 

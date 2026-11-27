@@ -46,7 +46,7 @@ type Lead struct {
 // ticket reaches done. It is disabled unless Enabled is set.
 type Retro struct {
 	Enabled bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	// Prompt is appended to AWF's built-in retro prompt.
+	// Prompt is appended to Agency's built-in retro prompt.
 	Prompt string `json:"prompt,omitempty" yaml:"prompt,omitempty"`
 	// NotifyLead sends the project lead a notice when new retros are recorded.
 	// It is off by default; the lead then reads retros when asked.
@@ -142,14 +142,14 @@ type Stage struct {
 // PullRequest configures a pull request stage.
 type PullRequest struct {
 	MaxRounds int `json:"maxRounds,omitempty" yaml:"maxRounds,omitempty"`
-	// RequireUpToDate makes AWF itself require the branch to contain the base
+	// RequireUpToDate makes Agency itself require the branch to contain the base
 	// branch's current head before the PR counts as ready to merge.
 	RequireUpToDate bool `json:"requireUpToDate,omitempty" yaml:"requireUpToDate,omitempty"`
 }
 
 const DefaultPullRequestRounds, MaxPullRequestRounds = 20, 100
 
-// Rounds is how many times AWF may wake the agent before it asks an admin.
+// Rounds is how many times Agency may wake the agent before it asks an admin.
 func (p PullRequest) Rounds() int {
 	if p.MaxRounds == 0 {
 		return DefaultPullRequestRounds
@@ -429,8 +429,8 @@ func (c Config) Normalized() Config {
 }
 
 func (c Config) Validate() error {
-	if c.APIVersion != "awf/v1" || c.Kind != "Project" {
-		return errors.New("expected apiVersion awf/v1 and kind Project")
+	if c.APIVersion != "agency/v1" || c.Kind != "Project" {
+		return errors.New("expected apiVersion agency/v1 and kind Project")
 	}
 	if !namePattern.MatchString(c.Metadata.Project) {
 		return errors.New("metadata.project must be a name containing letters, digits, underscores or hyphens, starting with a letter or digit")

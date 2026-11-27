@@ -1,4 +1,4 @@
-// Package docsite serves the documentation site embedded in the awf binary.
+// Package docsite serves the documentation site embedded in the agency binary.
 //
 // `mise run docs:build` writes the static site into dist/. A binary built
 // without it still compiles; its documentation pages answer 404.
@@ -26,7 +26,7 @@ func Handler(prefix string) http.Handler {
 func handler(prefix string, site fs.FS) http.Handler {
 	if _, err := fs.Stat(site, "index.html"); err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "documentation is not built into this awf binary; build it with `mise run build`", http.StatusNotFound)
+			http.Error(w, "documentation is not built into this agency binary; build it with `mise run build`", http.StatusNotFound)
 		})
 	}
 	files := http.StripPrefix(prefix, http.FileServerFS(site))

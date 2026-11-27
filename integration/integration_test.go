@@ -3,8 +3,8 @@
 package integration_test
 
 import (
-	"awf/internal/api"
-	"awf/internal/auth"
+	"agency/internal/api"
+	"agency/internal/auth"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -35,9 +35,12 @@ import (
 // (integration/compose.yaml), so several of those intervals fit in it.
 const quietWindow = 2500 * time.Millisecond
 
-func TestIntegration(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "AWF integration suite") }
+func TestIntegration(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Agency integration suite")
+}
 
-type suiteState struct{ Image, AWFImage, Container, ContainerID, AWFContainer, AWFContainerID, PaseoEndpoint string }
+type suiteState struct{ Image, AgencyImage, Container, ContainerID, AgencyContainer, AgencyContainerID, PaseoEndpoint string }
 
 var suite suiteState
 
@@ -45,26 +48,26 @@ var suite suiteState
 // worker its identity. Tests only attach after checking the exact container ID.
 var _ = BeforeSuite(func() {
 	suite = suiteState{
-		Image:          os.Getenv("AWF_INTEGRATION_IMAGE"),
-		AWFImage:       os.Getenv("AWF_INTEGRATION_AWF_IMAGE"),
-		Container:      os.Getenv("AWF_INTEGRATION_CONTAINER"),
-		ContainerID:    os.Getenv("AWF_INTEGRATION_CONTAINER_ID"),
-		AWFContainer:   os.Getenv("AWF_INTEGRATION_AWF_CONTAINER"),
-		AWFContainerID: os.Getenv("AWF_INTEGRATION_AWF_CONTAINER_ID"),
-		PaseoEndpoint:  os.Getenv("AWF_INTEGRATION_PASEO_ENDPOINT"),
+		Image:             os.Getenv("AGENCY_INTEGRATION_IMAGE"),
+		AgencyImage:       os.Getenv("AGENCY_INTEGRATION_AGENCY_IMAGE"),
+		Container:         os.Getenv("AGENCY_INTEGRATION_CONTAINER"),
+		ContainerID:       os.Getenv("AGENCY_INTEGRATION_CONTAINER_ID"),
+		AgencyContainer:   os.Getenv("AGENCY_INTEGRATION_AGENCY_CONTAINER"),
+		AgencyContainerID: os.Getenv("AGENCY_INTEGRATION_AGENCY_CONTAINER_ID"),
+		PaseoEndpoint:     os.Getenv("AGENCY_INTEGRATION_PASEO_ENDPOINT"),
 	}
 	Expect(suite.Image).NotTo(BeEmpty(), "run the suite with mise run integration")
-	Expect(suite.AWFImage).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AgencyImage).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.Container).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.ContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
-	Expect(suite.AWFContainer).NotTo(BeEmpty(), "run the suite with mise run integration")
-	Expect(suite.AWFContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AgencyContainer).NotTo(BeEmpty(), "run the suite with mise run integration")
+	Expect(suite.AgencyContainerID).NotTo(BeEmpty(), "run the suite with mise run integration")
 	Expect(suite.PaseoEndpoint).NotTo(BeEmpty(), "run the suite with mise run integration")
 })
 
 var _ = Describe("the CLI against a running server", func() {
 	var container testcontainers.Container
-	var awfContainer testcontainers.Container
+	var agencyContainer testcontainers.Container
 	var ctx context.Context
 	var testDir, projectName, runtimeName, paseoProjectID, projectKey string
 	isolated := false
@@ -150,13 +153,13 @@ var _ = Describe("the CLI against a running server", func() {
 			case "restart":
 				isolated = true
 			case "paseo-proxy":
-				// AWF reaches Paseo through testdata/paseo-proxy.mjs, which lets
+				// Agency reaches Paseo through testdata/paseo-proxy.mjs, which lets
 				// the spec hold or drop the daemon's answer to an agent launch.
 				isolated, proxied = true, true
 			}
 		}
 		container = nil
-		awfContainer = nil
+		agencyContainer = nil
 		if isolated {
 			nw, networkErr := network.New(ctx)
 			Expect(networkErr).NotTo(HaveOccurred())
@@ -165,19 +168,19 @@ var _ = Describe("the CLI against a running server", func() {
 			if proxied {
 				paseoHost = "paseo:6868"
 			}
-			awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+			agencyContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 				ContainerRequest: testcontainers.ContainerRequest{
-					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/awf"}, Cmd: []string{"serve"},
-					Env:      map[string]string{"AWF_SIGNING_KEY": os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "AWF_SERVER_ADDR": "0.0.0.0:8080", "AWF_SERVER_DB_PATH": "/tmp/awf.db", "AWF_SERVER_PASEO_HOST": paseoHost, "AWF_SERVER_ADVERTISED_URL": "http://awf:8080", "AWF_SERVER_GITHUB_TOKEN": "integration-token", "AWF_SERVER_GITHUB_POLL_INTERVAL": "1s", "AWF_SERVER_AGENT_STATE_INTERVAL": "250ms", "AWF_SERVER_AGENT_IDLE_GRACE": "1s", "AWF_SERVER_RETRO_NOTIFY_DELAY": "1s"},
+					Image: suite.Image, Entrypoint: []string{"/usr/bin/tini", "-g", "--", "/usr/local/bin/agency"}, Cmd: []string{"serve"},
+					Env:      map[string]string{"AGENCY_SIGNING_KEY": os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY"), "AGENCY_SERVER_ADDR": "0.0.0.0:8080", "AGENCY_SERVER_DB_PATH": "/tmp/agency.db", "AGENCY_SERVER_PASEO_HOST": paseoHost, "AGENCY_SERVER_ADVERTISED_URL": "http://agency:8080", "AGENCY_SERVER_GITHUB_TOKEN": "integration-token", "AGENCY_SERVER_GITHUB_POLL_INTERVAL": "1s", "AGENCY_SERVER_AGENT_STATE_INTERVAL": "250ms", "AGENCY_SERVER_AGENT_IDLE_GRACE": "1s", "AGENCY_SERVER_RETRO_NOTIFY_DELAY": "1s"},
 					Files:    []testcontainers.ContainerFile{{HostFilePath: "testdata/fake-gh", ContainerFilePath: "/usr/local/bin/gh", FileMode: 0o755}},
-					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"awf"}},
+					Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"agency"}},
 					WaitingFor: wait.ForExec([]string{"node", "-e", `fetch("http://127.0.0.1:8080/api/v1/board").then(r=>{if(r.status!==401)process.exit(1)}).catch(()=>process.exit(1))`}).WithStartupTimeout(60 * time.Second),
 				}, Started: true,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			DeferCleanup(func() { Expect(awfContainer.Terminate(context.Background())).To(Succeed()) })
+			DeferCleanup(func() { Expect(agencyContainer.Terminate(context.Background())).To(Succeed()) })
 			container, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AWF_SERVER": "http://awf:8080", "AWF_TOKEN": os.Getenv("AWF_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, ExposedPorts: []string{"6767/tcp"}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
+				ContainerRequest: testcontainers.ContainerRequest{Image: suite.Image, Env: map[string]string{"AGENCY_SERVER": "http://agency:8080", "AGENCY_TOKEN": os.Getenv("AGENCY_INTEGRATION_TOKEN"), "PASEO_HOSTNAMES": "paseo"}, Networks: []string{nw.Name}, NetworkAliases: map[string][]string{nw.Name: {"paseo"}}, ExposedPorts: []string{"6767/tcp"}, WaitingFor: wait.ForExec([]string{"test", "-f", "/test/ready.json"}).WithStartupTimeout(120 * time.Second)}, Started: true,
 			})
 			if err == nil && proxied {
 				err = startPaseoProxy(ctx, container)
@@ -193,11 +196,11 @@ var _ = Describe("the CLI against a running server", func() {
 				ContainerRequest: testcontainers.ContainerRequest{Name: suite.Container, Image: suite.Image}, Reuse: true,
 			})
 			if err == nil {
-				awfContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-					ContainerRequest: testcontainers.ContainerRequest{Name: suite.AWFContainer, Image: suite.AWFImage}, Reuse: true,
+				agencyContainer, err = testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+					ContainerRequest: testcontainers.ContainerRequest{Name: suite.AgencyContainer, Image: suite.AgencyImage}, Reuse: true,
 				})
-				if err == nil && awfContainer.GetContainerID() != suite.AWFContainerID {
-					err = fmt.Errorf("shared AWF container changed: expected %s, got %s", suite.AWFContainerID, awfContainer.GetContainerID())
+				if err == nil && agencyContainer.GetContainerID() != suite.AgencyContainerID {
+					err = fmt.Errorf("shared Agency container changed: expected %s, got %s", suite.AgencyContainerID, agencyContainer.GetContainerID())
 				}
 			}
 		}
@@ -263,7 +266,7 @@ var _ = Describe("the CLI against a running server", func() {
 		if !isolated {
 			Expect(container.GetContainerID()).To(Equal(suite.ContainerID), "must attach to the Compose-owned runtime")
 		}
-		script := `set -eu; mkdir -p "$1/project"; git init -q -b main "$1/project"; printf 'integration fixture\n' > "$1/project/README.md"; git -C "$1/project" add README.md; git -C "$1/project" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm fixture`
+		script := `set -eu; mkdir -p "$1/project"; git init -q -b main "$1/project"; printf 'integration fixture\n' > "$1/project/README.md"; git -C "$1/project" add README.md; git -C "$1/project" -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm fixture`
 		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", testDir)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
@@ -309,7 +312,7 @@ var _ = Describe("the CLI against a running server", func() {
 				args[i] = sandboxPath(arg)
 			}
 		}
-		code, reader, err := container.Exec(ctx, append([]string{"awf"}, args...), tc_exec.Multiplexed())
+		code, reader, err := container.Exec(ctx, append([]string{"agency"}, args...), tc_exec.Multiplexed())
 		Expect(err).NotTo(HaveOccurred())
 		output, err := io.ReadAll(reader)
 		Expect(err).NotTo(HaveOccurred())
@@ -347,31 +350,31 @@ var _ = Describe("the CLI against a running server", func() {
 	}
 	It("enforces authentication and admin token scopes through the CLI", func() {
 		id := createStandalone(command)
-		code, output, err := execInContainer(ctx, container, "env", "AWF_TOKEN=", "awf", "ticket", "show", id)
+		code, output, err := execInContainer(ctx, container, "env", "AGENCY_TOKEN=", "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("401"))
-		code, output, err = execInContainer(ctx, container, "env", "AWF_TOKEN=not-a-token", "awf", "ticket", "show", id)
+		code, output, err = execInContainer(ctx, container, "env", "AGENCY_TOKEN=not-a-token", "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("401"))
-		code, output, err = execInContainer(ctx, container, "env", "AWF_SIGNING_KEY="+os.Getenv("AWF_INTEGRATION_SIGNING_KEY"), "awf", "token", "issue", "--name", "readonly", "--scope", "tickets:read")
+		code, output, err = execInContainer(ctx, container, "env", "AGENCY_SIGNING_KEY="+os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY"), "agency", "token", "issue", "--name", "readonly", "--scope", "tickets:read")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		credential := "AWF_TOKEN=" + strings.TrimSpace(output)
-		code, output, err = execInContainer(ctx, container, "env", credential, "awf", "ticket", "show", id)
+		credential := "AGENCY_TOKEN=" + strings.TrimSpace(output)
+		code, output, err = execInContainer(ctx, container, "env", credential, "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output, err = execInContainer(ctx, container, "env", credential, "awf", "ticket", "delete", id)
+		code, output, err = execInContainer(ctx, container, "env", credential, "agency", "ticket", "delete", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 	})
 	It("publishes the embedded documentation without authentication next to the API", func() {
-		script := `const base = process.env.AWF_SERVER;
+		script := `const base = process.env.AGENCY_SERVER;
 const page = await fetch(base + "/docs/");
 const body = await page.text();
-if (page.status !== 200 || !body.includes("AWF docs")) { console.error(page.status, body); process.exit(1); }
+if (page.status !== 200 || !body.includes("Agency docs")) { console.error(page.status, body); process.exit(1); }
 const spec = await fetch(base + "/docs/openapi.json");
 if (spec.status !== 200 || !(await spec.json()).paths["/api/v1/board"]) { console.error("openapi.json", spec.status); process.exit(1); }
 const root = await fetch(base + "/", {redirect: "manual"});
@@ -395,15 +398,15 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
 		issueAgentToken := func(name, binding string) string {
 			now := time.Now()
-			token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-agent-test"})
+			token, err := auth.Sign([]byte(os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-agent-test"})
 			Expect(err).NotTo(HaveOccurred())
-			return "AWF_TOKEN=" + token
+			return "AGENCY_TOKEN=" + token
 		}
 		developer := issueAgentToken("developer", receipt.DispatchId)
-		code, output, err := execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", id)
+		code, output, err := execInContainer(ctx, container, "env", developer, "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", otherID)
+		code, output, err = execInContainer(ctx, container, "env", developer, "agency", "ticket", "show", otherID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
@@ -414,16 +417,16 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			assigned = getTicket(id)
 			return assigned.Handoff != nil && assigned.Handoff.Status == "sent"
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "show", id)
+		code, output, err = execInContainer(ctx, container, "env", developer, "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
-		code, output, err = execInContainer(ctx, container, "env", developer, "awf", "ticket", "retro", "submit", id, "-m", "released")
+		code, output, err = execInContainer(ctx, container, "env", developer, "agency", "ticket", "retro", "submit", id, "-m", "released")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 		tester := issueAgentToken("tester", assigned.Handoff.Id)
-		code, output, err = execInContainer(ctx, container, "env", tester, "awf", "ticket", "show", id)
+		code, output, err = execInContainer(ctx, container, "env", tester, "agency", "ticket", "show", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 	})
@@ -433,7 +436,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		DeferCleanup(func() {
 			Expect(deleteOwnedProject(paseoEndpoint(), otherPath, otherID)).To(Succeed())
 		})
-		script := `set -eu; mkdir -p "$1"; git init -q -b main "$1"; printf 'second fixture\n' > "$1/README.md"; git -C "$1" add README.md; git -C "$1" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm fixture`
+		script := `set -eu; mkdir -p "$1"; git init -q -b main "$1"; printf 'second fixture\n' > "$1/README.md"; git -C "$1" add README.md; git -C "$1" -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm fixture`
 		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", otherPath)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
@@ -458,7 +461,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		createResults := make(chan result, 2)
 		for i, name := range []string{runtimeName, otherName} {
 			go func(i int, name string) {
-				code, output, err := execInContainer(ctx, container, "awf", "ticket", "create", "--project", name, "--workflow", "feature", "--title", "Concurrent project", "-o", "json")
+				code, output, err := execInContainer(ctx, container, "agency", "ticket", "create", "--project", name, "--workflow", "feature", "--title", "Concurrent project", "-o", "json")
 				createResults <- result{i, code, output, err}
 			}(i, name)
 		}
@@ -481,7 +484,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		dispatchResults := make(chan result, 2)
 		for i, ticket := range tickets {
 			go func(i int, id int64) {
-				code, output, err := execInContainer(ctx, container, "awf", "ticket", "dispatch", strconv.FormatInt(id, 10), "-o", "json")
+				code, output, err := execInContainer(ctx, container, "agency", "ticket", "dispatch", strconv.FormatInt(id, 10), "-o", "json")
 				dispatchResults <- result{i, code, output, err}
 			}(i, ticket.Id)
 		}
@@ -534,10 +537,10 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		command("ticket", "transition", id)
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
 		// An agent's shell tool times out and kills the CLI 3 seconds into the check.
-		code, output, err := execInContainer(ctx, container, "timeout", "-s", "KILL", "3", "awf", "ticket", "transition", id)
+		code, output, err := execInContainer(ctx, container, "timeout", "-s", "KILL", "3", "agency", "ticket", "transition", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(137), output)
-		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		script := `const r = await fetch(process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/verifications", {headers:{authorization:"Bearer "+process.env.AGENCY_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
 		var latest api.VerificationResult
 		Eventually(func() string {
 			var history api.VerificationList
@@ -554,12 +557,12 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		// The passed attempt starts the handoff as usual.
 		Eventually(func() bool { t := getTicket(id); return t.Handoff != nil && t.Handoff.Status == "sent" }, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
 	})
-	It("reports the ticket as working while AWF verifies a transition the idle agent left running", func() {
+	It("reports the ticket as working while Agency verifies a transition the idle agent left running", func() {
 		fixture, err := os.ReadFile("testdata/runtime.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		workflow := strings.ReplaceAll(string(fixture), "PROJECT_KEY", projectKey)
 		// The check runs until the spec releases it, so the agent is idle
-		// for longer than the idle grace while AWF verifies.
+		// for longer than the idle grace while Agency verifies.
 		workflow = strings.Replace(workflow, "          prompt: Design the change.\n", "          prompt: Design the change.\n          verification:\n            execution: worker-workspace\n            checks:\n              - name: integration\n                kind: command\n                command: {run: 'while [ ! -f release-check ]; do sleep 0.2; done', timeout: 2m}\n", 1)
 		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
@@ -603,7 +606,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			}
 			return string(t.Status) + ": " + reason
 		}
-		verifying := HavePrefix("working: AWF is verifying design → implement")
+		verifying := HavePrefix("working: Agency is verifying design → implement")
 		Eventually(func() string { return status(getTicket(id)) }, 30*time.Second, 250*time.Millisecond).Should(verifying)
 		// The agent stays idle past the grace and the ticket keeps working.
 		Consistently(func() string { return status(getTicket(id)) }, quietWindow, 250*time.Millisecond).Should(verifying)
@@ -633,7 +636,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		command("apply", "-f", "/test/runtime.yaml")
 		var ticket api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "API dispatch", "-o", "json")), &ticket)).To(Succeed())
-		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/dispatch", {method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+process.env.AWF_TOKEN},body:JSON.stringify({server_url:process.env.AWF_SERVER,base:"main"})}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		script := `const r = await fetch(process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/dispatch", {method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+process.env.AGENCY_TOKEN},body:JSON.stringify({server_url:process.env.AGENCY_SERVER,base:"main"})}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, strconv.FormatInt(ticket.Id, 10))), &receipt)).To(Succeed())
 		Expect(receipt.TicketId).To(Equal(ticket.Id))
@@ -650,7 +653,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	dispatchLabels := func(id string) []map[string]string {
 		var labels []map[string]string
 		Expect(withPaseo(paseoEndpoint(), func(ctx context.Context, c *paseo.Client) error {
-			agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"awf-ticket": id}})
+			agents, err := c.ListAgents(ctx, paseo.AgentFilter{Labels: map[string]string{"agency-ticket": id}})
 			for _, a := range agents {
 				l := paseo.Value(a.Labels)
 				l["id"] = a.Id
@@ -673,8 +676,8 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		id := createRuntimeTicket("Interrupted dispatch")
 		proxyMode("hold")
 		// The lead's shell kills the CLI once Paseo has created the agent and
-		// before AWF hears about it.
-		script := `awf ticket dispatch "$1" & pid=$!; for i in $(seq 600); do [ -f /test/proxy/held ] && break; sleep 0.1; done; kill -9 $pid; wait $pid`
+		// before Agency hears about it.
+		script := `agency ticket dispatch "$1" & pid=$!; for i in $(seq 600); do [ -f /test/proxy/held ] && break; sleep 0.1; done; kill -9 $pid; wait $pid`
 		code, output, err := execInContainer(ctx, container, "sh", "-c", script, "sh", id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(137), output)
@@ -682,20 +685,20 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		var launched []map[string]string
 		Eventually(func() []map[string]string { launched = dispatchLabels(id); return launched }, 30*time.Second, 200*time.Millisecond).Should(HaveLen(1))
 		runtimeCommand("touch", "/test/proxy/release")
-		// AWF finishes the dispatch without its client: it records the agent and
+		// Agency finishes the dispatch without its client: it records the agent and
 		// delivers the ticket's instructions.
 		Eventually(func() string {
 			if t := getTicket(id); t.Agent != nil {
 				return t.Agent.AgentId
 			}
 			return ""
-		}, 60*time.Second, 250*time.Millisecond).Should(Equal(launched[0]["id"]), "AWF never recorded the agent it launched")
+		}, 60*time.Second, 250*time.Millisecond).Should(Equal(launched[0]["id"]), "Agency never recorded the agent it launched")
 		Eventually(func() string { return agentTimeline(launched[0]["id"]) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("action: instructions"))
 		Expect(dispatchLabels(id)).To(HaveLen(1), "a second agent was launched")
 	})
 	It("adopts the agent of a dispatch whose launch outcome was lost", Label("paseo-proxy"), func() {
 		id := createRuntimeTicket("Lost launch")
-		// Paseo creates the agent, then becomes unreachable before AWF hears
+		// Paseo creates the agent, then becomes unreachable before Agency hears
 		// about it.
 		proxyMode("drop-down")
 		code, output := run("ticket", "dispatch", id)
@@ -703,7 +706,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		launched := dispatchLabels(id)
 		Expect(launched).To(HaveLen(1), output)
 		Expect(getTicket(id).Agent).To(BeNil())
-		// Once Paseo is reachable again AWF finds the dispatch's agent by its
+		// Once Paseo is reachable again Agency finds the dispatch's agent by its
 		// label and assigns it instead of launching another.
 		proxyMode("pass")
 		Eventually(func() string {
@@ -711,7 +714,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 				return t.Agent.AgentId
 			}
 			return ""
-		}, 90*time.Second, 500*time.Millisecond).Should(Equal(launched[0]["id"]), "AWF never reconciled the unconfirmed dispatch")
+		}, 90*time.Second, 500*time.Millisecond).Should(Equal(launched[0]["id"]), "Agency never reconciled the unconfirmed dispatch")
 		Eventually(func() string { return agentTimeline(launched[0]["id"]) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("action: instructions"))
 		Expect(dispatchLabels(id)).To(HaveLen(1), "a second agent was launched")
 	})
@@ -722,7 +725,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(code).NotTo(Equal(0), output)
 		launched := dispatchLabels(id)
 		Expect(launched).To(HaveLen(1), output)
-		dispatchID := launched[0]["awf-dispatch"]
+		dispatchID := launched[0]["agency-dispatch"]
 		Expect(dispatchID).NotTo(BeEmpty())
 		// While Paseo is unreachable the outcome stays unconfirmed, and the
 		// ticket says so instead of looking like an ordinary backlog ticket.
@@ -746,10 +749,10 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		Expect(getTicket(id).Agent).To(BeNil())
 	})
 	It("dispatches and hands off through Paseo without access to its filesystem", func() {
-		code, output, err := execInContainer(ctx, awfContainer, "test", "!", "-e", testDir+"/project")
+		code, output, err := execInContainer(ctx, agencyContainer, "test", "!", "-e", testDir+"/project")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		code, output, err = execInContainer(ctx, awfContainer, "test", "!", "-e", "/test/paseo/projects/projects.json")
+		code, output, err = execInContainer(ctx, agencyContainer, "test", "!", "-e", "/test/paseo/projects/projects.json")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		id := dispatchRuntime()
@@ -869,7 +872,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			ticket := getTicket(id)
 			return ticket.Handoff != nil && ticket.Handoff.Status == "sent" && ticket.Agent.AgentId == tester
 		}, 60*time.Second, 200*time.Millisecond).Should(BeTrue())
-		Expect(agentsWithLabel("awf-ticket", id)).To(HaveLen(2))
+		Expect(agentsWithLabel("agency-ticket", id)).To(HaveLen(2))
 		code, output = run("ticket", "transition", id, "-o", "json")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("waiting_for_human"))
@@ -886,7 +889,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		}, 45*time.Second, 200*time.Millisecond).Should(Equal("sent"))
 		Eventually(func() string {
 			return agentTimeline(tester)
-		}, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF human approval " + gate.Id + " was accepted"))
+		}, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("Agency human approval " + gate.Id + " was accepted"))
 		command("ticket", "transition", id)
 		var archived api.ArchiveResult
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &archived)).To(Succeed())
@@ -895,7 +898,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 			Expect(active.ID).NotTo(Equal(workspace))
 		}
 	})
-	// The review specs act as the agents: they mint the credential AWF gives each
+	// The review specs act as the agents: they mint the credential Agency gives each
 	// named session and run the real CLI against the real server and Paseo mock.
 	//
 	// Worker token rules (server: Store.AuthAgent). A worker token is valid only
@@ -927,12 +930,12 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	}
 	agentEnv := func(id, name, binding string) string {
 		now := time.Now()
-		token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition ticket:review", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-review-" + name})
+		token, err := auth.Sign([]byte(os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition ticket:review", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-review-" + name})
 		Expect(err).NotTo(HaveOccurred())
-		return "AWF_TOKEN=" + token
+		return "AGENCY_TOKEN=" + token
 	}
 	asAgent := func(env string, args ...string) (int, string) {
-		code, output, err := execInContainer(ctx, container, append([]string{"env", env, "awf"}, args...)...)
+		code, output, err := execInContainer(ctx, container, append([]string{"env", env, "agency"}, args...)...)
 		Expect(err).NotTo(HaveOccurred())
 		return code, output
 	}
@@ -942,7 +945,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		return output
 	}
 	setupReview := func(maxRounds int) reviewTicket {
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -989,7 +992,7 @@ spec:
 		return reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId), check: "/tmp/checks-" + strings.TrimPrefix(runtimeName, "runtime-") + ".log"}
 	}
 	commitWork := func(rt reviewTicket, file, text string) string {
-		return strings.TrimSpace(runtimeCommand("sh", "-c", `cd "$0" && printf '%s\n' "$2" >> "$1" && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm "update $1" && git rev-parse HEAD`, rt.dir, file, text))
+		return strings.TrimSpace(runtimeCommand("sh", "-c", `cd "$0" && printf '%s\n' "$2" >> "$1" && git add -A && git -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm "update $1" && git rev-parse HEAD`, rt.dir, file, text))
 	}
 	waitForTurn := func(id, agent, purpose string) api.Ticket {
 		var current api.Ticket
@@ -1024,7 +1027,7 @@ spec:
 		return count
 	}
 	reviewHistory := func(id string) api.ReviewList {
-		script := `const r = await fetch(process.env.AWF_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AWF_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
+		script := `const r = await fetch(process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/reviews", {headers:{authorization:"Bearer "+process.env.AGENCY_TOKEN}}); const body = await r.text(); if (!r.ok) { console.error(body); process.exit(1); } console.log(body);`
 		var history api.ReviewList
 		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id)), &history)).To(Succeed())
 		return history
@@ -1082,7 +1085,7 @@ spec:
 		Expect(getTicket(id).Stage).To(HaveValue(Equal("implement")))
 		Expect(agentCommand(worker, "ticket", "show", id)).To(And(
 			ContainSubstring("Checks: tests failed (exit 1)"),
-			ContainSubstring("awf ticket verification list "+id)))
+			ContainSubstring("agency ticket verification list "+id)))
 		timedWorkflow := strings.Replace(workflow, "run: 'test -f check-pass', timeout: 20s", "run: 'sleep 30', timeout: 1s", 1)
 		Expect(copyData([]byte(timedWorkflow), "/test/runtime.yaml", 0644)).To(Succeed())
 		command("apply", "-f", "/test/runtime.yaml")
@@ -1159,7 +1162,7 @@ spec:
 		// About 44 KB that the Paseo terminal keeps whole, then 20000 lines
 		// whose start leaves its scrollback: both keep the error at the end.
 		// Other counts kept lines that are not check output, such as the
-		// terminal's echo of AWF's input.
+		// terminal's echo of Agency's input.
 		type recorded struct {
 			Lines, Other int
 			Status, End  string
@@ -1198,7 +1201,7 @@ spec:
 	It("runs a review loop to approval, enforces its rules and then advances the stage", func() {
 		rt := setupReview(3)
 		id := rt.id
-		// Only committed work is reviewed: AWF checks Git itself.
+		// Only committed work is reviewed: Agency checks Git itself.
 		runtimeCommand("sh", "-c", `cd "$0" && echo draft > design.md`, rt.dir)
 		failure := requestTransition(rt.developer, id)
 		Expect(failure.Verification.Status).To(Equal("failed"))
@@ -1217,7 +1220,7 @@ spec:
 		Expect(turn.StatusReason).To(HaveValue(ContainSubstring("Review design-review round 1/3: the reviewer agent is reviewing")))
 		reviewer := agentEnv(id, "reviewer", turn.Handoff.Id)
 
-		// Roles are enforced by AWF, not by the agents' good manners.
+		// Roles are enforced by Agency, not by the agents' good manners.
 		code, output := asAgent(reviewer, "ticket", "transition", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
@@ -1345,7 +1348,7 @@ spec:
 		before := checkRuns(rt)
 		failure := requestTransition(rt.developer, id)
 		Expect(failure.Verification.Status).To(Equal("failed"))
-		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("Suggestions F1, F2 need your decision"), ContainSubstring("awf ticket review reply "+id+" F2 --declined -m REASON"))))
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("Suggestions F1, F2 need your decision"), ContainSubstring("agency ticket review reply "+id+" F2 --declined -m REASON"))))
 		Expect(checkRuns(rt)).To(Equal(before))
 		Expect(agentCommand(rt.developer, "ticket", "review", "show", id)).To(ContainSubstring("Suggestions: 2 (0 applied, 0 declined, 2 undecided)"))
 
@@ -1428,7 +1431,7 @@ spec:
 		Expect(current.Status).To(Equal(api.TicketStatusAwaitingGate))
 		Expect(current.StatusReason).To(HaveValue(ContainSubstring("Review design-review escalated: 2 findings need a decision")))
 		// The loop waits for the admin: asking again changes nothing.
-		failure := requestTransition("AWF_TOKEN="+os.Getenv("AWF_INTEGRATION_TOKEN"), id)
+		failure := requestTransition("AGENCY_TOKEN="+os.Getenv("AGENCY_INTEGRATION_TOKEN"), id)
 		Expect(failure.Verification.Status).To(Equal("waiting_for_review"))
 		code, _ := asAgent(reviewer, "ticket", "review", "decide", id, "F1", "--uphold")
 		Expect(code).NotTo(Equal(0))
@@ -1475,7 +1478,7 @@ spec:
 	})
 	// The pull request specs act as the stage agent: the real CLI runs in the
 	// worker container, Git pushes go to a bare repository standing in for
-	// origin, and the fake gh on the AWF server answers AWF's GitHub reads from a
+	// origin, and the fake gh on the Agency server answers Agency's GitHub reads from a
 	// state file the spec edits (the agent's own gh work is simulated there too).
 	type prTicket struct {
 		reviewTicket
@@ -1497,7 +1500,7 @@ spec:
 	setupPRFor = func(maxRounds int, tail, retro string) *prTicket {
 		suffix := strings.TrimPrefix(runtimeName, "runtime-")
 		repoName := "pr-" + suffix
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -1534,8 +1537,8 @@ spec:
 		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
 		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
 			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
-		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
-		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		pt.gh = &fakeGitHub{ctx: ctx, agency: agencyContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, agencyContainer, "mkdir", "-p", "/tmp/fake-gh")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		pt.gh.publish()
@@ -1544,7 +1547,7 @@ spec:
 		return pt
 	}
 	gitIn := func(dir string, args ...string) string {
-		return strings.TrimSpace(runtimeCommand(append([]string{"git", "-C", dir, "-c", "user.name=AWF-Test", "-c", "user.email=awf-test@example.invalid"}, args...)...))
+		return strings.TrimSpace(runtimeCommand(append([]string{"git", "-C", dir, "-c", "user.name=Agency-Test", "-c", "user.email=agency-test@example.invalid"}, args...)...))
 	}
 	// pushWork commits in the ticket worktree and pushes the branch to origin.
 	pushWork := func(pt *prTicket, file, text string) string {
@@ -1582,7 +1585,7 @@ spec:
 		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
 		Expect(failure.Verification.PullRequest).NotTo(BeNil())
 		Expect(failure.Verification.PullRequest.Number).To(Equal(7))
-		Expect(failure.Verification.PullRequest.AgentLogin).To(Equal("awf-bot"))
+		Expect(failure.Verification.PullRequest.AgentLogin).To(Equal("agency-bot"))
 		return pr
 	}
 	It("reminds a developer that stopped in the pull-request stage without opening the PR, once", func() {
@@ -1594,7 +1597,7 @@ spec:
 			return t.Handoff != nil && t.Handoff.Status == "sent" && t.Handoff.Purpose != nil && *t.Handoff.Purpose == "pull_request_open"
 		})
 		Expect(reminded.Handoff.Stage).To(Equal("pull-request"))
-		Eventually(func() string { return agentLogs(reminded) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("no pull request has been opened yet"), ContainSubstring("gh pr create"), ContainSubstring("awf ticket transition "+id)))
+		Eventually(func() string { return agentLogs(reminded) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("no pull request has been opened yet"), ContainSubstring("gh pr create"), ContainSubstring("agency ticket transition "+id)))
 		// Idle again, still without a PR: a real stop with a specific reason.
 		stopped := eventuallyTicket(id, "awaiting input with the specific reason", func(t api.Ticket) bool {
 			return t.Status == api.TicketStatusAwaitingInput && t.StatusReason != nil && strings.Contains(*t.StatusReason, "no PR has been opened yet")
@@ -1616,7 +1619,7 @@ spec:
 		id := pt.id
 		Expect(getTicket(id).Prompt).To(HaveValue(And(ContainSubstring("PR-STAGE-PROMPT"), ContainSubstring("gh pr create --base main"))))
 
-		// Without a PR, AWF says what to do and starts nothing.
+		// Without a PR, Agency says what to do and starts nothing.
 		failure := requestTransition(pt.developer, id)
 		Expect(failure.Verification.Status).To(Equal("failed"))
 		Expect(failure.Verification.Error).To(HaveValue(ContainSubstring("No open PR has head " + pt.branch + ". Push the branch and open it with gh pr create --base main")))
@@ -1640,7 +1643,7 @@ spec:
 		Expect(watching.PullRequest.Status).To(Equal(api.PullRequestSummaryStatusWatching))
 		Expect(agentCommand(pt.developer, "ticket", "show", id)).To(ContainSubstring("No round is open"))
 
-		// CI fails on the PR's head: AWF wakes the agent with the failed check.
+		// CI fails on the PR's head: Agency wakes the agent with the failed check.
 		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "FAILURE", Run: 101}}
 		pt.gh.publish()
 		turn := waitForRound(id, 1)
@@ -1672,8 +1675,8 @@ spec:
 		Expect(turn.PullRequest.Items[0].Label).To(Equal("T1"))
 		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("round 2 of 5"), ContainSubstring("T1 alice on feature.txt:1"), ContainSubstring("Please rename the feature file")))
 		failure = requestTransition(pt.developer, id)
-		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("T1"), ContainSubstring("has no reply from awf-bot"))))
-		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "I am not renaming it: the name is public API.", Database: 5002, At: now.Add(time.Minute)})
+		Expect(failure.Verification.Error).To(HaveValue(And(ContainSubstring("T1"), ContainSubstring("has no reply from agency-bot"))))
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "agency-bot", Body: "I am not renaming it: the name is public API.", Database: 5002, At: now.Add(time.Minute)})
 		pt.gh.publish()
 		failure = requestTransition(pt.developer, id)
 		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
@@ -1707,17 +1710,17 @@ spec:
 		Expect(moved.PullRequest.MergedBy).To(HaveValue(Equal("alice")))
 		Expect(moved.Prompt).To(HaveValue(ContainSubstring("DESTINATION-TESTER-PROMPT")))
 		Expect(moved.Verification).NotTo(BeNil())
-		Expect(moved.Verification.Actor).To(HaveValue(Equal("awf/pull-request")))
+		Expect(moved.Verification.Actor).To(HaveValue(Equal("agency/pull-request")))
 		Expect(moved.Verification.Status).To(Equal("passed"))
 
-		// AWF only reads GitHub, with its own token and without its secrets.
+		// Agency only reads GitHub, with its own token and without its secrets.
 		calls := pt.gh.calls()
 		Expect(len(calls)).To(BeNumerically(">", 3))
 		for _, call := range calls {
 			Expect(call.Mutation).To(BeFalse())
 			Expect(call.Args).To(Equal([]string{"api", "graphql"}))
 			Expect(call.Token).To(Equal("integration-token"))
-			Expect(call.AWFEnv).To(BeEmpty())
+			Expect(call.AgencyEnv).To(BeEmpty())
 		}
 	})
 	// The up-to-date specs use a workflow that sets requireUpToDate. Its
@@ -1731,7 +1734,7 @@ spec:
 	// mainMoves lands a commit on main in the project repository and reports
 	// the PR as that many commits behind, as GitHub's comparison does.
 	mainMoves := func(pr *ghPR, file string, behindBy int) {
-		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > "$1" && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm "main moves on"`, testDir, file)
+		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > "$1" && git add -A && git -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm "main moves on"`, testDir, file)
 		pr.BehindBy = behindBy
 	}
 	latestAttempt := func(id string) api.VerificationResult {
@@ -1889,7 +1892,7 @@ spec:
 		id := pt.id
 		pr := startWatch(pt)
 		// Another commit lands on main, so the PR conflicts with it.
-		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > main-news.txt && git add -A && git -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm 'main moves on'`, testDir)
+		runtimeCommand("sh", "-c", `cd "$0/project" && echo news > main-news.txt && git add -A && git -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm 'main moves on'`, testDir)
 		pr.Mergeable, pr.MergeState = "CONFLICTING", "DIRTY"
 		pt.gh.publish()
 		turn := waitForRound(id, 1)
@@ -1994,7 +1997,7 @@ spec:
 		command("ticket", "pr", "resume", id, "-m", "main is repaired, answer the reviewer")
 		turn = waitForRound(id, 2)
 		Eventually(func() string { return agentLogs(turn) }, 30*time.Second, 500*time.Millisecond).Should(And(ContainSubstring("main is repaired"), ContainSubstring("Message from admin/")))
-		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "It removes a race.", Database: 5002, At: now.Add(time.Minute)})
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "agency-bot", Body: "It removes a race.", Database: 5002, At: now.Add(time.Minute)})
 		pt.gh.publish()
 		failure = requestTransition(pt.developer, id)
 		Expect(failure.Verification.Status).To(Equal("waiting_for_pull_request"))
@@ -2018,14 +2021,14 @@ spec:
 		pr.Threads = []ghThread{{ID: "TH1", Comments: []ghComment{alice("c1", "Please add a test", now.Add(-time.Hour))}}}
 		pt.gh.publish()
 		turn := waitForRound(id, 1)
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		restarted := getTicket(id)
 		Expect(restarted.PullRequest.RoundOpen).To(BeTrue())
 		Expect(restarted.PullRequest.Round).To(Equal(1))
 		Expect(restarted.PullRequest.Items).To(HaveLen(1))
 		Expect(agentLogs(turn)).To(ContainSubstring("Please add a test"))
-		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "awf-bot", Body: "Added in the next commit.", Database: 5002, At: now.Add(time.Minute)})
+		pr.Threads[0].Comments = append(pr.Threads[0].Comments, ghComment{ID: "c2", Author: "agency-bot", Body: "Added in the next commit.", Database: 5002, At: now.Add(time.Minute)})
 		head := pushWork(pt, "feature.txt", "add a test")
 		pr.Head = head
 		pt.gh.publish()
@@ -2043,8 +2046,8 @@ spec:
 		requestTransition(rt.developer, id)
 		reviewer := agentEnv(id, "reviewer", waitForTurn(id, "reviewer", "review_request").Handoff.Id)
 		addFinding(reviewer, id, "blocking", "design.md", "Unfinished section")
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		round := showReview(reviewer, id)
 		Expect(round.Status).To(Equal(api.ReviewStatusReviewing))
 		Expect(round.Findings).To(HaveLen(1))
@@ -2091,7 +2094,7 @@ spec:
 		Expect(applied.Changed).To(BeTrue())
 		var project api.Project
 		Expect(json.Unmarshal([]byte(command("project", "show", "integration", "-o", "json")), &project)).To(Succeed())
-		Expect(project.ApiVersion).To(Equal("awf/v1"))
+		Expect(project.ApiVersion).To(Equal("agency/v1"))
 		Expect(project.Kind).To(Equal("Project"))
 		Expect(project.Spec.Workflows).To(HaveKey("feature"))
 		var ticket api.Ticket
@@ -2207,8 +2210,8 @@ spec:
 		Expect(moved.Handoff.ToAgent).To(Equal("reviewer"))
 		Expect(moved.Agent.Name).To(HaveValue(Equal("developer")))
 		Expect(command("ticket", "show", id)).NotTo(ContainSubstring("DESTINATION-ONLY-INSTRUCTIONS"))
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		var saved api.Ticket
 		Expect(json.Unmarshal([]byte(command("ticket", "show", id, "-o", "json")), &saved)).To(Succeed())
 		Expect(saved.Stage).To(HaveValue(Equal("verify")))
@@ -2294,8 +2297,8 @@ spec:
 		Expect(result.Changed).To(BeTrue())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())
 		Expect(result.WorkspaceArchive.Status).To(Equal("not_linked"))
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		Expect(json.Unmarshal([]byte(command("ticket", "archive", id, "-o", "json")), &result)).To(Succeed())
 		Expect(result.Changed).To(BeFalse())
 		Expect(result.Ticket.ArchivedAt).NotTo(BeNil())
@@ -2342,8 +2345,8 @@ spec:
 		Expect(ticket.Stage).To(HaveValue(Equal("design")))
 		Expect(ticket.HumanGates).NotTo(BeNil())
 		Expect(*ticket.HumanGates).To(HaveLen(1))
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		gate := (*ticket.HumanGates)[0]
 		Expect(gate.Status).To(Equal("pending"))
 		code, _ = run("ticket", "transition", id)
@@ -2363,15 +2366,15 @@ spec:
 	})
 
 	// The project lead specs act as the lead and the workers: they mint the
-	// credentials AWF gives their sessions and run the real CLI against the real
-	// server and Paseo's mock provider. Every message still travels through AWF.
+	// credentials Agency gives their sessions and run the real CLI against the real
+	// server and Paseo's mock provider. Every message still travels through Agency.
 	// retro is an optional spec.retro line, such as "  retro: {notifyLead: true}\n".
 	leadWorkflow := func(withLead bool, retro ...string) {
 		lead := ""
 		if withLead {
 			lead = "  lead:\n    agent: lead\n    prompt: PROJECT-LEAD-PROMPT prefer finishing features.\n"
 		}
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -2400,9 +2403,9 @@ spec:
 	}
 	leadEnvFor := func(project, session string) string {
 		now := time.Now()
-		token, err := auth.Sign([]byte(os.Getenv("AWF_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", project, "lead", "lead"), Role: "project_lead", Scope: "projects:read tickets:read tickets:manage workers:manage", SessionID: session, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-lead-" + session})
+		token, err := auth.Sign([]byte(os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", project, "lead", "lead"), Role: "project_lead", Scope: "projects:read tickets:read tickets:manage workers:manage", SessionID: session, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-lead-" + session})
 		Expect(err).NotTo(HaveOccurred())
-		return "AWF_TOKEN=" + token
+		return "AGENCY_TOKEN=" + token
 	}
 	startLead := func(replace bool) (api.LeadReceipt, string) {
 		args := []string{"project", "lead", "start", "runtime", "-o", "json"}
@@ -2443,7 +2446,7 @@ spec:
 		Expect(json.Unmarshal([]byte(agentCommand(worker, "ticket", "question", "ask", id, "-m", text, "-o", "json")), &asked)).To(Succeed())
 		Expect(asked["next_action"]).To(Equal("yield"))
 	}
-	It("does not start a lead on apply, then starts it in the project's main directory with only AWF's settings", func() {
+	It("does not start a lead on apply, then starts it in the project's main directory with only Agency's settings", func() {
 		leadWorkflow(true)
 		code, output := run("project", "lead", "show", "runtime")
 		Expect(code).To(Equal(0), output)
@@ -2463,19 +2466,19 @@ spec:
 		worktrees := runtimeCommand("git", "-C", testDir+"/project", "worktree", "list", "--porcelain")
 		Expect(strings.Count(worktrees, "worktree ")).To(Equal(1), worktrees)
 		Expect(strings.TrimSpace(runtimeCommand("git", "-C", testDir+"/project", "branch", "--format=%(refname:short)"))).To(Equal("main"))
-		for _, label := range []string{"awf-lead=" + receipt.SessionId, "awf-project=" + runtimeName, "awf-server=http://awf:8080"} {
+		for _, label := range []string{"agency-lead=" + receipt.SessionId, "agency-project=" + runtimeName, "agency-server=http://agency:8080"} {
 			key, value, _ := strings.Cut(label, "=")
 			ids := agentsWithLabel(key, value)
 			// The project and lead labels are unique to this spec; the server label is shared.
-			if strings.HasPrefix(label, "awf-server=") {
+			if strings.HasPrefix(label, "agency-server=") {
 				Expect(ids).To(ContainElement(receipt.AgentId), label)
 				continue
 			}
 			Expect(ids).To(Equal([]string{receipt.AgentId}), label)
 		}
-		eventuallyLogs(receipt.AgentId, "AWF project lead", "PROJECT-LEAD-PROMPT", "Lead standing instructions.", "Never use Paseo")
-		// The lead's AWF_SERVER comes from its session environment, not the message.
-		Expect(agentLog(receipt.AgentId)).NotTo(ContainSubstring("AWF_SERVER"))
+		eventuallyLogs(receipt.AgentId, "Agency project lead", "PROJECT-LEAD-PROMPT", "Lead standing instructions.", "Never use Paseo")
+		// The lead's AGENCY_SERVER comes from its session environment, not the message.
+		Expect(agentLog(receipt.AgentId)).NotTo(ContainSubstring("AGENCY_SERVER"))
 		// One lead per project: a second start needs --replace and kills the old credential.
 		code, output = run("project", "lead", "start", "runtime")
 		Expect(code).NotTo(Equal(0))
@@ -2585,7 +2588,7 @@ spec:
 	// reachRetroDone moves a new ticket to its last stage and returns it. The
 	// final transition to done is left to the caller.
 	reachRetroStage := func(retro string) retroTicket {
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -2661,7 +2664,7 @@ spec:
 	}
 	// retroAsks counts the retro requests in a session's conversation.
 	retroAsks := func(sessionID string) int {
-		return strings.Count(agentTimeline(sessionID), "AWF retro request ")
+		return strings.Count(agentTimeline(sessionID), "Agency retro request ")
 	}
 	eventuallySentRetroRequests := func(id string, n int) []api.RetroRequest {
 		var requests []api.RetroRequest
@@ -2689,12 +2692,12 @@ spec:
 		requests := eventuallySentRetroRequests(rt.id, 2)
 		names := []string{requests[0].AgentName, requests[1].AgentName}
 		Expect(names).To(ConsistOf("developer", "tester"))
-		Eventually(func() string { return agentTimeline(rt.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
-		Eventually(func() string { return agentTimeline(rt.testerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		Eventually(func() string { return agentTimeline(rt.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("Agency retro request"))
+		Eventually(func() string { return agentTimeline(rt.testerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("Agency retro request"))
 		for _, session := range []string{rt.developerID, rt.testerID} {
 			timeline := agentTimeline(session)
-			Expect(timeline).To(And(ContainSubstring("PROJECT-RETRO-PROMPT"), ContainSubstring("Facts AWF recorded for this ticket:"), ContainSubstring("Stages: design"),
-				ContainSubstring("Review of design: 1 round of 2"), ContainSubstring("awf ticket retro submit "+rt.id)))
+			Expect(timeline).To(And(ContainSubstring("PROJECT-RETRO-PROMPT"), ContainSubstring("Facts Agency recorded for this ticket:"), ContainSubstring("Stages: design"),
+				ContainSubstring("Review of design: 1 round of 2"), ContainSubstring("agency ticket retro submit "+rt.id)))
 		}
 		Expect(retroAsks(rt.developerID)).To(Equal(1))
 		Expect(retroAsks(rt.testerID)).To(Equal(1))
@@ -2703,7 +2706,7 @@ spec:
 		done := getTicket(rt.id)
 		Expect(done.Status).To(Equal(api.TicketStatusDone))
 		Expect(done.StatusReason).To(BeNil())
-		Expect(command("ticket", "show", rt.id)).To(ContainSubstring("AWF asked 2 agents for a retro:"))
+		Expect(command("ticket", "show", rt.id)).To(ContainSubstring("Agency asked 2 agents for a retro:"))
 
 		// The released developer submits with its own credential; nobody else can.
 		Expect(json.Unmarshal([]byte(agentCommand(rt.developer, "ticket", "retro", "submit", rt.id, "-m", "The design stage did not say where docs live.", "-o", "json")), &api.TicketRetro{})).To(Succeed())
@@ -2800,12 +2803,12 @@ spec:
 		session := done.Agent.AgentId
 		if retro == "" {
 			Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("The ticket is done; no further work is required"))
-			Consistently(func() string { return agentTimeline(session) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retro request"))
+			Consistently(func() string { return agentTimeline(session) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("Agency retro request"))
 			Expect(getTicket(pt.id).RetroRequests).To(BeNil())
 			return
 		}
 		eventuallySentRetroRequests(pt.id, 1)
-		Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
+		Eventually(func() string { return agentTimeline(session) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("Agency retro request"))
 		timeline := agentTimeline(session)
 		Expect(timeline).To(And(ContainSubstring("was MERGED. Stop working on it"), ContainSubstring("PROJECT-RETRO-PROMPT"), ContainSubstring("Pull request #7: ")))
 		Expect(timeline).NotTo(ContainSubstring("The ticket is done; no further work is required"))
@@ -2824,14 +2827,14 @@ spec:
 		agentCommand(first.tester, "ticket", "transition", first.id)
 		// Stop the server right after the transition response: the requests are
 		// durable and go out after the restart.
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		eventuallySentRetroRequests(first.id, 2)
 		agentCommand(second.tester, "ticket", "transition", second.id)
 		eventuallySentRetroRequests(second.id, 2)
-		Eventually(func() string { return agentTimeline(second.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("AWF retro request"))
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Eventually(func() string { return agentTimeline(second.developerID) }, 30*time.Second, 500*time.Millisecond).Should(ContainSubstring("Agency retro request"))
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		for _, rt := range []retroTicket{first, second} {
 			Eventually(func() int { return retroAsks(rt.developerID) }, 30*time.Second, 500*time.Millisecond).Should(Equal(1))
 			Eventually(func() int { return retroAsks(rt.testerID) }, 30*time.Second, 500*time.Millisecond).Should(Equal(1))
@@ -2863,7 +2866,7 @@ spec:
 			}
 			return *done.StatusReason
 		}, 90*time.Second, 500*time.Millisecond).Should(HavePrefix("Retro request to the tester agent failed"))
-		Expect(command("ticket", "show", rt.id)).To(And(ContainSubstring("failed after 3 attempts"), ContainSubstring("awf ticket retro request "+rt.id)))
+		Expect(command("ticket", "show", rt.id)).To(And(ContainSubstring("failed after 3 attempts"), ContainSubstring("agency ticket retro request "+rt.id)))
 		Expect(getTicket(rt.id).Status).To(Equal(api.TicketStatusDone))
 		Expect(retroAsks(rt.developerID)).To(Equal(1))
 	})
@@ -2882,7 +2885,7 @@ spec:
 		Expect(first.Stage).To(Equal("design"))
 		Expect(first.AgentName).To(HaveValue(Equal("developer")))
 		Expect(agentCommand(worker, "ticket", "retro", "submit", id, "--file", testDir+"/retro.md")).To(And(ContainSubstring("retro R2 recorded"), ContainSubstring("kind: retro")))
-		code, output, err := execInContainer(ctx, container, "sh", "-c", `printf 'From stdin.' | env "$1" awf ticket retro submit "$2" --file -`, "sh", worker, id)
+		code, output, err := execInContainer(ctx, container, "sh", "-c", `printf 'From stdin.' | env "$1" agency ticket retro submit "$2" --file -`, "sh", worker, id)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		code, output = asAgent(worker, "ticket", "retro", "submit", id, "--file", testDir+"/blank.txt")
@@ -2937,7 +2940,7 @@ spec:
 		// ticket show points the admin and lead to them and tells workers nothing.
 		shown := getTicket(id)
 		Expect(shown.RetroCount).To(HaveValue(Equal(5)))
-		Expect(command("ticket", "show", id)).To(ContainSubstring("5 retros recorded. Read them with `awf ticket retro list " + id + "`."))
+		Expect(command("ticket", "show", id)).To(ContainSubstring("5 retros recorded. Read them with `agency ticket retro list " + id + "`."))
 		Expect(agentCommand(lead, "ticket", "show", id)).To(ContainSubstring("## Retros"))
 		workerView := agentCommand(worker, "ticket", "show", id, "-o", "json")
 		Expect(workerView).NotTo(ContainSubstring("retro_count"))
@@ -3002,8 +3005,8 @@ spec:
 		id, worker, _ := leadTicket(lead)
 		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-QUIET nobody tells the lead.")
 		// The notice delay is one second in this stack.
-		Consistently(func() string { return agentLog(receipt.AgentId) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("AWF retros:"))
-		Expect(agentLog(receipt.AgentId)).To(And(ContainSubstring("when the admin asks"), Not(ContainSubstring("AWF tells you in this thread"))))
+		Consistently(func() string { return agentLog(receipt.AgentId) }, quietWindow, 500*time.Millisecond).ShouldNot(ContainSubstring("Agency retros:"))
+		Expect(agentLog(receipt.AgentId)).To(And(ContainSubstring("when the admin asks"), Not(ContainSubstring("Agency tells you in this thread"))))
 		Expect(command("project", "retro", "list", "runtime")).To(ContainSubstring("RETRO-QUIET"))
 	})
 	It("notifies the running lead of new retros and records retros without a lead", func() {
@@ -3012,7 +3015,7 @@ spec:
 		id, worker, _ := leadTicket(lead)
 		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-ONE the integration tests need Docker.")
 		agentCommand(worker, "ticket", "retro", "submit", id, "-m", "RETRO-TWO the stage prompt omits the test command.")
-		eventuallyLogs(receipt.AgentId, "AWF retros:", "RETRO-ONE the integration tests need Docker.", "RETRO-TWO the stage prompt omits the test command.", "awf ticket retro list "+id, "awf project retro list --since")
+		eventuallyLogs(receipt.AgentId, "Agency retros:", "RETRO-ONE the integration tests need Docker.", "RETRO-TWO the stage prompt omits the test command.", "agency ticket retro list "+id, "agency project retro list --since")
 
 		// Without a lead, recording still works and nothing breaks.
 		command("project", "lead", "stop", "runtime")
@@ -3023,7 +3026,7 @@ spec:
 		Expect(code).To(Equal(0), output)
 		Expect(command("project", "retro", "list", "runtime")).To(ContainSubstring("4 retros on 1 ticket."))
 	})
-	It("lets a worker ask the lead, which answers and wakes it, and lets them exchange messages through AWF", func() {
+	It("lets a worker ask the lead, which answers and wakes it, and lets them exchange messages through Agency", func() {
 		leadWorkflow(true)
 		leadReceipt, lead := startLead(false)
 		id, worker, workerAgent := leadTicket(lead)
@@ -3036,7 +3039,7 @@ spec:
 		code, output := asAgent(worker, "ticket", "transition", id)
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("409"))
-		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id, "> The design says X, but module Y assumes Z. Which wins?")
+		eventuallyLogs(leadReceipt.AgentId, "Agency question Q1 on ticket "+id, "> The design says X, but module Y assumes Z. Which wins?")
 		var open []api.TicketQuestion
 		Expect(json.Unmarshal([]byte(agentCommand(lead, "ticket", "question", "list", "--status", "open", "-o", "json")), &open)).To(Succeed())
 		Expect(open).To(HaveLen(1))
@@ -3079,7 +3082,7 @@ spec:
 		leadReceipt, lead := startLead(false)
 		id, worker, workerAgent := leadTicket(lead)
 		askQuestion(worker, id, "Should this change the public API?")
-		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id)
+		eventuallyLogs(leadReceipt.AgentId, "Agency question Q1 on ticket "+id)
 		agentCommand(lead, "ticket", "question", "escalate", id, "Q1", "-m", "This changes the public API; needs your call.")
 		escalated := getTicket(id)
 		Expect(escalated.Status).To(Equal(api.TicketStatusAwaitingInput))
@@ -3096,9 +3099,9 @@ spec:
 		first, firstEnv := startLead(false)
 		id, worker, workerAgent := leadTicket(firstEnv)
 		askQuestion(worker, id, "Which wins?")
-		eventuallyLogs(first.AgentId, "AWF question Q1 on ticket "+id)
+		eventuallyLogs(first.AgentId, "Agency question Q1 on ticket "+id)
 		second, secondEnv := startLead(true)
-		eventuallyLogs(second.AgentId, "AWF question Q1 on ticket "+id)
+		eventuallyLogs(second.AgentId, "Agency question Q1 on ticket "+id)
 		code, output := asLead(firstEnv, "ticket", "question", "answer", id, "Q1", "-m", "from the old lead")
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("401"))
@@ -3117,16 +3120,16 @@ spec:
 		leadReceipt, lead := startLead(false)
 		id, worker, workerAgent := leadTicket(lead)
 		askQuestion(worker, id, "Survive a restart?")
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		// The lead session and its credential live in the database.
 		code, output := asLead(lead, "ticket", "question", "list", "-o", "json")
 		Expect(code).To(Equal(0), output)
-		eventuallyLogs(leadReceipt.AgentId, "AWF question Q1 on ticket "+id)
+		eventuallyLogs(leadReceipt.AgentId, "Agency question Q1 on ticket "+id)
 		Expect(getTicket(id).Question).NotTo(BeNil())
 		agentCommand(lead, "ticket", "question", "answer", id, "Q1", "-m", "Yes, deliveries are durable.")
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		eventuallyLogs(workerAgent, "> Yes, deliveries are durable.")
 		Eventually(func() api.TicketStatus { return getTicket(id).Status }, 60*time.Second, 500*time.Millisecond).ShouldNot(Equal(api.TicketStatusAwaitingLead))
 	})
@@ -3242,7 +3245,7 @@ spec:
 	remoteAhead := func() string {
 		script := `set -eu; p="$1/project"; git init -q --bare -b main "$1/origin.git"; git -C "$p" remote add origin "$1/origin.git"; git -C "$p" push -q origin main
 git clone -q "$1/origin.git" "$1/other"; printf 'landed\n' > "$1/other/landed.txt"; git -C "$1/other" add landed.txt
-git -C "$1/other" -c user.name=AWF-Test -c user.email=awf-test@example.invalid commit -qm landed; git -C "$1/other" push -q origin main; git -C "$1/other" rev-parse HEAD
+git -C "$1/other" -c user.name=Agency-Test -c user.email=agency-test@example.invalid commit -qm landed; git -C "$1/other" push -q origin main; git -C "$1/other" rev-parse HEAD
 printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		return strings.TrimSpace(runtimeCommand("sh", "-c", script, "sh", testDir))
 	}
@@ -3268,8 +3271,8 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(spansNamed(trace, "paseo.git.fetch")).To(HaveLen(1))
 		resolved := spansNamed(trace, "paseo.git.resolve_base")
 		Expect(resolved).To(HaveLen(1))
-		Expect(traceAttr(resolved[0], "awf.git.base.commit")).To(Equal(ahead))
-		Expect(traceAttr(resolved[0], "awf.git.base.ref")).To(Equal("origin/main"))
+		Expect(traceAttr(resolved[0], "agency.git.base.commit")).To(Equal(ahead))
+		Expect(traceAttr(resolved[0], "agency.git.base.ref")).To(Equal("origin/main"))
 	})
 	It("dispatches from a commit, a tag, an explicit remote ref and a local-only branch, and warns when the fetch fails", func() {
 		ahead := remoteAhead()
@@ -3319,15 +3322,15 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		var statuses []any
 		for _, s := range spansNamed(trace, "POST /api/v1/tickets/{id}/transitions") {
 			statuses = append(statuses, traceAttr(s, "http.response.status_code"))
-			Expect(s.Status).NotTo(Equal(api.TraceSpanStatus("error")), "%v", traceAttr(s, "awf.response.message"))
+			Expect(s.Status).NotTo(Equal(api.TraceSpanStatus("error")), "%v", traceAttr(s, "agency.response.message"))
 			if code, _ := traceAttr(s, "http.response.status_code").(float64); code >= 400 {
-				Expect(traceAttr(s, "awf.response.message")).NotTo(BeNil())
+				Expect(traceAttr(s, "agency.response.message")).NotTo(BeNil())
 			}
 		}
 		Expect(statuses).To(ContainElements(BeNumerically("==", 422), BeNumerically("==", 409)))
 		var outcomes []any
 		for _, s := range spansNamed(trace, "ticket.transition") {
-			outcomes = append(outcomes, traceAttr(s, "awf.transition.outcome"))
+			outcomes = append(outcomes, traceAttr(s, "agency.transition.outcome"))
 		}
 		Expect(outcomes).To(ContainElements("waiting_for_review", "refused"))
 		for _, s := range trace.Spans {
@@ -3381,31 +3384,31 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		// API mutations carry their actor.
 		create := spansNamed(trace, "POST /api/v1/tickets")
 		Expect(create).To(HaveLen(1))
-		Expect(traceAttr(create[0], "awf.actor")).To(HavePrefix("admin/"))
-		Expect(traceAttr(create[0], "awf.actor.role")).To(Equal("admin"))
+		Expect(traceAttr(create[0], "agency.actor")).To(HavePrefix("admin/"))
+		Expect(traceAttr(create[0], "agency.actor.role")).To(Equal("admin"))
 		Expect(traceAttr(create[0], "http.response.status_code")).To(BeNumerically("==", 201))
 		Expect(spansNamed(trace, "ticket.create")).To(HaveLen(1))
 		Expect(isDescendant(trace, spansNamed(trace, "ticket.create")[0], create[0])).To(BeTrue())
 		// Dispatch with each Paseo call underneath, carrying the Paseo IDs.
 		dispatch := spansNamed(trace, "dispatch")
 		Expect(dispatch).To(HaveLen(1))
-		Expect(traceAttr(dispatch[0], "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(traceAttr(dispatch[0], "agency.paseo.agent.id")).To(Equal(receipt.AgentId))
 		for _, name := range []string{"paseo.workspace.create", "paseo.agent.create", "paseo.agent.message"} {
 			spans := spansNamed(trace, name)
 			Expect(spans).NotTo(BeEmpty(), name)
 			Expect(isDescendant(trace, spans[0], dispatch[0])).To(BeTrue(), name)
-			Expect(traceAttr(spans[0], "awf.paseo.host.id")).NotTo(BeNil(), name)
+			Expect(traceAttr(spans[0], "agency.paseo.host.id")).NotTo(BeNil(), name)
 		}
 		agentCreate := spansNamed(trace, "paseo.agent.create")[0]
-		Expect(traceAttr(agentCreate, "awf.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
-		Expect(traceAttr(agentCreate, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(traceAttr(agentCreate, "agency.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
+		Expect(traceAttr(agentCreate, "agency.paseo.agent.id")).To(Equal(receipt.AgentId))
 		Expect(spansNamed(trace, "ticket.claim")).NotTo(BeEmpty())
 		// The failed and the passing attempt, each with its check.
 		attempts := spansNamed(trace, "transition.attempt")
 		Expect(len(attempts)).To(BeNumerically(">=", 2))
 		var failedAttempt, passedAttempt *api.TraceSpan
 		for i := range attempts {
-			switch traceAttr(attempts[i], "awf.attempt.status") {
+			switch traceAttr(attempts[i], "agency.attempt.status") {
 			case "failed":
 				failedAttempt = &attempts[i]
 			case "passed":
@@ -3433,7 +3436,7 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(passedCheck).NotTo(BeNil())
 		Expect(passedCheck.Status).To(Equal(api.TraceSpanStatus("ok")))
 		Expect(traceAttr(*passedCheck, "process.exit.code")).To(BeNumerically("==", 0))
-		Expect(traceAttr(*passedCheck, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(traceAttr(*passedCheck, "agency.paseo.agent.id")).To(Equal(receipt.AgentId))
 		// The handoff to the tester and its delivery under it.
 		queue := spansNamed(trace, "handoff.queue")
 		Expect(queue).NotTo(BeEmpty())
@@ -3448,9 +3451,9 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(stageQueue).NotTo(BeNil(), "the handoff to the tester is queued under the passing attempt")
 		var delivered bool
 		for _, d := range deliveries {
-			if d.ParentSpanId != nil && *d.ParentSpanId == stageQueue.SpanId && traceAttr(d, "awf.delivery.outcome") == "sent" {
+			if d.ParentSpanId != nil && *d.ParentSpanId == stageQueue.SpanId && traceAttr(d, "agency.delivery.outcome") == "sent" {
 				delivered = true
-				Expect(traceAttr(d, "awf.paseo.agent.id")).NotTo(BeNil())
+				Expect(traceAttr(d, "agency.paseo.agent.id")).NotTo(BeNil())
 			}
 		}
 		Expect(delivered).To(BeTrue())
@@ -3458,8 +3461,8 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		ask, answer := spansNamed(trace, "question.ask"), spansNamed(trace, "question.answer")
 		Expect(ask).To(HaveLen(1))
 		Expect(answer).To(HaveLen(1))
-		Expect(traceAttr(ask[0], "awf.actor")).To(ContainSubstring("agent/developer"))
-		Expect(traceAttr(answer[0], "awf.actor")).To(HavePrefix("admin/"))
+		Expect(traceAttr(ask[0], "agency.actor")).To(ContainSubstring("agent/developer"))
+		Expect(traceAttr(answer[0], "agency.actor")).To(HavePrefix("admin/"))
 		answerQueue := spansNamed(trace, "handoff.queue")
 		var answerDelivered bool
 		for _, q := range answerQueue {
@@ -3480,7 +3483,7 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		Expect(roots[0].ParentSpanId).To(BeNil())
 		Expect(roots[0].TraceId).To(Equal(dispatch[0].TraceId))
 		Expect(roots[0].TraceId).NotTo(Equal(create[0].TraceId), "the create request is an earlier trace of its own")
-		Expect(traceAttr(roots[0], "awf.ticket.end_reason")).To(Equal("archived"), "archiving ends the root")
+		Expect(traceAttr(roots[0], "agency.ticket.end_reason")).To(Equal("archived"), "archiving ends the root")
 		Expect(roots[0].EndTime).NotTo(BeNil())
 		for _, name := range []string{"ticket.stage", "agent.turn"} {
 			for _, s := range spansNamed(trace, name) {
@@ -3489,12 +3492,12 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		}
 		turns := spansNamed(trace, "agent.turn")
 		Expect(turns).NotTo(BeEmpty())
-		Expect(traceAttr(turns[0], "awf.agent.name")).To(Equal("developer"))
-		Expect(traceAttr(turns[0], "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
-		Expect(traceAttr(turns[0], "awf.turn.start_reason")).To(Equal("dispatch"))
+		Expect(traceAttr(turns[0], "agency.agent.name")).To(Equal("developer"))
+		Expect(traceAttr(turns[0], "agency.paseo.agent.id")).To(Equal(receipt.AgentId))
+		Expect(traceAttr(turns[0], "agency.turn.start_reason")).To(Equal("dispatch"))
 		var asked api.TraceSpan
 		for _, s := range trace.Spans {
-			if s.ParentSpanId != nil && traceAttr(s, "awf.operation") == "askQuestion" {
+			if s.ParentSpanId != nil && traceAttr(s, "agency.operation") == "askQuestion" {
 				asked = s
 			}
 		}
@@ -3556,14 +3559,14 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 			switch {
 			case deliveries[i].Status == api.TraceSpanStatus("error") && failed == nil:
 				failed = &deliveries[i]
-			case traceAttr(deliveries[i], "awf.delivery.outcome") == "sent":
+			case traceAttr(deliveries[i], "agency.delivery.outcome") == "sent":
 				sent = &deliveries[i]
 			}
 		}
 		Expect(failed).NotTo(BeNil())
 		Expect(failed.StatusMessage).To(HaveValue(Not(BeEmpty())))
-		Expect(traceAttr(*failed, "awf.delivery.outcome")).To(Equal("retry"))
-		Expect(traceAttr(*failed, "awf.delivery.backoff_ms")).NotTo(BeNil())
+		Expect(traceAttr(*failed, "agency.delivery.outcome")).To(Equal("retry"))
+		Expect(traceAttr(*failed, "agency.delivery.backoff_ms")).NotTo(BeNil())
 		Expect(sent).NotTo(BeNil())
 		Expect(sent.TraceId).To(Equal(failed.TraceId), "retries continue the queuing trace")
 		Expect(sent.ParentSpanId).To(Equal(failed.ParentSpanId))
@@ -3588,8 +3591,8 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 		}, 60*time.Second, 500*time.Millisecond).Should(BeTrue())
 		Expect(failed.StatusMessage).To(HaveValue(ContainSubstring("Could not resolve to a PullRequest")))
 		Expect(traceAttr(failed, "error.type")).To(Equal("not_found"))
-		Expect(traceAttr(failed, "awf.pull_request.poll_failures")).To(BeNumerically(">=", 1))
-		Expect(traceAttr(failed, "awf.pull_request.next_poll_at")).NotTo(BeNil())
+		Expect(traceAttr(failed, "agency.pull_request.poll_failures")).To(BeNumerically(">=", 1))
+		Expect(traceAttr(failed, "agency.pull_request.next_poll_at")).NotTo(BeNil())
 		Expect(traceAttr(failed, "server.address")).To(Equal("api.github.com"))
 		Expect(failed.ParentSpanId).NotTo(BeNil())
 		Expect(spanByID(traceOf(id), *failed.ParentSpanId).Name).To(Equal("ticket.wait"), "a failed poll is under the wait: the agent yielded to the PR's human review")
@@ -3616,7 +3619,7 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 	requestsOf := func(trace api.TicketTrace, operation string) []api.TraceSpan {
 		var out []api.TraceSpan
 		for _, s := range trace.Spans {
-			if traceAttr(s, "awf.operation") == operation {
+			if traceAttr(s, "agency.operation") == operation {
 				out = append(out, s)
 			}
 		}
@@ -3625,7 +3628,7 @@ printf 'work in progress\n' > "$p/wip.txt"; printf 'edited\n' >> "$p/README.md"`
 	It("traces a ticket as one hierarchy from dispatch to done: stages, agent turns and their operations", func() {
 		suffix := strings.TrimPrefix(runtimeName, "runtime-")
 		repoName := "pr-" + suffix
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -3679,8 +3682,8 @@ spec:
 		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
 		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
 			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
-		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
-		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		pt.gh = &fakeGitHub{ctx: ctx, agency: agencyContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, agencyContainer, "mkdir", "-p", "/tmp/fake-gh")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		pt.gh.publish()
@@ -3732,8 +3735,8 @@ spec:
 		// One root, with every span from the dispatch request on in its trace.
 		root := spansNamed(trace, "ticket")[0]
 		Expect(root.ParentSpanId).To(BeNil())
-		Expect(traceAttr(root, "awf.ticket.end_reason")).To(Equal("done"))
-		Expect(traceAttr(root, "awf.ticket.title")).To(Equal("One hierarchy"))
+		Expect(traceAttr(root, "agency.ticket.end_reason")).To(Equal("done"))
+		Expect(traceAttr(root, "agency.ticket.title")).To(Equal("One hierarchy"))
 		for _, s := range trace.Spans {
 			if s.TraceId != root.TraceId {
 				Expect([]string{"POST /api/v1/tickets", "ticket.create"}).To(ContainElement(s.Name), "only the create request is outside the ticket's trace")
@@ -3748,13 +3751,13 @@ spec:
 		for _, st := range stages {
 			Expect(st.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
 			Expect(st.EndTime).NotTo(BeNil())
-			names = append(names, fmt.Sprint(traceAttr(st, "awf.stage")))
-			reasons = append(reasons, fmt.Sprint(traceAttr(st, "awf.stage.end_reason")))
+			names = append(names, fmt.Sprint(traceAttr(st, "agency.stage")))
+			reasons = append(reasons, fmt.Sprint(traceAttr(st, "agency.stage.end_reason")))
 		}
 		Expect(names).To(Equal([]string{"backlog", "implement", "pull-request"}))
 		Expect(reasons).To(Equal([]string{"dispatched", "transition", "done"}))
-		Expect(traceAttr(stages[0], "awf.transition.to")).To(Equal("implement"))
-		Expect(traceAttr(stages[1], "awf.transition.to")).To(Equal("pull-request"))
+		Expect(traceAttr(stages[0], "agency.transition.to")).To(Equal("implement"))
+		Expect(traceAttr(stages[1], "agency.transition.to")).To(Equal("pull-request"))
 
 		// Turns: each under the stage it started in, with the rules' start and end reasons.
 		type turnShape struct{ stage, agent, start, end string }
@@ -3765,7 +3768,7 @@ spec:
 			parent := parentOf(trace, tn)
 			Expect(parent).NotTo(BeNil())
 			Expect(parent.Name).To(Equal("ticket.stage"))
-			shapes = append(shapes, turnShape{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(tn, "awf.agent.name")), fmt.Sprint(traceAttr(tn, "awf.turn.start_reason")), fmt.Sprint(traceAttr(tn, "awf.turn.end_reason"))})
+			shapes = append(shapes, turnShape{fmt.Sprint(traceAttr(*parent, "agency.stage")), fmt.Sprint(traceAttr(tn, "agency.agent.name")), fmt.Sprint(traceAttr(tn, "agency.turn.start_reason")), fmt.Sprint(traceAttr(tn, "agency.turn.end_reason"))})
 		}
 		Expect(shapes).To(Equal([]turnShape{
 			{"implement", "developer", "dispatch", "handed_on"},
@@ -3778,10 +3781,10 @@ spec:
 			{"pull-request", "developer", "wakeup", "waiting_for_pull_request"},
 		}))
 		for _, tn := range turns {
-			Expect(traceAttr(tn, "awf.paseo.host.id")).NotTo(BeNil())
-			Expect(traceAttr(tn, "awf.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
-			if traceAttr(tn, "awf.agent.name") == "developer" {
-				Expect(traceAttr(tn, "awf.paseo.agent.id")).To(Equal(receipt.AgentId))
+			Expect(traceAttr(tn, "agency.paseo.host.id")).NotTo(BeNil())
+			Expect(traceAttr(tn, "agency.paseo.workspace.id")).To(Equal(*getTicket(id).Agent.WorkspaceId))
+			if traceAttr(tn, "agency.agent.name") == "developer" {
+				Expect(traceAttr(tn, "agency.paseo.agent.id")).To(Equal(receipt.AgentId))
 			}
 			Expect(tn.Links).NotTo(BeNil())
 			Expect(*tn.Links).NotTo(BeEmpty(), "a turn links to what started it")
@@ -3791,21 +3794,21 @@ spec:
 		transitions := requestsOf(trace, "transitionTicket")
 		var agentTransitions int
 		for _, req := range transitions {
-			if traceAttr(req, "awf.actor.role") != "project_agent" {
+			if traceAttr(req, "agency.actor.role") != "project_agent" {
 				continue
 			}
 			agentTransitions++
 			parent := parentOf(trace, req)
 			Expect(parent.Name).To(Equal("agent.turn"))
-			Expect(traceAttr(*parent, "awf.agent.name")).To(Equal("developer"))
+			Expect(traceAttr(*parent, "agency.agent.name")).To(Equal("developer"))
 		}
 		Expect(agentTransitions).To(BeNumerically(">=", 3))
 		for _, name := range []string{"ticket.transition", "transition.attempt"} {
 			for _, s := range spansNamed(trace, name) {
 				tn := turnOf(trace, s)
-				if traceAttr(*parentOf(trace, s), "awf.actor.role") == "project_agent" || name == "transition.attempt" {
+				if traceAttr(*parentOf(trace, s), "agency.actor.role") == "project_agent" || name == "transition.attempt" {
 					Expect(tn).NotTo(BeNil(), name)
-					Expect(traceAttr(*tn, "awf.agent.name")).To(Equal("developer"), name)
+					Expect(traceAttr(*tn, "agency.agent.name")).To(Equal("developer"), name)
 				}
 			}
 		}
@@ -3813,9 +3816,9 @@ spec:
 		for _, c := range spansNamed(trace, "transition.check") {
 			tn := turnOf(trace, c)
 			Expect(tn).NotTo(BeNil(), "a check is under an agent's turn")
-			if traceAttr(c, "awf.check.name") == "count" {
+			if traceAttr(c, "agency.check.name") == "count" {
 				counted++
-				Expect(traceAttr(*tn, "awf.agent.name")).To(Equal("developer"), "the stage's check runs under the developer's turn")
+				Expect(traceAttr(*tn, "agency.agent.name")).To(Equal("developer"), "the stage's check runs under the developer's turn")
 			}
 		}
 		Expect(counted).To(Equal(2))
@@ -3826,14 +3829,14 @@ spec:
 			for _, req := range reqs {
 				parent := parentOf(trace, req)
 				Expect(parent.Name).To(Equal("agent.turn"), op)
-				Expect(traceAttr(*parent, "awf.agent.name")).To(Equal("reviewer"), op)
+				Expect(traceAttr(*parent, "agency.agent.name")).To(Equal("reviewer"), op)
 			}
 		}
 		// The admin's requests are under the stage: the dispatch, and the answer.
 		stageOf := func(req api.TraceSpan) string {
 			parent := parentOf(trace, req)
 			Expect(parent.Name).To(Equal("ticket.stage"))
-			return fmt.Sprint(traceAttr(*parent, "awf.stage"))
+			return fmt.Sprint(traceAttr(*parent, "agency.stage"))
 		}
 		Expect(stageOf(requestsOf(trace, "launchDispatch")[0])).To(Equal("backlog"))
 		Expect(stageOf(requestsOf(trace, "answerQuestion")[0])).To(Equal("pull-request"))
@@ -3842,13 +3845,13 @@ spec:
 		// Polls: none routine; the failing CI check and the merge are recorded under the turn.
 		var itemEvent, merged bool
 		for _, poll := range spansNamed(trace, "pull_request.poll") {
-			Expect(traceAttr(poll, "awf.pull_request.outcome")).NotTo(Equal("unchanged"), "routine polls are not recorded")
+			Expect(traceAttr(poll, "agency.pull_request.outcome")).NotTo(Equal("unchanged"), "routine polls are not recorded")
 			Expect(parentOf(trace, poll).Name).To(Equal("ticket.wait"), "polls run while the ticket waits for the PR's human review")
 			if poll.Events != nil {
 				for _, e := range *poll.Events {
 					if e.Name == "pull_request.item" {
 						for _, a := range *e.Attributes {
-							if a.Key == "awf.pull_request.item.label" && a.Value == "K1" {
+							if a.Key == "agency.pull_request.item.label" && a.Value == "K1" {
 								itemEvent = true
 							}
 						}
@@ -3878,7 +3881,7 @@ spec:
 		Expect(text).NotTo(ContainSubstring("outcome=unchanged"))
 	})
 	It("keeps a ticket's root, stage and turn open across a server restart and ends them afterwards", Label("restart"), func() {
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -3925,12 +3928,12 @@ spec:
 		}
 		before := traceOf(id)
 		root, stage, turn := openSpan(before, "ticket"), openSpan(before, "ticket.stage"), openSpan(before, "agent.turn")
-		Expect(traceAttr(stage, "awf.stage")).To(Equal("design"))
+		Expect(traceAttr(stage, "agency.stage")).To(Equal("design"))
 		Expect(stage.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
 		Expect(turn.ParentSpanId).To(HaveValue(Equal(stage.SpanId)))
 
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 
 		after := traceOf(id)
 		for _, want := range []api.TraceSpan{root, stage, turn} {
@@ -3938,7 +3941,7 @@ spec:
 			Expect(got).NotTo(BeNil(), want.Name)
 			Expect(got.EndTime).To(BeNil(), want.Name+" must still be open after the restart")
 			Expect(got.Status).NotTo(Equal(api.TraceSpanStatus("error")), want.Name)
-			Expect(traceAttr(*got, "awf.interrupted")).To(BeNil(), want.Name)
+			Expect(traceAttr(*got, "agency.interrupted")).To(BeNil(), want.Name)
 		}
 		// The agent's next request is a child of the same turn.
 		agentCommand(worker, "ticket", "message", "send", id, "-m", "Anything to know?")
@@ -3953,12 +3956,12 @@ spec:
 		after = traceOf(id)
 		oldStage, oldTurn := spanByID(after, stage.SpanId), spanByID(after, turn.SpanId)
 		Expect(oldStage.EndTime).NotTo(BeNil())
-		Expect(traceAttr(*oldStage, "awf.stage.end_reason")).To(Equal("transition"))
-		Expect(traceAttr(*oldStage, "awf.transition.to")).To(Equal("implement"))
+		Expect(traceAttr(*oldStage, "agency.stage.end_reason")).To(Equal("transition"))
+		Expect(traceAttr(*oldStage, "agency.transition.to")).To(Equal("implement"))
 		Expect(oldTurn.EndTime).NotTo(BeNil())
-		Expect(traceAttr(*oldTurn, "awf.turn.end_reason")).To(Equal("stage_ended"))
+		Expect(traceAttr(*oldTurn, "agency.turn.end_reason")).To(Equal("stage_ended"))
 		next := openSpan(after, "ticket.stage")
-		Expect(traceAttr(next, "awf.stage")).To(Equal("implement"))
+		Expect(traceAttr(next, "agency.stage")).To(Equal("implement"))
 		Expect(next.ParentSpanId).To(HaveValue(Equal(root.SpanId)))
 		Expect(openSpan(after, "ticket").SpanId).To(Equal(root.SpanId))
 		Expect(openSpan(after, "agent.turn").ParentSpanId).To(HaveValue(Equal(next.SpanId)))
@@ -3969,7 +3972,7 @@ spec:
 		after = traceOf(id)
 		ended := spanByID(after, root.SpanId)
 		Expect(ended.EndTime).NotTo(BeNil())
-		Expect(traceAttr(*ended, "awf.ticket.end_reason")).To(Equal("done"))
+		Expect(traceAttr(*ended, "agency.ticket.end_reason")).To(Equal("done"))
 		for _, name := range []string{"ticket.stage", "agent.turn"} {
 			for _, s := range spansNamed(after, name) {
 				Expect(s.EndTime).NotTo(BeNil(), name)
@@ -3988,13 +3991,13 @@ spec:
 			Expect(parent.Name).To(Equal("ticket.stage"))
 			end := "running"
 			if tn.EndTime != nil {
-				end = fmt.Sprint(traceAttr(tn, "awf.turn.end_reason"))
+				end = fmt.Sprint(traceAttr(tn, "agency.turn.end_reason"))
 			}
-			start := fmt.Sprint(traceAttr(tn, "awf.turn.start_reason"))
-			if reason := traceAttr(tn, "awf.turn.wake_reason"); reason != nil {
+			start := fmt.Sprint(traceAttr(tn, "agency.turn.start_reason"))
+			if reason := traceAttr(tn, "agency.turn.wake_reason"); reason != nil {
 				start += ":" + fmt.Sprint(reason)
 			}
-			shapes = append(shapes, turnShape43{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(tn, "awf.agent.name")), start, end})
+			shapes = append(shapes, turnShape43{fmt.Sprint(traceAttr(*parent, "agency.stage")), fmt.Sprint(traceAttr(tn, "agency.agent.name")), start, end})
 		}
 		return shapes
 	}
@@ -4007,16 +4010,16 @@ spec:
 			Expect(parent.Name).To(Equal("ticket.stage"))
 			end := "running"
 			if w.EndTime != nil {
-				end = fmt.Sprint(traceAttr(w, "awf.wait.end_reason"))
+				end = fmt.Sprint(traceAttr(w, "agency.wait.end_reason"))
 			}
-			shapes = append(shapes, waitShape43{fmt.Sprint(traceAttr(*parent, "awf.stage")), fmt.Sprint(traceAttr(w, "awf.wait.for")), end})
+			shapes = append(shapes, waitShape43{fmt.Sprint(traceAttr(*parent, "agency.stage")), fmt.Sprint(traceAttr(w, "agency.wait.for")), end})
 		}
 		return shapes
 	}
 	It("ends the agent's turn while a pull request waits for a human, wakes it into a new turn for a failed check and ends the wait at the merge", func() {
 		suffix := strings.TrimPrefix(runtimeName, "runtime-")
 		repoName := "pr-" + suffix
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -4055,8 +4058,8 @@ spec:
 		runtimeCommand("git", "-C", receipt.Workspace.Directory, "remote", "add", "origin", origin)
 		pt := &prTicket{reviewTicket: reviewTicket{id: id, dir: receipt.Workspace.Directory, dispatch: receipt.DispatchId, developer: agentEnv(id, "developer", receipt.DispatchId)},
 			repoName: repoName, origin: origin, branch: strings.TrimSpace(runtimeCommand("git", "-C", receipt.Workspace.Directory, "rev-parse", "--abbrev-ref", "HEAD"))}
-		pt.gh = &fakeGitHub{ctx: ctx, awf: awfContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
-		code, output, err := execInContainer(ctx, awfContainer, "mkdir", "-p", "/tmp/fake-gh")
+		pt.gh = &fakeGitHub{ctx: ctx, agency: agencyContainer, owner: "example", name: repoName, prs: map[int]*ghPR{}}
+		code, output, err := execInContainer(ctx, agencyContainer, "mkdir", "-p", "/tmp/fake-gh")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
 		pt.gh.publish()
@@ -4066,9 +4069,9 @@ spec:
 		trace := traceOf(id)
 		Expect(turnShapes(trace)).To(Equal([]turnShape43{{"implement", "developer", "dispatch", "running"}}))
 		backlog := spansNamed(trace, "ticket.stage")[0]
-		Expect(traceAttr(backlog, "awf.stage")).To(Equal("backlog"))
+		Expect(traceAttr(backlog, "agency.stage")).To(Equal("backlog"))
 		Expect(backlog.EndTime).NotTo(BeNil(), "the backlog stage ends at dispatch")
-		Expect(traceAttr(backlog, "awf.stage.end_reason")).To(Equal("dispatched"))
+		Expect(traceAttr(backlog, "agency.stage.end_reason")).To(Equal("dispatched"))
 		commitWork(pt.reviewTicket, "change.md", "# Change")
 		Expect(agentCommand(pt.developer, "ticket", "transition", id, "-o", "json")).To(ContainSubstring(`"stage":"pull-request"`))
 
@@ -4081,7 +4084,7 @@ spec:
 		}))
 		Expect(waitShapes(trace)).To(Equal([]waitShape43{{"pull-request", "pull_request", "running"}}))
 
-		// CI fails: AWF wakes the agent into a new turn and the wait ends.
+		// CI fails: Agency wakes the agent into a new turn and the wait ends.
 		pr.Checks = []ghCheck{{Name: "unit", Status: "COMPLETED", Conclusion: "FAILURE", Run: 101}}
 		pt.gh.publish()
 		waitForRound(id, 1)
@@ -4116,7 +4119,7 @@ spec:
 		Expect(text).To(And(ContainSubstring("ticket.wait"), ContainSubstring("end=waiting_for_pull_request"), ContainSubstring("start=wakeup")))
 	})
 	It("ends the agent's turn at a human gate, keeps the wait across a restart and wakes the agent into a new turn after the approval", Label("restart"), func() {
-		workflow := fmt.Sprintf(`apiVersion: awf/v1
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
 kind: Project
 metadata:
   project: runtime
@@ -4160,12 +4163,12 @@ spec:
 		wait := spansNamed(before, "ticket.wait")[0]
 
 		// The wait survives a restart with the same span.
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		after := spanByID(traceOf(id), wait.SpanId)
 		Expect(after).NotTo(BeNil())
 		Expect(after.EndTime).To(BeNil(), "the wait stays open across the restart")
-		Expect(traceAttr(*after, "awf.interrupted")).To(BeNil())
+		Expect(traceAttr(*after, "agency.interrupted")).To(BeNil())
 
 		// The admin accepts: the wait ends, and the approval wake-up starts a new turn.
 		gates := getTicket(id).HumanGates
@@ -4209,7 +4212,7 @@ spec:
 			}
 			return false
 		}, 60*time.Second, 300*time.Millisecond).Should(BeTrue(), "the check never showed as running")
-		Expect(traceAttr(running, "awf.check.name")).To(Equal("tests"))
+		Expect(traceAttr(running, "agency.check.name")).To(Equal("tests"))
 		Expect(command("ticket", "trace", id)).To(And(ContainSubstring("▶"), ContainSubstring("running for")))
 		runtimeCommand("touch", workspaceDir(id)+"/check-marker")
 		Eventually(finished, 90*time.Second).Should(BeClosed())
@@ -4252,8 +4255,8 @@ spec:
 		for _, name := range []string{"ticket", "ticket.stage", "agent.turn"} {
 			Expect(spansNamed(before, name)).NotTo(BeEmpty(), name)
 		}
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		after := traceOf(id)
 		for _, s := range before.Spans {
 			found := spanByID(after, s.SpanId)
@@ -4263,7 +4266,7 @@ spec:
 			if s.EndTime == nil && (s.Name == "ticket" || s.Name == "ticket.stage" || s.Name == "agent.turn") {
 				Expect(found.EndTime).To(BeNil(), s.Name+" must stay open across the restart")
 				Expect(found.Status).NotTo(Equal(api.TraceSpanStatus("error")), s.Name)
-				Expect(traceAttr(*found, "awf.interrupted")).To(BeNil(), s.Name)
+				Expect(traceAttr(*found, "agency.interrupted")).To(BeNil(), s.Name)
 			}
 		}
 		command("ticket", "archive", id)
@@ -4274,11 +4277,11 @@ spec:
 		Expect(output).To(ContainSubstring("404"))
 	})
 	It("keeps working when the trace database cannot be opened", Label("restart"), func() {
-		code, output, err := execInContainer(ctx, awfContainer, "sh", "-c", "rm -f /tmp/awf-trace.db /tmp/awf-trace.db-wal /tmp/awf-trace.db-shm && mkdir /tmp/awf-trace.db")
+		code, output, err := execInContainer(ctx, agencyContainer, "sh", "-c", "rm -f /tmp/agency-trace.db /tmp/agency-trace.db-wal /tmp/agency-trace.db-shm && mkdir /tmp/agency-trace.db")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(code).To(Equal(0), output)
-		Expect(awfContainer.Stop(ctx, nil)).To(Succeed())
-		Expect(awfContainer.Start(ctx)).To(Succeed())
+		Expect(agencyContainer.Stop(ctx, nil)).To(Succeed())
+		Expect(agencyContainer.Start(ctx)).To(Succeed())
 		id := createRuntimeTicket("No trace")
 		var receipt api.LaunchDispatchReceipt
 		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
@@ -4289,7 +4292,7 @@ spec:
 	})
 })
 
-// ghPR is a pull request as the fake gh on the AWF server reports it. The
+// ghPR is a pull request as the fake gh on the Agency server reports it. The
 // tests edit it and publish it to the state file the fake reads.
 type ghPR struct {
 	Number                                           int
@@ -4379,7 +4382,7 @@ func (p *ghPR) node(repo string) map[string]any {
 		mergedBy, mergeCommit, mergedAt = map[string]any{"login": p.MergedBy}, map[string]any{"oid": p.MergeCommit}, time.Now().UTC().Format(time.RFC3339)
 	}
 	return map[string]any{"id": fmt.Sprintf("PR_%d", p.Number), "number": p.Number, "url": fmt.Sprintf("https://github.com/%s/pull/%d", repo, p.Number),
-		"state": p.State, "merged": p.Merged, "mergedAt": mergedAt, "isDraft": p.Draft, "author": ghUser("awf-bot"), "mergedBy": mergedBy, "mergeCommit": mergeCommit,
+		"state": p.State, "merged": p.Merged, "mergedAt": mergedAt, "isDraft": p.Draft, "author": ghUser("agency-bot"), "mergedBy": mergedBy, "mergeCommit": mergeCommit,
 		"headRefName": p.Branch, "headRefOid": p.Head, "baseRefName": p.Base, "isCrossRepository": false, "baseRef": baseRef,
 		"mergeable": p.Mergeable, "mergeStateStatus": p.MergeState, "reviewDecision": decision, "reviewRequests": map[string]any{"nodes": []any{}},
 		"commits":       map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": p.Head, "statusCheckRollup": map[string]any{"contexts": map[string]any{"pageInfo": page, "nodes": checks}}}}}},
@@ -4388,10 +4391,10 @@ func (p *ghPR) node(repo string) map[string]any {
 		"reviews":       map[string]any{"pageInfo": page, "nodes": []any{}}}
 }
 
-// fakeGitHub publishes pull requests to the fake gh on the AWF server.
+// fakeGitHub publishes pull requests to the fake gh on the Agency server.
 type fakeGitHub struct {
 	ctx         context.Context
-	awf         testcontainers.Container
+	agency      testcontainers.Container
 	owner, name string
 	prs         map[int]*ghPR
 }
@@ -4416,23 +4419,23 @@ func (g *fakeGitHub) publish() {
 	data, err := json.Marshal(map[string]any{"pullRequests": nodes})
 	Expect(err).NotTo(HaveOccurred())
 	path := fmt.Sprintf("/tmp/fake-gh/%s__%s.json", g.owner, g.name)
-	Expect(g.awf.CopyToContainer(g.ctx, data, path+".tmp", 0o644)).To(Succeed())
-	code, output, err := execInContainer(g.ctx, g.awf, "mv", path+".tmp", path)
+	Expect(g.agency.CopyToContainer(g.ctx, data, path+".tmp", 0o644)).To(Succeed())
+	code, output, err := execInContainer(g.ctx, g.agency, "mv", path+".tmp", path)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(code).To(Equal(0), output)
 }
 
 type ghCall struct {
-	Args     []string `json:"args"`
-	Mutation bool     `json:"mutation"`
-	AWFEnv   []string `json:"awfEnv"`
-	Token    string   `json:"token"`
+	Args      []string `json:"args"`
+	Mutation  bool     `json:"mutation"`
+	AgencyEnv []string `json:"agencyEnv"`
+	Token     string   `json:"token"`
 	// CompareRepos are the repositories whose pull request the query asked to compare.
 	CompareRepos []string `json:"compareRepos"`
 }
 
 func (g *fakeGitHub) calls() []ghCall {
-	code, output, err := execInContainer(g.ctx, g.awf, "cat", "/tmp/fake-gh/calls.log")
+	code, output, err := execInContainer(g.ctx, g.agency, "cat", "/tmp/fake-gh/calls.log")
 	Expect(err).NotTo(HaveOccurred())
 	Expect(code).To(Equal(0), output)
 	var calls []ghCall
@@ -4462,10 +4465,10 @@ func execInContainer(ctx context.Context, container testcontainers.Container, ar
 // startPaseoProxy starts testdata/paseo-proxy.mjs in the Paseo container on
 // port 6868, controlled through files in /test/proxy.
 func startPaseoProxy(ctx context.Context, container testcontainers.Container) error {
-	if err := container.CopyFileToContainer(ctx, "testdata/paseo-proxy.mjs", "/opt/awf-test/paseo-proxy.mjs", 0o644); err != nil {
+	if err := container.CopyFileToContainer(ctx, "testdata/paseo-proxy.mjs", "/opt/agency-test/paseo-proxy.mjs", 0o644); err != nil {
 		return err
 	}
-	code, output, err := execInContainer(ctx, container, "sh", "-c", "mkdir -p /test/proxy && setsid nohup node /opt/awf-test/paseo-proxy.mjs /test/proxy 6868 >/test/proxy/log 2>&1 &")
+	code, output, err := execInContainer(ctx, container, "sh", "-c", "mkdir -p /test/proxy && setsid nohup node /opt/agency-test/paseo-proxy.mjs /test/proxy 6868 >/test/proxy/log 2>&1 &")
 	if err == nil && code != 0 {
 		err = fmt.Errorf("start Paseo proxy: %d %s", code, output)
 	}
@@ -4486,7 +4489,7 @@ func startPaseoProxy(ctx context.Context, container testcontainers.Container) er
 func withPaseo(endpoint string, fn func(context.Context, *paseo.Client) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: endpoint, ClientID: "awf-integration"})
+	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: endpoint, ClientID: "agency-integration"})
 	if err != nil {
 		return err
 	}

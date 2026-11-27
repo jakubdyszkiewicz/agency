@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/github"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/github"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 func pullRequestOf(ctx context.Context, db dbq, ticketID int64, id string) (*prRow, error) {
@@ -161,7 +161,7 @@ func (s *Store) beginPullRequestOp(ctx context.Context, ticketID int64, id strin
 // EscalatePullRequest stops the loop during a round and asks an admin to act.
 // Only the stage agent may do it.
 func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, message string) (traceRes PullRequestSummary, retErr error) {
-	ctx, span := tracing.Start(ctx, "pull_request.escalate", trace.WithAttributes(attribute.String("awf.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "pull_request.escalate", trace.WithAttributes(attribute.String("agency.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -185,7 +185,7 @@ func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id stri
 		return *summary, nil
 	}
 	if w.Status != PRWatching || !w.RoundOpen {
-		return PullRequestSummary{}, conflict("no round is open for PR #%d; AWF wakes you when it needs you", w.Number)
+		return PullRequestSummary{}, conflict("no round is open for PR #%d; Agency wakes you when it needs you", w.Number)
 	}
 	reason := fmt.Sprintf("PR #%d: the %s agent asks for help: %s", w.Number, w.StageAgent, shortText(message, 300))
 	if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET status = 'escalated', escalation = ? WHERE id = ?`, reason, w.ID); err != nil {
@@ -206,7 +206,7 @@ func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id stri
 // granting rounds, or end the watch of a closed PR so that the stage agent
 // opens a new one.
 func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, rounds int, message string) (traceRes PullRequestSummary, retErr error) {
-	ctx, span := tracing.Start(ctx, "pull_request.resume", trace.WithAttributes(attribute.String("awf.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "pull_request.resume", trace.WithAttributes(attribute.String("agency.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()

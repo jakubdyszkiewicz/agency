@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/auth"
-	"awf/internal/cli"
+	"agency/internal/auth"
+	"agency/internal/cli"
 )
 
 func TestIssueAdminToken(t *testing.T) {
-	t.Setenv("AWF_SIGNING_KEY", strings.Repeat("k", 32))
+	t.Setenv("AGENCY_SIGNING_KEY", strings.Repeat("k", 32))
 	var out bytes.Buffer
 	if err := cli.Run(context.Background(), []string{"token", "issue", "--name", "alice", "--scope", "tickets:read"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
@@ -38,8 +38,8 @@ func TestClientSendsBearerToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"projects":[],"tickets":[]}`))
 	}))
 	defer server.Close()
-	t.Setenv("AWF_SERVER", server.URL)
-	t.Setenv("AWF_TOKEN", "test-token")
+	t.Setenv("AGENCY_SERVER", server.URL)
+	t.Setenv("AGENCY_TOKEN", "test-token")
 	// Project show exercises the generated API client's shared request editor.
 	_ = cli.Run(context.Background(), []string{"project", "show", "example"}, io.Discard, io.Discard)
 	if !seen {

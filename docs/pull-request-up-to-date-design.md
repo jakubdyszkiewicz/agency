@@ -1,11 +1,11 @@
 # Up-to-date pull request branches design
 
 Status: implemented. This document describes an opt-in setting of the pull
-request stage. With it, AWF itself requires a PR's branch to contain the
+request stage. With it, Agency itself requires a PR's branch to contain the
 current head of its base branch before the PR counts as ready to merge,
-whatever GitHub's branch protection says. When the branch falls behind, AWF
+whatever GitHub's branch protection says. When the branch falls behind, Agency
 wakes the stage agent to merge the base into it. Before the round can be
-submitted, AWF runs the previous stage's command checks on the merged result
+submitted, Agency runs the previous stage's command checks on the merged result
 in the worker workspace.
 
 It extends [pull-request-design.md](pull-request-design.md); terms such as
@@ -19,7 +19,7 @@ A PR stage wakes its agent to update the branch only when GitHub reports
 only when branch protection or a ruleset requires branches to be up to date
 before merging. Private repositories of personal GitHub Free accounts cannot
 enforce either. This repository is one of them. There, a PR whose branch is
-behind `main` but merges cleanly reports `CLEAN`. AWF shows it as "PR #N is
+behind `main` but merges cleanly reports `CLEAN`. Agency shows it as "PR #N is
 ready to merge", and nobody updates it.
 
 This repository has no CI and runs several tickets at once. A PR verified
@@ -30,16 +30,16 @@ not "tested together".
 ## Goals and boundaries
 
 - A new PR stage setting, `pullRequest.requireUpToDate` (default `false`).
-  With the setting off, AWF behaves exactly as it does today: the same GraphQL
+  With the setting off, Agency behaves exactly as it does today: the same GraphQL
   query, conditions, readiness, wake-up rounds and submission checks.
 - With the setting on:
-  - AWF determines on every poll whether the PR's head contains the base
+  - Agency determines on every poll whether the PR's head contains the base
     branch's current head commit, without relying on `mergeStateStatus`.
   - A PR whose branch is behind is never reported ready to merge, and the
     ticket status says it is waiting for the agent to update the branch.
   - The stage agent is woken with the existing `behind` condition, merges the
     base (never rebases or force-pushes), and pushes.
-  - Before AWF accepts the round, it runs the command checks of the stage
+  - Before Agency accepts the round, it runs the command checks of the stage
     before the PR stage in the worker workspace, on the merged result. Up to
     date then means both "contains the current base" and "passed the
     project's checks together with it".
@@ -49,7 +49,7 @@ not "tested together".
 - The `behind` wake-up and submission texts are accurate for both causes.
 - No new tables, columns or migrations.
 
-Out of scope: merging or updating branches from AWF (AWF stays read-only on
+Out of scope: merging or updating branches from Agency (Agency stays read-only on
 GitHub), rebasing instead of merging, merge queues and serializing updates
 across PRs, re-verifying rounds that did not merge the base, and running
 checks other than the previous stage's command checks. See Possible
@@ -57,7 +57,7 @@ extensions.
 
 ## Approach
 
-1. **Observation.** With the setting on, AWF's GraphQL observation of the PR
+1. **Observation.** With the setting on, Agency's GraphQL observation of the PR
    also asks GitHub to compare the base branch with the head branch:
    `baseRef { target { oid } compare(headRef: "refs/heads/HEAD_BRANCH") { status aheadBy behindBy headTarget { oid } } }`.
    `behindBy` is the number of the base's commits that the head lacks. The
@@ -71,7 +71,7 @@ extensions.
    is known, belongs to the PR's current head, and shows the branch is not
    behind.
 4. **Re-verification.** When the agent submits a round that merged the base
-   (its conditions include `behind` or `conflict`), AWF first runs the usual
+   (its conditions include `behind` or `conflict`), Agency first runs the usual
    submission checks. Then it runs the previous stage's command checks in the
    worker workspace and records them on the transition attempt. The round ends
    only when they pass. Submission therefore runs detached from the request,
@@ -82,28 +82,28 @@ extensions.
 Two ways to learn whether the head contains the base were considered:
 
 - **GitHub's comparison in the existing observation (chosen).** `Ref.compare`
-  is available with AWF's read-only token: it needs Contents: Read, which the
+  is available with Agency's read-only token: it needs Contents: Read, which the
   observation token already has for commits. It was tried against this
   repository with
-  `ref(qualifiedName: "refs/heads/main") { compare(headRef: "refs/heads/awf/awf-10-jypiyx3i") { status aheadBy behindBy headTarget { oid } } }`
+  `ref(qualifiedName: "refs/heads/main") { compare(headRef: "refs/heads/agency/agency-10-jypiyx3i") { status aheadBy behindBy headTarget { oid } } }`
   (DIVERGED, behind by 16) and with a PR's `baseRef { compare(...) }`. It
   accepts a branch name, a qualified ref or a full commit SHA. The query cost
   stayed at 1 point, because a comparison is a single object, not a
   connection. The comparison is part of the batched request that already
   runs on every poll, so it adds no requests and respects the poll interval,
   backoff and rate-limit handling unchanged.
-- **Ancestry in the worker workspace with Git.** AWF would `git fetch` the
+- **Ancestry in the worker workspace with Git.** Agency would `git fetch` the
   base in the agent's workspace through Paseo terminals on every poll, then
   run `git merge-base --is-ancestor`. That is a terminal round-trip per watch
   per minute. It fetches into the agent's repository while the agent may be
-  using it, and it fails when the workspace is unloaded or archived while AWF
+  using it, and it fails when the workspace is unloaded or archived while Agency
   waits for reviewers. Rejected.
 
 The comparison uses the head branch's qualified name,
 `refs/heads/<watch head_branch>`, because the head commit is not known when
 the query is built. `compare` resolves the branch when the query runs, and
 `headRefOid` is read in the same query. If GitHub has not yet updated the PR
-after a push, the two can differ for a moment. AWF therefore trusts the
+after a push, the two can differ for a moment. Agency therefore trusts the
 comparison only when `headTarget.oid` equals `headRefOid`. Otherwise the
 comparison is unknown for this poll (see Readiness).
 
@@ -114,7 +114,7 @@ added per alias, only for watches whose stage has the setting on:
 pr0: repository(owner: "example", name: "project") {
   pullRequest(number: 123) {
     ...Watch
-    baseRef { target { oid } compare(headRef: "refs/heads/awf/example-42-ab12cd34") { status aheadBy behindBy headTarget { oid } } }
+    baseRef { target { oid } compare(headRef: "refs/heads/agency/example-42-ab12cd34") { status aheadBy behindBy headTarget { oid } } }
   }
 }
 pr1: repository(owner: "example", name: "other") { pullRequest(number: 7) { ...Watch } }
@@ -196,7 +196,7 @@ A PR therefore uses one round per base move that happens while it is
 otherwise ready, plus its CI and review rounds. With the default of 20 this is
 enough for a moderately busy repository. Projects where `main` moves often
 while PRs wait for a human should raise `maxRounds` (up to 100). An admin can
-also grant rounds with `awf ticket pr resume --rounds N`. The guide documents
+also grant rounds with `agency ticket pr resume --rounds N`. The guide documents
 this. Not counting update-only rounds was considered: the round limit exists
 to stop unattended loops, and a stream of base updates is not one. But a
 separate budget is a new concept, and every update still runs checks and
@@ -232,25 +232,25 @@ which is today's function.
 | Compared behind, round open | `working` | `PR #123 round 4/20: the developer agent is updating the branch with main` (conditions are listed in words; only `behind` changes, `conflict` and `head_moved` keep today's text) |
 | Compared behind, the round cannot open yet (a handoff or transition is in progress) | `awaiting_external` | `PR #123: waiting for the developer agent to update the branch with main` |
 | Otherwise ready, comparison unknown | `awaiting_external` | `PR #123: waiting for GitHub to compare the branch with main` |
-| AWF runs the checks of a submitted round | `working` | `AWF is verifying pull-request → done`, the existing running-attempt reason |
+| Agency runs the checks of a submitted round | `working` | `Agency is verifying pull-request → done`, the existing running-attempt reason |
 
 The board shows the ticket's status reason and already has a chip for the
 `behind` condition ("Behind the base branch"), so it needs no code change.
-`awf ticket show` prints the new reasons, and its PR section gains one line
+`agency ticket show` prints the new reasons, and its PR section gains one line
 when the setting is on (see CLI).
 
 ### Re-verification after the update
 
 Options considered:
 
-- **The wake-up tells the agent which checks to run.** Cheap, but AWF would
+- **The wake-up tells the agent which checks to run.** Cheap, but Agency would
   take the agent's word that it ran them, and on which commit. Every other
   stage verifies such claims itself.
-- **AWF runs the previous stage's command checks at round submission
+- **Agency runs the previous stage's command checks at round submission
   (chosen).** The agent merges the base, pushes, and requests the transition
-  as it does for every round. AWF checks the round as today, and confirms on
+  as it does for every round. Agency checks the round as today, and confirms on
   GitHub that the pushed head contains the base. If the round
-  merged the base, AWF then runs the checks in the worker workspace with the
+  merged the base, Agency then runs the checks in the worker workspace with the
   existing `agentruntime.Paseo.RunChecks`, the same runner and terminal path
   as stage verification. The round ends only when they pass, and the PR can be
   ready only after the round ends. A PR is therefore never ready with a merge
@@ -264,7 +264,7 @@ commands adds three things:
 1. **Detached execution.** The checks can take minutes, longer than an
    agent's shell tool waits. Submission therefore runs like
    `verifiedTransition`: the attempt runs in a store goroutine under the
-   store's lifetime, a repeated `awf ticket transition` by the same session
+   store's lifetime, a repeated `agency ticket transition` by the same session
    attaches to it (`attachAttempt`), and other requests get the existing 409
    "transition verification is already running". The goroutine and attempt
    bookkeeping of `verifiedTransition` move into a shared helper used by both.
@@ -286,7 +286,7 @@ commands adds three things:
    read from the applied configuration when the round is submitted. Only
    command checks run: that stage's agent review and human gates are not
    repeated for a merge of the base. If the PR stage is the first stage, or
-   the previous stage has no command checks, AWF runs nothing and up to date
+   the previous stage has no command checks, Agency runs nothing and up to date
    means only "contains the current base". The guide says so.
 3. **When.** Checks run only with the setting on, and only for a round whose
    recorded conditions include `behind` or `conflict`. Both mean the agent
@@ -312,24 +312,24 @@ The submission order is:
      origin, then git merge origin/main), commit and push; do not rebase or
      force-push. If main moved after your merge, merge it again.";
    - unknown (no comparison, a comparison for another head, or no base ref):
-     "PR #123: GitHub has not compared abc1234 with main yet, so AWF cannot
+     "PR #123: GitHub has not compared abc1234 with main yet, so Agency cannot
      confirm that the branch contains main. Request the transition again in a
      minute." The agent resubmits. GitHub normally has the comparison by
      then, because the comparison is computed when the query runs.
 
    With the setting off, the `behind` and `conflict` rules are today's (a new
    head). Without this rule, an agent that pushed an unrelated commit would
-   pass, AWF would run minutes of checks on a head that is still behind and
+   pass, Agency would run minutes of checks on a head that is still behind and
    close the round, and the next poll would open another `behind` round:
    one wasted round and one wasted check run per mistake, and the checks would
    not have run on the merged result.
 3. If checks apply, run them in the worker workspace. The attempt's
    `definition` is the previous stage's verification restricted to its checks,
-   and `checks` holds the results, so `awf ticket show` ("Last transition
-   verification") and `awf ticket verification list` show them like any
+   and `checks` holds the results, so `agency ticket show` ("Last transition
+   verification") and `agency ticket verification list` show them like any
    verification.
 4. Snapshot the worktree again. HEAD must be unchanged and the worktree clean;
-   otherwise the attempt fails with "HEAD changed while AWF ran the checks;
+   otherwise the attempt fails with "HEAD changed while Agency ran the checks;
    request the transition again".
 5. Finish as today: in one transaction, if the ticket and round are unchanged,
    close the round with `submitted_head` set to the checked HEAD and apply the
@@ -354,7 +354,7 @@ update storms).
 ### Wake-up and submission texts
 
 The `behind` texts in `internal/tickets/pull_request_flow.go` become accurate
-for both causes, and say what AWF checks.
+for both causes, and say what Agency checks.
 
 - `conditionAction` for `behind`:
 
@@ -365,10 +365,10 @@ for both causes, and say what AWF checks.
   With the setting on and checks to run, the round message adds one paragraph
   after the conditions:
 
-  > After you merge main, AWF runs the implement stage's checks on your HEAD
+  > After you merge main, Agency runs the implement stage's checks on your HEAD
   > when you request the transition: unit-tests (`go test -race ./...`),
-  > board (`mise run board:test`). Run them before you push. If a check fails
-  > because of main itself, not because of the merge, escalate with awf ticket
+  > board (`mise run ui:test`). Run them before you push. If a check fails
+  > because of main itself, not because of the merge, escalate with agency ticket
   > pr escalate.
 
   The same paragraph is used when the round's conditions contain `conflict`.
@@ -378,7 +378,7 @@ for both causes, and say what AWF checks.
   parenthesis no longer mentions branch protection.
 - `pullRequestGuidance` (the PR stage prompt suffix) gains one sentence when
   the setting is on: "This project requires the branch to contain the
-  current main before the PR is ready: when main moves, AWF wakes you to
+  current main before the PR is ready: when main moves, Agency wakes you to
   merge it, and runs the implement stage's checks on the result."
 
 ## Affected components
@@ -421,7 +421,7 @@ for both causes, and say what AWF checks.
 
 | Field under `stages[].pullRequest` | Required | Meaning |
 | --- | --- | --- |
-| `requireUpToDate` | No | When `true`, the PR is ready to merge only when its branch contains the current head of its base branch, whether or not GitHub requires it. When the branch is behind, AWF wakes the agent to merge the base, then runs the previous stage's command checks on the result before it accepts the round. Default `false`. |
+| `requireUpToDate` | No | When `true`, the PR is ready to merge only when its branch contains the current head of its base branch, whether or not GitHub requires it. When the branch is behind, Agency wakes the agent to merge the base, then runs the previous stage's command checks on the result before it accepts the round. Default `false`. |
 
 Validation: a boolean; unknown fields are still rejected. No other rule: a
 previous stage without command checks is allowed and documented. The setting
@@ -430,7 +430,7 @@ it off makes a PR that was only compared behind ready again at the next poll.
 An open update round stays open until the agent submits it. Checks run at
 that submission only if the setting is still on.
 
-The setting is not added to `examples/awf-workflow-pull-request.yaml`'s
+The setting is not added to `examples/agency-workflow-pull-request.yaml`'s
 default. The example gets a commented line, so the default behavior stays
 the documented one.
 
@@ -466,13 +466,13 @@ No table, column or migration changes.
   `running → waiting_for_pull_request` (round accepted) or
   `running → failed` (something missing, the head still behind or not yet
   compared, checks failed, HEAD changed, the ticket or round changed). The round row stays open on every failure, and the
-  agent retries with `awf ticket transition`.
+  agent retries with `agency ticket transition`.
 - **Client disconnects.** A submission that runs checks continues detached;
   the same session's repeated request waits for it, and others get 409. A
   submission without checks behaves as today: it is synchronous, a
   disconnect fails it, and the agent requests the transition again.
 - **Server restart during the checks.** `interruptedAttempts` marks the
-  attempt `failed` ("AWF restarted before verification finished; request the
+  attempt `failed` ("Agency restarted before verification finished; request the
   transition again"), as for any verification. The round is still open and
   the agent resubmits; the checks run again.
 - **Polls during the checks.** The poll loop keeps observing. It cannot open
@@ -503,7 +503,7 @@ PullRequestConfig:
       description: >-
         Require the PR branch to contain the current head of its base branch
         before the PR is ready to merge, whether or not GitHub requires it.
-        AWF wakes the agent to merge the base and runs the previous stage's
+        Agency wakes the agent to merge the base and runs the previous stage's
         command checks on the result. Defaults to false.
 PullRequestSummary:
   properties:
@@ -520,11 +520,11 @@ operations, statuses or scopes. Workers already read the PR summary.
 No new commands or flags, so `docs/cli.md` does not change. Regenerate it
 anyway with `mise run docs:generate` to confirm.
 
-`awf ticket show` adds one line to the PR section when
+`agency ticket show` adds one line to the PR section when
 `require_up_to_date` is set:
 
 ```text
-Base main at e2b3e2a: the branch is 3 commits behind; AWF wakes the agent to merge it once the PR is otherwise ready.
+Base main at e2b3e2a: the branch is 3 commits behind; Agency wakes the agent to merge it once the PR is otherwise ready.
 Base main at e2b3e2a: the branch is up to date.
 Base main: not compared yet.
 ```
@@ -537,7 +537,7 @@ The status reasons in "Ticket status" appear in the usual status line.
   table, and the example.
 - `docs/pull-requests.md`: a "Keep the branch up to date" section covering
   when to use the setting (no branch protection, no CI, several tickets in
-  flight), what the agent is woken for, which checks AWF runs, the readiness
+  flight), what the agent is woken for, which checks Agency runs, the readiness
   rule, the storm-avoidance rule, the `maxRounds` advice, and the status
   reasons. The wake-up list in "Open a PR and submit rounds" mentions both
   causes of `behind`.
@@ -547,7 +547,7 @@ The status reasons in "Ticket status" appear in the usual status line.
   document.
 - `docs/features.md` / `docs/workflows.md`: one line in the PR feature entry,
   if they list PR settings.
-- `examples/awf-workflow-pull-request.yaml`: a commented `requireUpToDate`.
+- `examples/agency-workflow-pull-request.yaml`: a commented `requireUpToDate`.
 - `docs/diagrams/pull-request.svg`: unchanged. It shows rounds and the merge,
   and an update is one more kind of round.
 
@@ -670,7 +670,7 @@ unit tests of `interruptedAttempts` and by the shared helper.
 
 ### Board and E2E
 
-No board code changes; `mise run board:check` and `board:test` must pass with
+No board code changes; `mise run ui:check` and `ui:test` must pass with
 the regenerated client. Real-model E2E tests are not needed: the agent's
 instructions change only in the `behind` text, which the integration tests
 assert.
@@ -689,5 +689,5 @@ assert.
 - Re-verify every round with a new head, not only rounds that merged the base,
   for repositories without CI.
 - Let the setting name the checks to run instead of using the previous stage's.
-- Let AWF update the branch itself (GitHub's "update branch"), which needs
-  write access AWF does not have today.
+- Let Agency update the branch itself (GitHub's "update branch"), which needs
+  write access Agency does not have today.

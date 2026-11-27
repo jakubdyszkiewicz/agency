@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"awf/internal/tickets"
+	"agency/internal/tickets"
 )
 
 func TestAuthAgentTracksCurrentRuntime(t *testing.T) {

@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/api"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/api"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
-// A stage agent session that AWF asked for a retro may submit it after it was
+// A stage agent session that Agency asked for a retro may submit it after it was
 // released, and may do nothing else. Admins ask again; leads and workers cannot.
 func TestRetroRequestAuthorization(t *testing.T) {
 	h := newLeadHarness(t)
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

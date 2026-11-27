@@ -1,4 +1,4 @@
-// Package tracing records a trace of what AWF does for a ticket as
+// Package tracing records a trace of what Agency does for a ticket as
 // OpenTelemetry spans stored in a separate SQLite file.
 //
 // Recording never fails the traced operation: no function here returns an
@@ -34,7 +34,7 @@ const (
 )
 
 // InterruptedMessage is the status message of a span left running by a stopped process.
-const InterruptedMessage = "AWF stopped before the operation finished"
+const InterruptedMessage = "Agency stopped before the operation finished"
 
 type record struct {
 	seq       uint64
@@ -90,7 +90,7 @@ func Open(path string) (*Recorder, error) {
 		return nil, err
 	}
 	r := &Recorder{db: db, ch: make(chan record, queueSize)}
-	res := resource.NewSchemaless(attribute.String("service.name", "awf"))
+	res := resource.NewSchemaless(attribute.String("service.name", "agency"))
 	r.provider = sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithResource(res),
@@ -252,9 +252,9 @@ type tracerKey struct{}
 
 func (r *Recorder) tracer() trace.Tracer {
 	if !r.Enabled() {
-		return noop.NewTracerProvider().Tracer("awf")
+		return noop.NewTracerProvider().Tracer("agency")
 	}
-	return r.provider.Tracer("awf")
+	return r.provider.Tracer("agency")
 }
 
 // Root starts a new trace for a ticket.
@@ -297,12 +297,12 @@ func ticketOf(ctx context.Context) (int64, bool) {
 func Start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
 	parent := trace.SpanFromContext(ctx)
 	if !parent.IsRecording() {
-		return noop.NewTracerProvider().Tracer("awf").Start(ctx, name, opts...)
+		return noop.NewTracerProvider().Tracer("agency").Start(ctx, name, opts...)
 	}
 	if id, ok := ticketOf(ctx); ok {
 		opts = append([]trace.SpanStartOption{trace.WithAttributes(Ticket(id))}, opts...)
 	}
-	return parent.TracerProvider().Tracer("awf").Start(ctx, name, opts...)
+	return parent.TracerProvider().Tracer("agency").Start(ctx, name, opts...)
 }
 
 // Traceparent is the W3C traceparent of the span in ctx, for storing on a
@@ -361,8 +361,8 @@ func End(span trace.Span, err error, opts ...trace.SpanEndOption) {
 }
 
 // EndRefused ends span without a status: a routine refusal such as a 4xx answer
-// is the caller's problem, not a failure of AWF. msg stays visible as
-// awf.response.message.
+// is the caller's problem, not a failure of Agency. msg stays visible as
+// agency.response.message.
 func EndRefused(span trace.Span, msg string, opts ...trace.SpanEndOption) {
 	if span == nil {
 		return

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -41,7 +41,7 @@ func newReviewClient(base, id string) (*reviewClient, error) {
 
 func (r *reviewClient) call(resp *http.Response, err error, status int, out any) error {
 	if err != nil {
-		return fmt.Errorf("contact awf server: %w", err)
+		return fmt.Errorf("contact agency server: %w", err)
 	}
 	defer resp.Body.Close()
 	return decodeAPIResponse(resp, status, out)
@@ -73,7 +73,7 @@ func findingNumber(value string) (int64, error) {
 
 func reviewCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket review show, reply, submit, decide or finding; run awf --help")
+		return errors.New("expected ticket review show, reply, submit, decide or finding; run agency --help")
 	}
 	switch args[0] {
 	case "show":
@@ -98,7 +98,7 @@ func reviewShow(ctx context.Context, args []string, out, stderr io.Writer) error
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: awf ticket review show [--round N] [--server URL] ID")
+		return errors.New("usage: agency ticket review show [--round N] [--server URL] ID")
 	}
 	rc, err := newReviewClient(*base, fs.Arg(0))
 	if err != nil {
@@ -136,7 +136,7 @@ func reviewReply(ctx context.Context, args []string, out, stderr io.Writer) erro
 		return err
 	}
 	if fs.NArg() != 2 {
-		return errors.New("usage: awf ticket review reply [--fixed|--dispute|--applied|--declined|--resolve|--reopen] [-m MESSAGE] [--server URL] ID FINDING")
+		return errors.New("usage: agency ticket review reply [--fixed|--dispute|--applied|--declined|--resolve|--reopen] [-m MESSAGE] [--server URL] ID FINDING")
 	}
 	action, chosen := "comment", 0
 	for flag, name := range map[*bool]string{fixed: "fixed", dispute: "disputed", applied: "applied", declined: "declined", resolve: "resolved", reopen: "reopened"} {
@@ -179,7 +179,7 @@ func reviewSubmit(ctx context.Context, args []string, out, stderr io.Writer) err
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: awf ticket review submit [-m SUMMARY] [--server URL] ID")
+		return errors.New("usage: agency ticket review submit [-m SUMMARY] [--server URL] ID")
 	}
 	rc, err := newReviewClient(*base, fs.Arg(0))
 	if err != nil {
@@ -211,7 +211,7 @@ func reviewDecide(ctx context.Context, args []string, out, stderr io.Writer) err
 		return errors.New("choose exactly one of --dismiss and --uphold")
 	}
 	if (*all && fs.NArg() != 1) || (!*all && fs.NArg() != 2) {
-		return errors.New("usage: awf ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]")
+		return errors.New("usage: agency ticket review decide --dismiss|--uphold [--all] [-m MESSAGE] [--server URL] ID [FINDING]")
 	}
 	decision := "dismiss"
 	if *uphold {
@@ -290,7 +290,7 @@ func findingCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 		want = 2
 	}
 	if fs.NArg() != want {
-		return fmt.Errorf("usage: awf ticket review finding %s [flags] ID%s", action, map[bool]string{true: " FINDING", false: ""}[want == 2])
+		return fmt.Errorf("usage: agency ticket review finding %s [flags] ID%s", action, map[bool]string{true: " FINDING", false: ""}[want == 2])
 	}
 	rc, err := newReviewClient(*base, fs.Arg(0))
 	if err != nil {
@@ -491,23 +491,23 @@ func printReview(out io.Writer, format outputFormat, action string, r tickets.Re
 	}
 	switch {
 	case yield && r.Turn != "reviewer":
-		b.WriteString("\n## Next steps\n\nYour round is complete. End your turn now; AWF activates the next agent.\n")
+		b.WriteString("\n## Next steps\n\nYour round is complete. End your turn now; Agency activates the next agent.\n")
 	case action == "show":
 		switch r.Status {
 		case "reviewing":
-			fmt.Fprintf(&b, "\n## Next steps\n\nReviewer: add findings with `awf ticket review finding add %d`, resolve or reopen answered findings with `awf ticket review reply`, then `awf ticket review submit %d`.\n", r.TicketID, r.TicketID)
+			fmt.Fprintf(&b, "\n## Next steps\n\nReviewer: add findings with `agency ticket review finding add %d`, resolve or reopen answered findings with `agency ticket review reply`, then `agency ticket review submit %d`.\n", r.TicketID, r.TicketID)
 		case "changes_requested":
-			fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: fix and commit, or dispute, every open blocking finding with `awf ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`, then `awf ticket transition %d`.\n", r.TicketID, r.TicketID)
+			fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: fix and commit, or dispute, every open blocking finding with `agency ticket review reply %d F1 --fixed` or `--dispute -m MESSAGE`, then `agency ticket transition %d`.\n", r.TicketID, r.TicketID)
 			suggestionSteps(&b, r)
 		case "approved":
 			if r.UndecidedSuggestions > 0 {
-				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: decide every undecided suggestion, then run `awf ticket transition %d`.\n", r.TicketID)
+				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: decide every undecided suggestion, then run `agency ticket transition %d`.\n", r.TicketID)
 				suggestionSteps(&b, r)
 			} else {
-				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: run `awf ticket transition %d` again.\n", r.TicketID)
+				fmt.Fprintf(&b, "\n## Next steps\n\nStage agent: run `agency ticket transition %d` again.\n", r.TicketID)
 			}
 		case "escalated":
-			fmt.Fprintf(&b, "\n## Next steps\n\nAn admin decides each escalated finding: `awf ticket review decide %d F1 --dismiss|--uphold`.\n", r.TicketID)
+			fmt.Fprintf(&b, "\n## Next steps\n\nAn admin decides each escalated finding: `agency ticket review decide %d F1 --dismiss|--uphold`.\n", r.TicketID)
 		}
 	}
 	metadata := map[string]any{"kind": "review", "action": action, "id": r.TicketID, "review_id": r.ID, "stage": r.Stage, "status": r.Status, "round": r.Round, "max_rounds": r.MaxRounds, "turn": r.Turn, "open_blocking_findings": r.OpenBlockingFindings, "undecided_suggestions": r.UndecidedSuggestions, "applied_suggestions": r.AppliedSuggestions, "declined_suggestions": r.DeclinedSuggestions, "base_commit": r.BaseCommit, "head_commit": r.HeadCommit}
@@ -528,5 +528,5 @@ func suggestionSteps(b *strings.Builder, r tickets.Review) {
 	if len(labels) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "\nUndecided suggestions: %s. Apply one after committing the change with `awf ticket review reply %d F1 --applied [-m MESSAGE]`, or decline it with a reason: `awf ticket review reply %d F1 --declined -m REASON`. A commit after approval opens another review round.\n", strings.Join(labels, ", "), r.TicketID, r.TicketID)
+	fmt.Fprintf(b, "\nUndecided suggestions: %s. Apply one after committing the change with `agency ticket review reply %d F1 --applied [-m MESSAGE]`, or decline it with a reason: `agency ticket review reply %d F1 --declined -m REASON`. A commit after approval opens another review round.\n", strings.Join(labels, ", "), r.TicketID, r.TicketID)
 }

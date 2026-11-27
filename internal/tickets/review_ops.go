@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"awf/internal/agentruntime"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentruntime"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 )
 
 // GitInspector observes the worker workspace of a ticket agent.
@@ -32,7 +32,7 @@ func (paseoGit) Snapshot(ctx context.Context, a Agent, req agentruntime.GitSnaps
 	return (agentruntime.Paseo{}).GitSnapshot(ctx, a.HostID, a.WorkspaceID, a.AgentID, req)
 }
 
-// UseGitInspector replaces how AWF observes Git; tests use it.
+// UseGitInspector replaces how Agency observes Git; tests use it.
 func (s *Store) UseGitInspector(g GitInspector) { s.git = g }
 
 func conflict(format string, args ...any) error {
@@ -231,10 +231,10 @@ func (rt *reviewTx) commit(ctx context.Context) (Review, error) {
 }
 
 func (s *Store) CreateFinding(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, in FindingInput) (traceRes Finding, retErr error) {
-	ctx, span := tracing.Start(ctx, "review.finding.create", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.finding.create", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int64("awf.finding.number", int64(traceRes.Number)))
+			span.SetAttributes(attribute.Int64("agency.finding.number", int64(traceRes.Number)))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -283,7 +283,7 @@ func (rt *reviewTx) commitFinding(ctx context.Context, number int64) (Finding, e
 }
 
 func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, patch FindingPatch) (traceRes Finding, retErr error) {
-	ctx, span := tracing.Start(ctx, "review.finding.update", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.finding.update", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.Int64("agency.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -344,7 +344,7 @@ func (s *Store) UpdateFinding(ctx context.Context, ticketID int64, reviewID stri
 }
 
 func (s *Store) DeleteFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor) (retErr error) {
-	ctx, span := tracing.Start(ctx, "review.finding.delete", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.finding.delete", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.Int64("agency.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -376,7 +376,7 @@ type ReplyInput struct{ Action, Message string }
 
 // ReplyToFinding records a reply and moves the finding along its state machine.
 func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, in ReplyInput) (traceRes Finding, retErr error) {
-	ctx, span := tracing.Start(ctx, "review.finding.reply", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.finding.reply", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.Int64("agency.finding.number", number), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()
@@ -494,12 +494,12 @@ func (s *Store) ReplyToFinding(ctx context.Context, ticketID int64, reviewID str
 	return rt.commitFinding(ctx, number)
 }
 
-// SubmitReview ends the reviewer's round. AWF derives the verdict.
+// SubmitReview ends the reviewer's round. Agency derives the verdict.
 func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID string, a ReviewActor, summary string) (traceRes Review, retErr error) {
-	ctx, span := tracing.Start(ctx, "review.submit", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.submit", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		if retErr == nil {
-			span.SetAttributes(attribute.String("awf.review.status", traceRes.Status))
+			span.SetAttributes(attribute.String("agency.review.status", traceRes.Status))
 		}
 		tracing.End(span, retErr)
 	}()
@@ -526,7 +526,7 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 	}
 	snap, err := s.git.Snapshot(ctx, *agent, agentruntime.GitSnapshotRequest{})
 	if err != nil {
-		return Review{}, conflict("AWF could not inspect the worktree: %v", err)
+		return Review{}, conflict("Agency could not inspect the worktree: %v", err)
 	}
 	if !snap.Clean {
 		return Review{}, conflict("the worktree has uncommitted changes (%s). Reviewers must not change the shared worktree; revert your changes and submit again", firstLines(snap.Status, 5))
@@ -550,7 +550,7 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 		return Review{}, conflict("the review changed while it was being submitted; try again")
 	}
 	if left := findingLabels(rt.r.Findings, "fixed", "disputed"); left != "" {
-		return Review{}, conflict("resolve or reopen %s before submitting (awf ticket review reply)", left)
+		return Review{}, conflict("resolve or reopen %s before submitting (agency ticket review reply)", left)
 	}
 	if err := pendingHandoff(ctx, rt.tx, ticketID); err != nil {
 		return Review{}, err
@@ -591,7 +591,7 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 		}
 		for _, f := range rt.r.Findings {
 			if f.Severity == "blocking" && (f.Status == "pending" || f.Status == "open" || f.Status == "reopened" || f.Status == "upheld") {
-				if err := addComment(ctx, rt.tx, f.id, rt.r.Round, "awf", "reviewer", "comment", "", fmt.Sprintf("Escalated to an admin: still unresolved after round %d of %d.", rt.r.Round, rt.r.MaxRounds)); err != nil {
+				if err := addComment(ctx, rt.tx, f.id, rt.r.Round, "agency", "reviewer", "comment", "", fmt.Sprintf("Escalated to an admin: still unresolved after round %d of %d.", rt.r.Round, rt.r.MaxRounds)); err != nil {
 					return Review{}, err
 				}
 			}
@@ -624,7 +624,7 @@ func (s *Store) SubmitReview(ctx context.Context, ticketID int64, reviewID strin
 // DecideFinding records an admin decision on an escalated finding. The last
 // decision approves the review or grants one more round.
 func (s *Store) DecideFinding(ctx context.Context, ticketID int64, reviewID string, number int64, a ReviewActor, decision, message string) (traceRes Review, retErr error) {
-	ctx, span := tracing.Start(ctx, "review.finding.decide", trace.WithAttributes(attribute.String("awf.review.id", reviewID), attribute.Int64("awf.finding.number", number), attribute.String("awf.finding.decision", decision), attribute.String(tracing.KeyActor, a.Subject)))
+	ctx, span := tracing.Start(ctx, "review.finding.decide", trace.WithAttributes(attribute.String("agency.review.id", reviewID), attribute.Int64("agency.finding.number", number), attribute.String("agency.finding.decision", decision), attribute.String(tracing.KeyActor, a.Subject)))
 	defer func() {
 		tracing.End(span, retErr)
 	}()

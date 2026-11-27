@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/cli"
-	"awf/internal/tickets"
-	"awf/internal/workflow"
+	"agency/internal/cli"
+	"agency/internal/tickets"
+	"agency/internal/workflow"
 )
 
 func humanFixture(t *testing.T) verificationFixture {
@@ -99,7 +99,7 @@ func TestHumanGateCLIAndDurableWakeup(t *testing.T) {
 		if err != nil || ticket.HumanGates[0].Status != "accepted" {
 			t.Fatalf("sent before recording approval: %+v %v", ticket, err)
 		}
-		if agent.AgentID != "worker-agent" || !strings.Contains(message, gate.ID) || !strings.Contains(message, "awf ticket transition "+strconv.FormatInt(f.id, 10)) {
+		if agent.AgentID != "worker-agent" || !strings.Contains(message, gate.ID) || !strings.Contains(message, "agency ticket transition "+strconv.FormatInt(f.id, 10)) {
 			t.Fatalf("wrong wake-up: %+v %s", agent, message)
 		}
 		return errors.New("Paseo temporarily unavailable")

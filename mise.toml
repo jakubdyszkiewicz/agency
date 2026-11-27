@@ -5,23 +5,23 @@ node = "24"
 "go:github.com/onsi/ginkgo/v2/ginkgo" = "2.33.1"
 
 [tasks.build]
-description = "Build the AWF CLI with the embedded documentation site"
+description = "Build the Agency CLI with the embedded documentation site"
 depends = ["docs:build"]
-run = "mkdir -p bin && go build -o bin/awf ./cmd/awf"
+run = "mkdir -p bin && go build -o bin/agency ./cmd/agency"
 
 [tasks.run]
-description = "Run the AWF CLI (pass arguments after --)"
-run = "go run ./cmd/awf"
+description = "Run the Agency CLI (pass arguments after --)"
+run = "go run ./cmd/agency"
 
 [tasks.'local:install']
-description = "Install the AWF CLI in ~/.local/bin"
+description = "Install the Agency CLI in ~/.local/bin"
 depends = ["build"]
 run = "./scripts/install-local.sh"
 
-[tasks.'local:board:install']
-description = "Install the board in the local Paseo daemon"
-depends = ["board:build"]
-run = "./scripts/install-board.sh"
+[tasks.'local:ui:install']
+description = "Install the UI in the local Paseo daemon"
+depends = ["ui:build"]
+run = "./scripts/install-ui.sh"
 
 [tasks.'api:generate']
 description = "Generate Go API code from the OpenAPI contract and the Paseo protocol types"
@@ -38,21 +38,21 @@ description = "Export the Paseo protocol messages the Go SDK uses from @getpaseo
 depends = ["paseo:schema:install"]
 run = "cd paseo-go-sdk/protocol/schema/export && node export.mjs ../protocol.json"
 
-[tasks.'board:generate']
-description = "Generate the board API client from the OpenAPI contract"
-depends = ["board:install"]
-run = "cd plugins/paseo-awf-board && npm run api:generate"
+[tasks.'ui:generate']
+description = "Generate the UI API client from the OpenAPI contract"
+depends = ["ui:install"]
+run = "cd plugins/paseo-agency-ui && npm run api:generate"
 
 [tasks.'docs:generate']
 description = "Generate the CLI reference from command help"
-run = "go run ./cmd/awf-docs"
+run = "go run ./cmd/agency-docs"
 
 [tasks.generate]
-description = "Generate API code, the board client and CLI reference docs"
+description = "Generate API code, the UI client and CLI reference docs"
 # docs:generate compiles the repository, so it must run after api:generate has
 # rewritten internal/api/api.gen.go (a stale file can fail to compile and block
 # the regeneration). It therefore runs as this task's body, not as a parallel dependency.
-depends = ["api:generate", "board:generate"]
+depends = ["api:generate", "ui:generate"]
 run = "mise run docs:generate"
 
 [tasks.fmt]
@@ -75,61 +75,61 @@ cd paseo-go-sdk && go vet ./...
 description = "Run Go tests with the race detector"
 run = ["go test -race ./...", "cd paseo-go-sdk && go test -race ./..."]
 
-[tasks.'board:install']
-description = "Install board dependencies"
-sources = ["plugins/paseo-awf-board/package.json", "plugins/paseo-awf-board/package-lock.json"]
-outputs = ["plugins/paseo-awf-board/node_modules"]
-run = "cd plugins/paseo-awf-board && npm ci"
+[tasks.'ui:install']
+description = "Install UI dependencies"
+sources = ["plugins/paseo-agency-ui/package.json", "plugins/paseo-agency-ui/package-lock.json"]
+outputs = ["plugins/paseo-agency-ui/node_modules"]
+run = "cd plugins/paseo-agency-ui && npm ci"
 
-[tasks.'board:build']
-description = "Build the Paseo board into .dev/board"
-depends = ["board:install"]
-run = "node plugins/paseo-awf-board/scripts/build-dev.mjs"
+[tasks.'ui:build']
+description = "Build the Agency UI plugin into .dev/ui"
+depends = ["ui:install"]
+run = "node plugins/paseo-agency-ui/scripts/build-dev.mjs"
 
-[tasks.'board:check']
-description = "Type-check the board plugin"
-depends = ["board:install"]
-run = "cd plugins/paseo-awf-board && npm run typecheck"
+[tasks.'ui:check']
+description = "Type-check the UI plugin"
+depends = ["ui:install"]
+run = "cd plugins/paseo-agency-ui && npm run typecheck"
 
-[tasks.'board:test']
-description = "Run board unit tests"
-depends = ["board:install"]
-run = "cd plugins/paseo-awf-board && npm test"
+[tasks.'ui:test']
+description = "Run UI unit tests"
+depends = ["ui:install"]
+run = "cd plugins/paseo-agency-ui && npm test"
 
-[tasks.'board:test:e2e:deps']
-description = "Install Chromium and its system libraries when missing (runs automatically before the board e2e tests)"
-depends = ["board:install"]
-run = "./scripts/prepare-board-e2e.sh"
+[tasks.'ui:test:e2e:deps']
+description = "Install Chromium and its system libraries when missing (runs automatically before the UI e2e tests)"
+depends = ["ui:install"]
+run = "./scripts/prepare-ui-e2e.sh"
 
-[tasks.'board:test:e2e']
-description = "Run board browser tests"
-depends = ["board:test:e2e:deps"]
-run = "cd plugins/paseo-awf-board && npm run test:e2e --"
+[tasks.'ui:test:e2e']
+description = "Run UI browser tests"
+depends = ["ui:test:e2e:deps"]
+run = "cd plugins/paseo-agency-ui && npm run test:e2e --"
 
-[tasks.'board:test:e2e:trace']
+[tasks.'ui:test:e2e:trace']
 description = "Open a Playwright trace"
-depends = ["board:install"]
-run = "cd plugins/paseo-awf-board && npx playwright show-trace"
+depends = ["ui:install"]
+run = "cd plugins/paseo-agency-ui && npx playwright show-trace"
 
-[tasks.'board:test:e2e:if-changed']
-description = "Run board:test:e2e only when the branch changes something the board depends on (stage verification check)"
-# The e2e stack builds the AWF server image from the whole repository and runs it
-# against the board, so the board (plugins/paseo-awf-board/), the API contract
+[tasks.'ui:test:e2e:if-changed']
+description = "Run ui:test:e2e only when the branch changes something the UI depends on (stage verification check)"
+# The e2e stack builds the Agency server image from the whole repository and runs it
+# against the UI, so the UI (plugins/paseo-agency-ui/), the API contract
 # (openapi/), all server Go code and its modules, the embedded docs, the compose
 # stack and build files all count. Other files (e.g. e2e/, IDEAS.md, README.md) do not.
 # BASE (default origin/main) is compared by merge base, without fetching.
-run = "./scripts/board-e2e-if-changed.sh"
+run = "./scripts/ui-e2e-if-changed.sh"
 
 [tasks.check]
-description = "Check Go and board code"
-depends = ["go:check", "board:check"]
+description = "Check Go and UI code"
+depends = ["go:check", "ui:check"]
 
 [tasks.test]
-description = "Run Go and board unit tests"
-depends = ["go:test", "board:test"]
+description = "Run Go and UI unit tests"
+depends = ["go:test", "ui:test"]
 
 [tasks.integration]
-description = "Run containerized AWF, CLI and Paseo mock-provider integration tests (all specs; pass Ginkgo flags after --, e.g. --focus retro)"
+description = "Run containerized Agency, CLI and Paseo mock-provider integration tests (all specs; pass Ginkgo flags after --, e.g. --focus retro)"
 run = "./integration/run.sh"
 
 [tasks.e2e]
@@ -137,8 +137,8 @@ description = "Run on-demand E2E tests with real OpenCode agents (not determinis
 run = "./e2e/run.sh"
 
 [tasks.'dev:up']
-description = "Build and start the local AWF and Paseo development environment"
-run = ["mise run build", "mise run board:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload awf-board", "./dev/demo.sh"]
+description = "Build and start the local Agency and Paseo development environment"
+run = ["mise run build", "mise run ui:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload agency-ui", "./dev/demo.sh"]
 
 [tasks.'dev:prepare']
 description = "Prepare Paseo configuration for the local development stack"
@@ -153,19 +153,19 @@ description = "Follow local development service logs"
 run = "./dev/compose.sh logs -f"
 
 [tasks.'dev:restart']
-description = "Restart the AWF development server after Go changes"
-run = ["mise run build", "./dev/compose.sh build awf", "./dev/compose.sh up -d --no-build --wait --no-deps --force-recreate awf"]
+description = "Restart the Agency development server after Go changes"
+run = ["mise run build", "./dev/compose.sh build agency", "./dev/compose.sh up -d --no-build --wait --no-deps --force-recreate agency"]
 
 [tasks.'dev:run']
-description = "Run the host AWF CLI against the development server"
+description = "Run the host Agency CLI against the development server"
 run = "./dev/run.sh"
 
-[tasks.'dev:board:reload']
-description = "Reload the board plugin in the development daemon"
-run = ["mise run board:build", "./dev/compose.sh exec paseo paseo --home /state/home/.paseo plugin reload awf-board"]
+[tasks.'dev:ui:reload']
+description = "Reload the UI plugin in the development daemon"
+run = ["mise run ui:build", "./dev/compose.sh exec paseo paseo --home /state/home/.paseo plugin reload agency-ui"]
 
 [tasks.'dev:demo']
-description = "Create or register the disposable AWF demo project"
+description = "Create or register the disposable Agency demo project"
 run = "./dev/demo.sh"
 
 [tasks.'dev:seed']
@@ -188,12 +188,12 @@ run = "./dev/compose.sh exec paseo bash"
 description = "Run Paseo CLI commands in the development container"
 run = "./dev/compose.sh exec -T paseo paseo"
 
-[tasks.'dev:board:install']
-description = "Rebuild and reload the board plugin"
-run = ["mise run board:build", "./dev/compose.sh exec -T paseo paseo plugin reload awf-board"]
+[tasks.'dev:ui:install']
+description = "Rebuild and reload the UI plugin"
+run = ["mise run ui:build", "./dev/compose.sh exec -T paseo paseo plugin reload agency-ui"]
 
 [tasks.'dev:cli:build']
-description = "Build the host AWF executable for development agents"
+description = "Build the host Agency executable for development agents"
 run = "mise run build"
 
 [tasks.'docs:install']
@@ -203,7 +203,7 @@ sources = ["docs/package.json", "docs/package-lock.json"]
 outputs = ["docs/node_modules"]
 
 [tasks.'docs:build']
-description = "Build the static documentation site that awf embeds (internal/docsite/dist)"
+description = "Build the static documentation site that agency embeds (internal/docsite/dist)"
 depends = ["docs:install", "docs:generate"]
 run = "node docs/site/build.mjs"
 

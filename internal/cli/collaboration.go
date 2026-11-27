@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"awf/internal/api"
-	"awf/internal/apimapping"
-	"awf/internal/tickets"
+	"agency/internal/api"
+	"agency/internal/apimapping"
+	"agency/internal/tickets"
 )
 
 func ticketArg(value string) (string, error) {
@@ -47,7 +47,7 @@ func listTickets(ctx context.Context, args []string, out, stderr io.Writer) erro
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("usage: awf ticket list [--project P] [--workflow W] [--status S] [--archived] [--server URL]")
+		return errors.New("usage: agency ticket list [--project P] [--workflow W] [--status S] [--archived] [--server URL]")
 	}
 	if *project == "" {
 		*project = tokenProject()
@@ -110,7 +110,7 @@ func editTicket(ctx context.Context, args []string, out, stderr io.Writer) error
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if fs.NArg() != 1 || (!set["title"] && !set["description"] && !set["description-file"]) || (set["description"] && set["description-file"]) {
-		return errors.New("usage: awf ticket edit [--title T] [--description D | --description-file F] [--server URL] ID")
+		return errors.New("usage: agency ticket edit [--title T] [--description D | --description-file F] [--server URL] ID")
 	}
 	id, err := ticketArg(fs.Arg(0))
 	if err != nil {
@@ -145,7 +145,7 @@ func editTicket(ctx context.Context, args []string, out, stderr io.Writer) error
 
 func questionCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected ticket question ask, list, show, answer or escalate; run awf --help")
+		return errors.New("expected ticket question ask, list, show, answer or escalate; run agency --help")
 	}
 	action := args[0]
 	if action != "ask" && action != "list" && action != "show" && action != "answer" && action != "escalate" {
@@ -174,7 +174,7 @@ func questionCommand(ctx context.Context, args []string, out, stderr io.Writer) 
 	}
 	if action == "list" {
 		if fs.NArg() != 0 {
-			return errors.New("usage: awf ticket question list [--status open|escalated] [--project P] [--server URL]")
+			return errors.New("usage: agency ticket question list [--status open|escalated] [--project P] [--server URL]")
 		}
 		if project == "" {
 			project = tokenProject()
@@ -186,8 +186,8 @@ func questionCommand(ctx context.Context, args []string, out, stderr io.Writer) 
 		}
 		return printQuestions(out, *format, list, true)
 	}
-	usage := map[string]string{"ask": "awf ticket question ask -m MESSAGE [--server URL] ID", "show": "awf ticket question show [--server URL] ID [Q1]",
-		"answer": "awf ticket question answer -m MESSAGE [--server URL] ID Q1", "escalate": "awf ticket question escalate -m MESSAGE [--server URL] ID Q1"}[action]
+	usage := map[string]string{"ask": "agency ticket question ask -m MESSAGE [--server URL] ID", "show": "agency ticket question show [--server URL] ID [Q1]",
+		"answer": "agency ticket question answer -m MESSAGE [--server URL] ID Q1", "escalate": "agency ticket question escalate -m MESSAGE [--server URL] ID Q1"}[action]
 	max := 2
 	if action == "ask" {
 		max = 1
@@ -206,7 +206,7 @@ func questionCommand(ctx context.Context, args []string, out, stderr io.Writer) 
 		if err := finishCall(resp, err, http.StatusCreated, &q); err != nil {
 			return err
 		}
-		return printQuestionAction(out, *format, "ask", q, "End your turn now. AWF delivers the question and wakes you with the answer; do not poll, transition the ticket or change repository files while you wait.")
+		return printQuestionAction(out, *format, "ask", q, "End your turn now. Agency delivers the question and wakes you with the answer; do not poll, transition the ticket or change repository files while you wait.")
 	case "show":
 		var list []api.TicketQuestion
 		resp, err := c.ListTicketQuestions(ctx, id)
@@ -245,7 +245,7 @@ func questionCommand(ctx context.Context, args []string, out, stderr io.Writer) 
 	if err := finishCall(resp, err, http.StatusOK, &q); err != nil {
 		return err
 	}
-	note := "AWF delivers the answer to the worker and wakes it."
+	note := "Agency delivers the answer to the worker and wakes it."
 	if action == "escalate" {
 		note = "The admin sees the question and decides; the worker stays blocked until it is answered."
 	}
@@ -274,7 +274,7 @@ func printQuestionAction(out io.Writer, format outputFormat, action string, q ap
 func writeQuestion(b *strings.Builder, q api.TicketQuestion) {
 	fmt.Fprintf(b, "## %s (stage %s): %s\n\nAsked by the %s agent.\n\n%s\n", q.Label, q.Stage, q.Status, q.AgentName, quoteBlock(q.Body))
 	if q.Escalation != nil && *q.Escalation != "" {
-		who := "AWF"
+		who := "Agency"
 		if deref(q.EscalatedBy) != "" {
 			who = *q.EscalatedBy
 		}
@@ -322,7 +322,7 @@ func printQuestions(out io.Writer, format outputFormat, list []api.TicketQuestio
 
 func messageCommand(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "send" && args[0] != "list") {
-		return errors.New("expected ticket message send or list; run awf --help")
+		return errors.New("expected ticket message send or list; run agency --help")
 	}
 	action := args[0]
 	fs := flags("ticket message "+action, stderr)
@@ -338,9 +338,9 @@ func messageCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 	}
 	if fs.NArg() != 1 || (action == "send" && strings.TrimSpace(message) == "") {
 		if action == "send" {
-			return errors.New("usage: awf ticket message send [--interrupt] -m MESSAGE [--server URL] ID")
+			return errors.New("usage: agency ticket message send [--interrupt] -m MESSAGE [--server URL] ID")
 		}
-		return errors.New("usage: awf ticket message list [--server URL] ID")
+		return errors.New("usage: agency ticket message list [--server URL] ID")
 	}
 	id, err := ticketArg(fs.Arg(0))
 	if err != nil {
@@ -359,12 +359,12 @@ func messageCommand(ctx context.Context, args []string, out, stderr io.Writer) e
 		if *format == "json" {
 			return json.NewEncoder(out).Encode(m)
 		}
-		note := "AWF delivers it to the ticket's current agent."
+		note := "Agency delivers it to the ticket's current agent."
 		switch {
 		case m.Status == api.Unrouted:
 			note = "No project lead is running, so the message stays on the ticket for the admin."
 		case m.Direction == api.ToLead:
-			note = "AWF delivers it to the project lead when its current turn ends. Carry on with your work."
+			note = "Agency delivers it to the project lead when its current turn ends. Carry on with your work."
 		}
 		return printMarkdown(out, map[string]any{"kind": "message", "action": "send", "ticket_id": m.TicketId, "message": m.Label, "status": m.Status}, fmt.Sprintf("# Ticket %d: message %s sent\n\nStatus: **%s**. %s\n", m.TicketId, m.Label, m.Status, note))
 	}

@@ -12,14 +12,14 @@ import (
 
 	paseo "github.com/jakubdyszkiewicz/paseo-go-sdk"
 
-	"awf/internal/tracing"
+	"agency/internal/tracing"
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/protocol"
 	"go.opentelemetry.io/otel/attribute"
 )
 
 // Paseo runs agents on a Paseo daemon, which it reaches over the daemon's
-// WebSocket protocol at AWF_SERVER_PASEO_HOST with AWF_SERVER_PASEO_PASSWORD.
+// WebSocket protocol at AGENCY_SERVER_PASEO_HOST with AGENCY_SERVER_PASEO_PASSWORD.
 // The ambient PASEO_HOST and PASEO_PASSWORD of an agent session never apply.
 type Paseo struct{}
 
@@ -28,7 +28,7 @@ type Paseo struct{}
 var paseoTimeout = 60 * time.Second
 
 func paseoHost() string {
-	if host := os.Getenv("AWF_SERVER_PASEO_HOST"); host != "" {
+	if host := os.Getenv("AGENCY_SERVER_PASEO_HOST"); host != "" {
 		return host
 	}
 	return paseo.DefaultEndpoint
@@ -55,11 +55,11 @@ func withPaseo(ctx context.Context, fn func(context.Context, *paseo.Client) erro
 func dialPaseo(ctx context.Context) (*paseo.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, paseoTimeout)
 	defer cancel()
-	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: paseoHost(), Password: os.Getenv("AWF_SERVER_PASEO_PASSWORD"), ClientID: "awf-server"})
+	c, err := paseo.Dial(ctx, paseo.Options{Endpoint: paseoHost(), Password: os.Getenv("AGENCY_SERVER_PASEO_PASSWORD"), ClientID: "agency-server"})
 	if err != nil {
 		var rejected *paseo.HelloRejectedError
 		if errors.As(err, &rejected) {
-			return nil, fmt.Errorf("Paseo authentication rejected: %s (set AWF_SERVER_PASEO_PASSWORD if required)", rejected.Reason)
+			return nil, fmt.Errorf("Paseo authentication rejected: %s (set AGENCY_SERVER_PASEO_PASSWORD if required)", rejected.Reason)
 		}
 		return nil, fmt.Errorf("connect to Paseo: %w", err)
 	}
@@ -70,7 +70,7 @@ func dialPaseo(ctx context.Context) (*paseo.Client, error) {
 	return c, nil
 }
 
-// paseoWorkspace is a workspace as AWF uses it.
+// paseoWorkspace is a workspace as Agency uses it.
 type paseoWorkspace struct {
 	ID, Directory string
 	Local         bool // in the project's checkout rather than a worktree
@@ -139,12 +139,12 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 	return status, err
 }
 
-// Notify sends a message to an agent's session. Messages use plain awf
-// commands: the session has AWF_SERVER and AWF_TOKEN from its launch
+// Notify sends a message to an agent's session. Messages use plain agency
+// commands: the session has AGENCY_SERVER and AGENCY_TOKEN from its launch
 // environment, which Paseo 0.15+ re-applies when it resumes the agent, and
 // Paseo itself sets PASEO_AGENT_ID.
 func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error {
-	return withPaseoSpan(ctx, "paseo.agent.message", append(tracing.PaseoAgent(hostID, "", agentID), attribute.String("awf.paseo.message.behavior", "steer")), func(ctx context.Context, c *paseo.Client) error {
+	return withPaseoSpan(ctx, "paseo.agent.message", append(tracing.PaseoAgent(hostID, "", agentID), attribute.String("agency.paseo.message.behavior", "steer")), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New("the assigned agent is not on the local Paseo host")
 		}
@@ -175,7 +175,7 @@ func (Paseo) ResolveWorkspace(ctx context.Context, hostID, workspaceID, agentID 
 		}
 		w, _ := findWorkspace(workspaces, workspaceID)
 		if !filepath.IsAbs(w.Directory) {
-			return errors.New("the registered worker workspace is unavailable on the AWF server")
+			return errors.New("the registered worker workspace is unavailable on the Agency server")
 		}
 		resolved, err := filepath.EvalSymlinks(w.Directory)
 		if err != nil {
@@ -211,8 +211,8 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 		if err != nil {
 			return err
 		}
-		branch := fmt.Sprintf("awf/%s-%d-%s", in.Project, in.TicketID, strings.ToLower(in.DispatchID[:8]))
-		checkoutID, _, err := projectWorkspace(ctx, c, project, "AWF: "+project.Key)
+		branch := fmt.Sprintf("agency/%s-%d-%s", in.Project, in.TicketID, strings.ToLower(in.DispatchID[:8]))
+		checkoutID, _, err := projectWorkspace(ctx, c, project, "Agency: "+project.Key)
 		if err != nil {
 			return err
 		}
@@ -221,7 +221,7 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 			return err
 		}
 		created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
-			Title:      paseo.Ptr(fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title)),
+			Title:      paseo.Ptr(fmt.Sprintf("Agency #%d: %s", in.TicketID, in.Title)),
 			Background: paseo.Ptr(false),
 			Source:     paseo.WorktreeSource(project.Path, project.ID, base.Ref, branch),
 		})
@@ -240,22 +240,22 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 
 func (Paseo) Launch(ctx context.Context, in Request, w Workspace) (Agent, error) {
 	labels := map[string]string{
-		"awf-ticket": strconv.FormatInt(in.TicketID, 10), "awf-project": in.Project, "awf-dispatch": in.DispatchID, "awf-server": in.ServerURL,
+		"agency-ticket": strconv.FormatInt(in.TicketID, 10), "agency-project": in.Project, "agency-dispatch": in.DispatchID, "agency-server": in.ServerURL,
 	}
 	if in.AgentName != "" {
-		labels["awf-agent"] = in.AgentName
+		labels["agency-agent"] = in.AgentName
 	}
 	if in.HandoffID != "" {
-		labels["awf-handoff"] = in.HandoffID
+		labels["agency-handoff"] = in.HandoffID
 	}
 	env := map[string]string{
-		"AWF_SERVER": in.ServerURL, "AWF_PASEO_HOST_ID": w.HostID, "AWF_PASEO_WORKSPACE_ID": w.ID, "AWF_DISPATCH_ID": in.DispatchID,
+		"AGENCY_SERVER": in.ServerURL, "AGENCY_PASEO_HOST_ID": w.HostID, "AGENCY_PASEO_WORKSPACE_ID": w.ID, "AGENCY_DISPATCH_ID": in.DispatchID,
 	}
 	if in.Token != "" {
-		env["AWF_TOKEN"] = in.Token
+		env["AGENCY_TOKEN"] = in.Token
 	}
 	return launch(ctx, launchSpec{
-		workspace: w, title: fmt.Sprintf("AWF #%d: %s", in.TicketID, in.Title), prompt: in.Prompt, env: env, labels: labels,
+		workspace: w, title: fmt.Sprintf("Agency #%d: %s", in.TicketID, in.Title), prompt: in.Prompt, env: env, labels: labels,
 		provider: in.Provider, model: in.Model, thinking: in.Thinking, mode: in.Mode,
 	})
 }
@@ -347,7 +347,7 @@ func findLabeled(ctx context.Context, hostID, key, value, otherHost, duplicate s
 // FindHandoffAgent reconciles a create whose response was lost. Labels are scoped
 // to the durable handoff ID; no session-status/idle check is involved.
 func (Paseo) FindHandoffAgent(ctx context.Context, hostID, handoffID string) (string, error) {
-	return findLabeled(ctx, hostID, "awf-handoff", handoffID, "handoff workspace is on another Paseo host",
+	return findLabeled(ctx, hostID, "agency-handoff", handoffID, "handoff workspace is on another Paseo host",
 		"multiple Paseo sessions match the handoff; resolve the duplicate before retrying")
 }
 
@@ -358,7 +358,7 @@ func (p Paseo) CreateHandoffAgent(ctx context.Context, in Request, hostID, works
 	if workspaceID == "" {
 		return "", errors.New("handoff requires a workspace ID")
 	}
-	in.Prompt = "AWF is preparing a ticket handoff for you. Do not claim a ticket, run commands, or change files yet. End this turn. AWF will send your assignment after recording ownership."
+	in.Prompt = "Agency is preparing a ticket handoff for you. Do not claim a ticket, run commands, or change files yet. End this turn. Agency will send your assignment after recording ownership."
 	if in.Mode == "" && in.Provider == "codex" {
 		in.Mode = "auto-review"
 	}

@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/ticketoutput"
-	"awf/internal/tickets"
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/ticketoutput"
+	"agency/internal/tickets"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 func cmdCheck(name, run, dir, timeout string) workflow.Check {
@@ -89,7 +89,7 @@ func TestShowSummarizesLastAttemptWithoutOutput(t *testing.T) {
 	failed.Stdout, failed.Stderr = "SECRET-STDOUT", "SECRET-STDERR"
 	tk := tickets.Ticket{ID: 20, Title: "t", Project: "p", Workflow: "w", Stage: "implement", Status: tickets.StatusWorking, Verification: &tickets.VerificationResult{ID: "ATT1", From: "implement", To: "testing", Status: "failed", Error: `check "test" failed: exit status 2`, Definition: def, Checks: []verification.CheckResult{failed}}}
 	out := show(t, "show", tk)
-	for _, want := range []string{"implement → testing: **failed** (attempt ATT1).", "Checks: test failed (exit 2) 3.4s", `check "test" failed: exit status 2`, "Read the output with `awf ticket verification list 20`."} {
+	for _, want := range []string{"implement → testing: **failed** (attempt ATT1).", "Checks: test failed (exit 2) 3.4s", `check "test" failed: exit status 2`, "Read the output with `agency ticket verification list 20`."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -117,13 +117,13 @@ func TestStageVerificationSection(t *testing.T) {
 	out := show(t, "instructions", stageTicket())
 	for _, want := range []string{
 		"## Verification when leaving implement",
-		"When you run `awf ticket transition 20`, AWF runs these checks in your workspace, in order, and stops at the first failure:",
+		"When you run `agency ticket transition 20`, Agency runs these checks in your workspace, in order, and stops at the first failure:",
 		"- check: `mise run check` (timeout 10m)",
 		"- test: `mise run test` in `subdir` (timeout 30m)",
 		"- root: `make` (timeout 20s)",
 		"Then code-review (the reviewer agent) reviews your committed work, at most 3 rounds.",
 		"Then a human must accept: acceptance.",
-		"you do not need to repeat checks that already passed. Run whatever you need while working. Past attempts: `awf ticket verification list 20`.",
+		"you do not need to repeat checks that already passed. Run whatever you need while working. Past attempts: `agency ticket verification list 20`.",
 		"A transition may run server-side checks, listed under Verification when leaving the stage, and take several minutes.",
 	} {
 		if !strings.Contains(out, want) {
@@ -133,7 +133,7 @@ func TestStageVerificationSection(t *testing.T) {
 	if strings.Contains(out, "in `.`") {
 		t.Fatalf("working directory . printed:\n%s", out)
 	}
-	if strings.Index(out, "## Verification when leaving") > strings.Index(out, "## Working with awf") {
+	if strings.Index(out, "## Verification when leaving") > strings.Index(out, "## Working with agency") {
 		t.Fatalf("section after instructions:\n%s", out)
 	}
 }
@@ -142,11 +142,11 @@ func TestStageVerificationWithoutChecks(t *testing.T) {
 	tk := stageTicket()
 	tk.StageVerification.Checks = nil
 	out := show(t, "show", tk)
-	if !strings.Contains(out, "When you run `awf ticket transition 20`, code-review (the reviewer agent) reviews your committed work, at most 3 rounds.") || !strings.Contains(out, "Then a human must accept: acceptance.") || strings.Contains(out, "repeat checks") {
+	if !strings.Contains(out, "When you run `agency ticket transition 20`, code-review (the reviewer agent) reviews your committed work, at most 3 rounds.") || !strings.Contains(out, "Then a human must accept: acceptance.") || strings.Contains(out, "repeat checks") {
 		t.Fatalf("review and gate sentences:\n%s", out)
 	}
 	tk.StageVerification.Review = nil
-	if out := show(t, "show", tk); !strings.Contains(out, "When you run `awf ticket transition 20`, a human must accept: acceptance.") {
+	if out := show(t, "show", tk); !strings.Contains(out, "When you run `agency ticket transition 20`, a human must accept: acceptance.") {
 		t.Fatalf("gates only:\n%s", out)
 	}
 }
@@ -176,9 +176,9 @@ func TestStageVerificationOmitted(t *testing.T) {
 }
 
 func TestStageVerificationForLead(t *testing.T) {
-	t.Setenv("AWF_TOKEN", leadToken(t))
+	t.Setenv("AGENCY_TOKEN", leadToken(t))
 	out := show(t, "show", stageTicket())
-	for _, want := range []string{"When the worker runs `awf ticket transition 20`, AWF runs these checks in the worker's workspace", "reviews the worker's committed work", "so the worker does not need to repeat checks that already passed"} {
+	for _, want := range []string{"When the worker runs `agency ticket transition 20`, Agency runs these checks in the worker's workspace", "reviews the worker's committed work", "so the worker does not need to repeat checks that already passed"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -221,7 +221,7 @@ func TestVerificationListAttempts(t *testing.T) {
 	failedTest.StderrTruncated = true
 	first := tickets.VerificationResult{ID: "ATT1", From: "implement", To: "testing", Status: "failed", Error: `check "test" failed: exit status 2`, Agent: &tickets.Agent{Name: "developer"}, Definition: def, StartedAt: start, FinishedAt: &end,
 		Checks: []verification.CheckResult{result("check", "passed", intp(0), 5900), failedTest}}
-	second := tickets.VerificationResult{ID: "ATT2", From: "implement", To: "testing", Status: "passed", Commit: "abcdef0123", Actor: "awf/pull-request", Definition: def, StartedAt: start.Add(time.Hour),
+	second := tickets.VerificationResult{ID: "ATT2", From: "implement", To: "testing", Status: "passed", Commit: "abcdef0123", Actor: "agency/pull-request", Definition: def, StartedAt: start.Add(time.Hour),
 		Review: &tickets.ReviewSummary{Reviewer: "code-review", Status: "approved", Round: 2, MaxRounds: 3}, ChecksFrom: "ATT1",
 		Gates: []tickets.HumanGate{{Name: "acceptance", Status: "accepted", ID: "G1"}}}
 	out := list(t, 20, []tickets.VerificationResult{first, second})
@@ -238,11 +238,11 @@ func TestVerificationListAttempts(t *testing.T) {
 		"Earlier output was dropped; the last 32 KiB are kept.",
 		"````text\nboom ``` fence\n````",
 		"## Attempt 2 · implement → testing · passed",
-		"running. By awf/pull-request, commit abcdef0.",
+		"running. By agency/pull-request, commit abcdef0.",
 		"Checks not rerun; they passed in attempt 1 (ATT1).",
 		"Review code-review: approved, round 2 of 3.",
 		"Gate acceptance: accepted (approval G1).",
-		"Output is shortened. The full output of every check (up to 32 KiB per stream) is in `awf ticket verification list 20 -o json`.",
+		"Output is shortened. The full output of every check (up to 32 KiB per stream) is in `agency ticket verification list 20 -o json`.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
@@ -292,6 +292,6 @@ func TestVerificationListByteLimitAndPointer(t *testing.T) {
 // only peeks at the role.
 func leadToken(t *testing.T) string {
 	t.Helper()
-	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"awf","aud":"awf-api","sub":"project/p/lead/lead","role":"project_lead","scope":"tickets:read","iat":1,"exp":9999999999,"jti":"s"}`))
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"agency","aud":"agency-api","sub":"project/p/lead/lead","role":"project_lead","scope":"tickets:read","iat":1,"exp":9999999999,"jti":"s"}`))
 	return "e30." + payload + ".sig"
 }

@@ -1,7 +1,7 @@
 # Illustrative server-side ticket snapshot, not an apply/create payload.
-# The bugfix workflow is conceptual; awf-workflow.yaml currently defines only
+# The bugfix workflow is conceptual; agency-workflow.yaml currently defines only
 # feature. Proposed path: reproduce → root-cause → implement-fix → test → done.
-id: AWF-43
+id: Agency-43
 project: example-project
 title: Checkout loses the delivery address after a payment retry
 description: |
@@ -15,15 +15,15 @@ updatedAt: "2026-10-29T11:00:00Z"
 worker:
   id: worker-43
   host: build-linux
-  workspace: /work/example-project/AWF-43
+  workspace: /work/example-project/Agency-43
 
 repository:
   id: example-repo
-  branch: awf/AWF-43
+  branch: agency/Agency-43
   targetBranch: main
   baseCommit: "1111111111111111111111111111111111111111"
 
-# Optional evidence is stored by AWF, outside the repository.
+# Optional evidence is stored by Agency, outside the repository.
 attachments:
   - filename: report.md
     mime: text/markdown

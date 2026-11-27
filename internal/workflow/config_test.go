@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"awf/internal/workflow"
+	"agency/internal/workflow"
 )
 
 func TestParse(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestParse(t *testing.T) {
 		t.Fatalf("unexpected config: %+v", config)
 	}
 	for name, input := range map[string]string{
-		"wrong version":         strings.Replace(valid, "awf/v1", "awf/v99", 1),
+		"wrong version":         strings.Replace(valid, "agency/v1", "agency/v99", 1),
 		"wrong kind":            strings.Replace(valid, "Project", "Other", 1),
 		"missing project":       strings.Replace(valid, "project: example-project", "project: ''", 1),
 		"invalid name":          strings.Replace(valid, "project: example-project", "project: a/b", 1),
@@ -36,7 +36,7 @@ func TestParse(t *testing.T) {
 		"unknown field":         strings.Replace(valid, "name: design", "name: design\n          termnal: true", 1),
 		"duplicate key":         strings.Replace(valid, "project: example-project", "project: example-project\n  project: other", 1),
 		"multiple documents":    valid + "\n---\n" + valid,
-		"no workflows":          "apiVersion: awf/v1\nkind: Project\nmetadata: {project: test}\nspec: {repository: github.com/example/project, workflows: {}}",
+		"no workflows":          "apiVersion: agency/v1\nkind: Project\nmetadata: {project: test}\nspec: {repository: github.com/example/project, workflows: {}}",
 		"empty":                 "",
 		"null":                  "null",
 	} {
@@ -49,7 +49,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestFirstStageFollowsImplicitBacklog(t *testing.T) {
-	definition := "apiVersion: awf/v1\nkind: Project\nmetadata: {project: old}\nspec:\n  repository: github.com/example/project\n  workflows:\n    feature:\n      stages:\n        - {name: design, prompt: Write a design}\n"
+	definition := "apiVersion: agency/v1\nkind: Project\nmetadata: {project: old}\nspec:\n  repository: github.com/example/project\n  workflows:\n    feature:\n      stages:\n        - {name: design, prompt: Write a design}\n"
 	c, err := workflow.Parse(strings.NewReader(definition))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestFirstStageFollowsImplicitBacklog(t *testing.T) {
 }
 
 func TestCommandVerificationSchema(t *testing.T) {
-	valid := `apiVersion: awf/v1
+	valid := `apiVersion: agency/v1
 kind: Project
 metadata: {project: checks}
 spec:
@@ -114,7 +114,7 @@ spec:
 // limit; longer stages are rejected at apply time instead of being cut off.
 func TestCheckTimeoutsAddUpToTheTotalLimit(t *testing.T) {
 	stage := func(timeouts ...string) string {
-		doc := `apiVersion: awf/v1
+		doc := `apiVersion: agency/v1
 kind: Project
 metadata: {project: checks}
 spec:
@@ -144,7 +144,7 @@ spec:
 }
 
 func TestNamedAgentsStagesAndGatesValidation(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow-human.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-human.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestNamedAgentsStagesAndGatesValidation(t *testing.T) {
 }
 
 func TestReviewConfiguration(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow-review.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-review.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestReviewConfiguration(t *testing.T) {
 	}
 }
 
-const pullRequestProject = `apiVersion: awf/v1
+const pullRequestProject = `apiVersion: agency/v1
 kind: Project
 metadata: {project: pr}
 spec:
@@ -255,7 +255,7 @@ func TestRepositoryIsRequiredAndInfersThePaseoProjectKey(t *testing.T) {
 		"four parts":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/example/project/extra", 1),
 		"empty name":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/example/", 1),
 		"whitespace":    strings.Replace(pullRequestProject, "github.com/example/project", "github.com/exa mple/project", 1),
-		"no repository": "apiVersion: awf/v1\nkind: Project\nmetadata: {project: x}\nspec:\n  workflows:\n    f:\n      stages: [{name: a}]\n",
+		"no repository": "apiVersion: agency/v1\nkind: Project\nmetadata: {project: x}\nspec:\n  workflows:\n    f:\n      stages: [{name: a}]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
@@ -312,7 +312,7 @@ func TestPullRequestStageConfiguration(t *testing.T) {
 }
 
 func TestDecodeStoredFillsTheRepositoryFromTheProjectKey(t *testing.T) {
-	stored := `{"apiVersion":"awf/v1","kind":"Project","metadata":{"project":"old"},"spec":{"agentRuntime":{"type":"paseo","paseo":{"projectKey":"remote:github.com/example/project"}},"agents":[{"name":"developer","provider":{"kind":"codex","codex":{}}}],"workflows":{"feature":{"stages":[{"name":"build","agent":"developer"}]}}}}`
+	stored := `{"apiVersion":"agency/v1","kind":"Project","metadata":{"project":"old"},"spec":{"agentRuntime":{"type":"paseo","paseo":{"projectKey":"remote:github.com/example/project"}},"agents":[{"name":"developer","provider":{"kind":"codex","codex":{}}}],"workflows":{"feature":{"stages":[{"name":"build","agent":"developer"}]}}}}`
 	config, err := workflow.DecodeStored([]byte(stored))
 	if err != nil || config.Spec.Repository != "github.com/example/project" || config.PaseoProjectKey() != "remote:github.com/example/project" {
 		t.Fatalf("stored: %+v %v", config.Spec, err)
@@ -327,7 +327,7 @@ func TestDecodeStoredFillsTheRepositoryFromTheProjectKey(t *testing.T) {
 }
 
 func TestPullRequestExampleIsValid(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow-pull-request.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-pull-request.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestPullRequestExampleIsValid(t *testing.T) {
 }
 
 func TestLeadValidation(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestLeadValidation(t *testing.T) {
 }
 
 func TestRetroNotifyLead(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow-lead.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow-lead.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestRetroNotifyLead(t *testing.T) {
 }
 
 func TestRetroConfiguration(t *testing.T) {
-	data, err := os.ReadFile("../../examples/awf-workflow.yaml")
+	data, err := os.ReadFile("../../examples/agency-workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"awf/internal/verification"
-	"awf/internal/workflow"
+	"agency/internal/verification"
+	"agency/internal/workflow"
 )
 
 func TestWorkingDirectoryCannotEscapeThroughSymlink(t *testing.T) {

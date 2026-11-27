@@ -17,4 +17,4 @@ const server = createServer(async (req,res) => {
   } catch { res.writeHead(404, {'Content-Type':'text/plain'}).end('Page not found'); }
 });
 const port = Number(process.env.PORT ?? 4321), host = process.env.HOST ?? '0.0.0.0';
-server.listen(port,host,()=>console.log(`AWF documentation listening on http://${host}:${port}`));
+server.listen(port,host,()=>console.log(`Agency documentation listening on http://${host}:${port}`));

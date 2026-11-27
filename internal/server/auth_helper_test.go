@@ -1,8 +1,8 @@
 package server
 
 import (
-	"awf/internal/auth"
-	"awf/internal/tickets"
+	"agency/internal/auth"
+	"agency/internal/tickets"
 	"net/http"
 	"testing"
 	"time"

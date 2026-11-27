@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"awf/internal/agentstate"
-	"awf/internal/github"
-	"awf/internal/tracing"
-	"awf/internal/workflow"
+	"agency/internal/agentstate"
+	"agency/internal/github"
+	"agency/internal/tracing"
+	"agency/internal/workflow"
 
 	_ "modernc.org/sqlite"
 )
@@ -161,8 +161,8 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("finish interrupted verifications: %w", err)
 	}
-	gh := github.NewGH(os.Getenv("AWF_SERVER_GITHUB_TOKEN"))
-	gh.TokenFile = os.Getenv("AWF_SERVER_GITHUB_TOKEN_FILE")
+	gh := github.NewGH(os.Getenv("AGENCY_SERVER_GITHUB_TOKEN"))
+	gh.TokenFile = os.Getenv("AGENCY_SERVER_GITHUB_TOKEN_FILE")
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Store{lifetime: lifetime, stop: stop, db: db, git: paseoGit{}, host: gh, pollWake: make(chan struct{}, 1), pollInterval: time.Minute, retroDelay: RetroNoticeDelay, retroArchiveTimeout: RetroArchiveTimeout}, nil
 }
@@ -610,7 +610,7 @@ PRAGMA user_version = 16;`); err != nil {
 	}
 	if version == 16 {
 		// A dispatch records where Paseo placed it, and one whose launch outcome
-		// is unconfirmed stays reserved until AWF resolves it.
+		// is unconfirmed stays reserved until Agency resolves it.
 		if _, err := tx.Exec(`ALTER TABLE ticket_dispatches ADD COLUMN host_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE ticket_dispatches ADD COLUMN workspace_id TEXT NOT NULL DEFAULT '';
 DROP INDEX ticket_dispatches_active;

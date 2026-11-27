@@ -6,7 +6,7 @@ const execute = promisify(execFile);
 const root = "/test", project = `${root}/project`, home = process.env.PASEO_HOME;
 const children = [], readyFile = `${root}/ready.json`;
 // Real providers the E2E suite enables; the integration suite uses only the mock.
-const providers = (process.env.AWF_TEST_PROVIDERS ?? "").split(",").map(name => name.trim()).filter(Boolean);
+const providers = (process.env.AGENCY_TEST_PROVIDERS ?? "").split(",").map(name => name.trim()).filter(Boolean);
 let stopping = false;
 
 async function exists(filename) {
@@ -60,18 +60,18 @@ try {
       agents: { providers: Object.fromEntries(["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse"].map(name => [name, { enabled: providers.includes(name) }])) },
     }));
   }
-  const settings = `${home}/plugin-settings/awf-board`;
+  const settings = `${home}/plugin-settings/agency-ui`;
   await mkdir(settings, { recursive: true });
   if (!await exists(`${settings}/connection.json`)) {
     await writeFile(`${settings}/connection.json`, JSON.stringify({ version: 1, values: {
-      serverUrl: process.env.AWF_SERVER, base: "main", token: process.env.AWF_TOKEN,
+      serverUrl: process.env.AGENCY_SERVER, base: "main", token: process.env.AGENCY_TOKEN,
     } }));
   }
-  const { AWF_TOKEN: _token, ...daemonEnv } = process.env;
+  const { AGENCY_TOKEN: _token, ...daemonEnv } = process.env;
   start("paseo", ["daemon", "run", "--home", home], daemonEnv);
   await poll(async () => {
-    const response = await fetch(`${process.env.AWF_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000), headers: { authorization: `Bearer ${process.env.AWF_TOKEN}` } });
-    if (!response.ok) throw new Error(`AWF startup returned ${response.status}`);
+    const response = await fetch(`${process.env.AGENCY_SERVER}/api/v1/board`, { signal: AbortSignal.timeout(2000), headers: { authorization: `Bearer ${process.env.AGENCY_TOKEN}` } });
+    if (!response.ok) throw new Error(`Agency startup returned ${response.status}`);
   });
   const status = await poll(async () => {
     const result = await paseo("status");
@@ -88,19 +88,19 @@ try {
   }
   if (!await exists(`${project}/.git`)) {
     await execute("git", ["init", "-b", "main", project]);
-    await writeFile(`${project}/README.md`, "Isolated AWF integration project\n");
+    await writeFile(`${project}/README.md`, "Isolated Agency integration project\n");
     await execute("git", ["-C", project, "add", "."]);
-    await execute("git", ["-C", project, "-c", "user.name=AWF Test", "-c", "user.email=test@example.invalid", "commit", "-m", "test fixture"]);
+    await execute("git", ["-C", project, "-c", "user.name=Agency Test", "-c", "user.email=test@example.invalid", "commit", "-m", "test fixture"]);
   }
   const projects = await paseo("project", "ls");
   const registered = projects.find(record => record.path === project) ?? await paseo("project", "create", project);
   const records = JSON.parse(await readFile(`${home}/projects/projects.json`, "utf8"));
   const projectKey = records.find(record => record.projectId === registered.projectId)?.projectKey;
   if (!projectKey) throw new Error("Test Paseo project key missing");
-  if (process.env.AWF_TEST_BOARD === "1") await paseo("plugin", "install", "/opt/awf-board");
+  if (process.env.AGENCY_TEST_UI === "1") await paseo("plugin", "install", "/opt/agency-ui");
   await writeFile(`${readyFile}.tmp`, JSON.stringify({ root, project, home, projectId: registered.projectId, projectKey, paseoVersion: status.daemonVersion }));
   await rename(`${readyFile}.tmp`, readyFile);
-  console.log(`AWF/Paseo test runtime ready (${status.daemonVersion})`);
+  console.log(`Agency/Paseo test runtime ready (${status.daemonVersion})`);
 } catch (error) {
   console.error(error);
   await stop(1);

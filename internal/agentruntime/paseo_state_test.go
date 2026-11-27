@@ -50,8 +50,8 @@ func TestInspectAgentsUsesOneSession(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv("AWF_SERVER_PASEO_HOST", "ws"+strings.TrimPrefix(server.URL, "http"))
-	t.Setenv("AWF_SERVER_PASEO_PASSWORD", "")
+	t.Setenv("AGENCY_SERVER_PASEO_HOST", "ws"+strings.TrimPrefix(server.URL, "http"))
+	t.Setenv("AGENCY_SERVER_PASEO_PASSWORD", "")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	targets := map[string]string{"active": "local", "archived": "local", "gone": "local", "remote": "other"}

@@ -39,3 +39,20 @@ func TestTokenVerificationAndSubjects(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyAcceptsTokensIssuedBeforeTheRename(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	now := time.Now().Unix()
+	for _, c := range []struct {
+		iss, aud string
+		ok       bool
+	}{{"awf", "awf-api", true}, {Issuer, Audience, true}, {"awf", Audience, false}, {"other", "other-api", false}} {
+		token, err := Sign(key, Claims{Issuer: c.iss, Audience: c.aud, Subject: "admin/x", Role: "admin", Scope: "tickets:read", IssuedAt: now, ExpiresAt: now + 60, ID: "id"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Verify(key, token); (err == nil) != c.ok {
+			t.Errorf("iss %q aud %q: err = %v, want ok %v", c.iss, c.aud, err, c.ok)
+		}
+	}
+}

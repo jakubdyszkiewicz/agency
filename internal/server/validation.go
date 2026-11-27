@@ -31,7 +31,9 @@ func requestValidation() api.MiddlewareFunc {
 			next.ServeHTTP(w, r)
 		}))
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
+			// Every operation with a body (POST, PATCH and PUT) is bounded
+			// before the contract validator and the handlers read it.
+			if r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut {
 				upload := strings.HasSuffix(r.URL.Path, "/attachments")
 				limit := int64(1 << 20)
 				if upload {

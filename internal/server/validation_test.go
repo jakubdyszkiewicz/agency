@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"agency/internal/api"
@@ -50,5 +51,19 @@ func TestContractValidationAndBinaryMediaTypes(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != "not-json" {
 		t.Fatalf("download: %d %s %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	huge := `{"title":"` + strings.Repeat("x", 1<<20) + `"}`
+	for _, method := range []string{http.MethodPatch, http.MethodPut} {
+		path := "/api/v1/tickets/1"
+		if method == http.MethodPut {
+			path = "/api/v1/projects"
+		}
+		r = httptest.NewRequest(method, path, strings.NewReader(huge))
+		r.Header.Set("Content-Type", "application/json")
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), "size limit") {
+			t.Fatalf("%s body over the limit: got %d: %s", method, w.Code, w.Body.String())
+		}
 	}
 }

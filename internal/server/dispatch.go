@@ -115,7 +115,9 @@ func (s *handler) dispatchServerURL(ctx context.Context, requested string) (stri
 // prompt first).
 func dispatchInstructions(claimed tickets.Ticket) (string, error) {
 	var instructions bytes.Buffer
-	if err := ticketoutput.PrintTicket(&instructions, "markdown", "instructions", "", claimed); err != nil {
+	// The instructions are for the dispatched agent, not for whoever started
+	// the server: none of the server's environment applies.
+	if err := ticketoutput.PrintTicketFor(&instructions, "markdown", "instructions", "", claimed, ticketoutput.Viewer{}); err != nil {
 		return "", err
 	}
 	return instructions.String(), nil

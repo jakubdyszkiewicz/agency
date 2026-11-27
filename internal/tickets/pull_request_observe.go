@@ -641,6 +641,12 @@ func (s *Store) applyAndAdvance(ctx context.Context, id string, o *github.Observ
 	if w.Status != PRWatching && w.Status != PREscalated && w.Status != PRClosed {
 		return nil
 	}
+	// The poll read GitHub before a newer observation was stored, for example
+	// by a round completed meanwhile; applying it would undo that one and could
+	// report the agent's own push as someone else's. The next poll replaces it.
+	if w.ObservedAt != nil && !o.ObservedAt.IsZero() && o.ObservedAt.Before(*w.ObservedAt) {
+		return nil
+	}
 	t, err := readTicket(ctx, tx, w.TicketID)
 	if err != nil {
 		return err

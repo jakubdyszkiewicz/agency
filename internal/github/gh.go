@@ -615,6 +615,11 @@ func (g *GH) page(ctx context.Context, query string, out any) error {
 	if err != nil {
 		return err
 	}
+	// A follow-up page asks for one connection: with an error its nodes are
+	// missing, and an observation built without them would look complete.
+	if len(response.Errors) > 0 {
+		return g.failure(ctx, nil, nil, nil, response)
+	}
 	data, err := json.Marshal(response.Data)
 	if err != nil {
 		return err

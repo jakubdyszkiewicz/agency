@@ -26,6 +26,9 @@ type fakeHost struct {
 	batchErr     error
 	findErr      error
 	observeCalls [][]github.Ref
+	// observedAt, when set, dates the observations, as for a poll that
+	// started before something else stored a newer one.
+	observedAt time.Time
 }
 
 func (h *fakeHost) FindPullRequests(_ context.Context, _ github.Repo, branch string) ([]github.Found, error) {
@@ -48,6 +51,9 @@ func (h *fakeHost) Observe(_ context.Context, refs []github.Ref) []github.Result
 		case h.prs[ref.Number] != nil:
 			copied := *h.prs[ref.Number]
 			copied.ObservedAt = time.Now()
+			if !h.observedAt.IsZero() {
+				copied.ObservedAt = h.observedAt
+			}
 			out[i].Observation = &copied
 		default:
 			out[i].Err = fmt.Errorf("gh: %s: not found", ref)
@@ -523,6 +529,26 @@ func TestHeadMovedOpensARoundOnlyWhenNoRoundIsOpen(t *testing.T) {
 	}
 }
 
+func TestAnObservationOlderThanTheStoredOneIsIgnored(t *testing.T) {
+	f := newPRFixture(t, 5)
+	f.open()
+	f.start()
+	f.poll()
+	// A poll that read the branch before the stored observation was taken
+	// must not report a push that is already accounted for.
+	f.host.observedAt = time.Now().Add(-time.Minute)
+	f.edit(func(o *github.Observation) { o.HeadOID, o.ChecksHead = prHead2, prHead2 })
+	f.poll()
+	if w := f.watch(); w.RoundOpen || w.Round != 0 {
+		t.Fatalf("a stale observation opened a round: %+v", w)
+	}
+	f.host.observedAt = time.Time{}
+	f.poll()
+	if w := f.watch(); !w.RoundOpen || len(w.Conditions) != 1 || w.Conditions[0] != "head_moved" {
+		t.Fatalf("a fresh observation is applied: %+v", w)
+	}
+}
+
 func TestSubmissionRules(t *testing.T) {
 	setup := func(t *testing.T) *prFixture {
 		f := newPRFixture(t, 5)
@@ -896,6 +922,16 @@ func TestResumeAfterClosedStartsOver(t *testing.T) {
 }
 
 func TestAdminTransitionOnlyWithoutAnOpenPullRequest(t *testing.T) {
+	t.Run("only to the next stage", func(t *testing.T) {
+		f := newPRFixture(t, 5)
+		ctx := tickets.WithActor(f.ctx, "admin/ops")
+		if _, err := f.store.TransitionAs(ctx, f.id, "backlog", ""); !errors.Is(err, tickets.ErrInvalid) {
+			t.Fatalf("an admin moved the ticket out of order: %v", err)
+		}
+		if f.ticket().Stage != "pull-request" {
+			t.Fatal("nothing changes")
+		}
+	})
 	t.Run("no watch was started", func(t *testing.T) {
 		f := newPRFixture(t, 5)
 		ctx := tickets.WithActor(f.ctx, "admin/ops")

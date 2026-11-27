@@ -213,7 +213,7 @@ func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string
 	}, func() (PullRequestSummary, error) {
 		message = strings.TrimSpace(message)
 		if rounds < 0 || rounds > workflow.MaxPullRequestRounds || len(message) > 20000 {
-			return PullRequestSummary{}, invalid("rounds must be between 1 and %d and the message at most 20000 characters", workflow.MaxPullRequestRounds)
+			return PullRequestSummary{}, invalid("rounds must be between 0 and %d and the message at most 20000 characters", workflow.MaxPullRequestRounds)
 		}
 		tx, w, t, c, err := s.beginPullRequestOp(ctx, ticketID, id)
 		if err != nil {

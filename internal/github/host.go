@@ -50,13 +50,14 @@ type Check struct {
 	RunID      string `json:"run_id,omitempty"` // workflow run of a check run
 }
 
-// Failed reports whether the check concluded in a way the agent must fix.
+// Failed reports whether the check concluded in a way the agent must fix. A
+// stale check (GitHub gave up on it) needs a re-run like a failed one.
 func (c Check) Failed() bool {
 	if c.Status != "completed" {
 		return false
 	}
 	switch c.Conclusion {
-	case "failure", "timed_out", "cancelled", "startup_failure", "action_required":
+	case "failure", "timed_out", "cancelled", "startup_failure", "action_required", "stale":
 		return true
 	}
 	return false

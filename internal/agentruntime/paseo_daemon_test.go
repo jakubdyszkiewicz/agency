@@ -245,6 +245,22 @@ func TestPrepareFallsBackWhenTheFetchFails(t *testing.T) {
 	}
 }
 
+// A fetch that runs to its timeout falls back to the local ref like a failed
+// one: the Paseo calls after it keep their own budget.
+func TestPrepareFallsBackWhenTheFetchHangs(t *testing.T) {
+	r := newBaseRepo(t)
+	gitIn(t, r.dir, "config", "remote.origin.uploadpack", "sleep 5; git-upload-pack")
+	defer func(timeout, fetch time.Duration) { paseoTimeout, fetchTimeout = timeout, fetch }(paseoTimeout, fetchTimeout)
+	paseoTimeout, fetchTimeout = 2*time.Second, 3*time.Second
+	w, source, err := r.prepare(t, "main")
+	if err != nil {
+		t.Fatalf("a hanging fetch failed the dispatch: %v", err)
+	}
+	if source["baseBranch"] != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+		t.Fatalf("base after a hanging fetch: %+v source %v", w.Base, source)
+	}
+}
+
 func TestCreateHandoffStartsTheAgentInTheWorkspaceWithItsToken(t *testing.T) {
 	s := fakeDaemon(t)
 	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("workspace", "/worktrees/ws", "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))

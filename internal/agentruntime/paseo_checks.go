@@ -206,6 +206,17 @@ func runTerminalCheck(ctx context.Context, c *paseo.Client, workspaceID, root st
 	return r
 }
 
+// CheckFitsTerminal reports an error for a check command that is too long to
+// be sent to a Paseo terminal, so that applying a project refuses it instead
+// of every transition failing later.
+func CheckFitsTerminal(check workflow.Check) error {
+	if check.Command == nil {
+		return nil
+	}
+	_, err := terminalCheckInput("AGENCY_"+strings.Repeat("X", 26), check)
+	return err
+}
+
 // terminalCheckInput is parsed by the user's interactive shell, which may be
 // fish. Keep that outer command portable and run all POSIX syntax inside sh.
 func terminalCheckInput(marker string, check workflow.Check) (string, error) {

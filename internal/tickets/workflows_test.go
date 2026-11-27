@@ -261,3 +261,26 @@ func TestNextStageGuidance(t *testing.T) {
 		t.Fatalf("backward transition: %v", err)
 	}
 }
+
+// A check too long for the Paseo terminal is refused when the project is
+// applied, not when every transition later tries to run it.
+func TestApplyRefusesACheckTooLongForTheTerminal(t *testing.T) {
+	s, err := tickets.Open(filepath.Join(t.TempDir(), "agency.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := definition(t)
+	w := c.Spec.Workflows["feature"]
+	long := strings.Repeat("echo 'step done'\n", 200)
+	w.Stages[0].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "test", Kind: "command", Command: &workflow.Command{Run: long}}}}
+	c.Spec.Workflows["feature"] = w
+	if _, err := s.Apply(context.Background(), c); !errors.Is(err, tickets.ErrInvalid) || !strings.Contains(err.Error(), "too long") {
+		t.Fatalf("a check too long for the terminal was applied: %v", err)
+	}
+	w.Stages[0].Verification.Checks[0].Command.Run = "make test"
+	c.Spec.Workflows["feature"] = w
+	if _, err := s.Apply(context.Background(), c); err != nil {
+		t.Fatalf("a short check was refused: %v", err)
+	}
+}

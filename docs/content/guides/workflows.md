@@ -107,7 +107,7 @@ Once Agency has reserved a dispatch it finishes or fails it on its own: an inter
 If the launch outcome cannot be confirmed (a Paseo error, or a server restart mid-dispatch), the dispatch stays reserved as _unconfirmed_ so that a retry cannot launch a duplicate agent, and `agency ticket dispatch` returns `409`. The ticket shows status `failed` with a reason that names the dispatch, instead of looking like an ordinary backlog ticket. Agency reconciles it with Paseo in the background, without a new command, by looking for active agents labelled with the dispatch ID:
 
 - one agent: Agency assigns it to the ticket and delivers the instructions, as if the request had finished;
-- none, after the launch budget (three minutes) has passed: nothing can still appear, so Agency abandons the dispatch, archives its workspace and releases the ticket for a new dispatch;
+- none, after the launch budget (five minutes) has passed: nothing can still appear, so Agency abandons the dispatch, archives its workspace and releases the ticket for a new dispatch;
 - several agents, or Paseo unreachable: the dispatch stays unconfirmed and Agency retries with backoff.
 
 Reconciliation never launches an agent. To give up on an unconfirmed dispatch, archive the ticket: archiving abandons the dispatch and archives the agents and workspace it created. If Paseo is unavailable, repeat archive to retry that cleanup.

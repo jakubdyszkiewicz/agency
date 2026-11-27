@@ -38,7 +38,12 @@ func paseoHost() string {
 // A connection costs a round trip, so operations do not share one and
 // survive daemon restarts.
 func withPaseo(ctx context.Context, fn func(context.Context, *paseo.Client) error) error {
-	ctx, cancel := context.WithTimeout(ctx, paseoTimeout)
+	return withPaseoFor(ctx, paseoTimeout, fn)
+}
+
+// withPaseoFor is withPaseo with another budget for the whole operation.
+func withPaseoFor(ctx context.Context, budget time.Duration, fn func(context.Context, *paseo.Client) error) error {
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	c, err := dialPaseo(ctx)
 	if err != nil {
@@ -159,54 +164,12 @@ func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error 
 	})
 }
 
-// Resolve checks against the recorded runtime identity, never a client-supplied cwd.
-func (Paseo) ResolveWorkspace(ctx context.Context, hostID, workspaceID, agentID string) (string, error) {
-	if hostID == "" || workspaceID == "" || agentID == "" {
-		return "", errors.New("verification requires a claimed ticket with a registered worker workspace")
-	}
-	var root string
-	err := withPaseoSpan(ctx, "paseo.workspace.resolve", tracing.PaseoAgent(hostID, workspaceID, agentID), func(ctx context.Context, c *paseo.Client) error {
-		if c.ServerID() != hostID {
-			return errors.New("worker workspace is on another Paseo host; local verification cannot run it")
-		}
-		workspaces, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{})
-		if err != nil {
-			return err
-		}
-		w, _ := findWorkspace(workspaces, workspaceID)
-		if !filepath.IsAbs(w.Directory) {
-			return errors.New("the registered worker workspace is unavailable on the Agency server")
-		}
-		resolved, err := filepath.EvalSymlinks(w.Directory)
-		if err != nil {
-			return fmt.Errorf("resolve worker workspace: %w", err)
-		}
-		if info, err := os.Stat(resolved); err != nil || !info.IsDir() {
-			return errors.New("worker workspace is not a local directory")
-		}
-		agent, err := c.FetchAgent(ctx, agentID)
-		if err != nil && !errors.Is(err, paseo.ErrNotFound) {
-			return err
-		}
-		if agent == nil {
-			return errors.New("the saved agent no longer matches its registered workspace")
-		}
-		agentRoot, err := filepath.EvalSymlinks(agent.Cwd)
-		if err != nil || agentRoot != resolved {
-			return errors.New("the saved agent no longer matches its registered workspace")
-		}
-		root = resolved
-		return nil
-	})
-	return root, err
-}
-
 func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 	if len(in.DispatchID) < 8 {
 		return Workspace{}, errors.New("dispatch ID is missing or invalid")
 	}
 	var w Workspace
-	err := withPaseoSpan(ctx, "paseo.workspace.create", nil, func(ctx context.Context, c *paseo.Client) error {
+	err := withPaseoSpanFor(ctx, "paseo.workspace.create", nil, prepareTimeout(), func(ctx context.Context, c *paseo.Client) error {
 		project, err := findProject(ctx, c, in.ProjectKey)
 		if err != nil {
 			return err

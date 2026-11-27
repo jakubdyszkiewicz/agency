@@ -44,7 +44,10 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 	defer tx.Rollback()
 	now := time.Now().UTC()
 	stamp := now.Format(time.RFC3339Nano)
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM lead_notifications WHERE ((status IN ('pending','failed')) AND next_attempt_at <= ?) OR (status = 'sending' AND lease_until <= ?) ORDER BY next_attempt_at, rowid LIMIT 50`, stamp, stamp)
+	// Every due notification is a candidate: those waiting for a busy or
+	// stopped lead keep their place, and a limit would let them hold back
+	// deliveries to every other project's lead.
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM lead_notifications WHERE ((status IN ('pending','failed')) AND next_attempt_at <= ?) OR (status = 'sending' AND lease_until <= ?) ORDER BY next_attempt_at, rowid`, stamp, stamp)
 	if err != nil {
 		return err
 	}

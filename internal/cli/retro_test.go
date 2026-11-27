@@ -16,16 +16,16 @@ import (
 )
 
 // retroStub answers retro requests and records submitted bodies.
-func retroStub(t *testing.T) (submitted *[]string) {
+func retroStub(t *testing.T) *[]string {
 	t.Helper()
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method == "POST" {
+		if r.Method == http.MethodPost {
 			var in struct{ Body string }
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			bodies = append(bodies, in.Body)
-			w.WriteHeader(201)
+			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"ticket_id":7,"number":1,"label":"R1","stage":"design","author":"project/p/ticket/7/agent/developer","agent_name":"developer","body":"b","created_at":"2026-11-12T18:40:00Z"}`))
 			return
 		}

@@ -22,15 +22,23 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 func TestSnapshotScriptAgainstRepository(t *testing.T) {
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "main")
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "one")
 	first := gitIn(t, dir, "rev-parse", "HEAD")
 	gitIn(t, dir, "checkout", "-q", "-b", "feature")
 	long := strings.Repeat("deep/", 30) + "file.txt"
-	os.MkdirAll(filepath.Join(dir, filepath.Dir(long)), 0o755)
-	os.WriteFile(filepath.Join(dir, long), []byte("b\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(long)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, long), []byte("b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "two")
 	head := gitIn(t, dir, "rev-parse", "HEAD")
@@ -59,7 +67,9 @@ func TestSnapshotScriptAgainstRepository(t *testing.T) {
 	if !found {
 		t.Fatalf("long path lost: %+v", s.ChangedFiles)
 	}
-	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if s = run(); s.Clean || !strings.Contains(s.Status, "c.txt") {
 		t.Fatalf("dirty tree not detected: %+v", s)
 	}
@@ -79,17 +89,23 @@ func TestParseSnapshotRejectsGarbage(t *testing.T) {
 func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q", "-b", "main")
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "one")
 	first := gitIn(t, dir, "rev-parse", "HEAD")
 	gitIn(t, dir, "checkout", "-q", "-b", "agency/p-1-abc")
-	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "two")
 	head := gitIn(t, dir, "rev-parse", "HEAD")
 	gitIn(t, dir, "checkout", "-q", "main")
-	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	gitIn(t, dir, "add", ".")
 	gitIn(t, dir, "commit", "-qm", "elsewhere")
 	other := gitIn(t, dir, "rev-parse", "HEAD")
@@ -116,7 +132,9 @@ func TestSnapshotScriptReportsBranchAndAncestry(t *testing.T) {
 	if s := snapshot(); s.Branch != "" {
 		t.Fatalf("a detached HEAD has no branch: %+v", s)
 	}
-	os.WriteFile(filepath.Join(dir, "dirty.txt"), []byte("x\n"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "dirty.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if s := snapshot(); s.Clean {
 		t.Fatal("untracked files make the worktree dirty")
 	}

@@ -75,7 +75,7 @@ func reference() ([]byte, error) {
 func main() {
 	doc, err := reference()
 	if err == nil {
-		err = os.WriteFile("docs/content/reference/cli.md", doc, 0644)
+		err = os.WriteFile("docs/content/reference/cli.md", doc, 0o644) //nolint:gosec // a documentation page in the repository, readable like its other files
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

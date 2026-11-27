@@ -149,7 +149,7 @@ func TestTracePullRequestWaitEndsTheTurnUntilAWakeUp(t *testing.T) {
 	wait := expectWaiting(t, spans(), "pull-request", "waiting_for_pull_request", "pull_request")
 
 	// CI fails: the poll that opens the round hangs under the wait, and the wake-up starts a new turn.
-	f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("unit", "12")} })
+	f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("12")} })
 	f.poll()
 	poll := lastNamed(spans(), "pull_request.poll")
 	if poll.ParentSpanID != wait.SpanID {

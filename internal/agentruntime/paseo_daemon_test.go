@@ -107,8 +107,8 @@ func TestNotificationSendsMessageVerbatimToAnActiveAgent(t *testing.T) {
 // baseRepo is a project checkout whose origin/main is one commit ahead of its
 // local main, with a dirty working tree that dispatch must leave alone.
 type baseRepo struct {
-	dir, origin       string
-	stale, ahead, tag string
+	dir, origin  string
+	stale, ahead string
 }
 
 func newBaseRepo(t *testing.T) baseRepo {

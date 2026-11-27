@@ -178,7 +178,7 @@ func appliedError(rev *Review) error {
 // decideReview applies the committed-work rules to a stage agent's request.
 func decideReview(rev *Review, snap agentruntime.GitSnapshot) (reviewPlan, error) {
 	if !snap.Clean {
-		return reviewPlan{}, fmt.Errorf("The worktree has uncommitted changes (%s). A review covers committed work only: commit your work, then request the transition again.", firstLines(snap.Status, 5))
+		return reviewPlan{}, fmt.Errorf("The worktree has uncommitted changes (%s). A review covers committed work only: commit your work, then request the transition again.", firstLines(snap.Status))
 	}
 	rewritten := func() error {
 		return fmt.Errorf("The previously reviewed commit %s is not an ancestor of HEAD. History must not be rewritten during a review; restore it (for example with git reset --hard or git revert) and request the transition again.", short(rev.HeadCommit))

@@ -126,7 +126,7 @@ func (m *Monitor) Refresh(ctx context.Context, targets []Target) {
 		if had && sameState(previous, o) {
 			o.Since = previous.Since
 		} else {
-			change := Change{Observation: o, HostID: targets[i].HostID}
+			change := Change{Observation: o, HostID: targets[i].HostID} //nolint:gosec // observed is made with len(targets)
 			if had {
 				p := previous
 				change.Previous = &p

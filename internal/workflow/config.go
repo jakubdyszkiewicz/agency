@@ -556,7 +556,6 @@ func (c Config) Validate() error {
 				return fmt.Errorf("workflow %q: invalid stage name %q", name, stage)
 			}
 		}
-
 	}
 	return nil
 }

@@ -84,28 +84,15 @@ func (f *tracedFixture) claim() {
 	})
 }
 
-func (f *tracedFixture) transition(to string) tickets.Ticket {
-	var out tickets.Ticket
+func (f *tracedFixture) transition(to string) {
 	f.request(tickets.TraceCaller{Agent: "developer", Session: "developer-binding"}, func(ctx context.Context) {
-		var err error
-		if out, err = f.store.TransitionAsBound(ctx, f.ticket.ID, to, "developer-session", f.config.Metadata.Project, "developer", "developer-binding"); err != nil {
+		if _, err := f.store.TransitionAsBound(ctx, f.ticket.ID, to, "developer-session", f.config.Metadata.Project, "developer", "developer-binding"); err != nil {
 			panic(err)
 		}
 	})
-	return out
 }
 
 func (f *tracedFixture) spans(t *testing.T) []tracing.Span { return traceSpans(t, f.rec, f.ticket.ID) }
-
-func children(spans []tracing.Span, parent tracing.Span) []tracing.Span {
-	var out []tracing.Span
-	for _, s := range spans {
-		if s.ParentSpanID == parent.SpanID {
-			out = append(out, s)
-		}
-	}
-	return out
-}
 
 func only(t *testing.T, spans []tracing.Span, name string) tracing.Span {
 	t.Helper()
@@ -471,12 +458,12 @@ func TestTraceRestartRepairsDurableSpans(t *testing.T) {
 	turns := byName(after, "agent.turn")
 	var openTurns int
 	for _, tr := range turns {
-		switch {
-		case tr.SpanID == orphan.SpanID:
+		switch tr.SpanID {
+		case orphan.SpanID:
 			if tr.EndTime == nil || tr.Status != "error" || attrOf(tr.Attributes, tracing.KeyInterrupted) != "true" {
 				t.Fatalf("a running span without a row must be interrupted: %+v", tr)
 			}
-		case tr.SpanID == turn.SpanID:
+		case turn.SpanID:
 			openTurns++
 			if tr.EndTime != nil {
 				t.Fatalf("open turn ended: %+v", tr)
@@ -514,7 +501,9 @@ func TestTraceDeleteRemovesDurableRows(t *testing.T) {
 	raw, _ := sql.Open("sqlite", f.path)
 	defer raw.Close()
 	var n int
-	raw.QueryRow(`SELECT count(*) FROM ticket_trace_spans`).Scan(&n)
+	if err := raw.QueryRow(`SELECT count(*) FROM ticket_trace_spans`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatalf("%d durable rows left", n)
 	}
@@ -546,7 +535,9 @@ func TestMigrationRefusesNewerDatabase(t *testing.T) {
 	}
 	s.Close()
 	raw, _ := sql.Open("sqlite", path)
-	raw.Exec(`PRAGMA user_version = 21`)
+	if _, err := raw.Exec(`PRAGMA user_version = 21`); err != nil {
+		t.Fatal(err)
+	}
 	raw.Close()
 	if _, err := tickets.Open(path); err == nil {
 		t.Fatal("a version 21 database must be refused")
@@ -581,7 +572,7 @@ func TestTracePullRequestPollsOnlyRecordWhatMatters(t *testing.T) {
 	}
 
 	// A failing check is something Agency acts on: a round opens under the developer's turn.
-	f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("unit", "12")} })
+	f.edit(func(o *github.Observation) { o.Checks = []github.Check{failedCheck("12")} })
 	f.poll()
 	spans := traceSpans(t, rec, f.id)
 	got := byName(spans, "pull_request.poll")

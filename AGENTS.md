@@ -10,7 +10,7 @@ Important tasks (run from the repository root):
 - `mise run docs:generate` — regenerate `docs/content/reference/cli.md` from CLI help; include this diff with command or flag changes.
 - `mise run docs:serve` — preview the documentation site with live reload on port 1313 (pass `-- --port N` for another port); `mise run docs:check` builds it and checks links and anchors.
 - `mise run fmt` — format Go source.
-- `mise run check` — check Go formatting and vet, and type-check the UI.
+- `mise run check` — check Go formatting, vet and golangci-lint (`.golangci.yml`, also `mise run go:lint`), and type-check the UI.
 - `mise run test` — run Go race tests and UI unit tests.
 - `mise run go:check` / `mise run go:test` — run Go checks or tests separately.
 - `mise run integration` — run parallel Docker-based Agency, CLI and Paseo mock-provider integration tests. With no arguments it runs every spec; pass Ginkgo flags after `--` to run a subset, for example `mise run integration -- --focus retro`.

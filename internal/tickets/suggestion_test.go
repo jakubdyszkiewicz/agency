@@ -122,8 +122,12 @@ func TestSuggestionAppliedNeedsCommit(t *testing.T) {
 
 func TestSuggestionAppliedWithoutRoundsLeftReplacesReview(t *testing.T) {
 	f, r := approvedWithSuggestions(t, 1)
-	f.reply(r, 1, stageAgent, "declined", "no")
-	f.reply(r, 2, stageAgent, "applied", "")
+	if err := f.reply(r, 1, stageAgent, "declined", "no"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reply(r, 2, stageAgent, "applied", ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.request(head1); err == nil || !strings.Contains(err.Error(), "starts a new review at round 1") {
 		t.Fatalf("variant: %v", err)
 	}
@@ -153,8 +157,12 @@ func TestSuggestionGateInChangesRequested(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "F1 still need a reply") || !strings.Contains(err.Error(), "Suggestions F2 need your decision") {
 		t.Fatalf("combined: %v", err)
 	}
-	f.reply(r, 1, stageAgent, "disputed", "it exists")
-	f.reply(r, 2, stageAgent, "applied", "")
+	if err := f.reply(r, 1, stageAgent, "disputed", "it exists"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reply(r, 2, stageAgent, "applied", ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = f.request(head1); err == nil || !strings.Contains(err.Error(), "F2 was answered as applied, but HEAD is still the reviewed commit") || strings.Contains(err.Error(), "round") {
 		t.Fatalf("applied without commit: %v", err)
 	}

@@ -198,89 +198,90 @@ func terminalStage(c workflow.Config, t Ticket) bool {
 
 // AskQuestion records a worker's question. With an active lead it is delivered
 // to the lead; otherwise it is escalated to the admin.
-func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body string) (traceRes Question, retErr error) {
+func (s *Store) AskQuestion(ctx context.Context, ticketID int64, c Caller, body string) (Question, error) {
 	ctx, span := tracing.Start(ctx, "question.ask", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
-	defer func() {
+	return withSpan(func(traceRes Question, retErr error) {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int("agency.question.number", traceRes.Number), attribute.String("agency.question.routed", string(traceRes.Status)))
+			span.SetAttributes(attribute.Int("agency.question.number", traceRes.Number), attribute.String("agency.question.routed", traceRes.Status))
 		}
 		tracing.End(span, retErr)
-	}()
-	body, err := checkText(body)
-	if err != nil {
-		return Question{}, err
-	}
-	if c.Role != RoleWorker {
-		return Question{}, forbidden("only a ticket's agent asks questions")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Question{}, err
-	}
-	defer tx.Rollback()
-	t, err := readTicket(ctx, tx, ticketID)
-	if err != nil {
-		return Question{}, err
-	}
-	agentRow, err := workerOf(ctx, tx, t, c)
-	if err != nil {
-		return Question{}, err
-	}
-	config, err := projectConfig(ctx, tx, t.Project)
-	if err != nil {
-		return Question{}, err
-	}
-	switch {
-	case t.ArchivedAt != nil:
-		return Question{}, fmt.Errorf("%w: archived tickets cannot ask questions", ErrConflict)
-	case terminalStage(config, t):
-		return Question{}, fmt.Errorf("%w: the ticket is done", ErrConflict)
-	}
-	var open int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_questions WHERE ticket_id = ? AND status IN ('open','escalated')`, ticketID).Scan(&open); err != nil {
-		return Question{}, err
-	}
-	if open > 0 {
-		return Question{}, fmt.Errorf("%w: the ticket already has an open question; wait for its answer", ErrConflict)
-	}
-	lead, err := activeLead(ctx, tx, t.Project)
-	if err != nil {
-		return Question{}, err
-	}
-	status, escalation := QuestionOpen, ""
-	if lead == nil || !leadConfigured(config) {
-		status, escalation = QuestionEscalated, "No project lead is running"
-	}
-	var number int
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_questions WHERE ticket_id = ?`, ticketID).Scan(&number); err != nil {
-		return Question{}, err
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := tx.ExecContext(ctx, `INSERT INTO ticket_questions (ticket_id, number, stage, stage_version, agent_name, ticket_agent_id, body, status, escalation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ticketID, number, t.Stage, stageVersion(t), c.Agent, agentRow, body, status, escalation, now)
-	if err != nil {
-		return Question{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return Question{}, err
-	}
-	if status == QuestionOpen {
-		notice := rand.Text()
-		res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'question', ?, 'pending', ?)`, notice, id, now)
+	}, func() (Question, error) {
+		body, err := checkText(body)
 		if err != nil {
 			return Question{}, err
 		}
-		stampLeadQueue(ctx, tx, res, notice, "question")
-	}
-	q, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM `+questionTables+` WHERE q.id = ?`, id))
-	if err != nil {
-		return Question{}, err
-	}
-	if err := decorateQuestion(ctx, tx, &q, config); err != nil {
-		return Question{}, err
-	}
-	return q, tx.Commit()
+		if c.Role != RoleWorker {
+			return Question{}, forbidden("only a ticket's agent asks questions")
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Question{}, err
+		}
+		defer tx.Rollback()
+		t, err := readTicket(ctx, tx, ticketID)
+		if err != nil {
+			return Question{}, err
+		}
+		agentRow, err := workerOf(ctx, tx, t, c)
+		if err != nil {
+			return Question{}, err
+		}
+		config, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Question{}, err
+		}
+		switch {
+		case t.ArchivedAt != nil:
+			return Question{}, fmt.Errorf("%w: archived tickets cannot ask questions", ErrConflict)
+		case terminalStage(config, t):
+			return Question{}, fmt.Errorf("%w: the ticket is done", ErrConflict)
+		}
+		var open int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM ticket_questions WHERE ticket_id = ? AND status IN ('open','escalated')`, ticketID).Scan(&open); err != nil {
+			return Question{}, err
+		}
+		if open > 0 {
+			return Question{}, fmt.Errorf("%w: the ticket already has an open question; wait for its answer", ErrConflict)
+		}
+		lead, err := activeLead(ctx, tx, t.Project)
+		if err != nil {
+			return Question{}, err
+		}
+		status, escalation := QuestionOpen, ""
+		if lead == nil || !leadConfigured(config) {
+			status, escalation = QuestionEscalated, "No project lead is running"
+		}
+		var number int
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_questions WHERE ticket_id = ?`, ticketID).Scan(&number); err != nil {
+			return Question{}, err
+		}
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		res, err := tx.ExecContext(ctx, `INSERT INTO ticket_questions (ticket_id, number, stage, stage_version, agent_name, ticket_agent_id, body, status, escalation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ticketID, number, t.Stage, stageVersion(t), c.Agent, agentRow, body, status, escalation, now)
+		if err != nil {
+			return Question{}, err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return Question{}, err
+		}
+		if status == QuestionOpen {
+			notice := rand.Text()
+			res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'question', ?, 'pending', ?)`, notice, id, now)
+			if err != nil {
+				return Question{}, err
+			}
+			stampLeadQueue(ctx, tx, res, notice, "question")
+		}
+		q, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM `+questionTables+` WHERE q.id = ?`, id))
+		if err != nil {
+			return Question{}, err
+		}
+		if err := decorateQuestion(ctx, tx, &q, config); err != nil {
+			return Question{}, err
+		}
+		return q, tx.Commit()
+	})
 }
 
 // cancelQuestions ends the open question of a ticket whose stage visit or agent
@@ -317,12 +318,11 @@ type questionTx struct {
 	ticket Ticket
 	config workflow.Config
 	q      Question
-	lead   *LeadSession
 }
 
 // beginQuestionOp loads a question for a lead or admin to settle. It cancels a
 // stale question in its own transaction so that the refusal is durable.
-func (s *Store) beginQuestionOp(ctx context.Context, ticketID int64, number int, c Caller) (*questionTx, error) {
+func (s *Store) beginQuestionOp(ctx context.Context, ticketID int64, number int) (*questionTx, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -382,83 +382,85 @@ func (o *questionTx) finish(ctx context.Context) (Question, error) {
 
 // AnswerQuestion records the answer and queues its delivery to the worker. The
 // project lead answers open questions; an admin answers open and escalated ones.
-func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
+func (s *Store) AnswerQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (Question, error) {
 	ctx, span := tracing.Start(ctx, "question.answer", trace.WithAttributes(attribute.Int("agency.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
-	defer func() {
+	return withSpan(func(traceRes Question, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	body, err := checkText(body)
-	if err != nil {
-		return Question{}, err
-	}
-	if c.Role != RoleLead && c.Role != RoleAdmin {
-		return Question{}, forbidden("only the project lead or an admin answers questions")
-	}
-	o, err := s.beginQuestionOp(ctx, ticketID, number, c)
-	if err != nil {
-		return Question{}, err
-	}
-	defer o.tx.Rollback()
-	if c.Role == RoleLead && o.q.Status != QuestionOpen {
-		return Question{}, fmt.Errorf("%w: %s is escalated; an admin answers it", ErrConflict, o.q.Label)
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := o.tx.ExecContext(ctx, `UPDATE ticket_questions SET status = 'answered', answer = ?, answered_by = ?, finished_at = ? WHERE id = ?`, body, c.Subject, now, o.q.id); err != nil {
-		return Question{}, err
-	}
-	if _, err := o.tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = 'Question was answered' WHERE question_id = ? AND kind = 'question' AND status IN ('pending','sending','failed')`, o.q.id); err != nil {
-		return Question{}, err
-	}
-	t := o.ticket
-	if err := queueCollaboration(ctx, o.tx, t, o.config, collaborationHandoff{purpose: "question", from: string(c.Role), to: o.q.AgentName, questionID: o.q.id, behavior: "queue"}); err != nil {
-		return Question{}, err
-	}
-	// The decision of an admin on an escalated question teaches the lead.
-	if c.Role == RoleAdmin && o.q.Status == QuestionEscalated && o.q.EscalatedBy != "" {
-		lead, err := activeLead(ctx, o.tx, t.Project)
+	}, func() (Question, error) {
+		body, err := checkText(body)
 		if err != nil {
 			return Question{}, err
 		}
-		if lead != nil {
-			notice := rand.Text()
-			res, err := o.tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'admin_answer', ?, 'pending', ?)`, notice, o.q.id, now)
+		if c.Role != RoleLead && c.Role != RoleAdmin {
+			return Question{}, forbidden("only the project lead or an admin answers questions")
+		}
+		o, err := s.beginQuestionOp(ctx, ticketID, number)
+		if err != nil {
+			return Question{}, err
+		}
+		defer o.tx.Rollback()
+		if c.Role == RoleLead && o.q.Status != QuestionOpen {
+			return Question{}, fmt.Errorf("%w: %s is escalated; an admin answers it", ErrConflict, o.q.Label)
+		}
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := o.tx.ExecContext(ctx, `UPDATE ticket_questions SET status = 'answered', answer = ?, answered_by = ?, finished_at = ? WHERE id = ?`, body, c.Subject, now, o.q.id); err != nil {
+			return Question{}, err
+		}
+		if _, err := o.tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = 'Question was answered' WHERE question_id = ? AND kind = 'question' AND status IN ('pending','sending','failed')`, o.q.id); err != nil {
+			return Question{}, err
+		}
+		t := o.ticket
+		if err := queueCollaboration(ctx, o.tx, t, o.config, collaborationHandoff{purpose: "question", from: string(c.Role), to: o.q.AgentName, questionID: o.q.id, behavior: "queue"}); err != nil {
+			return Question{}, err
+		}
+		// The decision of an admin on an escalated question teaches the lead.
+		if c.Role == RoleAdmin && o.q.Status == QuestionEscalated && o.q.EscalatedBy != "" {
+			lead, err := activeLead(ctx, o.tx, t.Project)
 			if err != nil {
 				return Question{}, err
 			}
-			stampLeadQueue(ctx, o.tx, res, notice, "admin_answer")
+			if lead != nil {
+				notice := rand.Text()
+				res, err := o.tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, question_id, status, next_attempt_at) VALUES (?, 'admin_answer', ?, 'pending', ?)`, notice, o.q.id, now)
+				if err != nil {
+					return Question{}, err
+				}
+				stampLeadQueue(ctx, o.tx, res, notice, "admin_answer")
+			}
 		}
-	}
-	return o.finish(ctx)
+		return o.finish(ctx)
+	})
 }
 
 // EscalateQuestion hands an open question to the admin with the lead's note.
-func (s *Store) EscalateQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (traceRes Question, retErr error) {
+func (s *Store) EscalateQuestion(ctx context.Context, ticketID int64, number int, c Caller, body string) (Question, error) {
 	ctx, span := tracing.Start(ctx, "question.escalate", trace.WithAttributes(attribute.Int("agency.question.number", number), attribute.String(tracing.KeyActor, c.Subject)))
-	defer func() {
+	return withSpan(func(traceRes Question, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	body, err := checkText(body)
-	if err != nil {
-		return Question{}, err
-	}
-	if c.Role != RoleLead {
-		return Question{}, forbidden("only the project lead escalates questions")
-	}
-	o, err := s.beginQuestionOp(ctx, ticketID, number, c)
-	if err != nil {
-		return Question{}, err
-	}
-	defer o.tx.Rollback()
-	if o.q.Status != QuestionOpen {
-		return Question{}, fmt.Errorf("%w: %s is already escalated", ErrConflict, o.q.Label)
-	}
-	if _, err := o.tx.ExecContext(ctx, `UPDATE ticket_questions SET status = 'escalated', escalation = ?, escalated_by = ? WHERE id = ?`, body, c.Subject, o.q.id); err != nil {
-		return Question{}, err
-	}
-	if _, err := o.tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = 'Question was escalated' WHERE question_id = ? AND kind = 'question' AND status IN ('pending','sending','failed')`, o.q.id); err != nil {
-		return Question{}, err
-	}
-	return o.finish(ctx)
+	}, func() (Question, error) {
+		body, err := checkText(body)
+		if err != nil {
+			return Question{}, err
+		}
+		if c.Role != RoleLead {
+			return Question{}, forbidden("only the project lead escalates questions")
+		}
+		o, err := s.beginQuestionOp(ctx, ticketID, number)
+		if err != nil {
+			return Question{}, err
+		}
+		defer o.tx.Rollback()
+		if o.q.Status != QuestionOpen {
+			return Question{}, fmt.Errorf("%w: %s is already escalated", ErrConflict, o.q.Label)
+		}
+		if _, err := o.tx.ExecContext(ctx, `UPDATE ticket_questions SET status = 'escalated', escalation = ?, escalated_by = ? WHERE id = ?`, body, c.Subject, o.q.id); err != nil {
+			return Question{}, err
+		}
+		if _, err := o.tx.ExecContext(ctx, `UPDATE lead_notifications SET status = 'canceled', last_error = 'Question was escalated' WHERE question_id = ? AND kind = 'question' AND status IN ('pending','sending','failed')`, o.q.id); err != nil {
+			return Question{}, err
+		}
+		return o.finish(ctx)
+	})
 }
 
 // TicketQuestions lists a ticket's questions, oldest first.
@@ -502,6 +504,7 @@ func (s *Store) questions(ctx context.Context, ticketID int64, project, status s
 	if status != "" {
 		where, args = append(where, "q.status = ?"), append(args, status)
 	}
+	//nolint:gosec // the query joins constant fragments; every value is a placeholder argument
 	rows, err := tx.QueryContext(ctx, `SELECT `+questionColumns+` FROM `+questionTables+` WHERE `+strings.Join(where, " AND ")+` ORDER BY q.created_at, q.id`, args...)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,154 @@
+version: "2"
+
+run:
+  timeout: 5m
+  # The container integration and real-agent E2E suites are build-tagged.
+  build-tags:
+    - integration
+    - e2e
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - dupl
+    - errcheck
+    - forbidigo
+    - gocritic
+    - gomodguard_v2
+    - govet
+    - gosec
+    - importas
+    - makezero
+    - misspell
+    - nolintlint
+    - nonamedreturns
+    - nosprintfhostport
+    - revive
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+    - usestdlibvars
+    - whitespace
+  settings:
+    depguard:
+      rules:
+        # Agency has few dependencies; adding one should be a deliberate choice.
+        main:
+          files:
+            - "$all"
+            - "!**/integration/**"
+            - "!**/e2e/**"
+          allow:
+            - "$gostd"
+            - "go/" # go/ast and friends, which depguard does not count as $gostd
+            - "agency"
+            - "github.com/jakubdyszkiewicz/paseo-go-sdk"
+            - "github.com/getkin/kin-openapi"
+            - "github.com/oapi-codegen/nethttp-middleware"
+            - "github.com/oapi-codegen/runtime"
+            - "go.opentelemetry.io/otel"
+            - "go.yaml.in/yaml/v3"
+            - "golang.org/x/net/websocket"
+            - "modernc.org/sqlite"
+        # The container suites drive Agency from outside with test-only libraries.
+        test-suites:
+          files:
+            - "**/integration/**"
+            - "**/e2e/**"
+          allow:
+            - "$gostd"
+            - "agency"
+            - "github.com/jakubdyszkiewicz/paseo-go-sdk"
+            - "github.com/onsi/ginkgo/v2"
+            - "github.com/onsi/gomega"
+            - "github.com/testcontainers/testcontainers-go"
+            - "go.yaml.in/yaml/v3"
+        # Foundation packages sit below everything else.
+        foundation:
+          files:
+            - "**/internal/auth/**"
+            - "**/internal/github/**"
+            - "**/internal/tracing/**"
+            - "**/internal/workflow/**"
+            - "**/internal/docsite/**"
+            - "**/internal/testenv/**"
+          deny:
+            - pkg: "agency/internal/cli"
+              desc: "foundation packages must not depend on the CLI"
+            - pkg: "agency/internal/server"
+              desc: "foundation packages must not depend on the server"
+            - pkg: "agency/internal/tickets"
+              desc: "foundation packages must not depend on the ticket store"
+            - pkg: "agency/internal/agentruntime"
+              desc: "foundation packages must not depend on the agent runtime"
+            - pkg: "agency/internal/api"
+              desc: "foundation packages must not depend on the HTTP API types"
+        # The domain does not know about HTTP or the CLI; apimapping translates.
+        domain:
+          files:
+            - "**/internal/tickets/**"
+            - "**/internal/agentruntime/**"
+            - "**/internal/agentstate/**"
+            - "**/internal/verification/**"
+            - "**/internal/ticketoutput/**"
+          deny:
+            - pkg: "agency/internal/cli"
+              desc: "the domain must not depend on the CLI"
+            - pkg: "agency/internal/server"
+              desc: "the domain must not depend on the server"
+            - pkg: "agency/internal/api"
+              desc: "the domain must not depend on the HTTP API types; map them in internal/apimapping"
+            - pkg: "agency/internal/apimapping"
+              desc: "the domain must not depend on API mapping"
+        # The server is used by the CLI's serve command, never the other way round.
+        server:
+          files:
+            - "**/internal/server/**"
+            - "**/internal/apimapping/**"
+          deny:
+            - pkg: "agency/internal/cli"
+              desc: "the server must not depend on the CLI"
+    staticcheck:
+      checks:
+        # golangci-lint's defaults, plus ST1005: Agency's errors are shown verbatim
+        # to agents and operators, so they start with proper nouns (Agency, Git,
+        # Paseo) and are often full sentences of instructions.
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1005
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+    errcheck:
+      exclude-functions:
+        # Deferred Rollback after Commit returns sql.ErrTxDone; there is nothing to handle.
+        - (*database/sql.Tx).Rollback
+    gosec:
+      excludes:
+        - G104 # Errors unhandled: errcheck reports these.
+        # Agency runs the commands and reads the files its operator configured:
+        # Git and gh with workspace paths, and files named on the command line.
+        - G204 # Subprocess launched with variable
+        - G304 # File path provided as taint input
+        - G703 # Path traversal via taint analysis
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+        - name: var-naming
+          disabled: true
+  exclusions:
+    generated: lax
+    # Unchecked errors from fmt.Fprint*, Close, os.Remove and similar.
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec

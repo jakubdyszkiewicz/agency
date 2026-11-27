@@ -96,6 +96,7 @@ func fromReviewConfig(r api.ReviewConfig) workflow.Review {
 	})}
 }
 
+//nolint:dupl // the mirror of fromVerification, between different types
 func toVerification(v workflow.Verification) api.Verification {
 	return api.Verification{Review: mapPtr(v.Review, toReviewConfig), Execution: Opt(v.Execution), Gates: optSlice(MapSlice(v.Gates, func(g workflow.Gate) api.Gate { return api.Gate{Name: g.Name} })), Checks: PtrSlice(MapSlice(v.Checks, func(c workflow.Check) api.Check {
 		return api.Check{Name: c.Name, Kind: c.Kind, Command: mapPtr(c.Command, func(x workflow.Command) api.Command {
@@ -135,6 +136,7 @@ func fromWorkflow(v api.Workflow) workflow.Workflow {
 	})}
 }
 
+//nolint:dupl // the mirror of toVerification, between different types
 func fromVerification(v api.Verification) workflow.Verification {
 	return workflow.Verification{Review: mapPtr(v.Review, fromReviewConfig), Execution: value(v.Execution), Gates: MapSlice(value(v.Gates), func(g api.Gate) workflow.Gate { return workflow.Gate{Name: g.Name} }), Checks: MapSlice(value(v.Checks), func(c api.Check) workflow.Check {
 		return workflow.Check{Name: c.Name, Kind: c.Kind, Command: mapPtr(c.Command, func(x api.Command) workflow.Command {

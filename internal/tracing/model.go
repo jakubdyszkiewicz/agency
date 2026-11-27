@@ -76,7 +76,7 @@ func attrFrom(kv attribute.KeyValue) Attr {
 	case attribute.STRINGSLICE:
 		a.Type, a.Value = "string_array", kv.Value.AsStringSlice()
 	default:
-		a.Type, a.Value = "string", kv.Value.Emit()
+		a.Type, a.Value = "string", kv.Value.String()
 	}
 	return a
 }

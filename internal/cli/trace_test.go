@@ -68,7 +68,7 @@ func (s *traceStub) handler(t *testing.T) http.Handler {
 			out = append(out, sp)
 		}
 		offset := 0
-		fmt.Sscanf(q.Get("page_token"), "%d", &offset)
+		_, _ = fmt.Sscanf(q.Get("page_token"), "%d", &offset)
 		res := api.TicketTrace{TicketId: 35, Spans: []api.TraceSpan{}}
 		end := len(out)
 		if s.pageSize > 0 && offset+s.pageSize < end {
@@ -218,7 +218,7 @@ func ticketSpans(now time.Time) []api.TraceSpan {
 	check := span("t1", "chk", "req", "transition.check", "error", t0.Add(31*time.Minute), time.Second, str("agency.check.name", "integration"))
 	spans := []api.TraceSpan{span("c1", "create", "", "POST /api/v1/tickets", "ok", t0.Add(-time.Hour), time.Millisecond), root, backlog, closed, stage, turn, request, check}
 	for i := 0; i < 3; i++ {
-		p := span(fmt.Sprintf("t1"), fmt.Sprintf("poll%d", i), "turn1", "pull_request.poll", "error", t0.Add(time.Hour+time.Duration(i)*time.Minute), time.Second,
+		p := span("t1", fmt.Sprintf("poll%d", i), "turn1", "pull_request.poll", "error", t0.Add(time.Hour+time.Duration(i)*time.Minute), time.Second,
 			str("agency.pull_request.repository", "example/repo"), str("agency.pull_request.number", "7"))
 		msg := "gh: rate limited"
 		p.StatusMessage = &msg

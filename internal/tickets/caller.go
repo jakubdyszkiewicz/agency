@@ -66,13 +66,3 @@ type Caller struct {
 	// session and credential binding.
 	Agent, AgentID, Session string
 }
-
-func (c Caller) label() string {
-	switch c.Role {
-	case RoleLead:
-		return "the project lead"
-	case RoleWorker:
-		return "the " + c.Agent + " agent"
-	}
-	return "an admin"
-}

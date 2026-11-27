@@ -102,7 +102,7 @@ func (s *Store) DeliverLeadNotifications(ctx context.Context, notify LeadNotifie
 			return (agentruntime.Paseo{}).Notify(ctx, lead.HostID, lead.AgentID, message)
 		}
 	}
-	var spanCtx context.Context = ctx
+	var spanCtx = ctx
 	var span trace.Span
 	if job.kind != "retro" {
 		var ticketID int64

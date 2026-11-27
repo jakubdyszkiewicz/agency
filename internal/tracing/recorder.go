@@ -248,8 +248,6 @@ func (r *Recorder) KeepTickets(ctx context.Context, exists func(ids []int64) (ma
 
 // ---- starting spans ----
 
-type tracerKey struct{}
-
 func (r *Recorder) tracer() trace.Tracer {
 	if !r.Enabled() {
 		return noop.NewTracerProvider().Tracer("agency")

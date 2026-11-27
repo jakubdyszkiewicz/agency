@@ -157,7 +157,11 @@ func traceFailed(what string, err error) {
 // ticketSpans reads the ticket's root, open stage and open turn rows. root is
 // the ticket's root, ended or not; stage and turn are the most recently
 // started open rows.
-func ticketSpans(ctx context.Context, db dbq, ticketID int64) (root, stage, turn *traceRow, err error) {
+func ticketSpans(ctx context.Context, db dbq, ticketID int64) (*traceRow, *traceRow, *traceRow, error) {
+	var root *traceRow
+	var stage *traceRow
+	var turn *traceRow
+	var err error
 	rows, err := db.QueryContext(ctx, `SELECT `+traceRowColumns+` FROM ticket_trace_spans WHERE ticket_id = ? AND (end_time IS NULL OR kind = 'ticket') ORDER BY start_time, rowid`, ticketID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -195,7 +199,7 @@ func endTraceRow(ctx context.Context, db dbq, log *spanLog, r *traceRow, now tim
 	if r == nil || !r.open() {
 		return
 	}
-	d := r.DurableSpan.Ended(now, kv...)
+	d := r.Ended(now, kv...)
 	_, err := db.ExecContext(ctx, `UPDATE ticket_trace_spans SET end_time = ?, attributes = ? WHERE span_id = ? AND end_time IS NULL`, *d.EndTime, jsonOrEmpty(d.Attributes), d.SpanID)
 	if err != nil {
 		traceFailed("end "+r.Name, err)
@@ -307,7 +311,7 @@ func traceStageChange(ctx context.Context, db dbq, t Ticket, c workflow.Config, 
 // traceStageTurn starts the `stage` turn of a ticket that moved into a stage
 // its current agent keeps: the stage names the same agent or none, so no stage
 // handoff is queued. Call it after queueHandoff, with t in the new stage.
-func traceStageTurn(ctx context.Context, db dbq, t Ticket, c workflow.Config, now time.Time) {
+func traceStageTurn(ctx context.Context, db dbq, t Ticket, c workflow.Config) {
 	if spanLogOf(ctx) == nil || t.Agent == nil || enteredDone(c, t, t.Stage) {
 		return
 	}
@@ -334,7 +338,7 @@ type turnStart struct {
 // another session as replaced. started tells whether it opened a turn now: a
 // handoff to the session that already has the open turn of the stage visit
 // starts nothing.
-func traceTurnStart(ctx context.Context, db dbq, in turnStart) (started bool) {
+func traceTurnStart(ctx context.Context, db dbq, in turnStart) bool {
 	log := spanLogOf(ctx)
 	if log == nil {
 		return false
@@ -379,7 +383,7 @@ func traceTurnStart(ctx context.Context, db dbq, in turnStart) (started bool) {
 	if in.HandoffID != "" {
 		kv = append(kv, attribute.String(tracing.KeyHandoffID, in.HandoffID), attribute.String(tracing.KeyHandoffPurpose, in.Purpose))
 	}
-	d := stage.DurableSpan.Child("agent.turn", now, kv...)
+	d := stage.Child("agent.turn", now, kv...)
 	d = d.LinkTo(in.StartedBy, attribute.String(tracing.KeyLinkReason, "started_by"))
 	insertTraceRow(ctx, db, log, traceRow{DurableSpan: d, Kind: spanKindTurn, Stage: stage.Stage, AgentName: in.Agent.Name, AgentID: in.Agent.AgentID, AuthSession: in.Session})
 	return true
@@ -709,6 +713,6 @@ func traceHumanWait(ctx context.Context, db dbq, ticketID int64, actorAgentID, e
 		return
 	}
 	kv = append([]attribute.KeyValue{attribute.String(tracing.KeyStage, stage.Stage), attribute.String(tracing.KeyWaitFor, waitingFor)}, kv...)
-	d := stage.DurableSpan.Child("ticket.wait", now, kv...)
+	d := stage.Child("ticket.wait", now, kv...)
 	insertTraceRow(ctx, db, log, traceRow{DurableSpan: d, Kind: spanKindWait, Stage: stage.Stage})
 }

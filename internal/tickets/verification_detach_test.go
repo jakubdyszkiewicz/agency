@@ -79,7 +79,8 @@ func TestVerificationOutlivesTheRequest(t *testing.T) {
 	disconnect()
 	close(g.release)
 	select {
-	case <-returned:
+	case err := <-returned:
+		t.Logf("the transition request returned: %v", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("the transition request did not return")
 	}

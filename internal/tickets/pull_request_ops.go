@@ -160,111 +160,113 @@ func (s *Store) beginPullRequestOp(ctx context.Context, ticketID int64, id strin
 
 // EscalatePullRequest stops the loop during a round and asks an admin to act.
 // Only the stage agent may do it.
-func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, message string) (traceRes PullRequestSummary, retErr error) {
+func (s *Store) EscalatePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, message string) (PullRequestSummary, error) {
 	ctx, span := tracing.Start(ctx, "pull_request.escalate", trace.WithAttributes(attribute.String("agency.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
-	defer func() {
+	return withSpan(func(traceRes PullRequestSummary, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	message = strings.TrimSpace(message)
-	if message == "" || len(message) > 20000 {
-		return PullRequestSummary{}, invalid("a message of at most 20000 characters is required: say what blocks you")
-	}
-	tx, w, t, c, err := s.beginPullRequestOp(ctx, ticketID, id)
-	if err != nil {
-		return PullRequestSummary{}, err
-	}
-	defer tx.Rollback()
-	if a.Admin || a.Agent == "" || a.Agent != w.StageAgent {
-		return PullRequestSummary{}, forbidden("only the %s agent of this pull request stage can escalate", w.StageAgent)
-	}
-	if w.Status == PREscalated && w.RoundOpen {
+	}, func() (PullRequestSummary, error) {
+		message = strings.TrimSpace(message)
+		if message == "" || len(message) > 20000 {
+			return PullRequestSummary{}, invalid("a message of at most 20000 characters is required: say what blocks you")
+		}
+		tx, w, t, c, err := s.beginPullRequestOp(ctx, ticketID, id)
+		if err != nil {
+			return PullRequestSummary{}, err
+		}
+		defer tx.Rollback()
+		if a.Admin || a.Agent == "" || a.Agent != w.StageAgent {
+			return PullRequestSummary{}, forbidden("only the %s agent of this pull request stage can escalate", w.StageAgent)
+		}
+		if w.Status == PREscalated && w.RoundOpen {
+			summary, err := watchSummary(ctx, tx, t, c, w)
+			if err != nil {
+				return PullRequestSummary{}, err
+			}
+			return *summary, nil
+		}
+		if w.Status != PRWatching || !w.RoundOpen {
+			return PullRequestSummary{}, conflict("no round is open for PR #%d; Agency wakes you when it needs you", w.Number)
+		}
+		reason := fmt.Sprintf("PR #%d: the %s agent asks for help: %s", w.Number, w.StageAgent, shortText(message, 300))
+		if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET status = 'escalated', escalation = ? WHERE id = ?`, reason, w.ID); err != nil {
+			return PullRequestSummary{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE pull_request_rounds SET message = CASE WHEN message = '' THEN ? ELSE message END WHERE pull_request_id = ? AND number = ?`, message, w.ID, w.Round); err != nil {
+			return PullRequestSummary{}, err
+		}
+		w.Status, w.Escalation = PREscalated, reason
 		summary, err := watchSummary(ctx, tx, t, c, w)
 		if err != nil {
 			return PullRequestSummary{}, err
 		}
-		return *summary, nil
-	}
-	if w.Status != PRWatching || !w.RoundOpen {
-		return PullRequestSummary{}, conflict("no round is open for PR #%d; Agency wakes you when it needs you", w.Number)
-	}
-	reason := fmt.Sprintf("PR #%d: the %s agent asks for help: %s", w.Number, w.StageAgent, shortText(message, 300))
-	if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET status = 'escalated', escalation = ? WHERE id = ?`, reason, w.ID); err != nil {
-		return PullRequestSummary{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE pull_request_rounds SET message = CASE WHEN message = '' THEN ? ELSE message END WHERE pull_request_id = ? AND number = ?`, message, w.ID, w.Round); err != nil {
-		return PullRequestSummary{}, err
-	}
-	w.Status, w.Escalation = PREscalated, reason
-	summary, err := watchSummary(ctx, tx, t, c, w)
-	if err != nil {
-		return PullRequestSummary{}, err
-	}
-	return *summary, tx.Commit()
+		return *summary, tx.Commit()
+	})
 }
 
 // ResumePullRequest lets an admin continue an escalated watch, optionally
 // granting rounds, or end the watch of a closed PR so that the stage agent
 // opens a new one.
-func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, rounds int, message string) (traceRes PullRequestSummary, retErr error) {
+func (s *Store) ResumePullRequest(ctx context.Context, ticketID int64, id string, a ReviewActor, rounds int, message string) (PullRequestSummary, error) {
 	ctx, span := tracing.Start(ctx, "pull_request.resume", trace.WithAttributes(attribute.String("agency.pull_request.id", id), attribute.String(tracing.KeyActor, a.Subject)))
-	defer func() {
+	return withSpan(func(traceRes PullRequestSummary, retErr error) {
 		tracing.End(span, retErr)
-	}()
-	message = strings.TrimSpace(message)
-	if rounds < 0 || rounds > workflow.MaxPullRequestRounds || len(message) > 20000 {
-		return PullRequestSummary{}, invalid("rounds must be between 1 and %d and the message at most 20000 characters", workflow.MaxPullRequestRounds)
-	}
-	tx, w, t, c, err := s.beginPullRequestOp(ctx, ticketID, id)
-	if err != nil {
-		return PullRequestSummary{}, err
-	}
-	defer tx.Rollback()
-	if !a.Admin {
-		return PullRequestSummary{}, forbidden("only an admin can resume a pull request")
-	}
-	if err := checkTransitionIdle(ctx, tx, ticketID); err != nil {
-		return PullRequestSummary{}, err
-	}
-	switch w.Status {
-	case PREscalated:
-		extra := rounds
-		if extra == 0 && w.Round >= w.roundLimit(c, t) {
-			extra = 1
+	}, func() (PullRequestSummary, error) {
+		message = strings.TrimSpace(message)
+		if rounds < 0 || rounds > workflow.MaxPullRequestRounds || len(message) > 20000 {
+			return PullRequestSummary{}, invalid("rounds must be between 1 and %d and the message at most 20000 characters", workflow.MaxPullRequestRounds)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET status = 'watching', escalation = '', extra_rounds = extra_rounds + ?, round_open = 0, resume_message = ?, resume_by = ?, next_poll_at = NULL WHERE id = ?`,
-			extra, message, a.Subject, w.ID); err != nil {
+		tx, w, t, c, err := s.beginPullRequestOp(ctx, ticketID, id)
+		if err != nil {
 			return PullRequestSummary{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pull_request_rounds SET submitted_at = COALESCE(submitted_at, ?) WHERE pull_request_id = ? AND number = ?`, timeText(time.Now().UTC()), w.ID, w.Round); err != nil {
+		defer tx.Rollback()
+		if !a.Admin {
+			return PullRequestSummary{}, forbidden("only an admin can resume a pull request")
+		}
+		if err := checkTransitionIdle(ctx, tx, ticketID); err != nil {
 			return PullRequestSummary{}, err
 		}
-		w.Status, w.Escalation, w.ExtraRounds, w.RoundOpen, w.ResumeMessage, w.ResumeBy = PRWatching, "", w.ExtraRounds+extra, false, message, a.Subject
-	case PRClosed:
-		if err := pendingHandoff(ctx, tx, ticketID); err != nil {
+		switch w.Status {
+		case PREscalated:
+			extra := rounds
+			if extra == 0 && w.Round >= w.roundLimit(c, t) {
+				extra = 1
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET status = 'watching', escalation = '', extra_rounds = extra_rounds + ?, round_open = 0, resume_message = ?, resume_by = ?, next_poll_at = NULL WHERE id = ?`,
+				extra, message, a.Subject, w.ID); err != nil {
+				return PullRequestSummary{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE pull_request_rounds SET submitted_at = COALESCE(submitted_at, ?) WHERE pull_request_id = ? AND number = ?`, timeText(time.Now().UTC()), w.ID, w.Round); err != nil {
+				return PullRequestSummary{}, err
+			}
+			w.Status, w.Escalation, w.ExtraRounds, w.RoundOpen, w.ResumeMessage, w.ResumeBy = PRWatching, "", w.ExtraRounds+extra, false, message, a.Subject
+		case PRClosed:
+			if err := pendingHandoff(ctx, tx, ticketID); err != nil {
+				return PullRequestSummary{}, err
+			}
+			if err := abandonWatch(ctx, tx, w, "The PR was closed and an admin asked the agent to start over"); err != nil {
+				return PullRequestSummary{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET resume_message = ?, resume_by = ? WHERE id = ?`, message, a.Subject, w.ID); err != nil {
+				return PullRequestSummary{}, err
+			}
+			w.Status, w.ResumeMessage, w.ResumeBy = PRAbandoned, message, a.Subject
+			if err := wake(ctx, tx, t, c, w, "pull_request"); err != nil {
+				return PullRequestSummary{}, err
+			}
+		default:
+			return PullRequestSummary{}, conflict("PR #%d is %s: only an escalated or closed pull request can be resumed", w.Number, w.Status)
+		}
+		summary, err := watchSummary(ctx, tx, t, c, w)
+		if err != nil {
 			return PullRequestSummary{}, err
 		}
-		if err := abandonWatch(ctx, tx, w, "The PR was closed and an admin asked the agent to start over"); err != nil {
+		if err := tx.Commit(); err != nil {
 			return PullRequestSummary{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE pull_requests SET resume_message = ?, resume_by = ? WHERE id = ?`, message, a.Subject, w.ID); err != nil {
-			return PullRequestSummary{}, err
-		}
-		w.Status, w.ResumeMessage, w.ResumeBy = PRAbandoned, message, a.Subject
-		if err := wake(ctx, tx, t, c, w, "pull_request"); err != nil {
-			return PullRequestSummary{}, err
-		}
-	default:
-		return PullRequestSummary{}, conflict("PR #%d is %s: only an escalated or closed pull request can be resumed", w.Number, w.Status)
-	}
-	summary, err := watchSummary(ctx, tx, t, c, w)
-	if err != nil {
-		return PullRequestSummary{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return PullRequestSummary{}, err
-	}
-	s.WakePullRequests()
-	return *summary, nil
+		s.WakePullRequests()
+		return *summary, nil
+	})
 }
 
 // HasPullRequestStages reports whether any applied project has a pull request

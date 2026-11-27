@@ -44,67 +44,68 @@ func checkRetro(body string) (string, error) {
 
 // SubmitRetro records a retro on a ticket. Only the ticket's current agent
 // session and admins may; it changes nothing else on the ticket.
-func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body string) (traceRes Retro, retErr error) {
+func (s *Store) SubmitRetro(ctx context.Context, ticketID int64, c Caller, body string) (Retro, error) {
 	ctx, span := tracing.Start(ctx, "retro.submit", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject)))
-	defer func() {
+	return withSpan(func(traceRes Retro, retErr error) {
 		if retErr == nil {
 			span.SetAttributes(attribute.Int("agency.retro.number", traceRes.Number))
 		}
 		tracing.End(span, retErr)
-	}()
-	body, err := checkRetro(body)
-	if err != nil {
-		return Retro{}, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Retro{}, err
-	}
-	defer tx.Rollback()
-	t, err := readTicket(ctx, tx, ticketID)
-	if err != nil {
-		return Retro{}, err
-	}
-	if err := checkProjectScope(ctx, t); err != nil {
-		return Retro{}, err
-	}
-	if t.ArchivedAt != nil {
-		return Retro{}, fmt.Errorf("%w: archived tickets cannot record retros", ErrConflict)
-	}
-	r := Retro{TicketID: ticketID, Stage: t.Stage, Author: c.Subject, Body: body, CreatedAt: time.Now().UTC()}
-	var agentRow any
-	switch c.Role {
-	case RoleWorker:
-		row, err := workerOf(ctx, tx, t, c)
-		if errors.Is(err, ErrAgentConflict) {
-			// A released session that Agency asked for a retro may submit it.
-			row, err = retroRecipientOf(ctx, tx, t, c)
-		}
+	}, func() (Retro, error) {
+		body, err := checkRetro(body)
 		if err != nil {
 			return Retro{}, err
 		}
-		agentRow, r.AgentName, r.AgentID = row, c.Agent, c.AgentID
-	case RoleAdmin:
-	default:
-		return Retro{}, forbidden("only the ticket's agent or an admin records a retro")
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_retros WHERE ticket_id = ?`, ticketID).Scan(&r.Number); err != nil {
-		return Retro{}, err
-	}
-	r.Label = "R" + strconv.Itoa(r.Number)
-	res, err := tx.ExecContext(ctx, `INSERT INTO ticket_retros (ticket_id, number, stage, author, agent_name, ticket_agent_id, agent_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ticketID, r.Number, r.Stage, r.Author, r.AgentName, agentRow, r.AgentID, r.Body, r.CreatedAt.Format(time.RFC3339Nano))
-	if err != nil {
-		return Retro{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return Retro{}, err
-	}
-	if err := queueRetroNotice(ctx, tx, t.Project, id, s.retroDelay, r.CreatedAt); err != nil {
-		return Retro{}, err
-	}
-	return r, tx.Commit()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Retro{}, err
+		}
+		defer tx.Rollback()
+		t, err := readTicket(ctx, tx, ticketID)
+		if err != nil {
+			return Retro{}, err
+		}
+		if err := checkProjectScope(ctx, t); err != nil {
+			return Retro{}, err
+		}
+		if t.ArchivedAt != nil {
+			return Retro{}, fmt.Errorf("%w: archived tickets cannot record retros", ErrConflict)
+		}
+		r := Retro{TicketID: ticketID, Stage: t.Stage, Author: c.Subject, Body: body, CreatedAt: time.Now().UTC()}
+		var agentRow any
+		switch c.Role {
+		case RoleWorker:
+			row, err := workerOf(ctx, tx, t, c)
+			if errors.Is(err, ErrAgentConflict) {
+				// A released session that Agency asked for a retro may submit it.
+				row, err = retroRecipientOf(ctx, tx, t, c)
+			}
+			if err != nil {
+				return Retro{}, err
+			}
+			agentRow, r.AgentName, r.AgentID = row, c.Agent, c.AgentID
+		case RoleAdmin:
+		default:
+			return Retro{}, forbidden("only the ticket's agent or an admin records a retro")
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_retros WHERE ticket_id = ?`, ticketID).Scan(&r.Number); err != nil {
+			return Retro{}, err
+		}
+		r.Label = "R" + strconv.Itoa(r.Number)
+		res, err := tx.ExecContext(ctx, `INSERT INTO ticket_retros (ticket_id, number, stage, author, agent_name, ticket_agent_id, agent_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ticketID, r.Number, r.Stage, r.Author, r.AgentName, agentRow, r.AgentID, r.Body, r.CreatedAt.Format(time.RFC3339Nano))
+		if err != nil {
+			return Retro{}, err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return Retro{}, err
+		}
+		if err := queueRetroNotice(ctx, tx, t.Project, id, s.retroDelay, r.CreatedAt); err != nil {
+			return Retro{}, err
+		}
+		return r, tx.Commit()
+	})
 }
 
 // Retros lists a ticket's retros, oldest first.

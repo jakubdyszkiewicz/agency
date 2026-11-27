@@ -105,7 +105,7 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 		return fmt.Errorf("server returned %s: %s", resp.Status, string(b))
 	}
 	if action == "download" {
-		f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+		f, err := os.OpenFile(*dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666) //nolint:gosec // a file the user asked for, created like cp would, subject to their umask
 		if err != nil {
 			return err
 		}

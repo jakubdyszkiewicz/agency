@@ -451,7 +451,7 @@ func (s *Store) transitionTicket(ctx context.Context, id int64, target, actor, p
 	if err := queueHandoff(ctx, tx, &t, config); err != nil {
 		return Ticket{}, err
 	}
-	traceStageTurn(ctx, tx, t, config, now)
+	traceStageTurn(ctx, tx, t, config)
 	if enteredDone(config, t, target) {
 		if _, err := queueRetros(ctx, tx, t, config, nil); err != nil {
 			return Ticket{}, err

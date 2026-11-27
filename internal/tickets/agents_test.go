@@ -109,11 +109,12 @@ func TestConcurrentAgentClaims(t *testing.T) {
 	close(results)
 	var successes, conflicts int
 	for err := range results {
-		if err == nil {
+		switch {
+		case err == nil:
 			successes++
-		} else if errors.Is(err, tickets.ErrAgentConflict) {
+		case errors.Is(err, tickets.ErrAgentConflict):
 			conflicts++
-		} else {
+		default:
 			t.Fatal(err)
 		}
 	}

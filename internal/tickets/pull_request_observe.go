@@ -82,7 +82,9 @@ func isAgent(login, agent string) bool { return strings.EqualFold(login, agent) 
 
 // threadState finds the last external and agent comments of a thread, by
 // position: GitHub lists the comments of a thread in order.
-func threadState(th github.Thread, agent string) (lastExternal, lastAgent int) {
+func threadState(th github.Thread, agent string) (int, int) {
+	var lastExternal int
+	var lastAgent int
 	lastExternal, lastAgent = -1, -1
 	for i, c := range th.Comments {
 		if isAgent(c.Author, agent) {
@@ -91,7 +93,7 @@ func threadState(th github.Thread, agent string) (lastExternal, lastAgent int) {
 			lastExternal = i
 		}
 	}
-	return
+	return lastExternal, lastAgent
 }
 
 func inRound(round *PullRequestRound, label string) bool {
@@ -553,7 +555,7 @@ func (s *Store) moveTicket(ctx context.Context, tx dbq, t Ticket, c workflow.Con
 	if err := queueHandoff(ctx, tx, &t, c); err != nil {
 		return err
 	}
-	traceStageTurn(ctx, tx, t, c, now)
+	traceStageTurn(ctx, tx, t, c)
 	merged := w != nil && w.Status == PRMerged
 	pending := 0
 	if merged {
@@ -769,7 +771,7 @@ func (s *Store) PollPullRequests(ctx context.Context) error {
 		} else {
 			result.Err = errors.New("GitHub returned no result")
 		}
-		pollCtx, span := s.pollSpan(ctx, t.ticketID, t.stageAgent, t.id, t.ref.Repo.Owner+"/"+t.ref.Repo.Name, t.ref.Number, polledAt)
+		pollCtx, span := s.pollSpan(ctx, t.ticketID, t.stageAgent, t.id, t.ref.Owner+"/"+t.ref.Name, t.ref.Number, polledAt)
 		span.SetAttributes(attribute.Int("agency.github.batch_size", len(targets)), attribute.Int("agency.github.requests", result.Requests))
 		if rl := result.RateLimit; rl != nil {
 			span.SetAttributes(attribute.Int("agency.github.rate_limit.remaining", rl.Remaining), attribute.Int("agency.github.rate_limit.cost", rl.Cost),
@@ -882,7 +884,7 @@ func (s *Store) notePollOutcome(ctx context.Context, id string, before *prRow, o
 		case after.Status == PRClosed:
 			notePollEvent(ctx, "pull_request.closed", pr)
 		}
-		return string(after.Status)
+		return after.Status
 	case !before.RoundOpen && after.RoundOpen:
 		kv := []attribute.KeyValue{pr, attribute.Int("agency.pull_request.round", after.Round)}
 		if round, err := currentRound(ctx, s.db, after); err == nil && round != nil {

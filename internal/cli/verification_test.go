@@ -27,7 +27,7 @@ type verificationFixture struct {
 	paseo                   *fakePaseo
 }
 
-func newVerificationFixture(t *testing.T, command, timeout string) verificationFixture {
+func newVerificationFixture(t *testing.T, command string) verificationFixture {
 	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "worker")
@@ -47,7 +47,7 @@ func newVerificationFixture(t *testing.T, command, timeout string) verificationF
 	w := config.Spec.Workflows["feature"]
 	for i := range w.Stages {
 		if w.Stages[i].Name == "implement" {
-			w.Stages[i].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: timeout}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
+			w.Stages[i].Verification = workflow.Verification{Execution: "worker-workspace", Checks: []workflow.Check{{Name: "unit-tests", Kind: "command", Command: &workflow.Command{Run: command, WorkingDirectory: "subdir", Timeout: "5s"}}, {Name: "second", Kind: "command", Command: &workflow.Command{Run: "touch second-ran", WorkingDirectory: "."}}}}
 		}
 	}
 	config.Spec.Workflows["feature"] = w
@@ -120,7 +120,7 @@ func (f verificationFixture) transition(format string) (string, error) {
 }
 
 func TestCommandVerificationFailsClosedWhenTerminalUnavailable(t *testing.T) {
-	f := newVerificationFixture(t, "touch should-not-run", "5s")
+	f := newVerificationFixture(t, "touch should-not-run")
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Stages {
 		if w.Stages[i].Name == "implement" {
@@ -158,7 +158,7 @@ func TestCommandVerificationFailsClosedWhenTerminalUnavailable(t *testing.T) {
 }
 
 func TestAgentSwitchResponseYieldsWithoutDestinationPrompt(t *testing.T) {
-	f := newVerificationFixture(t, "true", "5s")
+	f := newVerificationFixture(t, "true")
 	c := f.config
 	c.Spec.Agents = append(c.Spec.Agents, workflow.AgentDefinition{Name: "tester", Provider: workflow.Provider{Kind: "codex", Codex: &workflow.ProviderSettings{}}})
 	w := c.Spec.Workflows["feature"]

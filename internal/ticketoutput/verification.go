@@ -248,7 +248,8 @@ func PrintVerificationList(out io.Writer, id int64, list []tickets.VerificationR
 	return printMarkdown(out, meta, b.String())
 }
 
-func writeAttempt(b *strings.Builder, n int, v tickets.VerificationResult, numbers map[string]int) (shortened bool) {
+func writeAttempt(b *strings.Builder, n int, v tickets.VerificationResult, numbers map[string]int) bool {
+	var shortened bool
 	fmt.Fprintf(b, "\n## Attempt %d · %s → %s · %s\n\n", n, v.From, v.To, v.Status)
 	took := "running"
 	if v.FinishedAt != nil {
@@ -333,7 +334,7 @@ func writeAttempt(b *strings.Builder, n int, v tickets.VerificationResult, numbe
 		}
 	}
 	if r := v.Review; r != nil {
-		fmt.Fprintf(b, "\nReview %s: %s, round %d of %d.\n", r.Reviewer, strings.ReplaceAll(string(r.Status), "_", " "), r.Round, r.MaxRounds)
+		fmt.Fprintf(b, "\nReview %s: %s, round %d of %d.\n", r.Reviewer, strings.ReplaceAll(r.Status, "_", " "), r.Round, r.MaxRounds)
 	}
 	for _, g := range v.Gates {
 		fmt.Fprintf(b, "Gate %s: %s (approval %s).\n", g.Name, g.Status, g.ID)

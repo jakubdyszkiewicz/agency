@@ -65,16 +65,6 @@ func (s *Store) Trace(ctx context.Context, id int64, q tracing.Query) (tracing.P
 	return s.trace.Spans(ctx, id, q)
 }
 
-// rootSpan starts a trace for a background step on a ticket.
-func (s *Store) rootSpan(ctx context.Context, ticketID int64, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	return s.trace.Root(ctx, ticketID, name, opts...)
-}
-
-// continueSpan starts a span as a child of a queued row's stored traceparent.
-func (s *Store) continueSpan(ctx context.Context, ticketID int64, parent, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	return s.trace.Continue(ctx, ticketID, parent, name, opts...)
-}
-
 func attrs(kv ...attribute.KeyValue) trace.SpanStartOption { return trace.WithAttributes(kv...) }
 
 // tracedSnapshot inspects the worker's worktree inside a git.snapshot span.
@@ -187,4 +177,20 @@ func endDelivery(span trace.Span, outcome string, deliverErr error, backoff time
 		}
 	}
 	tracing.End(span, err)
+}
+
+// withSpan runs fn, then finish with its result and error, also when fn
+// panics. finish records the outcome on the operation's span and ends it.
+func withSpan[T any](finish func(T, error), fn func() (T, error)) (T, error) {
+	done := false
+	defer func() {
+		if !done {
+			var zero T
+			finish(zero, errors.New("panic during the operation"))
+		}
+	}()
+	res, err := fn()
+	done = true
+	finish(res, err)
+	return res, err
 }

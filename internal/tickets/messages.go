@@ -110,106 +110,107 @@ func queueCollaboration(ctx context.Context, tx dbq, t Ticket, c workflow.Config
 // SendMessage records a message and queues its delivery. The recipient follows
 // from the sender: the lead and admins write to the ticket's current agent, a
 // worker writes to the project's lead.
-func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body string, interrupt bool) (traceRes Message, retErr error) {
+func (s *Store) SendMessage(ctx context.Context, ticketID int64, c Caller, body string, interrupt bool) (Message, error) {
 	ctx, span := tracing.Start(ctx, "message.send", trace.WithAttributes(attribute.String(tracing.KeyActor, c.Subject), attribute.Bool("agency.message.interrupt", interrupt)))
-	defer func() {
+	return withSpan(func(traceRes Message, retErr error) {
 		if retErr == nil {
-			span.SetAttributes(attribute.Int("agency.message.number", traceRes.Number), attribute.String("agency.message.direction", traceRes.Direction), attribute.String("agency.message.status", string(traceRes.Status)))
+			span.SetAttributes(attribute.Int("agency.message.number", traceRes.Number), attribute.String("agency.message.direction", traceRes.Direction), attribute.String("agency.message.status", traceRes.Status))
 		}
 		tracing.End(span, retErr)
-	}()
-	body, err := checkText(body)
-	if err != nil {
-		return Message{}, err
-	}
-	if interrupt && c.Role == RoleWorker {
-		return Message{}, forbidden("only the project lead or an admin interrupts a worker")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Message{}, err
-	}
-	defer tx.Rollback()
-	t, err := readTicket(ctx, tx, ticketID)
-	if err != nil {
-		return Message{}, err
-	}
-	if err := checkProjectScope(ctx, t); err != nil {
-		return Message{}, err
-	}
-	config, err := projectConfig(ctx, tx, t.Project)
-	if err != nil {
-		return Message{}, err
-	}
-	m := Message{TicketID: ticketID, Stage: t.Stage, Sender: c.Subject, Body: body, Interrupt: interrupt, CreatedAt: time.Now().UTC()}
-	agentRow, err := currentAgentRow(ctx, tx, ticketID)
-	if err != nil {
-		return Message{}, err
-	}
-	var lead *LeadSession
-	switch c.Role {
-	case RoleWorker:
-		if agentRow, err = workerOf(ctx, tx, t, c); err != nil {
-			return Message{}, err
-		}
-		if t.ArchivedAt != nil {
-			return Message{}, fmt.Errorf("%w: archived tickets cannot send messages", ErrConflict)
-		}
-		m.Direction, m.AgentName, m.Status = ToLead, c.Agent, MessageUnrouted
-		// A lead that is still starting takes the message once it is active.
-		if lead, err = currentLead(ctx, tx, t.Project); err != nil {
-			return Message{}, err
-		}
-		if lead != nil && leadConfigured(config) {
-			m.Status = MessagePending
-		}
-	case RoleLead, RoleAdmin:
-		switch {
-		case t.ArchivedAt != nil || t.Project == "" || t.Stage == "done" || terminalStage(config, t):
-			return Message{}, fmt.Errorf("%w: the ticket is archived or done", ErrConflict)
-		case t.Agent == nil:
-			return Message{}, fmt.Errorf("%w: the ticket has no worker yet; edit the ticket instead", ErrConflict)
-		}
-		m.Direction, m.AgentName, m.Status = ToWorker, t.Agent.Name, MessagePending
-	default:
-		return Message{}, forbidden("unknown sender")
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_messages WHERE ticket_id = ?`, ticketID).Scan(&m.Number); err != nil {
-		return Message{}, err
-	}
-	m.Label = "M" + strconv.Itoa(m.Number)
-	flag := 0
-	if interrupt {
-		flag = 1
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO ticket_messages (ticket_id, number, stage, sender, direction, agent_name, ticket_agent_id, body, interrupt, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ticketID, m.Number, m.Stage, m.Sender, m.Direction, m.AgentName, agentRow, body, flag, m.Status, m.CreatedAt.Format(time.RFC3339Nano))
-	if err != nil {
-		return Message{}, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return Message{}, err
-	}
-	m.id = id
-	switch {
-	case m.Direction == ToWorker:
-		behavior := "queue"
-		if interrupt {
-			behavior = "steer"
-		}
-		if err := queueCollaboration(ctx, tx, t, config, collaborationHandoff{purpose: "message", from: string(c.Role), to: t.Agent.Name, messageID: id, behavior: behavior}); err != nil {
-			return Message{}, err
-		}
-	case m.Status == MessagePending:
-		notice := rand.Text()
-		res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, message_id, status, next_attempt_at) VALUES (?, 'message', ?, 'pending', ?)`, notice, id, m.CreatedAt.Format(time.RFC3339Nano))
+	}, func() (Message, error) {
+		body, err := checkText(body)
 		if err != nil {
 			return Message{}, err
 		}
-		stampLeadQueue(ctx, tx, res, notice, "message")
-	}
-	return m, tx.Commit()
+		if interrupt && c.Role == RoleWorker {
+			return Message{}, forbidden("only the project lead or an admin interrupts a worker")
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return Message{}, err
+		}
+		defer tx.Rollback()
+		t, err := readTicket(ctx, tx, ticketID)
+		if err != nil {
+			return Message{}, err
+		}
+		if err := checkProjectScope(ctx, t); err != nil {
+			return Message{}, err
+		}
+		config, err := projectConfig(ctx, tx, t.Project)
+		if err != nil {
+			return Message{}, err
+		}
+		m := Message{TicketID: ticketID, Stage: t.Stage, Sender: c.Subject, Body: body, Interrupt: interrupt, CreatedAt: time.Now().UTC()}
+		agentRow, err := currentAgentRow(ctx, tx, ticketID)
+		if err != nil {
+			return Message{}, err
+		}
+		var lead *LeadSession
+		switch c.Role {
+		case RoleWorker:
+			if agentRow, err = workerOf(ctx, tx, t, c); err != nil {
+				return Message{}, err
+			}
+			if t.ArchivedAt != nil {
+				return Message{}, fmt.Errorf("%w: archived tickets cannot send messages", ErrConflict)
+			}
+			m.Direction, m.AgentName, m.Status = ToLead, c.Agent, MessageUnrouted
+			// A lead that is still starting takes the message once it is active.
+			if lead, err = currentLead(ctx, tx, t.Project); err != nil {
+				return Message{}, err
+			}
+			if lead != nil && leadConfigured(config) {
+				m.Status = MessagePending
+			}
+		case RoleLead, RoleAdmin:
+			switch {
+			case t.ArchivedAt != nil || t.Project == "" || t.Stage == "done" || terminalStage(config, t):
+				return Message{}, fmt.Errorf("%w: the ticket is archived or done", ErrConflict)
+			case t.Agent == nil:
+				return Message{}, fmt.Errorf("%w: the ticket has no worker yet; edit the ticket instead", ErrConflict)
+			}
+			m.Direction, m.AgentName, m.Status = ToWorker, t.Agent.Name, MessagePending
+		default:
+			return Message{}, forbidden("unknown sender")
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM ticket_messages WHERE ticket_id = ?`, ticketID).Scan(&m.Number); err != nil {
+			return Message{}, err
+		}
+		m.Label = "M" + strconv.Itoa(m.Number)
+		flag := 0
+		if interrupt {
+			flag = 1
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO ticket_messages (ticket_id, number, stage, sender, direction, agent_name, ticket_agent_id, body, interrupt, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ticketID, m.Number, m.Stage, m.Sender, m.Direction, m.AgentName, agentRow, body, flag, m.Status, m.CreatedAt.Format(time.RFC3339Nano))
+		if err != nil {
+			return Message{}, err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return Message{}, err
+		}
+		m.id = id
+		switch {
+		case m.Direction == ToWorker:
+			behavior := "queue"
+			if interrupt {
+				behavior = "steer"
+			}
+			if err := queueCollaboration(ctx, tx, t, config, collaborationHandoff{purpose: "message", from: string(c.Role), to: t.Agent.Name, messageID: id, behavior: behavior}); err != nil {
+				return Message{}, err
+			}
+		case m.Status == MessagePending:
+			notice := rand.Text()
+			res, err := tx.ExecContext(ctx, `INSERT INTO lead_notifications (id, kind, message_id, status, next_attempt_at) VALUES (?, 'message', ?, 'pending', ?)`, notice, id, m.CreatedAt.Format(time.RFC3339Nano))
+			if err != nil {
+				return Message{}, err
+			}
+			stampLeadQueue(ctx, tx, res, notice, "message")
+		}
+		return m, tx.Commit()
+	})
 }
 
 // cancelWorkerMessages cancels the undelivered messages to a worker that the

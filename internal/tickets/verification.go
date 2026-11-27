@@ -498,7 +498,7 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 		if err := queueHandoff(finishCtx, finish, &ticket, config); err != nil {
 			return Ticket{}, err
 		}
-		traceStageTurn(finishCtx, finish, ticket, config, now)
+		traceStageTurn(finishCtx, finish, ticket, config)
 		if enteredDone(config, ticket, target) {
 			if _, err := queueRetros(finishCtx, finish, ticket, config, nil); err != nil {
 				return Ticket{}, err

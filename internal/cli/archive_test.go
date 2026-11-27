@@ -23,7 +23,7 @@ import (
 
 func archiveFixture(t *testing.T, done bool) verificationFixture {
 	t.Helper()
-	f := newVerificationFixture(t, "true", "5s")
+	f := newVerificationFixture(t, "true")
 	w := f.config.Spec.Workflows["feature"]
 	for i := range w.Stages {
 		if w.Stages[i].Name == "implement" {
@@ -90,7 +90,7 @@ func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {
 	}
 	defer response.Body.Close()
 	var all tickets.Board
-	if err := json.NewDecoder(response.Body).Decode(&all); err != nil || response.StatusCode != 200 || len(all.Tickets) != 1 || all.Tickets[0].ArchivedAt == nil {
+	if err := json.NewDecoder(response.Body).Decode(&all); err != nil || response.StatusCode != http.StatusOK || len(all.Tickets) != 1 || all.Tickets[0].ArchivedAt == nil {
 		t.Fatalf("archive history: %+v %v", all, err)
 	}
 	saved, err := f.store.Get(ctx, f.id)

@@ -300,10 +300,11 @@ func TestBehindEscalatesWhenTheRoundsAreUsed(t *testing.T) {
 	}
 }
 
-func openUpdateRound(t *testing.T, f *prFixture, behindBy int) {
+// openUpdateRound opens a round for a branch one commit behind its base.
+func openUpdateRound(t *testing.T, f *prFixture) {
 	t.Helper()
 	f.start()
-	f.edit(compared(behindBy))
+	f.edit(compared(1))
 	f.poll()
 	f.deliver()
 	if !f.watch().RoundOpen {
@@ -320,7 +321,7 @@ func merged(f *prFixture, behindBy int) {
 func TestSubmissionNeedsTheMergedBase(t *testing.T) {
 	t.Run("new head still behind", func(t *testing.T) {
 		f, runner := newUpToDateFixture(t, true, true)
-		openUpdateRound(t, f, 1)
+		openUpdateRound(t, f)
 		merged(f, 2)
 		result, err := f.agentRequest()
 		if err == nil || result.Status != "failed" {
@@ -333,7 +334,7 @@ func TestSubmissionNeedsTheMergedBase(t *testing.T) {
 	})
 	t.Run("comparison unknown", func(t *testing.T) {
 		f, runner := newUpToDateFixture(t, true, true)
-		openUpdateRound(t, f, 1)
+		openUpdateRound(t, f)
 		merged(f, 0)
 		f.edit(func(o *github.Observation) { o.Comparison = nil })
 		result, err := f.agentRequest()
@@ -352,7 +353,7 @@ func TestSubmissionNeedsTheMergedBase(t *testing.T) {
 	})
 	t.Run("no new head", func(t *testing.T) {
 		f, runner := newUpToDateFixture(t, true, true)
-		openUpdateRound(t, f, 1)
+		openUpdateRound(t, f)
 		result, err := f.agentRequest()
 		if err == nil || result.Status != "failed" {
 			t.Fatalf("%+v %v", result, err)
@@ -379,7 +380,7 @@ func TestSubmissionNeedsTheMergedBase(t *testing.T) {
 
 func TestUpdateRoundRunsThePreviousStageChecks(t *testing.T) {
 	f, runner := newUpToDateFixture(t, true, true)
-	openUpdateRound(t, f, 1)
+	openUpdateRound(t, f)
 	merged(f, 0)
 	result, err := f.agentRequest()
 	if err == nil || result.Status != "waiting_for_pull_request" {
@@ -405,7 +406,7 @@ const waitingForPullRequest = "waiting_for_pull_request"
 func TestFailedUpdateChecksKeepTheRoundOpen(t *testing.T) {
 	f, runner := newUpToDateFixture(t, true, true)
 	runner.fail["unit-tests"] = true
-	openUpdateRound(t, f, 1)
+	openUpdateRound(t, f)
 	merged(f, 0)
 	result, err := f.agentRequest()
 	if err == nil || result.Status != "failed" {
@@ -424,7 +425,7 @@ func TestFailedUpdateChecksKeepTheRoundOpen(t *testing.T) {
 func TestUpdateChecksOnlyRunWhenTheyApply(t *testing.T) {
 	t.Run("no checks in the previous stage", func(t *testing.T) {
 		f, runner := newUpToDateFixture(t, true, false)
-		openUpdateRound(t, f, 1)
+		openUpdateRound(t, f)
 		f.deliver()
 		if strings.Contains(f.rt.messages[0], "Agency runs the") {
 			t.Fatalf("message: %s", f.rt.messages[0])
@@ -468,7 +469,7 @@ func TestUpdateChecksOnlyRunWhenTheyApply(t *testing.T) {
 
 func TestHeadChangingDuringTheUpdateChecksFailsTheAttempt(t *testing.T) {
 	f, runner := newUpToDateFixture(t, true, true)
-	openUpdateRound(t, f, 1)
+	openUpdateRound(t, f)
 	merged(f, 0)
 	runner.block = make(chan struct{})
 	runner.called = make(chan struct{}, 1)
@@ -489,7 +490,7 @@ func TestHeadChangingDuringTheUpdateChecksFailsTheAttempt(t *testing.T) {
 
 func TestUpdateSubmissionRunsDetachedFromTheRequest(t *testing.T) {
 	f, runner := newUpToDateFixture(t, true, true)
-	openUpdateRound(t, f, 1)
+	openUpdateRound(t, f)
 	merged(f, 0)
 	runner.block = make(chan struct{})
 	runner.called = make(chan struct{}, 2)
@@ -528,7 +529,7 @@ func TestUpdateSubmissionRunsDetachedFromTheRequest(t *testing.T) {
 
 func TestSubmissionWithoutChecksIsNotDetached(t *testing.T) {
 	f, _ := newUpToDateFixture(t, true, false)
-	openUpdateRound(t, f, 1)
+	openUpdateRound(t, f)
 	merged(f, 0)
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()

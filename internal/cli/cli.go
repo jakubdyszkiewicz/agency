@@ -231,7 +231,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	go func() {
 		select {
 		case <-ctx.Done():
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			shutdown <- srv.Shutdown(shutdownCtx)
 		case <-finished:
@@ -294,7 +294,7 @@ func apply(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return err
 	}
 	var result tickets.ApplyResult
-	if err := apiCall(ctx, *baseURL, "apply", "", "", config, http.StatusOK, &result); err != nil {
+	if err := apiCall(ctx, *baseURL, "apply", "", config, http.StatusOK, &result); err != nil {
 		return err
 	}
 	return printApply(out, *format, result)
@@ -324,7 +324,7 @@ func project(ctx context.Context, args []string, out, stderr io.Writer) error {
 		return errors.New("usage: agency project show [--server URL] PROJECT")
 	}
 	var config workflow.Config
-	if err := apiCall(ctx, *baseURL, "project", name, "", nil, http.StatusOK, &config); err != nil {
+	if err := apiCall(ctx, *baseURL, "project", name, nil, http.StatusOK, &config); err != nil {
 		return err
 	}
 	return printProject(out, *format, config)
@@ -430,7 +430,7 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		switch action {
 		case "archive":
 			var result tickets.ArchiveResult
-			if err := apiCall(ctx, *baseURL, "archive", ticketID, "", force, http.StatusOK, &result); err != nil {
+			if err := apiCall(ctx, *baseURL, "archive", ticketID, force, http.StatusOK, &result); err != nil {
 				return err
 			}
 			return printArchive(out, *format, result)
@@ -456,13 +456,13 @@ func ticket(ctx context.Context, args []string, out, stderr io.Writer) error {
 		}
 	}
 	if action == "delete" {
-		if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), "", input, status, nil); err != nil {
+		if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), input, status, nil); err != nil {
 			return err
 		}
 		return printDelete(out, *format, id)
 	}
 	var result tickets.Ticket
-	if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), "", input, status, &result); err != nil {
+	if err := apiCall(ctx, *baseURL, operation, strconv.FormatInt(id, 10), input, status, &result); err != nil {
 		var failure *tickets.VerificationFailure
 		if errors.As(err, &failure) {
 			if printErr := printVerificationFailure(out, *format, failure.Result); printErr != nil {

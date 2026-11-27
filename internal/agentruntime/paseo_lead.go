@@ -47,7 +47,10 @@ func (Paseo) PrepareLead(ctx context.Context, in LeadRequest) (Workspace, error)
 // projectWorkspace returns the project's workspace on its main directory,
 // creating one without isolation when Paseo has none. A terminal opened in it
 // runs in the project's checkout.
-func projectWorkspace(ctx context.Context, c *paseo.Client, project paseoProject, title string) (id, directory string, err error) {
+func projectWorkspace(ctx context.Context, c *paseo.Client, project paseoProject, title string) (string, string, error) {
+	var id string
+	var directory string
+	var err error
 	existing, err := listWorkspaces(ctx, c, paseo.WorkspaceFilter{IncludeBackground: true})
 	if err != nil {
 		return "", "", err

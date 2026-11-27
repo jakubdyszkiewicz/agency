@@ -162,7 +162,7 @@ func TestPullRequestCommandsEndToEnd(t *testing.T) {
 	if out, err = as("admin", "ticket", "pr", "escalate", "1", "-m", "x"); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("admins cannot escalate: %s %v", out, err)
 	}
-	if out, err = as("developer", "ticket", "pr", "escalate", "1"); err == nil {
+	if _, err = as("developer", "ticket", "pr", "escalate", "1"); err == nil {
 		t.Fatal("a message is required")
 	}
 	out, err = as("developer", "ticket", "pr", "escalate", "1", "-m", "CI is broken on main", "-o", "json")

@@ -14,6 +14,7 @@ import (
 	"agency/internal/api"
 	"agency/internal/apimapping"
 	"agency/internal/auth"
+	"agency/internal/server"
 )
 
 // tokenProject is the project of a project lead's token, used as the default
@@ -57,9 +58,10 @@ func projectLeadCommand(ctx context.Context, args []string, out, stderr io.Write
 		return fmt.Errorf("usage: agency project lead %s [--server URL] PROJECT", action)
 	}
 	project := fs.Arg(0)
-	timeout := 30 * time.Second
+	// The CLI waits as long as the server may take to answer.
+	timeout := server.WriteBudget("StopLead")
 	if action == "start" {
-		timeout = 5 * time.Minute
+		timeout = server.WriteBudget("StartLead")
 	}
 	c, err := newAPI(*base, timeout)
 	if err != nil {

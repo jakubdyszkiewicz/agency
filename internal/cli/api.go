@@ -14,6 +14,7 @@ import (
 
 	"agency/internal/api"
 	"agency/internal/apimapping"
+	"agency/internal/server"
 	"agency/internal/tickets"
 	"agency/internal/workflow"
 )
@@ -44,6 +45,9 @@ func requestTimeout(op string) time.Duration {
 		return workflow.MaxVerificationDuration + 30*time.Second
 	case "archive":
 		return tickets.WorkspaceArchiveTimeout + 30*time.Second
+	case "apply":
+		// Applying a changed configuration stops the project's lead.
+		return server.WriteBudget("ApplyProject")
 	}
 	return 10 * time.Second
 }

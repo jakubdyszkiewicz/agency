@@ -76,15 +76,15 @@ func TestDispatchServerURLForLeads(t *testing.T) {
 // Operations that wait on Paseo must be able to respond after the server's
 // default 15 s write timeout; lead start and stop are among them.
 func TestWriteBudgetCoversLeadOperations(t *testing.T) {
-	if b := writeBudget("StartLead"); b < 5*time.Minute {
+	if b := WriteBudget("StartLead"); b < 5*time.Minute {
 		t.Fatalf("StartLead budget %v", b)
 	}
 	for _, op := range []string{"StopLead", "ApplyProject"} {
-		if b := writeBudget(op); b <= leadStopTimeout {
+		if b := WriteBudget(op); b <= leadStopTimeout {
 			t.Fatalf("%s budget %v does not cover stopping the lead's agent (%v)", op, b, leadStopTimeout)
 		}
 	}
-	if writeBudget("GetTicket") != 0 {
+	if WriteBudget("GetTicket") != 0 {
 		t.Fatal("ordinary reads keep the default write timeout")
 	}
 }
@@ -92,7 +92,7 @@ func TestWriteBudgetCoversLeadOperations(t *testing.T) {
 // A transition may wait for checks whose timeouts add up to the 2h total
 // verification limit; the response must still be written afterwards.
 func TestWriteBudgetCoversTheLongestVerification(t *testing.T) {
-	if b := writeBudget("TransitionTicket"); b <= 2*time.Hour {
+	if b := WriteBudget("TransitionTicket"); b <= 2*time.Hour {
 		t.Fatalf("TransitionTicket budget %v ends before checks adding up to 2h", b)
 	}
 }

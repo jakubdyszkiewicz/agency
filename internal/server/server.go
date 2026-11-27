@@ -57,7 +57,7 @@ func NewAuthenticated(store *tickets.Store, agentServerURL string, key []byte, a
 			}
 			pr, _ := ctx.Value(principalKey{}).(principal)
 			ctx, traced := h.startRequestSpan(ctx, r, operation, pr, true)
-			if budget := writeBudget(operation); budget > 0 {
+			if budget := WriteBudget(operation); budget > 0 {
 				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(budget))
 			}
 			response, err := next(ctx, w, r, request)
@@ -288,9 +288,10 @@ func storeError(w http.ResponseWriter, err error) {
 	}
 }
 
-// writeBudget is how long an operation that waits on the runtime may take to
+// WriteBudget is how long an operation that waits on the runtime may take to
 // respond, beyond the server's default write timeout; zero keeps the default.
-func writeBudget(operation string) time.Duration {
+// The CLI waits as long for the operations it calls.
+func WriteBudget(operation string) time.Duration {
 	switch operation {
 	case "TransitionTicket":
 		return workflow.MaxTransitionDuration

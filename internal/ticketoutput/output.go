@@ -12,13 +12,32 @@ import (
 	"time"
 )
 
+// Viewer is who reads the printed ticket: the text addresses a project lead
+// differently, and a Paseo agent that is not the ticket's agent is told to yield.
+type Viewer struct {
+	Lead         bool
+	PaseoAgentID string
+}
+
+// EnvironmentViewer is the CLI's caller, from its token and Paseo session.
+func EnvironmentViewer() Viewer {
+	claims, _ := auth.Peek(os.Getenv("AGENCY_TOKEN"))
+	return Viewer{Lead: claims.Role == "project_lead", PaseoAgentID: os.Getenv("PASEO_AGENT_ID")}
+}
+
+// PrintTicket prints the ticket for the CLI's caller.
 func PrintTicket(out io.Writer, format string, action, baseURL string, t tickets.Ticket) error {
+	return PrintTicketFor(out, format, action, baseURL, t, EnvironmentViewer())
+}
+
+// PrintTicketFor prints the ticket for the given viewer. The server uses it
+// for text it sends to agents, so that its own environment never applies.
+func PrintTicketFor(out io.Writer, format string, action, baseURL string, t tickets.Ticket, viewer Viewer) error {
 	if action == "claim" && t.Agent == nil {
 		return fmt.Errorf("server did not return a ticket agent association")
 	}
-	claims, _ := auth.Peek(os.Getenv("AGENCY_TOKEN"))
-	lead := claims.Role == "project_lead"
-	if caller := os.Getenv("PASEO_AGENT_ID"); caller != "" && !lead && t.Agent != nil && t.Agent.AgentID != caller && action != "claim" {
+	lead := viewer.Lead
+	if caller := viewer.PaseoAgentID; caller != "" && !lead && t.Agent != nil && t.Agent.AgentID != caller && action != "claim" {
 		t.NextAction = "yield"
 		t.Prompt = ""
 		t.NextStages = nil

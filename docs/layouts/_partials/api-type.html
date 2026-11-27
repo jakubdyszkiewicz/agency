@@ -1,0 +1,20 @@
+{{- /* Renders an OpenAPI schema's type as Markdown-free HTML; $ref links to its schema. */ -}}
+{{- $s := . -}}
+{{- with $s -}}
+  {{- if isset . "$ref" -}}
+    {{- $name := path.Base (index . "$ref") -}}
+    <a href="#schema-{{ $name | lower }}"><code>{{ $name }}</code></a>
+  {{- else if eq .type "array" -}}
+    array of {{ partial "api-type.html" .items }}
+  {{- else if .allOf -}}
+    {{- range $i, $s := .allOf }}{{ if $i }} and {{ end }}{{ partial "api-type.html" $s }}{{ end -}}
+  {{- else if .oneOf -}}
+    {{- range $i, $s := .oneOf }}{{ if $i }} or {{ end }}{{ partial "api-type.html" $s }}{{ end -}}
+  {{- else if and (eq .type "object") .additionalProperties (not .properties) -}}
+    map of {{ if reflect.IsMap .additionalProperties }}{{ partial "api-type.html" .additionalProperties }}{{ else }}any{{ end }}
+  {{- else -}}
+    <code>{{ .type | default "any" }}{{ with .format }} ({{ . }}){{ end }}</code>
+  {{- end -}}
+  {{- with .enum }}: {{ range $i, $v := . }}{{ if $i }}, {{ end }}<code>{{ $v }}</code>{{ end }}{{ end -}}
+  {{- if .nullable }}, nullable{{ end -}}
+{{- end -}}

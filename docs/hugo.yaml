@@ -1,0 +1,98 @@
+# Documentation site. `mise run docs:build` renders it into
+# internal/docsite/dist, which every `agency serve` publishes at /docs/.
+# Preview it with live reload with `mise run docs:serve`.
+baseURL: /docs/
+title: Agency
+locale: en-US
+disableKinds: [taxonomy, term]
+
+module:
+  imports:
+    - path: github.com/imfing/hextra
+  # Custom mounts replace Hugo's defaults, so the defaults this site uses are
+  # listed too. The repository's examples and OpenAPI contract are published
+  # as downloads, and the contract also feeds the API reference.
+  mounts:
+    - source: content
+      target: content
+    - source: static
+      target: static
+    - source: layouts
+      target: layouts
+    - source: assets
+      target: assets
+    - source: diagrams
+      target: static/diagrams
+    - source: ../examples
+      target: static/examples
+    - source: ../examples
+      target: assets/examples
+    - source: ../openapi/openapi.yaml
+      target: static/openapi.yaml
+    - source: ../openapi
+      target: data/openapi
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true # Allow the HTML comments that mark generated sections.
+  highlight:
+    noClasses: false
+
+outputFormats:
+  openapi:
+    mediaType: application/json
+    baseName: openapi
+    isPlainText: true
+    notAlternative: true
+
+outputs:
+  home: [html, llms, openapi]
+
+menu:
+  main:
+    - name: Get started
+      pageRef: /getting-started
+      weight: 1
+    - name: Guides
+      pageRef: /guides
+      weight: 2
+    - name: Reference
+      pageRef: /reference
+      weight: 3
+    - name: Search
+      weight: 4
+      params:
+        type: search
+    - name: GitHub
+      url: https://github.com/jakubdyszkiewicz/agency
+      weight: 5
+      params:
+        icon: github
+
+params:
+  description: Workflows for coding agents. Describe your process in YAML; Agency moves tickets through stages, verified checks, agent review and human approval.
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo:
+      path: images/logo.svg
+      dark: images/logo.svg
+      width: 26
+      height: 26
+  footer:
+    displayCopyright: false
+    displayPoweredBy: true
+  theme:
+    default: system
+    displayToggle: true
+  editURL:
+    enable: true
+    base: https://github.com/jakubdyszkiewicz/agency/edit/main/docs/content
+  highlight:
+    copy:
+      enable: true
+      display: hover
+  search:
+    enable: true
+    type: flexsearch

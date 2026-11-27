@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agency">
+  <rect width="64" height="64" rx="15" fill="#047857"/>
+  <path d="M13 20 23 32 13 44" fill="none" stroke="#6ee7b7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27 20 37 32 27 44" fill="none" stroke="#a7f3d0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="47" cy="32" r="6" fill="#ecfdf5"/>
+</svg>

@@ -1,0 +1,105 @@
+/* Agency's emerald replaces Hextra's default blue. */
+:root {
+  --primary-hue: 160deg;
+  --primary-saturation: 84%;
+  --primary-lightness: 33%;
+}
+.dark {
+  --primary-lightness: 45%;
+}
+
+/* Landing page */
+.agency-hero-code pre {
+  margin: 0;
+}
+.agency-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  width: 100%;
+  margin: 1rem 0 0;
+  counter-reset: step;
+}
+.agency-steps > div {
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  border-radius: 0.9rem;
+  padding: 1.1rem 1.2rem;
+}
+.agency-steps > div::before {
+  counter-increment: step;
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-bottom: 0.6rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #fff;
+  background: hsl(var(--primary-hue) var(--primary-saturation) var(--primary-lightness));
+}
+.agency-steps strong {
+  display: block;
+  margin-bottom: 0.3rem;
+}
+.agency-steps p {
+  margin: 0;
+  opacity: 0.75;
+  font-size: 0.95rem;
+}
+.agency-section-title {
+  width: 100%;
+  text-align: center;
+  margin: 5rem 0 1.5rem;
+}
+.agency-section-title p:first-child {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+.agency-section-title p:last-child {
+  opacity: 0.65;
+}
+.agency-diagram {
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  border-radius: 14px;
+}
+
+/* API reference */
+.api-op {
+  margin: 1.5rem 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  border-radius: 0.75rem;
+}
+.api-op h3 {
+  margin-top: 0 !important;
+}
+.api-method {
+  display: inline-block;
+  min-width: 4.2rem;
+  margin-right: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+}
+.api-get { background: #0284c7; }
+.api-post { background: #059669; }
+.api-put, .api-patch { background: #d97706; }
+.api-delete { background: #dc2626; }
+.api-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.api-op h3,
+h3[id^="schema-"] {
+  scroll-margin-top: 5rem;
+}

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" role="img" aria-labelledby="title desc">
+  <title id="title">Tickets moving through a workflow</title>
+  <desc id="desc">An illustration of an Agency project: tickets in backlog, design, implement, review and done columns. A developer agent works on one ticket while its checks run, a reviewer agent reviews another, and a ticket waits for a human to accept it.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f2a22"/>
+      <stop offset="1" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#34d399" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="440" rx="14" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="759" height="439" rx="13.5" fill="none" stroke="#1f3d33"/>
+  <circle cx="26" cy="24" r="6" fill="#f87171"/>
+  <circle cx="46" cy="24" r="6" fill="#fbbf24"/>
+  <circle cx="66" cy="24" r="6" fill="#34d399"/>
+  <text x="380" y="29" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#94a3b8">shop · feature workflow</text>
+
+  <g font-family="ui-sans-serif, system-ui, sans-serif">
+    <!-- Column headers -->
+    <g font-size="11" font-weight="700" fill="#64748b" letter-spacing="1.2">
+      <text x="24" y="66">BACKLOG</text>
+      <text x="170" y="66">DESIGN</text>
+      <text x="316" y="66">IMPLEMENT</text>
+      <text x="462" y="66">REVIEW</text>
+      <text x="608" y="66">DONE</text>
+    </g>
+    <path d="M20 78 H740" stroke="url(#flow)" stroke-width="2"/>
+
+    <!-- Backlog -->
+    <rect x="20" y="92" width="132" height="70" rx="10" fill="#111c2b" stroke="#1e293b"/>
+    <text x="32" y="114" font-size="12" fill="#64748b">#14</text>
+    <text x="32" y="134" font-size="13" font-weight="600" fill="#e2e8f0">Export to CSV</text>
+    <text x="32" y="152" font-size="11" fill="#64748b">unassigned</text>
+    <rect x="20" y="172" width="132" height="70" rx="10" fill="#111c2b" stroke="#1e293b"/>
+    <text x="32" y="194" font-size="12" fill="#64748b">#15</text>
+    <text x="32" y="214" font-size="13" font-weight="600" fill="#e2e8f0">Rate limits</text>
+    <text x="32" y="232" font-size="11" fill="#64748b">unassigned</text>
+
+    <!-- Design -->
+    <rect x="166" y="92" width="132" height="92" rx="10" fill="#111c2b" stroke="#334155"/>
+    <text x="178" y="114" font-size="12" fill="#64748b">#13</text>
+    <text x="178" y="134" font-size="13" font-weight="600" fill="#e2e8f0">Saved searches</text>
+    <rect x="178" y="146" width="80" height="22" rx="11" fill="#1e3a5f"/>
+    <circle cx="190" cy="157" r="4" fill="#38bdf8"/>
+    <text x="199" y="161" font-size="11" fill="#bae6fd">lead: Q1</text>
+
+    <!-- Implement: the active ticket -->
+    <rect x="312" y="92" width="132" height="150" rx="10" fill="#0f2f26" stroke="#34d399" stroke-width="1.5"/>
+    <text x="324" y="114" font-size="12" fill="#6ee7b7">#12</text>
+    <text x="324" y="134" font-size="13" font-weight="600" fill="#ecfdf5">Add dark mode</text>
+    <rect x="324" y="146" width="96" height="22" rx="11" fill="#064e3b"/>
+    <circle cx="336" cy="157" r="4" fill="#34d399"/>
+    <text x="345" y="161" font-size="11" fill="#a7f3d0">developer</text>
+    <g font-size="11">
+      <text x="324" y="190" fill="#34d399">✓ <tspan fill="#cbd5e1">go test</tspan></text>
+      <text x="324" y="208" fill="#34d399">✓ <tspan fill="#cbd5e1">lint</tspan></text>
+      <text x="324" y="226" fill="#fbbf24">● <tspan fill="#cbd5e1">e2e running…</tspan></text>
+    </g>
+
+    <!-- Review -->
+    <rect x="458" y="92" width="132" height="112" rx="10" fill="#111c2b" stroke="#334155"/>
+    <text x="470" y="114" font-size="12" fill="#64748b">#11</text>
+    <text x="470" y="134" font-size="13" font-weight="600" fill="#e2e8f0">Fix login loop</text>
+    <rect x="470" y="146" width="84" height="22" rx="11" fill="#3b1f5c"/>
+    <circle cx="482" cy="157" r="4" fill="#c084fc"/>
+    <text x="491" y="161" font-size="11" fill="#e9d5ff">reviewer</text>
+    <text x="470" y="190" font-size="11" fill="#cbd5e1">2 findings · 1 fixed</text>
+
+    <rect x="458" y="214" width="132" height="92" rx="10" fill="#111c2b" stroke="#f59e0b" stroke-dasharray="4 3"/>
+    <text x="470" y="236" font-size="12" fill="#64748b">#10</text>
+    <text x="470" y="256" font-size="13" font-weight="600" fill="#e2e8f0">Billing page</text>
+    <rect x="470" y="268" width="108" height="22" rx="11" fill="#422006"/>
+    <text x="482" y="283" font-size="11" fill="#fde68a">✋ needs your OK</text>
+
+    <!-- Done -->
+    <rect x="604" y="92" width="136" height="70" rx="10" fill="#111c2b" stroke="#1e293b"/>
+    <text x="616" y="114" font-size="12" fill="#64748b">#9</text>
+    <text x="616" y="134" font-size="13" font-weight="600" fill="#94a3b8">Release notes</text>
+    <text x="616" y="152" font-size="11" fill="#34d399">merged PR #241</text>
+    <rect x="604" y="172" width="136" height="70" rx="10" fill="#111c2b" stroke="#1e293b"/>
+    <text x="616" y="194" font-size="12" fill="#64748b">#8</text>
+    <text x="616" y="214" font-size="13" font-weight="600" fill="#94a3b8">Onboarding</text>
+    <text x="616" y="232" font-size="11" fill="#34d399">accepted</text>
+
+    <!-- Handoff arrow from implement to review -->
+    <path d="M444 168 C452 168 450 156 458 156" fill="none" stroke="#34d399" stroke-width="1.5" stroke-dasharray="3 3"/>
+
+    <!-- Activity log -->
+    <rect x="20" y="326" width="720" height="94" rx="10" fill="#0b1626" stroke="#1e293b"/>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
+      <text x="34" y="350" fill="#64748b">12:04  <tspan fill="#a7f3d0">#12</tspan><tspan fill="#cbd5e1">  developer asked to move design → implement; checks passed</tspan></text>
+      <text x="34" y="372" fill="#64748b">12:09  <tspan fill="#e9d5ff">#11</tspan><tspan fill="#cbd5e1">  reviewer raised F2 "session cookie not cleared"; developer fixed it</tspan></text>
+      <text x="34" y="394" fill="#64748b">12:11  <tspan fill="#fde68a">#10</tspan><tspan fill="#cbd5e1">  waiting for a human to accept review → done</tspan></text>
+    </g>
+  </g>
+</svg>

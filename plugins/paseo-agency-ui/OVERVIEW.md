@@ -55,8 +55,8 @@ and start in backlog.
 
 Tickets claimed by a Paseo agent include an Open agent thread action. It opens
 the conversation on the recorded Paseo host, including for completed tickets.
-Offline or unconfigured hosts show an unavailable action. Agents register their
-association with `agency ticket claim` as instructed by the Agency dispatch handoff.
+Offline or unconfigured hosts show an unavailable action. Dispatch records the
+association when it launches the agent.
 
 Open Agency settings, enter the Agency server URL and press Connect. When the board
 cannot reach its server, the connection form is shown in place of the board. The Paseo daemon makes
@@ -75,8 +75,8 @@ worktree agent and link its thread to the ticket. Provider, model, thinking, and
 Codex workers use Auto-review (`auto-review`) when no mode override is configured.
 The button changes to Open agent thread once the association is recorded.
 
-Use Agency settings to set the dispatch base branch (main by default). The Paseo CLI
-must be on the Agency server host's PATH. Settings are shared per Paseo host.
+Use Agency settings to set the dispatch base branch (main by default). The Agency server
+needs access to the Paseo daemon. Settings are shared per Paseo host.
 Dispatch returns after launch, without waiting for the agent to finish. Normal provider execution
 approvals still apply in the agent thread.
 
@@ -132,11 +132,11 @@ narrow what is loaded, 5,000 spans at a time with Load more. It refreshes
 every five seconds while open. Selecting a row shows all its attributes,
 events, links and error; a check links to its output in Checks, and review,
 pull request and agent spans link to those panels. A server with tracing
-disabled shows a muted message. See docs/ticket-traces.md.
+disabled shows a muted message. See the Ticket traces guide in the Agency docs.
 
 Requires Paseo 0.15.x or later, an Agency server with GET /api/v1/board support, and
-an Agency server with server-side dispatch and access to the Paseo CLI. Deletion and manual stage transitions
-remain CLI operations.
+an Agency server with server-side dispatch and access to the Paseo daemon. Manual
+stage transitions remain CLI operations.
 
 Named sessions appear in ticket details with links to both the current and previous
 agents. Automatic stage handoffs show pending/failed status and delivery errors.

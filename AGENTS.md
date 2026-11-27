@@ -7,7 +7,8 @@ Important tasks (run from the repository root):
 - `mise run build` — build the Agency CLI into `bin/agency`.
 - `mise run run -- <args>` — run the Agency CLI with arguments.
 - `mise run generate` — regenerate API code and CLI reference docs.
-- `mise run docs:generate` — regenerate `docs/cli.md` from CLI help; include this diff with command or flag changes.
+- `mise run docs:generate` — regenerate `docs/content/reference/cli.md` from CLI help; include this diff with command or flag changes.
+- `mise run docs:serve` — preview the documentation site with live reload on port 1313 (pass `-- --port N` for another port); `mise run docs:check` builds it and checks links and anchors.
 - `mise run fmt` — format Go source.
 - `mise run check` — check Go formatting and vet, and type-check the UI.
 - `mise run test` — run Go race tests and UI unit tests.
@@ -71,7 +72,7 @@ are told or how they drive Agency.
   commands. If the shell tool stops `agency ticket transition`, run it again: it
   waits for the running attempt. If `mise run integration` fails during a
   Docker image build with a truncated log, retry it once before investigating.
-- **Generated files:** resolve merge conflicts in `internal/api/api.gen.go`, the UI's generated client and `docs/cli.md` by taking either side and running `mise run generate`, never by hand. `mise run generate` regenerates the API code before it compiles anything, so it succeeds even when Go code already uses a new spec field.
+- **Generated files:** resolve merge conflicts in `internal/api/api.gen.go`, the UI's generated client and `docs/content/reference/cli.md` by taking either side and running `mise run generate`, never by hand. `mise run generate` regenerates the API code before it compiles anything, so it succeeds even when Go code already uses a new spec field.
 - **Agent environment**: agent containers (isodev) have no `paseo` CLI or
   daemon even though agents run under Paseo. Tests involving Paseo must use
   fakes or the integration suite's mock provider.
@@ -83,9 +84,9 @@ are told or how they drive Agency.
 
 ## Feature documentation
 
-Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and features/concepts documentation under `docs/`, along with affected Project YAML fields, environment variables, examples, and diagrams. Keep `README.md` and site navigation current when adding or changing entry points.
+Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and concepts under `docs/content/` (a Hugo site with the Hextra theme; see `docs/hugo.yaml`), along with affected Project YAML fields, environment variables, examples, and diagrams (`docs/diagrams/`). Pages are ordered by their front matter `weight`; new pages need `title` and `weight`. Link between pages with root-relative Markdown links such as `/guides/workflows.md#dispatch`. Keep `README.md` short: it points to the docs. Design notes go in `docs/design/` and are not published.
 
-Regenerate the CLI reference with `mise run docs:generate` for command or flag changes; do not edit `docs/cli.md` by hand. API reference changes must follow the OpenAPI workflow below. Run `mise run docs:check` to build the documentation site and validate its links and assets. Verify that documented YAML examples can be applied and that diagrams reflect the implemented behavior.
+Regenerate the CLI reference with `mise run docs:generate` for command or flag changes; do not edit `docs/content/reference/cli.md` by hand. API reference changes must follow the OpenAPI workflow below. Run `mise run docs:check` to build the documentation site and validate its links and assets. Verify that documented YAML examples can be applied and that diagrams reflect the implemented behavior.
 
 ## API changes
 

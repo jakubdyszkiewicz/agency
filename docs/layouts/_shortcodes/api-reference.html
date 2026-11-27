@@ -1,0 +1,103 @@
+{{- /*
+  The API reference, generated from openapi/openapi.yaml (mounted as site data).
+  The first positional parameter selects the part: endpoints (an index),
+  operations or schemas. The page supplies the section headings.
+*/ -}}
+{{- $part := .Get 0 -}}
+{{- $spec := hugo.Data.openapi.openapi -}}
+{{- $methods := slice "get" "post" "put" "patch" "delete" -}}
+{{- $ops := slice -}}
+{{- range $path, $item := $spec.paths -}}
+  {{- range $m := $methods -}}
+    {{- with index $item $m -}}
+      {{- $ops = $ops | append (dict "path" $path "method" $m "op" .) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $responses := $spec.components.responses -}}
+
+{{- if eq $part "endpoints" }}
+<p>{{ len $ops }} operations, all under <code>/api/v1/</code> and all requiring a bearer token.</p>
+<table>
+  <thead><tr><th>Method</th><th>Path</th><th>Operation</th></tr></thead>
+  <tbody>
+  {{- range $ops }}
+    <tr>
+      <td><span class="api-method api-{{ .method }}">{{ upper .method }}</span></td>
+      <td><span class="api-path">{{ .path }}</span></td>
+      <td><a href="#{{ .op.operationId | lower }}">{{ .op.operationId }}</a></td>
+    </tr>
+  {{- end }}
+  </tbody>
+</table>
+{{- end }}
+
+{{- if eq $part "operations" }}
+{{- range $ops }}
+{{- $op := .op }}
+<div class="api-op">
+  <h3 id="{{ $op.operationId | lower }}"><span class="api-method api-{{ .method }}">{{ upper .method }}</span><span class="api-path">{{ .path }}</span></h3>
+  <p><code>{{ $op.operationId }}</code></p>
+  {{- with $op.description }}{{ . | markdownify }}{{ end }}
+  {{- with $op.parameters }}
+  <p><strong>Parameters</strong></p>
+  <table>
+    <thead><tr><th>Name</th><th>In</th><th>Type</th><th>Description</th></tr></thead>
+    <tbody>
+    {{- range . }}
+      <tr>
+        <td><code>{{ .name }}</code>{{ if .required }} <em>required</em>{{ end }}</td>
+        <td>{{ .in }}</td>
+        <td>{{ partial "api-type.html" .schema }}</td>
+        <td>{{ with .description }}{{ . | markdownify }}{{ end }}</td>
+      </tr>
+    {{- end }}
+    </tbody>
+  </table>
+  {{- end }}
+  {{- with $op.requestBody }}
+  <p><strong>Request body</strong>{{ if .required }} (required){{ end }}{{ with .description }}: {{ . | markdownify }}{{ end }}</p>
+  <ul>
+    {{- range $type, $media := .content }}
+    <li><code>{{ $type }}</code>{{ with $media.schema }}: {{ partial "api-type.html" . }}{{ end }}</li>
+    {{- end }}
+  </ul>
+  {{- end }}
+  <p><strong>Responses</strong></p>
+  <ul>
+  {{- range $code, $r := $op.responses }}
+    {{- $resp := $r }}
+    {{- with index $r "$ref" }}{{ $resp = index $responses (path.Base .) }}{{ end }}
+    <li><code>{{ $code }}</code> {{ strings.TrimSuffix "." $resp.description }}
+      {{- range $type, $media := $resp.content }}{{ with $media.schema }}: {{ partial "api-type.html" . }}{{ end }}{{ end -}}
+    </li>
+  {{- end }}
+  </ul>
+</div>
+{{- end }}
+{{- end }}
+
+{{- if eq $part "schemas" }}
+<p>{{ len $spec.components.schemas }} component schemas.</p>
+{{- range $name, $s := $spec.components.schemas }}
+<h3 id="schema-{{ $name | lower }}">{{ $name }}</h3>
+{{- with $s.description }}{{ . | markdownify }}{{ end }}
+{{- if $s.properties }}
+{{- $required := $s.required | default slice }}
+<table>
+  <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+  <tbody>
+  {{- range $field, $p := $s.properties }}
+    <tr>
+      <td><code>{{ $field }}</code>{{ if in $required $field }} <em>required</em>{{ end }}</td>
+      <td>{{ partial "api-type.html" $p }}</td>
+      <td>{{ with $p.description }}{{ . | markdownify }}{{ end }}</td>
+    </tr>
+  {{- end }}
+  </tbody>
+</table>
+{{- else }}
+<p>{{ partial "api-type.html" $s }}</p>
+{{- end }}
+{{- end }}
+{{- end }}

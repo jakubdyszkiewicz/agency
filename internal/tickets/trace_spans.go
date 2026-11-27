@@ -21,7 +21,7 @@ import (
 // `ticket.stage` span per stage visit and an `agent.turn` span per agent turn.
 // They stay open for minutes to hours, so they are rows of ticket_trace_spans
 // changed in the transaction that changes the ticket, and published to the
-// trace file after that transaction commits. See docs/ticket-trace-design.md.
+// trace file after that transaction commits. See docs/design/ticket-trace-design.md.
 
 const (
 	spanKindTicket = "ticket"

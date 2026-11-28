@@ -3,7 +3,7 @@ title: HTTP API
 weight: 4
 ---
 
-The checked-in [OpenAPI contract](/openapi.yaml) is the source of truth for the Agency HTTP API. The [endpoint index](#endpoints), [operations](#operations) and [schemas](#schemas) below are generated from it whenever the documentation is built, so they always match the server that publishes them. Download the contract as [YAML](/openapi.yaml) or [JSON](/openapi.json) to generate a client.
+The checked-in [OpenAPI contract](/openapi.yaml) is the source of truth for the Agency HTTP API. The [endpoint index](#endpoints), [operations](#operations) and [schemas](#schemas) below are generated from it whenever the documentation is built, so they always match the checked-in contract. Download the contract as [YAML](/openapi.yaml) or [JSON](/openapi.json) to generate a client.
 
 ## Authentication
 

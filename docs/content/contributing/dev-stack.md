@@ -106,8 +106,17 @@ Paseo project key no longer matches.
 The UI artifact is built under `.dev/ui`; its dependencies are installed
 on the host. The source checkout is not mounted into the services.
 
-The default host ports are `16767` (Paseo) and `18080` (Agency). Override them with
-`AGENCY_DEV_PASEO_PORT` and `AGENCY_DEV_SERVER_PORT` when running dev tasks. Paseo is
+The `docs` service previews the documentation with live reload at
+<http://127.0.0.1:11313/> (loopback only). It runs the official `ghcr.io/gohugoio/hugo:v0.170.1` image (`hugo server`) as your host user
+over the bind-mounted `docs/`, `openapi/` and `examples/`, so editing a page under
+`docs/content/` on the host reloads it without a rebuild. The Hugo theme module is
+cached in the `docs-cache` volume. Neither Agency nor Paseo depends on it, and
+`mise run dev:up` only warns if it fails to start. The server itself does not
+serve the documentation.
+
+The default host ports are `16767` (Paseo), `18080` (Agency) and `11313`
+(documentation). Override them with `AGENCY_DEV_PASEO_PORT`,
+`AGENCY_DEV_SERVER_PORT` and `AGENCY_DEV_DOCS_PORT` when running dev tasks. Paseo is
 published on all host interfaces, and Agency is published only on loopback.
 The services communicate over the Compose network and have separate state and
 process namespaces. Agency's `AGENCY_SERVER_ADVERTISED_URL` is set to the internal address so agents

@@ -10,8 +10,6 @@ test-results/
 /.dev/
 /paseo.json
 /.e2e/
-/internal/docsite/dist/*
-!/internal/docsite/dist/.gitkeep
 *.test
 /integration/.build/
 /docs/.hugo_build.lock

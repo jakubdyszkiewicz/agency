@@ -1,5 +1,5 @@
 # The agency binary is built outside Docker by integration/run.sh (with the
-# caller's Go caches, and the docs site embedded) and copied in.
+# caller's Go caches) and copied in.
 FROM node:24-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git tini ca-certificates gh && rm -rf /var/lib/apt/lists/*
 ARG PASEO_VERSION=0.18.1

@@ -39,17 +39,15 @@ The Go server owns SQLite and applies workflow and authorization rules. The CLI 
 ```sh
 mise run docs:check
 mise run docs:serve
-# Alternate listener:
-PORT=4322 HOST=127.0.0.1 mise run docs:serve
 ```
 
-The static output is `internal/docsite/dist` (git-ignored), served by `docs:serve` on port 4321 by default. The `agency` binary embeds that directory and serves it at `/docs/`; `mise run build` and the Dockerfile run the docs build before compiling Go, so rebuild the binary to publish documentation changes. A plain `go build` without a docs build still compiles, and the server answers `404` at `/docs/`. Copy the directory for static hosting. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
+`docs:serve` serves the site on port 1313 and renders it in memory. The `agency` binary does not embed or serve the site, and builds with Go alone. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
 
 Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, UI test guide, and runnable example downloads so links work when hosted independently of the repository.
 
 ## Generated references
 
-`mise run docs:generate` regenerates `docs/cli.md` from command synopses and live flag help. `docs:build` runs it automatically. Include its diff when commands or flags change. Existing Go tests reject stale CLI docs.
+`mise run docs:generate` regenerates `docs/cli.md` from command synopses and live flag help. `docs:check` runs it automatically. Include its diff when commands or flags change. Existing Go tests reject stale CLI docs.
 
 The API endpoint index and explorer are built directly from `openapi/openapi.yaml`. Rebuild the site after changing the contract. The explorer includes all operations, request bodies, parameters, responses, and component schemas; no separate endpoint list is maintained by hand.
 

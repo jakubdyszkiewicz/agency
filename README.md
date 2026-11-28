@@ -1,6 +1,10 @@
-# Agency
+<p align="center">
+  <img src="docs/static/images/logo.svg" alt="Agency logo" width="112" height="112">
+</p>
 
-**Workflows for agents. Control for you.**
+<h1 align="center">Agency</h1>
+
+<p align="center"><strong>Deterministic workflows for agents.</strong></p>
 
 Agency runs your team's process with coding agents. Describe a project's workflows in YAML: the stages, the agent that owns each one, its prompt and the checks that must pass to leave it. Agency moves every ticket through those stages. It starts agents in their own Git worktree through [Paseo](https://paseo.sh), runs your checks, has a second agent review the work, and waits for a human wherever you ask it to, up to a merged pull request.
 

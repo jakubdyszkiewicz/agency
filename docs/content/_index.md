@@ -18,7 +18,7 @@ cascade:
 
 <div class="hx:mb-6">
 {{< hextra/hero-headline >}}
-  Workflows for agents.&nbsp;<br class="hx:sm:block hx:hidden" />Control for you.
+  Deterministic workflows&nbsp;<br class="hx:sm:block hx:hidden" />for agents.
 {{< /hextra/hero-headline >}}
 </div>
 

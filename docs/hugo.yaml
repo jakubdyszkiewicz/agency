@@ -69,6 +69,9 @@ menu:
         icon: github
 
 params:
+  # Default Open Graph and Twitter card image for pages without their own.
+  images:
+    - images/social-preview.png
   description: Workflows for coding agents. Describe your process in YAML; Agency moves tickets through stages, verified checks, agent review and human approval.
   navbar:
     displayTitle: true

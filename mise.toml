@@ -209,6 +209,14 @@ run = [
   "lychee --offline --no-progress --root-dir \"$PWD/.dev/docs-check\" --include-fragments --index-files index.html --exclude-path /examples/ .dev/docs-check",
 ]
 
+[tasks.'docs:build']
+description = "Build the documentation site for publishing into docs/public/, with the base URL from docs/hugo.yaml"
+depends = ["docs:generate"]
+run = [
+  "rm -rf docs/public",
+  "hugo --source docs --minify --gc --panicOnWarning",
+]
+
 [tasks.'docs:serve']
 description = "Serve the documentation site with live reload on port 1313 of all interfaces"
 # A root-relative base URL (without the port) keeps links and assets working when

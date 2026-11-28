@@ -1,5 +1,6 @@
-# Documentation site. Preview it with live reload with `mise run docs:serve`.
-baseURL: /
+# Documentation site, published at https://agency.dyszkiewicz.me/ by
+# .github/workflows/docs.yml. Preview it with live reload with `mise run docs:serve`.
+baseURL: https://agency.dyszkiewicz.me/
 title: Agency
 locale: en-US
 disableKinds: [taxonomy, term]

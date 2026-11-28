@@ -51,11 +51,12 @@ On a `v*` tag the workflow publishes the Linux and macOS archives (amd64 and arm
 ```sh
 mise run docs:check
 mise run docs:serve
+mise run docs:build
 ```
 
-`docs:serve` serves the site on port 1313 and renders it in memory. The `agency` binary does not embed or serve the site, and builds with Go alone. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
+`docs:serve` serves the site on port 1313 and renders it in memory. `docs:build` writes the site for publishing into `docs/public/`, with the base URL from `docs/hugo.yaml`. Every push to `main` builds and checks the site and publishes it to GitHub Pages at <https://agency.dyszkiewicz.me/> through `.github/workflows/docs.yml`; pull requests only build and check it. The `agency` binary does not embed or serve the site, and builds with Go alone. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.
 
-Edit Markdown under `docs/` and the site navigation in `docs/site/build.mjs`. The build also publishes the development guide, UI test guide, and runnable example downloads so links work when hosted independently of the repository.
+Edit Markdown under `docs/content/` and the site configuration in `docs/hugo.yaml`. The build also publishes the development guide, UI test guide, and runnable example downloads so links work when hosted independently of the repository.
 
 ## Generated references
 

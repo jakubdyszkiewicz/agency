@@ -8,8 +8,7 @@ lychee = "0.24"
 golangci-lint = "2.15"
 
 [tasks.build]
-description = "Build the Agency CLI with the embedded documentation site"
-depends = ["docs:build"]
+description = "Build the Agency CLI"
 run = "mkdir -p bin && go build -o bin/agency ./cmd/agency"
 
 [tasks.run]
@@ -110,7 +109,7 @@ run = "cd plugins/paseo-agency-ui && npx playwright show-trace"
 description = "Run ui:test:e2e only when the branch changes something the UI depends on (stage verification check)"
 # The e2e stack builds the Agency server image from the whole repository and runs it
 # against the UI, so the UI (plugins/paseo-agency-ui/), the API contract
-# (openapi/), all server Go code and its modules, the embedded docs, the compose
+# (openapi/), all server Go code and its modules, the compose
 # stack and build files all count. Other files (e.g. e2e/, README.md) do not.
 # BASE (default origin/main) is compared by merge base, without fetching.
 run = "./scripts/ui-e2e-if-changed.sh"
@@ -133,7 +132,7 @@ run = "./e2e/run.sh"
 
 [tasks.'dev:up']
 description = "Build and start the local Agency and Paseo development environment"
-run = ["mise run build", "mise run ui:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload agency-ui", "./dev/demo.sh"]
+run = ["mise run build", "mise run ui:build", "mise run dev:prepare", "./dev/compose.sh build agency paseo", "./dev/compose.sh up -d --no-build --wait agency paseo", "./dev/compose.sh up -d docs || echo 'warning: the docs preview did not start' >&2", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload agency-ui", "./dev/demo.sh"]
 
 [tasks.'dev:prepare']
 description = "Prepare Paseo configuration for the local development stack"
@@ -191,15 +190,6 @@ run = ["mise run ui:build", "./dev/compose.sh exec -T paseo paseo plugin reload 
 description = "Build the host Agency executable for development agents"
 run = "mise run build"
 
-[tasks.'docs:build']
-description = "Build the documentation site that agency embeds and serves at /docs/ (internal/docsite/dist)"
-depends = ["docs:generate"]
-run = [
-  "rm -rf internal/docsite/dist",
-  "hugo --source docs --destination \"$PWD/internal/docsite/dist\" --baseURL /docs/ --minify --gc --panicOnWarning",
-  "touch internal/docsite/dist/.gitkeep",
-]
-
 [tasks.'docs:check']
 description = "Build the documentation site and check its internal links and anchors"
 depends = ["docs:generate"]
@@ -213,6 +203,5 @@ run = [
 [tasks.'docs:serve']
 description = "Serve the documentation site with live reload on port 1313 of all interfaces"
 # A root-relative base URL (without the port) keeps links and assets working when
-# the site is opened from another host. Rendering to memory leaves the embedded
-# build in internal/docsite/dist untouched.
+# the site is opened from another host. Rendering to memory writes no files.
 run = "hugo server --source docs --bind 0.0.0.0 --baseURL / --appendPort=false --renderToMemory"

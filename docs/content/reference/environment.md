@@ -86,4 +86,4 @@ Use an advertised URL reachable from the actual worker environment; Compose serv
 
 ## Documentation preview
 
-A running server publishes the documentation at `/docs/` on `AGENCY_SERVER_ADDR`; it needs no extra settings. `mise run docs:serve` serves the static documentation on `0.0.0.0:4321`. Set `PORT` and `HOST` to change the preview listener. These are documentation tooling settings and do not configure Agency.
+The server does not serve the documentation. `mise run docs:serve` previews the documentation with `hugo server` on `0.0.0.0:1313`; it reads no environment variables, and nothing about it configures Agency.

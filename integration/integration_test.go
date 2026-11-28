@@ -370,15 +370,13 @@ var _ = Describe("the CLI against a running server", func() {
 		Expect(code).NotTo(Equal(0))
 		Expect(output).To(ContainSubstring("403"))
 	})
-	It("publishes the embedded documentation without authentication next to the API", func() {
+	It("does not serve documentation, answering like any unknown path, and keeps the API authenticated", func() {
 		script := `const base = process.env.AGENCY_SERVER;
-const page = await fetch(base + "/docs/");
-const body = await page.text();
-if (page.status !== 200 || !body.includes("Workflows for agents.")) { console.error(page.status, body); process.exit(1); }
-const spec = await fetch(base + "/docs/openapi.json");
-if (spec.status !== 200 || !(await spec.json()).paths["/api/v1/board"]) { console.error("openapi.json", spec.status); process.exit(1); }
-const root = await fetch(base + "/", {redirect: "manual"});
-if (root.status !== 302 || root.headers.get("location") !== "/docs/") { console.error("root", root.status, root.headers.get("location")); process.exit(1); }
+const unknown = await fetch(base + "/no-such-path", {redirect: "manual"});
+for (const path of ["/", "/docs/", "/docs/openapi.json"]) {
+  const res = await fetch(base + path, {redirect: "manual"});
+  if (res.status !== unknown.status || res.status === 200 || res.headers.has("location")) { console.error(path, res.status, unknown.status); process.exit(1); }
+}
 const api = await fetch(base + "/api/v1/board");
 if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 		code, output, err := execInContainer(ctx, container, "node", "--input-type=module", "-e", script)

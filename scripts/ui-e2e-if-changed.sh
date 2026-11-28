@@ -13,7 +13,7 @@ paths=(
   openapi
   cmd internal
   go.mod go.sum
-  docs examples
+  examples
   integration
   scripts
   Dockerfile compose.dev.yaml

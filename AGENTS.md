@@ -32,8 +32,7 @@ CLI; each spec has isolated project and repository data. Restart tests use
 separate containers. Use generated OpenAPI Go models for API-shaped output.
 Docker is required.
 Real-model E2E tests are not part of this suite.
-`mise run integration` builds `agency` on the host (with your Go caches and the
-docs site embedded) and the images copy it; keep `integration/Dockerfile.agency`
+`mise run integration` builds `agency` on the host (with your Go caches) and the images copy it; keep `integration/Dockerfile.agency`
 in step with the last stage of `Dockerfile`. Specs leave their tickets and
 worktrees behind (the stack is torn down per run), so cleanup never deletes
 tickets; it fails only for the spec's Paseo project and files, and never hides

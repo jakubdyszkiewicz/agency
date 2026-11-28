@@ -24,8 +24,6 @@ RUN --mount=type=cache,target=/root/.cache/hugo_cache \
 FROM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-# go.mod replaces the Paseo SDK with this local module.
-COPY paseo-go-sdk/go.mod paseo-go-sdk/go.sum paseo-go-sdk/
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 COPY --from=docs /src/internal/docsite/dist internal/docsite/dist

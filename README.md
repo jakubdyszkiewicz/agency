@@ -60,3 +60,7 @@ mise run docs:check     # build the docs and check their links
 ```
 
 See [Contributing](docs/content/contributing/_index.md) for the architecture, the test suites and the [Compose development environment](docs/content/contributing/dev-stack.md). Design notes are kept in [`docs/design`](docs/design).
+
+## License
+
+Agency is licensed under the [Apache License 2.0](LICENSE).

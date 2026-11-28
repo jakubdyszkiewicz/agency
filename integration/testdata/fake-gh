@@ -17,13 +17,17 @@ fs.appendFileSync(`${dir}/calls.log`, JSON.stringify({
   // Whether the query asked for a comparison of the base with the head branch.
   compareRepos: [...args.join("\n").matchAll(/repository\(owner: "[^"]*", name: "([^"]*)"\) \{ pullRequest\(number: \d+\) \{ \.\.\.Watch baseRef/g)].map(m => m[1]),
 }) + "\n");
-const fail = (message, code = 1) => { process.stderr.write(`gh: ${message}\n`); process.exit(code); };
-if (process.env.GH_TOKEN !== "integration-token") fail("HTTP 401: Bad credentials");
+// Node writes to a pipe asynchronously and process.exit() drops whatever is
+// still buffered, which cut large batched responses at the 64 KiB pipe
+// buffer. Set the exit code and let Node exit once the output is flushed.
+const finish = (stdout, code) => { process.exitCode = code; process.stdout.write(stdout); };
+const fail = (message, code = 1) => { process.exitCode = code; process.stderr.write(`gh: ${message}\n`); };
+function main() {
+if (process.env.GH_TOKEN !== "integration-token") return fail("HTTP 401: Bad credentials");
 if (args[0] === "api" && args[1] === "rate_limit") {
-  process.stdout.write(JSON.stringify({ resources: { graphql: { reset: Math.floor(Date.now() / 1000) + 60 } } }));
-  process.exit(0);
+  return finish(JSON.stringify({ resources: { graphql: { reset: Math.floor(Date.now() / 1000) + 60 } } }), 0);
 }
-if (args[0] !== "api" || args[1] !== "graphql") fail(`unsupported command: ${args.join(" ")}`);
+if (args[0] !== "api" || args[1] !== "graphql") return fail(`unsupported command: ${args.join(" ")}`);
 const query = (args.find(a => a.startsWith("query=")) || "").slice("query=".length);
 const load = (owner, name) => {
   try { return JSON.parse(fs.readFileSync(`${dir}/${owner}__${name}.json`, "utf8")); } catch { return null; }
@@ -62,5 +66,6 @@ if (find) {
   data.repository = state ? { pullRequests: { nodes } } : null;
 }
 if (/\brateLimit \{/.test(query)) data.rateLimit = { limit: 5000, cost: 1, remaining: 4999, resetAt: new Date(Date.now() + 3600000).toISOString() };
-process.stdout.write(JSON.stringify(errors.length ? { data, errors } : { data }));
-process.exit(errors.length ? 1 : 0);
+return finish(JSON.stringify(errors.length ? { data, errors } : { data }), errors.length ? 1 : 0);
+}
+main();

@@ -359,3 +359,16 @@ func TestEveryConclusionIsFailedOrPassed(t *testing.T) {
 		}
 	}
 }
+
+func TestObserveSaysHowAResponseWasUnreadable(t *testing.T) {
+	// gh exited successfully but its output was cut short, as a pipe that
+	// lost its buffered tail would leave it.
+	whole := `{"data":{"pr0":{"pullRequest":` + prJSON(1, "") + `}}}`
+	f := &fakeRunner{handle: func(string) (string, string, error) { return whole[:len(whole)/2], "", nil }}
+	g := &GH{Token: "t", Run: f.run}
+	results := g.Observe(context.Background(), []Ref{{Repo: Repo{Owner: "o", Name: "r"}, Number: 1}})
+	want := fmt.Sprintf("unreadable response from GitHub (%d bytes: unexpected end of JSON input)", len(whole)/2)
+	if results[0].Err == nil || !strings.Contains(results[0].Err.Error(), want) {
+		t.Fatalf("error %v, want it to contain %q", results[0].Err, want)
+	}
+}

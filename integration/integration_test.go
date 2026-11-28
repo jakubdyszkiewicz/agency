@@ -1555,13 +1555,20 @@ spec:
 		gitIn(pt.dir, "push", "-q", "origin", "HEAD:refs/heads/"+pt.branch)
 		return head
 	}
+	// prState explains a pull request spec's timeout: the ticket as the API
+	// returns it, and the whole trace of what Agency did for it.
+	prState := func(id string) string {
+		_, ticket := run("ticket", "show", id, "-o", "json")
+		_, trace := run("ticket", "trace", id, "--all")
+		return "TICKET:\n" + ticket + "\nTRACE:\n" + trace
+	}
 	waitForRound := func(id string, round int) api.Ticket {
 		var current api.Ticket
 		Eventually(func() bool {
 			current = getTicket(id)
 			return current.PullRequest != nil && current.PullRequest.Round == round && current.PullRequest.RoundOpen && current.Handoff != nil &&
 				current.Handoff.Status == "sent" && current.Handoff.Purpose != nil && *current.Handoff.Purpose == "pull_request"
-		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), "round %d did not open", round)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), func() string { return fmt.Sprintf("round %d did not open\n%s", round, prState(id)) })
 		return current
 	}
 	eventuallyTicket := func(id, what string, check func(api.Ticket) bool) api.Ticket {
@@ -1569,7 +1576,7 @@ spec:
 		Eventually(func() bool {
 			current = getTicket(id)
 			return check(current)
-		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), what)
+		}, 120*time.Second, 200*time.Millisecond).Should(BeTrue(), func() string { return what + "\n" + prState(id) })
 		return current
 	}
 	agentLogs := func(ticket api.Ticket) string {

@@ -144,7 +144,14 @@ func (g *GH) failure(ctx context.Context, runErr error, stdout, stderr []byte, r
 		message = runErr.Error()
 	}
 	if message == "" {
-		message = "unreadable response from GitHub"
+		// Say how the output was unreadable: a truncated response, for one,
+		// fails with "unexpected end of JSON input" at its length.
+		var anything any
+		if err := json.Unmarshal(stdout, &anything); err != nil {
+			message = fmt.Sprintf("unreadable response from GitHub (%d bytes: %v)", len(stdout), err)
+		} else {
+			message = fmt.Sprintf("unreadable response from GitHub (%d bytes without data)", len(stdout))
+		}
 	}
 	message = strings.TrimPrefix(strings.SplitN(message, "\n", 2)[0], "gh: ")
 	if isRateLimit(message) {

@@ -198,7 +198,7 @@ Applying YAML does not contact GitHub. A missing server token or `gh` executable
 
 ## Migration from earlier documents
 
-Every newly applied Project now requires `spec.repository`, including manual workflows. Existing stored configurations can infer it from a stored `remote:HOST/OWNER/NAME` project key; stored projects without such a key retain compatibility but need an explicit repository on their next apply. Add the repository to your versioned YAML before reapplying. Provider settings belong to `spec.agents[].provider`, not `agentRuntime.paseo`. Documents written for AWF use `apiVersion: awf/v1`; change it to `agency/v1` before applying them again.
+Every newly applied Project now requires `spec.repository`, including manual workflows. Existing stored configurations can infer it from a stored `remote:HOST/OWNER/NAME` project key; stored projects without such a key retain compatibility but need an explicit repository on their next apply. Add the repository to your versioned YAML before reapplying. Provider settings belong to `spec.agents[].provider`, not `agentRuntime.paseo`.
 
 ## Apply and replacement
 

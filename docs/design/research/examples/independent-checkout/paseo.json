@@ -1,6 +1,0 @@
-{
-  "worktree": {
-    "setup": "mise exec node@20 -- node /root/dev/tergeo/scripts/paseo/setup.mjs",
-    "teardown": "mise exec node@20 -- node /root/dev/tergeo/scripts/paseo/teardown.mjs"
-  }
-}

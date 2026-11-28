@@ -24,7 +24,7 @@ services:
     build:
       # Only the prebuilt binary is in this context.
       context: ${AGENCY_INTEGRATION_BIN_DIR:?AGENCY_INTEGRATION_BIN_DIR is required}
-      dockerfile: ../../Dockerfile.agency
+      dockerfile: ../../../Dockerfile.prebuilt
     environment:
       AGENCY_SIGNING_KEY: ${AGENCY_INTEGRATION_SIGNING_KEY:?AGENCY_INTEGRATION_SIGNING_KEY is required}
       AGENCY_SERVER_ADDR: 0.0.0.0:8080

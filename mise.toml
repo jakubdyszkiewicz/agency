@@ -6,6 +6,7 @@ node = "24"
 hugo-extended = "0.170"
 lychee = "0.24"
 golangci-lint = "2.15"
+goreleaser = "2"
 
 [tasks.build]
 description = "Build the Agency CLI"
@@ -114,9 +115,17 @@ description = "Run ui:test:e2e only when the branch changes something the UI dep
 # BASE (default origin/main) is compared by merge base, without fetching.
 run = "./scripts/ui-e2e-if-changed.sh"
 
+[tasks.'release:check']
+description = "Validate the GoReleaser configuration"
+run = "goreleaser check"
+
+[tasks.snapshot]
+description = "Build release archives and images for all platforms into dist/ without publishing"
+run = "goreleaser release --snapshot --clean"
+
 [tasks.check]
-description = "Check Go formatting, vet and lint, and type-check the UI"
-depends = ["go:check", "go:lint", "ui:check"]
+description = "Check Go formatting, vet and lint, validate the GoReleaser config, and type-check the UI"
+depends = ["go:check", "go:lint", "release:check", "ui:check"]
 
 [tasks.test]
 description = "Run Go and UI unit tests"

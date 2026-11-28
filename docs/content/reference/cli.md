@@ -12,6 +12,7 @@ Regenerate this file with `mise run docs:generate` after changing CLI commands o
 
 ```text
 Usage:
+  agency version
   agency serve
   agency token issue --name NAME [--scope SCOPES]
   agency apply -f FILE [--server URL]
@@ -57,6 +58,7 @@ Usage:
   agency ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
   agency ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
+Version (also --version) prints the version, commit and build date of the executable.
 AGENCY_SERVER sets the default server URL (http://127.0.0.1:8080).
 AGENCY_TOKEN supplies the bearer token for API requests.
 AGENCY_SIGNING_KEY supplies the signing key for offline admin token issuance.
@@ -104,6 +106,7 @@ Options may appear before or after positional arguments.
 
 ## Commands
 
+- [agency version](#agency-version)
 - [agency serve](#agency-serve)
 - [agency token issue](#agency-token-issue)
 - [agency apply](#agency-apply)
@@ -148,6 +151,18 @@ Options may appear before or after positional arguments.
 - [agency ticket attachment list](#agency-ticket-attachment-list)
 - [agency ticket attachment download](#agency-ticket-attachment-download)
 - [agency ticket attachment delete](#agency-ticket-attachment-delete)
+
+### agency version
+
+```text
+agency version
+```
+
+Flags (from command help; single and double dashes are accepted):
+
+```text
+Usage of version:
+```
 
 ### agency serve
 

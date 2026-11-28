@@ -1,21 +1,13 @@
 ---
 title: Getting started
-weight: 1
+weight: 2
 ---
 
 Start with a local server and a manual workflow. Add Paseo when you are ready to dispatch agents.
 
-## Build Agency
+## Install Agency
 
-From the repository root, with mise installed:
-
-```sh
-mise install
-mise run ui:install
-mise run build
-```
-
-The executable is `bin/agency`. Examples below use this path; install it on your PATH to use `agency` anywhere.
+[Install a release](/installation.md): download the archive for your platform and put `agency` on your PATH, or use the Docker image. Check it with `agency version`. To build from source, see [Contributing](/contributing/_index.md): `mise run build` writes `bin/agency`.
 
 ## Start the server
 
@@ -23,14 +15,14 @@ Generate a signing key and run the server in one terminal:
 
 ```sh
 export AGENCY_SIGNING_KEY="$(openssl rand -hex 32)"
-./bin/agency serve
+agency serve
 ```
 
 The default address is `http://127.0.0.1:8080`; the database is `agency.db` in the current directory. Save the signing key securely. In another terminal, load that same key from your secure storage, then issue a token:
 
 ```sh
 # AGENCY_SIGNING_KEY must be the same value used by the running server.
-export AGENCY_TOKEN="$(./bin/agency token issue --name operator)"
+export AGENCY_TOKEN="$(agency token issue --name operator)"
 export AGENCY_SERVER=http://127.0.0.1:8080
 ```
 
@@ -57,19 +49,19 @@ spec:
 Replace the example repository with yours. It is required even for manual workflows. Apply it and create a ticket:
 
 ```sh
-./bin/agency apply -f project.yaml
-./bin/agency project show hello
-./bin/agency ticket create --project hello --workflow task --title "First task"
+agency apply -f project.yaml
+agency project show hello
+agency ticket create --project hello --workflow task --title "First task"
 ```
 
 Use the returned ticket ID in place of `1` below:
 
 ```sh
-./bin/agency ticket transition 1  # backlog → implement
-./bin/agency ticket instructions 1
+agency ticket transition 1  # backlog → implement
+agency ticket instructions 1
 # Do the work described in the stage prompt.
-./bin/agency ticket transition 1  # implement → done
-./bin/agency ticket show 1 -o json
+agency ticket transition 1  # implement → done
+agency ticket show 1 -o json
 ```
 
 This workflow has no agents or checks, so an operator can advance it manually. Applying the same document again returns `changed: false` when nothing changed.
@@ -81,9 +73,9 @@ Run a Paseo daemon (0.15.0 or later) with a registered Git project and a configu
 Copy the [agent workflow example](/guides/examples.md), replace its `spec.repository` with your repository, and apply it:
 
 ```sh
-./bin/agency apply -f examples/agency-workflow.yaml
-./bin/agency ticket create --project example-project --workflow feature --title "Build a feature"
-./bin/agency ticket dispatch 2 --base main
+agency apply -f examples/agency-workflow.yaml
+agency ticket create --project example-project --workflow feature --title "Build a feature"
+agency ticket dispatch 2 --base main
 ```
 
 Replace `2` with the new ticket ID. Dispatch creates a worktree and launches a worker; the worker enters the first stage. The command returns without waiting for completion. Use [the workflow guide](/guides/workflows.md) for checks, acceptance, and recovery.

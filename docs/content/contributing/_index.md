@@ -16,7 +16,7 @@ mise run test
 
 `go:check` / `go:test` and `ui:check` / `ui:test` run the corresponding checks separately, and `go:lint` runs golangci-lint with the rules in `.golangci.yml` (part of `mise run check`): among them, depguard keeps the allowed dependencies and the package layering (foundation, domain, server, CLI). Go tests use the race detector. SQLite uses the pure Go `modernc.org/sqlite` driver, so no C compiler or SQLite installation is needed. The Go tests drive CLI requests against an HTTP server with a real temporary database, including restarts, schema migrations, workflow replacement, transitions and failures. Container integration coverage requires Docker and runs through `mise run integration`; real-model E2E tests are not part of that suite. Its specs run in parallel against one shared Agency server and Paseo daemon, with one Ginkgo process per CPU Docker can use by default; set `AGENCY_INTEGRATION_PROCS` to override it, and pass Ginkgo flags in `GINKGO_FLAGS`, for example `GINKGO_FLAGS=--focus=review.loop mise run integration`. To run a subset, pass Ginkgo flags after `--`, for example `mise run integration -- --focus retro`; with no arguments the whole suite runs, as in Agency's verification check. Specs use the [Go Paseo SDK](https://github.com/jakubdyszkiewicz/paseo-go-sdk) (a released module; SDK changes and protocol regeneration happen in its repository) to prepare and inspect the daemon, which Compose publishes on a loopback port. The Dockerfiles keep Go module and build caches between builds, which needs BuildKit (Compose always uses it). `mise run e2e` runs [real-agent E2E tests](/contributing/agent-e2e-tests.md) on demand: real OpenCode agents work tickets through Agency, so the tests are not deterministic, call a paid model, and run only when asked. See [the Compose guide](/contributing/dev-stack.md) and [UI browser tests](/contributing/ui-browser-tests.md).
 
-The repository has no CI. Run the relevant checks locally before committing: `mise run check` and `mise run test`, `mise run generate` followed by a clean `git diff` for API, CLI or documentation changes, `mise run integration` for server and CLI changes, and `mise run ui:test:e2e` for UI changes.
+A GitHub Actions workflow (`.github/workflows/release.yml`) runs `mise run check` and `mise run test` on every push to `main`, pull request and tag, and builds a GoReleaser snapshot of the archives and images. It does not run the integration or UI browser tests, so run the relevant checks locally before committing: `mise run check` and `mise run test`, `mise run generate` followed by a clean `git diff` for API, CLI or documentation changes, `mise run integration` for server and CLI changes, and `mise run ui:test:e2e` for UI changes.
 
 `mise run ui:test:e2e` first runs `ui:test:e2e:deps` (`scripts/prepare-ui-e2e.sh`), so no manual step is needed. It installs the Chromium build pinned by `@playwright/test` into Playwright's browser cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`), which does nothing when it is present. It then launches headless Chromium once (about a second, no apt commands); only when that fails does it run `npx playwright install-deps chromium` to install the system libraries, which needs root and apt, so the first run in a new container takes longer. Without root or apt it fails at once with instructions to install the libraries yourself.
 
@@ -33,6 +33,18 @@ Run long commands (`integration`, `ui:test:e2e`, `agency ticket transition`) as 
 The Go server owns SQLite and applies workflow and authorization rules. The CLI performs data operations over HTTP. The Agency UI plugin consumes the same generated API client. Paseo manages projects, worktrees, agent sessions, and command execution; Agency tracks their association to tickets.
 
 `openapi/openapi.yaml` is the source of truth for the API. The server validates requests against the embedded contract, and the CLI and the Agency UI use clients generated from it (the Go generator is pinned in `internal/api/generate.go`, the TypeScript generator in the UI package). Start API contract changes there, then run `mise run generate` (after `mise run ui:install`). Include generated Go server/client and UI TypeScript client changes with the contract; do not edit generated files by hand. Extend `integration/` for runtime and CLI/server contracts.
+
+## Cutting a release
+
+Releases are built by GoReleaser (`.goreleaser.yaml`) from the workflow above. To release, make sure `main` has the commit you want, then tag it and push the tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+On a `v*` tag the workflow publishes the Linux and macOS archives (amd64 and arm64) with checksums and generated release notes to GitHub Releases, and the multi-arch image to `ghcr.io/jakubdyszkiewicz/agency` tagged `0.1.0`, `0.1` and `latest`. The image has the same runtime stage as the `Dockerfile`, built from the released binaries with `Dockerfile.prebuilt`, which the integration suite also uses. After the first push, make the ghcr package public in the repository owner's package settings.
+
+`mise run snapshot` builds everything locally into `dist/` without publishing (`goreleaser check`, which validates the configuration, is part of `mise run check`). Building the arm64 image needs QEMU emulation for Docker (`docker run --privileged --rm tonistiigi/binfmt --install arm64`).
 
 ## Documentation site
 

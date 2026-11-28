@@ -12,3 +12,6 @@ case "$(docker info --format '{{.Architecture}}')" in
 esac
 mkdir -p "$out" integration/.build
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$out/agency" ./cmd/agency
+# The shared Dockerfile.prebuilt copies <os>/<arch>/agency, as GoReleaser lays it out.
+mkdir -p "$out/linux/$arch"
+cp "$out/agency" "$out/linux/$arch/agency"

@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Release configuration. Try it locally with `mise run snapshot`; pushing a
+# v* tag publishes a GitHub release and the ghcr.io images through
+# .github/workflows/release.yml.
+version: 2
+
+project_name: agency
+
+builds:
+  - main: ./cmd/agency
+    binary: agency
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X agency/internal/version.Version={{ .Version }} -X agency/internal/version.Commit={{ .Commit }} -X agency/internal/version.Date={{ .Date }}
+    # Reproducible builds: binaries get the commit time, not the build time.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  # Default names: agency_<version>_<os>_<arch>.tar.gz, including LICENSE* and README*.
+  - formats: [tar.gz]
+
+checksum:
+  algorithm: sha256
+
+# Images are assembled from the binaries above (no compilation in Docker) with
+# the same runtime stage as the Dockerfile. --snapshot builds them without pushing.
+dockers_v2:
+  - ids: [agency]
+    images:
+      - ghcr.io/jakubdyszkiewicz/agency
+    tags:
+      - "{{ .Version }}"
+      - "{{ .Major }}.{{ .Minor }}"
+      - latest
+    platforms: [linux/amd64, linux/arm64]
+    dockerfile: Dockerfile.prebuilt
+    labels:
+      org.opencontainers.image.title: agency
+      org.opencontainers.image.source: https://github.com/jakubdyszkiewicz/agency
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+
+changelog:
+  use: github-native

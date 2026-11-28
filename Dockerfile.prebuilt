@@ -1,0 +1,14 @@
+# Runtime image around a prebuilt static agency binary, shared by GoReleaser
+# (dockers_v2, the release images) and the integration and UI e2e suites.
+# The build context holds the binary at <os>/<arch>/agency, which is the layout
+# GoReleaser uses and what integration/build-agency.sh produces.
+# Keep this file in step with the last stage of Dockerfile, which compiles the
+# binary itself and stays self-contained for operators and compose.dev.yaml.
+FROM node:24-bookworm-slim
+ARG TARGETOS
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gh && rm -rf /var/lib/apt/lists/*
+COPY ${TARGETOS}/${TARGETARCH}/agency /usr/local/bin/agency
+ENTRYPOINT ["agency"]
+ENV AGENCY_SERVER_ADDR=0.0.0.0:8080 AGENCY_SERVER_DB_PATH=/tmp/agency.db
+CMD ["serve"]

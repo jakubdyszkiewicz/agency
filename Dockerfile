@@ -8,6 +8,8 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -o /agency ./cmd/agency
 
+# Keep this stage in step with Dockerfile.prebuilt, which the release images and
+# the integration suite use with a prebuilt binary.
 # Agency talks to the Paseo daemon over its WebSocket protocol and needs no
 # Paseo CLI. Node stays because the integration suite mounts a Node fake gh.
 FROM node:24-bookworm-slim

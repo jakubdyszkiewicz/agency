@@ -1,7 +1,5 @@
-# Documentation site. `mise run docs:build` renders it into
-# internal/docsite/dist, which every `agency serve` publishes at /docs/.
-# Preview it with live reload with `mise run docs:serve`.
-baseURL: /docs/
+# Documentation site. Preview it with live reload with `mise run docs:serve`.
+baseURL: /
 title: Agency
 locale: en-US
 disableKinds: [taxonomy, term]

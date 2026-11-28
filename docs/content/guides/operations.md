@@ -42,15 +42,12 @@ operator` in a trusted environment. Add `~/.local/bin` to PATH. The UI task
 stops if the existing plugin belongs to another directory; removing a Paseo
 plugin deletes its saved settings, so record them first.
 
-## Server documentation
+## Documentation
 
-The server publishes this documentation site at `/docs/`, for example
-`http://127.0.0.1:8080/docs/`, and redirects `/` there. The pages are embedded in
-the binary at build time, so they match the server's version, and are served
-without authentication; they contain no project data. The API stays under
-`/api/v1/` and keeps requiring a bearer token. The Docker image always includes
-the site; `mise run build` builds it first. A binary compiled with plain `go
-build` before `mise run docs:build` answers `404` at `/docs/`.
+The server does not serve this documentation. Read the Markdown under
+`docs/content/` in the repository, or preview the site locally with
+`mise run docs:serve`. `/` and `/docs/` answer like any other unknown path; the API stays
+under `/api/v1/` and requires a bearer token.
 
 ## UI connection
 

@@ -14,7 +14,7 @@ Agency runs your team's process with coding agents. Describe a project's workflo
 
 ## Documentation
 
-The documentation covers getting started, concepts, guides, and the Project YAML, CLI, environment and HTTP API references. Every `agency serve` publishes it for its own version at `/docs/`, for example <http://127.0.0.1:8080/docs/>. To preview it with live reload while editing `docs/`:
+The documentation covers getting started, concepts, guides, and the Project YAML, CLI, environment and HTTP API references. The server does not serve it. Read the Markdown in [`docs/content`](docs/content) or preview the site with live reload while editing `docs/`:
 
 ```sh
 mise run docs:serve    # http://localhost:1313/

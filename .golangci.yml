@@ -72,7 +72,6 @@ linters:
             - "**/internal/github/**"
             - "**/internal/tracing/**"
             - "**/internal/workflow/**"
-            - "**/internal/docsite/**"
             - "**/internal/testenv/**"
           deny:
             - pkg: "agency/internal/cli"

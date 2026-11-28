@@ -17,7 +17,6 @@ import (
 
 	"agency/internal/agentruntime"
 	"agency/internal/agentstate"
-	"agency/internal/docsite"
 	"agency/internal/server"
 	"agency/internal/tickets"
 	"agency/internal/tracing"
@@ -222,7 +221,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	}()
 	apiHandler := server.NewAuthenticated(store, agentServerURL, []byte(signingKey), agents.Get, server.WithIdleGrace(idleGrace), server.WithTrace(recorder))
 	srv := &http.Server{
-		Handler: server.Routes(apiHandler, docsite.Handler(server.DocsPath)), ReadHeaderTimeout: 5 * time.Second,
+		Handler: apiHandler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	finished := make(chan struct{})

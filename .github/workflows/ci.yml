@@ -1,0 +1,64 @@
+name: Tests
+
+# The suites release.yml does not run: generated-file drift, the Docker-based
+# integration suite and the UI browser tests. The real-model E2E tests in e2e/
+# call a paid model and stay on demand (mise run e2e).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # API code, the UI client and the CLI reference must match their sources.
+  generated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Installs every tool at the version pinned in mise.toml.
+      - uses: jdx/mise-action@v2
+      - run: mise run generate
+      - name: Fail if generated files are stale
+        run: |
+          git status --porcelain
+          if [ -n "$(git status --porcelain)" ]; then
+            git --no-pager diff --stat
+            echo "::error::Generated files are out of date; run 'mise run generate' and commit the result."
+            exit 1
+          fi
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: mise run integration
+
+  ui-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: mise run ui:install
+      # prepare-ui-e2e.sh installs Chromium's system libraries only as root; the
+      # runner's user has passwordless sudo, which Playwright uses here.
+      - name: Install Chromium and its system libraries
+        working-directory: plugins/paseo-agency-ui
+        run: npx playwright install --with-deps chromium
+      - run: mise run ui:test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-e2e-results
+          path: plugins/paseo-agency-ui/test-results/
+          if-no-files-found: ignore

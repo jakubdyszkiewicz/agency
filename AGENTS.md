@@ -24,9 +24,11 @@ Use these tasks instead of invoking Go, npm, or Playwright directly for project 
 
 `.github/workflows/release.yml` runs `mise run check` and `mise run test` on
 pushes to `main`, pull requests and `v*` tags, builds a GoReleaser snapshot, and
-on `v*` tags publishes the release (archives and ghcr.io images). It does not
-run the integration or UI e2e suites. Before committing, run the checks and
-tests for the change locally, including `mise run generate` with a clean `git diff` for API,
+on `v*` tags publishes the release (archives and ghcr.io images).
+`.github/workflows/ci.yml` runs the rest on pushes to `main` and pull requests:
+`mise run generate` with a clean tree, `mise run integration` and
+`mise run ui:test:e2e` (not the real-model `mise run e2e`). CI does not replace
+local runs: before committing, run the checks and tests for the change locally, including `mise run generate` with a clean `git diff` for API,
 CLI or docs changes, `mise run integration` for server/CLI changes, and
 `mise run ui:test:e2e` for UI changes.
 

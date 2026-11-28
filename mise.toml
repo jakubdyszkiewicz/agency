@@ -132,7 +132,7 @@ run = "./e2e/run.sh"
 
 [tasks.'dev:up']
 description = "Build and start the local Agency and Paseo development environment"
-run = ["mise run build", "mise run ui:build", "mise run dev:prepare", "./dev/compose.sh build", "./dev/compose.sh up -d --no-build --wait", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload agency-ui", "./dev/demo.sh"]
+run = ["mise run build", "mise run ui:build", "mise run dev:prepare", "./dev/compose.sh build agency paseo", "./dev/compose.sh up -d --no-build --wait agency paseo", "./dev/compose.sh up -d docs || echo 'warning: the docs preview did not start' >&2", "./dev/compose.sh exec -T paseo paseo --home /state/home/.paseo plugin reload agency-ui", "./dev/demo.sh"]
 
 [tasks.'dev:prepare']
 description = "Prepare Paseo configuration for the local development stack"

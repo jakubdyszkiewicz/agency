@@ -6,7 +6,7 @@ weight: 1
 This environment runs Agency and Paseo in separate containers. The Agency server uses
 the main image; agents use the host-built Agency binary mounted into Paseo. The
 UI is also built on the host and mounted into Paseo. It requires Linux
-Docker Engine with Compose, Git, OpenSSL, and mise. The Paseo image pins Paseo 0.15.4, Codex
+Docker Engine with Compose, Git, OpenSSL, and mise. The Paseo image pins Paseo 0.18.1, Codex
 0.167.0, OpenCode 1.19.5, Go 1.26, Node 24, and mise 2026.11.1.
 
 ```sh

@@ -2,7 +2,7 @@
 # caller's Go caches, and the docs site embedded) and copied in.
 FROM node:24-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git tini ca-certificates gh && rm -rf /var/lib/apt/lists/*
-ARG PASEO_VERSION=0.15.4
+ARG PASEO_VERSION=0.18.1
 RUN npm install -g "@getpaseo/cli@${PASEO_VERSION}"
 COPY plugins/paseo-agency-ui/package.json plugins/paseo-agency-ui/package-lock.json /opt/agency-ui/
 RUN cd /opt/agency-ui && npm ci

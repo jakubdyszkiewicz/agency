@@ -623,6 +623,54 @@ func (e AgentSnapshotPayloadAttentionReason) Valid() bool {
 	}
 }
 
+// Defines values for AgentSnapshotPayloadControls0Type.
+const (
+	AgentSnapshotPayloadControls0TypeToggle AgentSnapshotPayloadControls0Type = "toggle"
+)
+
+// Valid indicates whether the value is a known member of the AgentSnapshotPayloadControls0Type enum.
+func (e AgentSnapshotPayloadControls0Type) Valid() bool {
+	switch e {
+	case AgentSnapshotPayloadControls0TypeToggle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSnapshotPayloadControls1DesktopTrigger.
+const (
+	AgentSnapshotPayloadControls1DesktopTriggerIcon  AgentSnapshotPayloadControls1DesktopTrigger = "icon"
+	AgentSnapshotPayloadControls1DesktopTriggerLabel AgentSnapshotPayloadControls1DesktopTrigger = "label"
+)
+
+// Valid indicates whether the value is a known member of the AgentSnapshotPayloadControls1DesktopTrigger enum.
+func (e AgentSnapshotPayloadControls1DesktopTrigger) Valid() bool {
+	switch e {
+	case AgentSnapshotPayloadControls1DesktopTriggerIcon:
+		return true
+	case AgentSnapshotPayloadControls1DesktopTriggerLabel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSnapshotPayloadControls1Type.
+const (
+	AgentSnapshotPayloadControls1TypeSelect AgentSnapshotPayloadControls1Type = "select"
+)
+
+// Valid indicates whether the value is a known member of the AgentSnapshotPayloadControls1Type enum.
+func (e AgentSnapshotPayloadControls1Type) Valid() bool {
+	switch e {
+	case AgentSnapshotPayloadControls1TypeSelect:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentSnapshotPayloadFeatures0Type.
 const (
 	AgentSnapshotPayloadFeatures0TypeToggle AgentSnapshotPayloadFeatures0Type = "toggle"
@@ -1058,6 +1106,30 @@ func (e AgentSnapshotPayloadPendingPermissionsKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentSnapshotPayloadSessionMetricsTone.
+const (
+	AgentSnapshotPayloadSessionMetricsToneDanger  AgentSnapshotPayloadSessionMetricsTone = "danger"
+	AgentSnapshotPayloadSessionMetricsToneDefault AgentSnapshotPayloadSessionMetricsTone = "default"
+	AgentSnapshotPayloadSessionMetricsToneOk      AgentSnapshotPayloadSessionMetricsTone = "ok"
+	AgentSnapshotPayloadSessionMetricsToneWarning AgentSnapshotPayloadSessionMetricsTone = "warning"
+)
+
+// Valid indicates whether the value is a known member of the AgentSnapshotPayloadSessionMetricsTone enum.
+func (e AgentSnapshotPayloadSessionMetricsTone) Valid() bool {
+	switch e {
+	case AgentSnapshotPayloadSessionMetricsToneDanger:
+		return true
+	case AgentSnapshotPayloadSessionMetricsToneDefault:
+		return true
+	case AgentSnapshotPayloadSessionMetricsToneOk:
+		return true
+	case AgentSnapshotPayloadSessionMetricsToneWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentSnapshotPayloadStatus.
 const (
 	AgentSnapshotPayloadStatusClosed       AgentSnapshotPayloadStatus = "closed"
@@ -1103,6 +1175,30 @@ func (e AgentTimelineEntryPayloadCollapsed) Valid() bool {
 	case AgentTimelineEntryPayloadCollapsedReasoningMerge:
 		return true
 	case AgentTimelineEntryPayloadCollapsedToolLifecycle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentTimelineEntryPayloadTurnMetricsTone.
+const (
+	AgentTimelineEntryPayloadTurnMetricsToneDanger  AgentTimelineEntryPayloadTurnMetricsTone = "danger"
+	AgentTimelineEntryPayloadTurnMetricsToneDefault AgentTimelineEntryPayloadTurnMetricsTone = "default"
+	AgentTimelineEntryPayloadTurnMetricsToneOk      AgentTimelineEntryPayloadTurnMetricsTone = "ok"
+	AgentTimelineEntryPayloadTurnMetricsToneWarning AgentTimelineEntryPayloadTurnMetricsTone = "warning"
+)
+
+// Valid indicates whether the value is a known member of the AgentTimelineEntryPayloadTurnMetricsTone enum.
+func (e AgentTimelineEntryPayloadTurnMetricsTone) Valid() bool {
+	switch e {
+	case AgentTimelineEntryPayloadTurnMetricsToneDanger:
+		return true
+	case AgentTimelineEntryPayloadTurnMetricsToneDefault:
+		return true
+	case AgentTimelineEntryPayloadTurnMetricsToneOk:
+		return true
+	case AgentTimelineEntryPayloadTurnMetricsToneWarning:
 		return true
 	default:
 		return false
@@ -3800,6 +3896,7 @@ func (e RpcErrorMessageType) Valid() bool {
 // Defines values for SendAgentMessageRequestActiveTurnBehavior.
 const (
 	SendAgentMessageRequestActiveTurnBehaviorInterrupt SendAgentMessageRequestActiveTurnBehavior = "interrupt"
+	SendAgentMessageRequestActiveTurnBehaviorQueue     SendAgentMessageRequestActiveTurnBehavior = "queue"
 	SendAgentMessageRequestActiveTurnBehaviorSteer     SendAgentMessageRequestActiveTurnBehavior = "steer"
 )
 
@@ -3807,6 +3904,8 @@ const (
 func (e SendAgentMessageRequestActiveTurnBehavior) Valid() bool {
 	switch e {
 	case SendAgentMessageRequestActiveTurnBehaviorInterrupt:
+		return true
+	case SendAgentMessageRequestActiveTurnBehaviorQueue:
 		return true
 	case SendAgentMessageRequestActiveTurnBehaviorSteer:
 		return true
@@ -3824,6 +3923,27 @@ const (
 func (e SendAgentMessageRequestType) Valid() bool {
 	switch e {
 	case SendAgentMessageRequestTypeSendAgentMessageRequest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SendAgentMessageResponseMessagePayloadActiveTurnBehavior.
+const (
+	SendAgentMessageResponseMessagePayloadActiveTurnBehaviorInterrupt SendAgentMessageResponseMessagePayloadActiveTurnBehavior = "interrupt"
+	SendAgentMessageResponseMessagePayloadActiveTurnBehaviorQueue     SendAgentMessageResponseMessagePayloadActiveTurnBehavior = "queue"
+	SendAgentMessageResponseMessagePayloadActiveTurnBehaviorSteer     SendAgentMessageResponseMessagePayloadActiveTurnBehavior = "steer"
+)
+
+// Valid indicates whether the value is a known member of the SendAgentMessageResponseMessagePayloadActiveTurnBehavior enum.
+func (e SendAgentMessageResponseMessagePayloadActiveTurnBehavior) Valid() bool {
+	switch e {
+	case SendAgentMessageResponseMessagePayloadActiveTurnBehaviorInterrupt:
+		return true
+	case SendAgentMessageResponseMessagePayloadActiveTurnBehaviorQueue:
+		return true
+	case SendAgentMessageResponseMessagePayloadActiveTurnBehaviorSteer:
 		return true
 	default:
 		return false
@@ -5032,6 +5152,7 @@ type AgentCreateRequest struct {
 	InitialPrompt *string                      `json:"initialPrompt,omitempty"`
 	Internal      *bool                        `json:"internal,omitempty"`
 	Labels        *map[string]string           `json:"labels,omitempty"`
+	Metadata      *map[string]interface{}      `json:"metadata,omitempty"`
 	OutputSchema  *map[string]interface{}      `json:"outputSchema,omitempty"`
 	RequestId     string                       `json:"requestId"`
 	Subscribe     *bool                        `json:"subscribe,omitempty"`
@@ -5336,24 +5457,28 @@ type AgentCreationUpdateType string
 
 // AgentListItemPayload defines model for AgentListItemPayload.
 type AgentListItemPayload struct {
-	ArchivedAt                *string                              `json:"archivedAt,omitempty"`
-	AttentionReason           *AgentListItemPayloadAttentionReason `json:"attentionReason,omitempty"`
-	AttentionTimestamp        *string                              `json:"attentionTimestamp,omitempty"`
-	CreatedAt                 string                               `json:"createdAt"`
-	Cwd                       string                               `json:"cwd"`
-	EffectiveThinkingOptionId *string                              `json:"effectiveThinkingOptionId,omitempty"`
-	Id                        string                               `json:"id"`
-	Labels                    *map[string]string                   `json:"labels,omitempty"`
-	LastUserMessageAt         *string                              `json:"lastUserMessageAt"`
-	Model                     *string                              `json:"model"`
-	Provider                  string                               `json:"provider"`
-	ProviderUnavailable       *bool                                `json:"providerUnavailable,omitempty"`
-	RequiresAttention         *bool                                `json:"requiresAttention,omitempty"`
-	ShortId                   string                               `json:"shortId"`
-	Status                    AgentListItemPayloadStatus           `json:"status"`
-	ThinkingOptionId          *string                              `json:"thinkingOptionId,omitempty"`
-	Title                     *string                              `json:"title"`
-	UpdatedAt                 string                               `json:"updatedAt"`
+	ArchivedAt         *string                              `json:"archivedAt,omitempty"`
+	AttentionReason    *AgentListItemPayloadAttentionReason `json:"attentionReason,omitempty"`
+	AttentionTimestamp *string                              `json:"attentionTimestamp,omitempty"`
+	BackgroundWork     *struct {
+		Count        int  `json:"count"`
+		RunningCount *int `json:"runningCount,omitempty"`
+	} `json:"backgroundWork,omitempty"`
+	CreatedAt                 string                     `json:"createdAt"`
+	Cwd                       string                     `json:"cwd"`
+	EffectiveThinkingOptionId *string                    `json:"effectiveThinkingOptionId,omitempty"`
+	Id                        string                     `json:"id"`
+	Labels                    *map[string]string         `json:"labels,omitempty"`
+	LastUserMessageAt         *string                    `json:"lastUserMessageAt"`
+	Model                     *string                    `json:"model"`
+	Provider                  string                     `json:"provider"`
+	ProviderUnavailable       *bool                      `json:"providerUnavailable,omitempty"`
+	RequiresAttention         *bool                      `json:"requiresAttention,omitempty"`
+	ShortId                   string                     `json:"shortId"`
+	Status                    AgentListItemPayloadStatus `json:"status"`
+	ThinkingOptionId          *string                    `json:"thinkingOptionId,omitempty"`
+	Title                     *string                    `json:"title"`
+	UpdatedAt                 string                     `json:"updatedAt"`
 }
 
 // AgentListItemPayloadAttentionReason defines model for AgentListItemPayload.AttentionReason.
@@ -5378,7 +5503,13 @@ type AgentSnapshotPayload struct {
 		Id          string  `json:"id"`
 		Label       string  `json:"label"`
 	} `json:"availableModes"`
+	Background     *bool `json:"background,omitempty"`
+	BackgroundWork *struct {
+		Count        int  `json:"count"`
+		RunningCount *int `json:"runningCount,omitempty"`
+	} `json:"backgroundWork,omitempty"`
 	Capabilities              AgentSnapshotPayload_Capabilities     `json:"capabilities"`
+	Controls                  *[]AgentSnapshotPayload_Controls_Item `json:"controls,omitempty"`
 	CreatedAt                 string                                `json:"createdAt"`
 	CurrentModeId             *string                               `json:"currentModeId"`
 	Cwd                       string                                `json:"cwd"`
@@ -5396,8 +5527,10 @@ type AgentSnapshotPayload struct {
 		OutputTokens            *float32 `json:"outputTokens,omitempty"`
 		TotalCostUsd            *float32 `json:"totalCostUsd,omitempty"`
 	} `json:"lastUsage,omitempty"`
-	LastUserMessageAt  *string `json:"lastUserMessageAt"`
-	Model              *string `json:"model"`
+	LastUserMessageAt  *string                 `json:"lastUserMessageAt"`
+	Metadata           *map[string]interface{} `json:"metadata,omitempty"`
+	Model              *string                 `json:"model"`
+	Options            *map[string]interface{} `json:"options,omitempty"`
 	PendingPermissions []struct {
 		Actions *[]struct {
 			Behavior AgentSnapshotPayloadPendingPermissionsActionsBehavior `json:"behavior"`
@@ -5434,10 +5567,16 @@ type AgentSnapshotPayload struct {
 		SessionId        *string                 `json:"sessionId"`
 		ThinkingOptionId *string                 `json:"thinkingOptionId,omitempty"`
 	} `json:"runtimeInfo,omitempty"`
+	SessionMetrics *[]struct {
+		Label string                                  `json:"label"`
+		Tone  *AgentSnapshotPayloadSessionMetricsTone `json:"tone,omitempty"`
+		Value string                                  `json:"value"`
+	} `json:"sessionMetrics,omitempty"`
 	Status           AgentSnapshotPayloadStatus `json:"status"`
 	ThinkingOptionId *string                    `json:"thinkingOptionId,omitempty"`
 	Title            *string                    `json:"title"`
 	UpdatedAt        string                     `json:"updatedAt"`
+	UsageScopeKey    *string                    `json:"usageScopeKey,omitempty"`
 	WorkspaceId      *string                    `json:"workspaceId,omitempty"`
 }
 
@@ -5457,6 +5596,48 @@ type AgentSnapshotPayload_Capabilities struct {
 	SupportsStreaming          bool            `json:"supportsStreaming"`
 	SupportsToolInvocations    bool            `json:"supportsToolInvocations"`
 	AdditionalProperties       map[string]bool `json:"-"`
+}
+
+// AgentSnapshotPayloadControls0 defines model for .
+type AgentSnapshotPayloadControls0 struct {
+	DefaultValue *bool                             `json:"defaultValue,omitempty"`
+	Description  *string                           `json:"description,omitempty"`
+	Icon         *string                           `json:"icon,omitempty"`
+	Key          string                            `json:"key"`
+	Label        string                            `json:"label"`
+	Tooltip      *string                           `json:"tooltip,omitempty"`
+	Type         AgentSnapshotPayloadControls0Type `json:"type"`
+}
+
+// AgentSnapshotPayloadControls0Type defines model for AgentSnapshotPayload.Controls.0.Type.
+type AgentSnapshotPayloadControls0Type string
+
+// AgentSnapshotPayloadControls1 defines model for .
+type AgentSnapshotPayloadControls1 struct {
+	Choices []struct {
+		Description *string `json:"description,omitempty"`
+		Label       string  `json:"label"`
+		Value       string  `json:"value"`
+	} `json:"choices"`
+	DefaultValue   *string                                      `json:"defaultValue,omitempty"`
+	Description    *string                                      `json:"description,omitempty"`
+	DesktopTrigger *AgentSnapshotPayloadControls1DesktopTrigger `json:"desktopTrigger,omitempty"`
+	Icon           *string                                      `json:"icon,omitempty"`
+	Key            string                                       `json:"key"`
+	Label          string                                       `json:"label"`
+	Tooltip        *string                                      `json:"tooltip,omitempty"`
+	Type           AgentSnapshotPayloadControls1Type            `json:"type"`
+}
+
+// AgentSnapshotPayloadControls1DesktopTrigger defines model for AgentSnapshotPayload.Controls.1.DesktopTrigger.
+type AgentSnapshotPayloadControls1DesktopTrigger string
+
+// AgentSnapshotPayloadControls1Type defines model for AgentSnapshotPayload.Controls.1.Type.
+type AgentSnapshotPayloadControls1Type string
+
+// AgentSnapshotPayload_Controls_Item defines model for AgentSnapshotPayload.controls.Item.
+type AgentSnapshotPayload_Controls_Item struct {
+	union json.RawMessage
 }
 
 // AgentSnapshotPayloadFeatures0 defines model for .
@@ -5730,6 +5911,9 @@ type AgentSnapshotPayload_PendingPermissions_Detail struct {
 // AgentSnapshotPayloadPendingPermissionsKind defines model for AgentSnapshotPayload.PendingPermissions.Kind.
 type AgentSnapshotPayloadPendingPermissionsKind string
 
+// AgentSnapshotPayloadSessionMetricsTone defines model for AgentSnapshotPayload.SessionMetrics.Tone.
+type AgentSnapshotPayloadSessionMetricsTone string
+
 // AgentSnapshotPayloadStatus defines model for AgentSnapshotPayload.Status.
 type AgentSnapshotPayloadStatus string
 
@@ -5744,12 +5928,20 @@ type AgentTimelineEntryPayload struct {
 		EndSeq   int `json:"endSeq"`
 		StartSeq int `json:"startSeq"`
 	} `json:"sourceSeqRanges"`
-	Timestamp string  `json:"timestamp"`
-	TurnId    *string `json:"turnId,omitempty"`
+	Timestamp   string  `json:"timestamp"`
+	TurnId      *string `json:"turnId,omitempty"`
+	TurnMetrics *[]struct {
+		Label string                                    `json:"label"`
+		Tone  *AgentTimelineEntryPayloadTurnMetricsTone `json:"tone,omitempty"`
+		Value string                                    `json:"value"`
+	} `json:"turnMetrics,omitempty"`
 }
 
 // AgentTimelineEntryPayloadCollapsed defines model for AgentTimelineEntryPayload.Collapsed.
 type AgentTimelineEntryPayloadCollapsed string
+
+// AgentTimelineEntryPayloadTurnMetricsTone defines model for AgentTimelineEntryPayload.TurnMetrics.Tone.
+type AgentTimelineEntryPayloadTurnMetricsTone string
 
 // AgentTimelineItemPayload defines model for AgentTimelineItemPayload.
 type AgentTimelineItemPayload struct {
@@ -6890,6 +7082,7 @@ type ArchiveWorkspaceRequestType string
 type ArchiveWorkspaceResponseMessage struct {
 	Payload struct {
 		ArchivedAt  *string `json:"archivedAt"`
+		Canceled    *bool   `json:"canceled,omitempty"`
 		Error       *string `json:"error"`
 		RequestId   string  `json:"requestId"`
 		WorkspaceId string  `json:"workspaceId"`
@@ -6981,8 +7174,10 @@ type CreateTerminalResponse struct {
 				ChangedAt       float32                                                       `json:"changedAt"`
 				State           *CreateTerminalResponsePayloadTerminalActivityState           `json:"state,omitempty"`
 			} `json:"activity,omitempty"`
+			CreatedAt   *string `json:"createdAt,omitempty"`
 			Cwd         string  `json:"cwd"`
 			Id          string  `json:"id"`
+			IsScript    *bool   `json:"isScript,omitempty"`
 			Name        string  `json:"name"`
 			Title       *string `json:"title,omitempty"`
 			WorkspaceId *string `json:"workspaceId,omitempty"`
@@ -7521,14 +7716,19 @@ type SendAgentMessageRequestType string
 // SendAgentMessageResponseMessage defines model for SendAgentMessageResponseMessage.
 type SendAgentMessageResponseMessage struct {
 	Payload struct {
-		Accepted       bool                                                  `json:"accepted"`
-		AgentId        string                                                `json:"agentId"`
-		DeliveryStatus *SendAgentMessageResponseMessagePayloadDeliveryStatus `json:"deliveryStatus,omitempty"`
-		Error          *string                                               `json:"error"`
-		RequestId      string                                                `json:"requestId"`
+		Accepted           bool                                                      `json:"accepted"`
+		ActiveTurnBehavior *SendAgentMessageResponseMessagePayloadActiveTurnBehavior `json:"activeTurnBehavior,omitempty"`
+		AgentId            string                                                    `json:"agentId"`
+		DeliveryStatus     *SendAgentMessageResponseMessagePayloadDeliveryStatus     `json:"deliveryStatus,omitempty"`
+		Error              *string                                                   `json:"error"`
+		Guidance           *string                                                   `json:"guidance,omitempty"`
+		RequestId          string                                                    `json:"requestId"`
 	} `json:"payload"`
 	Type SendAgentMessageResponseMessageType `json:"type"`
 }
+
+// SendAgentMessageResponseMessagePayloadActiveTurnBehavior defines model for SendAgentMessageResponseMessage.Payload.ActiveTurnBehavior.
+type SendAgentMessageResponseMessagePayloadActiveTurnBehavior string
 
 // SendAgentMessageResponseMessagePayloadDeliveryStatus defines model for SendAgentMessageResponseMessage.Payload.DeliveryStatus.
 type SendAgentMessageResponseMessagePayloadDeliveryStatus string
@@ -7541,6 +7741,9 @@ type ServerInfoStatusPayload struct {
 	Capabilities   interface{} `json:"capabilities,omitempty"`
 	DesktopManaged *bool       `json:"desktopManaged,omitempty"`
 	Features       *struct {
+		AgentActiveTurnBehaviors        *bool `json:"agentActiveTurnBehaviors,omitempty"`
+		AgentBackgroundWork             *bool `json:"agentBackgroundWork,omitempty"`
+		AgentBackgroundWorkStop         *bool `json:"agentBackgroundWorkStop,omitempty"`
 		AgentConfigApply                *bool `json:"agentConfigApply,omitempty"`
 		AgentDetach                     *bool `json:"agentDetach,omitempty"`
 		AgentForkContext                *bool `json:"agentForkContext,omitempty"`
@@ -7553,6 +7756,7 @@ type ServerInfoStatusPayload struct {
 		AgentThinkingUpdate             *bool `json:"agentThinkingUpdate,omitempty"`
 		AgentTimelinePromptIndex        *bool `json:"agentTimelinePromptIndex,omitempty"`
 		AgentTurnIdentity               *bool `json:"agentTurnIdentity,omitempty"`
+		BackgroundAgents                *bool `json:"backgroundAgents,omitempty"`
 		BackgroundWorkspaces            *bool `json:"backgroundWorkspaces,omitempty"`
 		BinaryChunkingV1                *bool `json:"binaryChunkingV1,omitempty"`
 		CanonicalSubmittedPrompts       *bool `json:"canonicalSubmittedPrompts,omitempty"`
@@ -7561,6 +7765,7 @@ type ServerInfoStatusPayload struct {
 		CheckoutForgeSetAutoMerge       *bool `json:"checkoutForgeSetAutoMerge,omitempty"`
 		CheckoutGithubSetAutoMerge      *bool `json:"checkoutGithubSetAutoMerge,omitempty"`
 		CheckoutRefresh                 *bool `json:"checkoutRefresh,omitempty"`
+		CheckoutWorktreeList            *bool `json:"checkoutWorktreeList,omitempty"`
 		CommitBaseClassification        *bool `json:"commitBaseClassification,omitempty"`
 		CommitsList                     *bool `json:"commitsList,omitempty"`
 		ConnectedHosts                  *bool `json:"connectedHosts,omitempty"`
@@ -7569,7 +7774,9 @@ type ServerInfoStatusPayload struct {
 		DaemonDiagnostics               *bool `json:"daemonDiagnostics,omitempty"`
 		DaemonSelfUpdate                *bool `json:"daemonSelfUpdate,omitempty"`
 		DaemonStatusRpc                 *bool `json:"daemonStatusRpc,omitempty"`
+		DiffSubscription                *bool `json:"diffSubscription,omitempty"`
 		DirectorySync                   *bool `json:"directorySync,omitempty"`
+		EntityMetadata                  *bool `json:"entityMetadata,omitempty"`
 		ExplicitEventSubscriptions      *bool `json:"explicitEventSubscriptions,omitempty"`
 		FileByteWrites                  *bool `json:"fileByteWrites,omitempty"`
 		ForgeCheckDetails               *bool `json:"forgeCheckDetails,omitempty"`
@@ -7577,7 +7784,10 @@ type ServerInfoStatusPayload struct {
 		ForgeSearch                     *bool `json:"forgeSearch,omitempty"`
 		FsEntryDuplicate                *bool `json:"fsEntryDuplicate,omitempty"`
 		FsEntryOps                      *bool `json:"fsEntryOps,omitempty"`
+		FxProvider                      *bool `json:"fxProvider,omitempty"`
 		GithubCheckDetails              *bool `json:"githubCheckDetails,omitempty"`
+		GooseProvider                   *bool `json:"gooseProvider,omitempty"`
+		HermesProvider                  *bool `json:"hermesProvider,omitempty"`
 		HopliteProvider                 *bool `json:"hopliteProvider,omitempty"`
 		HostMultiplexing                *bool `json:"hostMultiplexing,omitempty"`
 		HubAgentRpc                     *bool `json:"hubAgentRpc,omitempty"`
@@ -7587,13 +7797,18 @@ type ServerInfoStatusPayload struct {
 		ImportSessionWorkspaceTarget    *bool `json:"importSessionWorkspaceTarget,omitempty"`
 		InternalAgents                  *bool `json:"internalAgents,omitempty"`
 		InternalWorkspaces              *bool `json:"internalWorkspaces,omitempty"`
+		MetadataGenerationInstructions  *bool `json:"metadataGenerationInstructions,omitempty"`
+		NetworkTunnel                   *bool `json:"networkTunnel,omitempty"`
 		OwnedSubscriptions              *bool `json:"ownedSubscriptions,omitempty"`
 		PluginGitManagement             *bool `json:"pluginGitManagement,omitempty"`
 		PluginLogs                      *bool `json:"pluginLogs,omitempty"`
 		PluginManagement                *bool `json:"pluginManagement,omitempty"`
+		PluginNotifications             *bool `json:"pluginNotifications,omitempty"`
+		PluginRegistry                  *bool `json:"pluginRegistry,omitempty"`
 		PluginSettings                  *bool `json:"pluginSettings,omitempty"`
 		PluginSourceInstallation        *bool `json:"pluginSourceInstallation,omitempty"`
 		PluginSourceUpdates             *bool `json:"pluginSourceUpdates,omitempty"`
+		PluginSubscriptions             *bool `json:"pluginSubscriptions,omitempty"`
 		PluginThemes                    *bool `json:"pluginThemes,omitempty"`
 		PluginTimelineItems             *bool `json:"pluginTimelineItems,omitempty"`
 		Plugins                         *bool `json:"plugins,omitempty"`
@@ -7605,12 +7820,15 @@ type ServerInfoStatusPayload struct {
 		ProjectRemove                   *bool `json:"projectRemove,omitempty"`
 		ProjectSuggestions              *bool `json:"projectSuggestions,omitempty"`
 		ProjectedSubagentTimeline       *bool `json:"projectedSubagentTimeline,omitempty"`
+		ProviderInstallation            *bool `json:"providerInstallation,omitempty"`
+		ProviderOptionControls          *bool `json:"providerOptionControls,omitempty"`
 		ProviderRemoval                 *bool `json:"providerRemoval,omitempty"`
 		ProviderSubagentNesting         *bool `json:"providerSubagentNesting,omitempty"`
 		ProviderSubagents               *bool `json:"providerSubagents,omitempty"`
 		ProviderUsageList               *bool `json:"providerUsageList,omitempty"`
 		ProvidersSnapshot               *bool `json:"providersSnapshot,omitempty"`
 		ProvidersSnapshotCwd            *bool `json:"providersSnapshotCwd,omitempty"`
+		PushNotificationPreferences     *bool `json:"pushNotificationPreferences,omitempty"`
 		PushTokenRevocation             *bool `json:"pushTokenRevocation,omitempty"`
 		RelayConfig                     *bool `json:"relayConfig,omitempty"`
 		RelayProtectedSecurity          *bool `json:"relayProtectedSecurity,omitempty"`
@@ -7620,14 +7838,19 @@ type ServerInfoStatusPayload struct {
 		SkillManagement                 *bool `json:"skillManagement,omitempty"`
 		SpeechSettings                  *bool `json:"speechSettings,omitempty"`
 		StableProjectIdentity           *bool `json:"stableProjectIdentity,omitempty"`
+		Tailscale                       *bool `json:"tailscale,omitempty"`
 		TerminalGraphemeWidths          *bool `json:"terminal-grapheme-widths,omitempty"`
 		TerminalInputModeReplay         *bool `json:"terminal-input-mode-replay,omitempty"`
 		TerminalRestoreModes            *bool `json:"terminal-restore-modes,omitempty"`
 		TerminalSizeOwnership           *bool `json:"terminal-size-ownership,omitempty"`
+		TerminalCollection              *bool `json:"terminalCollection,omitempty"`
 		TerminalsSurviveRestart         *bool `json:"terminalsSurviveRestart,omitempty"`
+		TimelineFreshnessCheck          *bool `json:"timelineFreshnessCheck,omitempty"`
 		UsageSetting                    *bool `json:"usageSetting,omitempty"`
 		UsageSources                    *bool `json:"usageSources,omitempty"`
 		WholeTurnTimeline               *bool `json:"wholeTurnTimeline,omitempty"`
+		WorkspaceArchiveUndo            *bool `json:"workspaceArchiveUndo,omitempty"`
+		WorkspaceBaseBranch             *bool `json:"workspaceBaseBranch,omitempty"`
 		WorkspaceFileEditing            *bool `json:"workspaceFileEditing,omitempty"`
 		WorkspaceGithubRepositorySearch *bool `json:"workspaceGithubRepositorySearch,omitempty"`
 		WorkspaceLabels                 *bool `json:"workspaceLabels,omitempty"`
@@ -7641,9 +7864,11 @@ type ServerInfoStatusPayload struct {
 		WorkspaceSetupRun               *bool `json:"workspaceSetupRun,omitempty"`
 		WorkspaceSortTimes              *bool `json:"workspaceSortTimes,omitempty"`
 		WorkspaceTerminals              *bool `json:"workspaceTerminals,omitempty"`
+		WorktreeRefActions              *bool `json:"worktreeRefActions,omitempty"`
 		WorktreeRestore                 *bool `json:"worktreeRestore,omitempty"`
 	} `json:"features,omitempty"`
 	Hostname             interface{}                           `json:"hostname,omitempty"`
+	MachineKind          *string                               `json:"machineKind,omitempty"`
 	Permissions          *[]ServerInfoStatusPayloadPermissions `json:"permissions,omitempty"`
 	ProtocolVersion      *int                                  `json:"protocolVersion,omitempty"`
 	ServerId             string                                `json:"serverId"`
@@ -7770,6 +7995,8 @@ type WSHelloMessage_Auth struct {
 // WSHelloMessage_Capabilities_BrowserHost defines model for WSHelloMessage.Capabilities.BrowserHost.
 type WSHelloMessage_Capabilities_BrowserHost struct {
 	HostKind             *string                `json:"hostKind,omitempty"`
+	InstanceId           *openapi_types.UUID    `json:"instanceId,omitempty"`
+	Label                *string                `json:"label,omitempty"`
 	SupportedCommands    []string               `json:"supportedCommands"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
@@ -7777,6 +8004,7 @@ type WSHelloMessage_Capabilities_BrowserHost struct {
 // WSHelloMessage_Capabilities defines model for WSHelloMessage.Capabilities.
 type WSHelloMessage_Capabilities struct {
 	AllProviders                    *bool                                    `json:"all_providers,omitempty"`
+	BackgroundAgents                *bool                                    `json:"background_agents,omitempty"`
 	BrowserHost                     *WSHelloMessage_Capabilities_BrowserHost `json:"browser_host,omitempty"`
 	CompactProviderSnapshots        *bool                                    `json:"compact_provider_snapshots,omitempty"`
 	CustomModeIcons                 *bool                                    `json:"custom_mode_icons,omitempty"`
@@ -7856,6 +8084,7 @@ type WorkspaceCreateRequest struct {
 		InitialPrompt *string                 `json:"initialPrompt,omitempty"`
 		Internal      *bool                   `json:"internal,omitempty"`
 		Labels        *map[string]string      `json:"labels,omitempty"`
+		Metadata      *map[string]interface{} `json:"metadata,omitempty"`
 		OutputSchema  *map[string]interface{} `json:"outputSchema,omitempty"`
 	} `json:"agent,omitempty"`
 	Background        *bool   `json:"background,omitempty"`
@@ -7866,6 +8095,7 @@ type WorkspaceCreateRequest struct {
 	} `json:"firstAgentContext,omitempty"`
 	IdempotencyKey *string                       `json:"idempotencyKey,omitempty"`
 	Internal       *bool                         `json:"internal,omitempty"`
+	Metadata       *map[string]interface{}       `json:"metadata,omitempty"`
 	RequestId      string                        `json:"requestId"`
 	Source         WorkspaceCreateRequest_Source `json:"source"`
 	Subscribe      *bool                         `json:"subscribe,omitempty"`
@@ -8185,7 +8415,11 @@ type WorkspaceDescriptorPayload struct {
 		Additions float32 `json:"additions"`
 		Deletions float32 `json:"deletions"`
 	} `json:"diffStat,omitempty"`
-	Forge      *string `json:"forge,omitempty"`
+	Forge    *string `json:"forge,omitempty"`
+	ForgeWeb *struct {
+		Host                string  `json:"host"`
+		ReferenceRepository *string `json:"referenceRepository,omitempty"`
+	} `json:"forgeWeb,omitempty"`
 	GitRuntime *struct {
 		AheadBehind *struct {
 			Ahead  float32 `json:"ahead"`
@@ -8233,7 +8467,9 @@ type WorkspaceDescriptorPayload struct {
 	Internal                  *bool                                 `json:"internal,omitempty"`
 	Labels                    *[]string                             `json:"labels,omitempty"`
 	LastUserMessageAt         *string                               `json:"lastUserMessageAt,omitempty"`
+	Metadata                  *map[string]interface{}               `json:"metadata,omitempty"`
 	Name                      string                                `json:"name"`
+	ParentWorkspaceId         *string                               `json:"parentWorkspaceId,omitempty"`
 	PinnedAt                  *string                               `json:"pinnedAt,omitempty"`
 	Project                   *ProjectPlacementPayload              `json:"project,omitempty"`
 	ProjectCustomIconRevision *string                               `json:"projectCustomIconRevision,omitempty"`
@@ -8562,6 +8798,14 @@ func (a *ServerInfoStatusPayload) UnmarshalJSON(b []byte) error {
 		delete(object, "hostname")
 	}
 
+	if raw, found := object["machineKind"]; found {
+		err = json.Unmarshal(raw, &a.MachineKind)
+		if err != nil {
+			return fmt.Errorf("error reading 'machineKind': %w", err)
+		}
+		delete(object, "machineKind")
+	}
+
 	if raw, found := object["permissions"]; found {
 		err = json.Unmarshal(raw, &a.Permissions)
 		if err != nil {
@@ -8651,6 +8895,13 @@ func (a ServerInfoStatusPayload) MarshalJSON() ([]byte, error) {
 	object["hostname"], err = json.Marshal(a.Hostname)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'hostname': %w", err)
+	}
+
+	if a.MachineKind != nil {
+		object["machineKind"], err = json.Marshal(a.MachineKind)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'machineKind': %w", err)
+		}
 	}
 
 	if a.Permissions != nil {
@@ -8797,6 +9048,22 @@ func (a *WSHelloMessage_Capabilities_BrowserHost) UnmarshalJSON(b []byte) error 
 		delete(object, "hostKind")
 	}
 
+	if raw, found := object["instanceId"]; found {
+		err = json.Unmarshal(raw, &a.InstanceId)
+		if err != nil {
+			return fmt.Errorf("error reading 'instanceId': %w", err)
+		}
+		delete(object, "instanceId")
+	}
+
+	if raw, found := object["label"]; found {
+		err = json.Unmarshal(raw, &a.Label)
+		if err != nil {
+			return fmt.Errorf("error reading 'label': %w", err)
+		}
+		delete(object, "label")
+	}
+
 	if raw, found := object["supportedCommands"]; found {
 		err = json.Unmarshal(raw, &a.SupportedCommands)
 		if err != nil {
@@ -8828,6 +9095,20 @@ func (a WSHelloMessage_Capabilities_BrowserHost) MarshalJSON() ([]byte, error) {
 		object["hostKind"], err = json.Marshal(a.HostKind)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'hostKind': %w", err)
+		}
+	}
+
+	if a.InstanceId != nil {
+		object["instanceId"], err = json.Marshal(a.InstanceId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'instanceId': %w", err)
+		}
+	}
+
+	if a.Label != nil {
+		object["label"], err = json.Marshal(a.Label)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'label': %w", err)
 		}
 	}
 
@@ -8878,6 +9159,14 @@ func (a *WSHelloMessage_Capabilities) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'all_providers': %w", err)
 		}
 		delete(object, "all_providers")
+	}
+
+	if raw, found := object["background_agents"]; found {
+		err = json.Unmarshal(raw, &a.BackgroundAgents)
+		if err != nil {
+			return fmt.Errorf("error reading 'background_agents': %w", err)
+		}
+		delete(object, "background_agents")
 	}
 
 	if raw, found := object["browser_host"]; found {
@@ -9023,6 +9312,13 @@ func (a WSHelloMessage_Capabilities) MarshalJSON() ([]byte, error) {
 		object["all_providers"], err = json.Marshal(a.AllProviders)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'all_providers': %w", err)
+		}
+	}
+
+	if a.BackgroundAgents != nil {
+		object["background_agents"], err = json.Marshal(a.BackgroundAgents)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'background_agents': %w", err)
 		}
 	}
 
@@ -9504,6 +9800,68 @@ func (t AgentCreateRequest_Worktree) MarshalJSON() ([]byte, error) {
 }
 
 func (t *AgentCreateRequest_Worktree) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsAgentSnapshotPayloadControls0 returns the union data inside the AgentSnapshotPayload_Controls_Item as a AgentSnapshotPayloadControls0
+func (t AgentSnapshotPayload_Controls_Item) AsAgentSnapshotPayloadControls0() (AgentSnapshotPayloadControls0, error) {
+	var body AgentSnapshotPayloadControls0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAgentSnapshotPayloadControls0 overwrites any union data inside the AgentSnapshotPayload_Controls_Item as the provided AgentSnapshotPayloadControls0
+func (t *AgentSnapshotPayload_Controls_Item) FromAgentSnapshotPayloadControls0(v AgentSnapshotPayloadControls0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAgentSnapshotPayloadControls0 performs a merge with any union data inside the AgentSnapshotPayload_Controls_Item, using the provided AgentSnapshotPayloadControls0
+func (t *AgentSnapshotPayload_Controls_Item) MergeAgentSnapshotPayloadControls0(v AgentSnapshotPayloadControls0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAgentSnapshotPayloadControls1 returns the union data inside the AgentSnapshotPayload_Controls_Item as a AgentSnapshotPayloadControls1
+func (t AgentSnapshotPayload_Controls_Item) AsAgentSnapshotPayloadControls1() (AgentSnapshotPayloadControls1, error) {
+	var body AgentSnapshotPayloadControls1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAgentSnapshotPayloadControls1 overwrites any union data inside the AgentSnapshotPayload_Controls_Item as the provided AgentSnapshotPayloadControls1
+func (t *AgentSnapshotPayload_Controls_Item) FromAgentSnapshotPayloadControls1(v AgentSnapshotPayloadControls1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAgentSnapshotPayloadControls1 performs a merge with any union data inside the AgentSnapshotPayload_Controls_Item, using the provided AgentSnapshotPayloadControls1
+func (t *AgentSnapshotPayload_Controls_Item) MergeAgentSnapshotPayloadControls1(v AgentSnapshotPayloadControls1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AgentSnapshotPayload_Controls_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AgentSnapshotPayload_Controls_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

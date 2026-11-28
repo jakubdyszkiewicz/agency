@@ -5,7 +5,7 @@ stage panel's verification and review queries through `client/queries.ts`; the
 folded-polls browser spec asserts that the expanded rows match the folded
 count (at least 2) instead of at least 3, because the poll outcomes of the first
 cycles vary. This document describes how the board's ticket details show
-the trace Agency records for a ticket ([ticket traces](../content/guides/ticket-traces.md),
+the trace Agency records for a ticket ([ticket traces](../content/features/ticket-traces.md),
 [design](ticket-trace-design.md)), so the admin can follow every operation Agency
 performed for a ticket without the CLI.
 

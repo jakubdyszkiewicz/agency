@@ -15,3 +15,4 @@ test-results/
 /docs/.hugo_build.lock
 /docs/resources/
 /docs/public/
+/dist/

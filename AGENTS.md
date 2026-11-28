@@ -6,6 +6,7 @@ Important tasks (run from the repository root):
 
 - `mise run build` — build the Agency CLI into `bin/agency`.
 - `mise run run -- <args>` — run the Agency CLI with arguments.
+- `mise run snapshot` — build release archives and images into `dist/` with GoReleaser, without publishing (`mise run check` runs `goreleaser check`).
 - `mise run generate` — regenerate API code and CLI reference docs.
 - `mise run docs:generate` — regenerate `docs/content/reference/cli.md` from CLI help; include this diff with command or flag changes.
 - `mise run docs:serve` — preview the documentation site with live reload on port 1313 (pass `-- --port N` for another port); `mise run docs:check` builds it and checks links and anchors.
@@ -21,8 +22,11 @@ Important tasks (run from the repository root):
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
 
-The repository has no CI. Before committing, run the checks and tests for the
-change locally, including `mise run generate` with a clean `git diff` for API,
+`.github/workflows/release.yml` runs `mise run check` and `mise run test` on
+pushes to `main`, pull requests and `v*` tags, builds a GoReleaser snapshot, and
+on `v*` tags publishes the release (archives and ghcr.io images). It does not
+run the integration or UI e2e suites. Before committing, run the checks and
+tests for the change locally, including `mise run generate` with a clean `git diff` for API,
 CLI or docs changes, `mise run integration` for server/CLI changes, and
 `mise run ui:test:e2e` for UI changes.
 
@@ -32,8 +36,8 @@ CLI; each spec has isolated project and repository data. Restart tests use
 separate containers. Use generated OpenAPI Go models for API-shaped output.
 Docker is required.
 Real-model E2E tests are not part of this suite.
-`mise run integration` builds `agency` on the host (with your Go caches) and the images copy it; keep `integration/Dockerfile.agency`
-in step with the last stage of `Dockerfile`. Specs leave their tickets and
+`mise run integration` builds `agency` on the host (with your Go caches) and the images copy it; `Dockerfile.prebuilt`
+(shared with the GoReleaser release images) must stay in step with the last stage of `Dockerfile`. Specs leave their tickets and
 worktrees behind (the stack is torn down per run), so cleanup never deletes
 tickets; it fails only for the spec's Paseo project and files, and never hides
 the spec's own failure. Worker token rules (when a token turns 403 after a

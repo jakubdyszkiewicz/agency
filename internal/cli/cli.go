@@ -20,10 +20,12 @@ import (
 	"agency/internal/server"
 	"agency/internal/tickets"
 	"agency/internal/tracing"
+	"agency/internal/version"
 	"agency/internal/workflow"
 )
 
 const usage = `Usage:
+  agency version
   agency serve
   agency token issue --name NAME [--scope SCOPES]
   agency apply -f FILE [--server URL]
@@ -69,6 +71,7 @@ const usage = `Usage:
   agency ticket attachment download ID ATTACHMENT_ID --file FILE [--server URL]
   agency ticket attachment delete ID ATTACHMENT_ID [--server URL]
 
+Version (also --version) prints the version, commit and build date of the executable.
 AGENCY_SERVER sets the default server URL (http://127.0.0.1:8080).
 AGENCY_TOKEN supplies the bearer token for API requests.
 AGENCY_SIGNING_KEY supplies the signing key for offline admin token issuance.
@@ -96,6 +99,8 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	var err error
 	switch args[0] {
+	case "version", "--version", "-version":
+		err = versionCommand(args[1:], out, stderr)
 	case "token":
 		err = tokenCommand(args[1:], out, stderr)
 	case "serve":
@@ -112,6 +117,18 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
+	return err
+}
+
+func versionCommand(args []string, out, stderr io.Writer) error {
+	fs := flags("version", stderr)
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("version takes no arguments")
+	}
+	_, err := fmt.Fprintln(out, version.Get())
 	return err
 }
 

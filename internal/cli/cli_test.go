@@ -335,3 +335,18 @@ func TestStagePrompts(t *testing.T) {
 		t.Fatalf("unassigned ticket prompt: %+v", unassigned)
 	}
 }
+
+func TestVersion(t *testing.T) {
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		var out bytes.Buffer
+		if err := cli.Run(context.Background(), args, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out.String(), "agency dev (commit ") {
+			t.Fatalf("%v printed %q", args, out.String())
+		}
+	}
+	if err := cli.Run(context.Background(), []string{"version", "extra"}, io.Discard, io.Discard); err == nil {
+		t.Fatal("version accepted a positional argument")
+	}
+}

@@ -24,19 +24,21 @@ The sources are in [`docs/content`](docs/content); start with [Getting started](
 
 ## Quick start
 
-With [mise](https://mise.jdx.dev/) installed:
+[Install a release](docs/content/installation.md) (an archive from GitHub Releases, or the `ghcr.io/jakubdyszkiewicz/agency` Docker image), then:
 
 ```sh
-mise install && mise run ui:install && mise run build
+agency version
 
 export AGENCY_SIGNING_KEY="$(openssl rand -hex 32)"   # keep it: it signs every token
-./bin/agency serve &
+agency serve &
 
-export AGENCY_TOKEN="$(./bin/agency token issue --name operator)"
-./bin/agency apply -f examples/agency-workflow.yaml
-./bin/agency ticket create --project example-project --workflow feature --title "Add dark mode"
-./bin/agency ticket dispatch 1   # needs a Paseo daemon; see Getting started
+export AGENCY_TOKEN="$(agency token issue --name operator)"
+agency apply -f examples/agency-workflow.yaml
+agency ticket create --project example-project --workflow feature --title "Add dark mode"
+agency ticket dispatch 1   # needs a Paseo daemon; see Getting started
 ```
+
+To build from source, run `mise install && mise run ui:install && mise run build`; the executable is `bin/agency`.
 
 [Getting started](docs/content/getting-started.md) explains each step, and [Running Agency](docs/content/guides/operations.md) sets up a persistent server.
 

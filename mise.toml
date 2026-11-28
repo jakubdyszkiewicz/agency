@@ -111,7 +111,7 @@ description = "Run ui:test:e2e only when the branch changes something the UI dep
 # The e2e stack builds the Agency server image from the whole repository and runs it
 # against the UI, so the UI (plugins/paseo-agency-ui/), the API contract
 # (openapi/), all server Go code and its modules, the embedded docs, the compose
-# stack and build files all count. Other files (e.g. e2e/, IDEAS.md, README.md) do not.
+# stack and build files all count. Other files (e.g. e2e/, README.md) do not.
 # BASE (default origin/main) is compared by merge base, without fetching.
 run = "./scripts/ui-e2e-if-changed.sh"
 

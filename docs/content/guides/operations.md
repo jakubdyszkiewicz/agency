@@ -119,13 +119,3 @@ To restore, stop Agency, restore the database files at `AGENCY_SERVER_DB_PATH`, 
 | Agent state unknown after restart | Allow one monitor poll; inspect Paseo connectivity if it persists. |
 
 Handoffs and gate wake-ups survive Agency restarts. Agency delivers up to eight handoffs at once (one at a time per ticket, which keeps each ticket's deliveries in order) and picks up a new one within a fraction of a second. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.
-
-## Upgrading from AWF
-
-Agency was called AWF. An existing AWF installation keeps working with the renamed binary:
-
-- **Tokens.** Tokens issued by AWF (issuer `awf`, audience `awf-api`) stay valid as long as the server keeps the same signing key. New tokens use issuer `agency` and audience `agency-api`.
-- **Environment.** For every `AWF_*` variable whose `AGENCY_*` counterpart is unset or empty, `agency` uses the `AWF_*` value, so `AWF_SIGNING_KEY`, `AWF_SERVER_DB_PATH`, `AWF_TOKEN` and the rest still apply. A nonempty `AGENCY_*` value always wins. Rename the variables when convenient.
-- **Data.** Nothing is moved. Keep pointing `AGENCY_SERVER_DB_PATH` (or `AWF_SERVER_DB_PATH`) at the existing database; the trace database is found next to it as before.
-- **Projects.** Applied projects keep working. To apply a project again, change its `apiVersion` to `agency/v1`, and rename the UI tasks it runs (`board:*` became `ui:*`).
-- **UI plugin.** The Paseo plugin ID changed from `awf-board` to `agency-ui`. Install it with `mise run local:ui:install`, enter the server URL and token in its settings, then remove `awf-board` in Paseo.

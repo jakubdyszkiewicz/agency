@@ -3,7 +3,7 @@ title: Environment variables
 weight: 3
 ---
 
-Agency reads environment variables from the process that runs it. It does not automatically read `.env`. Empty client/server setting values fall back to their defaults. CLI `--server` overrides `AGENCY_SERVER`; server settings below are environment settings, not `serve` flags. Each `AWF_*` variable from before the rename still applies when its `AGENCY_*` counterpart is unset or empty; see [Upgrading from AWF](/guides/operations.md#upgrading-from-awf).
+Agency reads environment variables from the process that runs it. It does not automatically read `.env`. Empty client/server setting values fall back to their defaults. CLI `--server` overrides `AGENCY_SERVER`; server settings below are environment settings, not `serve` flags.
 
 ## Server
 

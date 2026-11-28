@@ -40,8 +40,5 @@ FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gh && rm -rf /var/lib/apt/lists/*
 COPY --from=build /agency /usr/local/bin/agency
 ENTRYPOINT ["agency"]
-# The default database, agency.db, lands in /tmp. The image sets no
-# AGENCY_SERVER_DB_PATH, so a deployment's legacy AWF_SERVER_DB_PATH applies.
-WORKDIR /tmp
-ENV AGENCY_SERVER_ADDR=0.0.0.0:8080
+ENV AGENCY_SERVER_ADDR=0.0.0.0:8080 AGENCY_SERVER_DB_PATH=/tmp/agency.db
 CMD ["serve"]

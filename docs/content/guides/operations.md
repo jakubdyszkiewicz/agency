@@ -1,23 +1,23 @@
 ---
-title: Running Agency
-weight: 6
+title: Run Agency in production
+linkTitle: Run Agency in production
+weight: 2
+aliases:
+  - /guides/running-agency/
 ---
 
-## Persistent Docker installation
+How to run a persistent Agency server next to Paseo, keep its credentials and data safe, and recover when something breaks. Every setting is listed under [environment variables](/reference/environment.md).
 
-Install the host CLI with `mise install` and `mise run local:install`. Install
-and reload the Agency UI with `mise run ui:install` and `mise run
-local:ui:install`; the UI task uses the `paseo` you run outside the repository (found with `mise -C "$HOME" which paseo`, then PATH), even if the repository pins another Node. Set `PASEO_BIN_DIR` to the directory containing `paseo` and its Node to override the lookup; the task fails naming it when `paseo` is not found.
+## Install and run
 
-For a server on the same Linux host as Paseo, build the repository's Dockerfile
-(it needs BuildKit, which Compose and `docker buildx build` use) and use host networking. For example, in a Compose file:
+Install the host CLI with `mise install` and `mise run local:install`, and the [Agency UI](/features/agency-ui.md) with `mise run ui:install` and `mise run local:ui:install`. For a server on the same Linux host as Paseo, build the repository's Dockerfile (BuildKit, which Compose uses) or use the release image from [Installation](/installation.md), with host networking:
 
 ```yaml
 services:
   agency:
     build: /path/to/agency
     network_mode: host
-    env_file: /path/to/private/agency-server.env
+    env_file: /path/to/private/agency-server.env   # holds AGENCY_SIGNING_KEY
     environment:
       AGENCY_SERVER_ADDR: 127.0.0.1:8080
       AGENCY_SERVER_DB_PATH: /data/agency.db
@@ -29,90 +29,62 @@ services:
     restart: unless-stopped
 ```
 
-Store `AGENCY_SIGNING_KEY` (at least 32 bytes) in the private env file and preserve
-it together with the database. Set `AGENCY_SERVER_PASEO_HOST` to the actual host
-endpoint and `AGENCY_SERVER_ADVERTISED_URL` to an address workers can reach. The
-example binds loopback; provide a suitable listener or proxy for remote workers.
-Mount a rotating token's **directory**, not the token file, so atomic replacement
-is visible inside the container. Start with `docker compose up -d --build agency`;
-inspect logs with `docker compose logs agency`. Paseo must also be running.
-
-Issue an admin token using `AGENCY_SIGNING_KEY` and `agency token issue --name
-operator` in a trusted environment. Add `~/.local/bin` to PATH. The UI task
-stops if the existing plugin belongs to another directory; removing a Paseo
-plugin deletes its saved settings, so record them first.
-
-## Documentation
-
-The server does not serve this documentation. Read the Markdown under
-`docs/content/` in the repository, or preview the site locally with
-`mise run docs:serve`. `/` and `/docs/` answer like any other unknown path; the API stays
-under `/api/v1/` and requires a bearer token.
-
-## UI connection
-
-Enter the Agency server URL and an admin token in the Agency UI's connection settings. Paseo stores the token in host plugin settings. Protect access to those settings. The board and CLI talk to the same server; select a URL reachable from the board's host environment.
+Start it with `docker compose up -d --build agency`; Paseo must be running too. Mount a rotating token's **directory**, not the file, so atomic replacement is visible in the container. The server does not serve this documentation.
 
 ## Credentials
 
-Every API request uses `Authorization: Bearer TOKEN`. The signing key must be at least 32 bytes. Keep it private: possession allows offline issuance of admin credentials.
+Every API request uses `Authorization: Bearer TOKEN`. The signing key (at least 32 bytes) signs every token and, with the database, must be preserved; whoever holds it can issue admin tokens offline.
 
 ```sh
 export AGENCY_TOKEN="$(agency token issue --name operator)"
-# Restricted read-only token:
-agency token issue --name observer --scope 'projects:read tickets:read'
+agency token issue --name observer --scope 'projects:read tickets:read'   # read-only
 ```
 
-Admin scopes are `projects:read`, `projects:manage`, `tickets:read`, `tickets:manage`, `workers:manage`, and `guards:approve`. Tokens expire one year after issuance. Issue a new token with the same signing key when one expires. There is no per-admin-token revocation command; changing the signing key invalidates credentials signed by the old key.
+Admin scopes are `projects:read`, `projects:manage`, `tickets:read`, `tickets:manage`, `workers:manage` and `guards:approve`. Tokens expire after one year; issue a new one with the same key. There is no per-token revocation: changing the signing key invalidates everything signed by the old key. Agent tokens are bound to a ticket and its active session, and lead tokens to a project and session; neither can apply projects, approve gates or claim workers.
 
-Ticket-agent tokens are scoped to a ticket and active session. They cannot apply projects, claim workers, or approve gates. The server and Paseo should run on a trusted host: launch commands include scoped worker tokens, which may be visible to local processes allowed to inspect process arguments.
+Run the server and Paseo on a trusted host: launch commands carry scoped worker tokens, which local processes may see in process arguments.
 
-## GitHub access for PR stages
+## GitHub access
 
-Install `gh` on the Agency server (included in the Agency Docker image). Set `AGENCY_SERVER_GITHUB_TOKEN` to a repository-limited read-only token, or set `AGENCY_SERVER_GITHUB_TOKEN_FILE` to a file containing one. The file takes precedence and is read for each `gh` command, supporting rotating tokens. `AGENCY_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s` and may be at most `15m`; shorter intervals spend more of the token's GitHub rate limit.
-
-The agent's environment needs a separate bot credential for Git pushes, PR creation, comments, and workflow reruns. Configure branch protection to require approval and prevent that bot from merging or bypassing base-branch rules. The Agency observer only reads GitHub; it does not perform those writes. See [the setup and recovery guide](/guides/pull-requests.md).
-
-## Project lead sessions
-
-Configure a dedicated `spec.lead.agent`, apply the project, then start the lead explicitly with `agency project lead start PROJECT`. Inspect it with `project lead show`, replace its context with `start --replace`, and stop it with `project lead stop`. The main checkout is shared with the operator and is never archived when the lead stops.
-
-Lead credentials are bound to one project and session. Stop, replacement, removal of `spec.lead`, or a changed `lead.agent` ends the session; subsequent requests with that credential return `401`. Other configuration changes need a new session to take effect. An already-authenticated request in flight may still finish after a session ends.
-
-Unanswered worker questions fall back to the admin when no lead is active. Inspect the board's **Needs your attention** list or `agency ticket question list --status escalated`, then answer through Agency so delivery wakes the worker. See [Project leads](/guides/project-leads.md).
+[Pull request babysitting](/features/pull-requests.md) needs `gh` on the server (the Docker image has it) and a repository-limited, read-only `AGENCY_SERVER_GITHUB_TOKEN`, or `AGENCY_SERVER_GITHUB_TOKEN_FILE`, which is re-read for each `gh` command so it can rotate. The agent's own bot credential, for pushes and comments, is configured in its environment, not on the server. `AGENCY_SERVER_GITHUB_POLL_INTERVAL` defaults to `60s` (at most `15m`).
 
 ## Networking
 
-The default listener is loopback. For containers or remote clients, set a suitable `AGENCY_SERVER_ADDR`. Set `AGENCY_SERVER_ADVERTISED_URL` to the HTTP(S) endpoint workers can reach; setting the listen address alone does not establish worker connectivity. Configure the Paseo endpoint and password on the Agency server with `AGENCY_SERVER_PASEO_HOST` and `AGENCY_SERVER_PASEO_PASSWORD`.
-
-Agency serves HTTP directly. Use an appropriate TLS reverse proxy when providing an HTTPS endpoint. Do not expose the signing key to clients; they need only a bearer token. Ctrl-C or `SIGTERM` stops the server gracefully.
+The default listener is loopback. For containers or remote clients set `AGENCY_SERVER_ADDR`, and set `AGENCY_SERVER_ADVERTISED_URL` to the HTTP(S) address workers can reach from inside their network; the listen address alone does not make workers connect. Point the server at Paseo with `AGENCY_SERVER_PASEO_HOST` and `AGENCY_SERVER_PASEO_PASSWORD`. Agency serves HTTP only: put a TLS reverse proxy in front for HTTPS, and never expose the signing key to clients. `SIGTERM` or Ctrl-C stops it gracefully.
 
 ## Storage and backups
 
-SQLite holds ticket data, project definitions, attachment bytes, verifications, and durable handoff/approval/review records, lead sessions, questions, and messages. Preserve the database, the trace file and the signing key across restarts. For a straightforward consistent backup, stop the service, copy the database and any SQLite sidecar files together, then restart. Store key backups securely alongside your recovery plan.
+SQLite holds projects, tickets, attachments, verification, handoff, approval and review records, lead sessions, questions and messages. Preserve the database, the signing key and, if you want the history, the [trace](/features/ticket-traces.md) file (`AGENCY_SERVER_TRACE_DB_PATH`, default the database path with `-trace.db`).
 
-[Ticket traces](/guides/ticket-traces.md) live in a second SQLite file, `AGENCY_SERVER_TRACE_DB_PATH` (default: the database path with `-trace.db`). Back it up with the same procedure if you want to keep the history of what Agency did. It is not needed to run Agency: stop Agency and delete the file (with its `-wal` and `-shm` files) to discard every trace. A ticket is one trace of about 150–500 spans (0.1–0.4 MB), so a project that finishes ten tickets a day adds about 2–4 MB a day; routine GitHub polls are not recorded, so an open pull request adds almost nothing. Nothing is pruned yet. Deleting the file loses the history but not the open tickets' traces: the ticket, stage and turn spans of open tickets are kept in the ticket database and appear again at the next start.
+- **Backup.** Stop the service, copy the database and its SQLite sidecar files together, restart. Store key backups securely.
+- **Restore.** Stop Agency, restore the files at `AGENCY_SERVER_DB_PATH` and the key, start it.
+- **Trace file.** Not needed to run Agency; delete it (with `-wal` and `-shm`) while stopped to discard traces. About 2–4 MB a day at ten finished tickets a day; nothing is pruned.
+- Paseo workspaces and Git repositories have their own storage and backups; Agency's database holds neither worktrees nor sessions.
 
-To restore, stop Agency, restore the database files at `AGENCY_SERVER_DB_PATH`, restore the signing key, and start the service. Paseo workspaces and Git repositories have their own storage and need their own backups. Agency database backups do not contain those worktrees or agent sessions.
+## Dispatch, claim and clean up
+
+- **Base branch.** Dispatch runs `git fetch origin` in the project's repository before creating the worktree; it only updates remote-tracking refs. A `--base` branch on `origin` starts from the fresh `origin/` ref, an explicit remote ref from that ref, a tag or commit from itself, and a local-only branch from the local branch. If the fetch fails, dispatch continues from the local ref with a warning. Reviews use the stored start commit as their merge base.
+- **Unconfirmed dispatch.** If the launch's outcome is unknown (a Paseo error, a restart mid-dispatch), the ticket stays reserved, shows `failed` with a reason naming the dispatch, and `ticket dispatch` returns `409`. Agency reconciles it with Paseo in the background: one agent found, it is assigned; none after five minutes, the dispatch is abandoned and its workspace archived; several or Paseo unreachable, it retries with backoff. Archive the ticket to give up.
+- **Manual claim.** `agency ticket claim ID` links an agent you started yourself (admin with `workers:manage`; `--handoff` replaces another association).
+- **Archive and delete.** Archiving keeps history, stops transitions and queued deliveries, and archives the Paseo workspace and its agents. If Paseo is unavailable the ticket stays archived; repeat `archive` to retry cleanup. Archive may return `409` while a dispatch, check or handoff is in flight or [retros](/features/retros.md) are collected. Deleting removes the ticket permanently; IDs are never reused. Archive first to stop agents.
 
 ## Recovery
 
 | Symptom | Next step |
 | --- | --- |
-| `401` | Check token presence, expiry, and that issuer/server use the same signing key. |
-| `403` | Check scopes, ticket identity, and current worker-session assignment. |
-| Paseo authentication rejected | Set `AGENCY_SERVER_PASEO_PASSWORD` on the server. |
-| Worker cannot contact Agency | Check advertised URL from inside the worker's network. |
-| Unconfirmed dispatch | Agency reconciles it with Paseo; `ticket show` names it. Archive the ticket to abandon it. |
-| Failed handoff | Inspect ticket error, then retry `agency ticket transition ID` as operator. |
-| Accepted gate with failed wake-up | Repeat acceptance of that exact gate or use Retry wake-up. |
-| Archived ticket, cleanup unavailable | Restore Paseo connectivity and repeat archive. |
-| Lead credential returns `401` | Check whether the session was stopped/replaced or its configuration changed. Use the current session. |
-| Worker is `awaiting_lead` | Inspect its question and the lead session; answer or escalate through Agency. |
-| PR watch cannot start | Check server `gh`, read-only token permissions, repository, branch, and PR base. |
-| PR ready to merge | A human merges on GitHub; Agency observes the merge and advances. |
-| PR escalated | Investigate, then use `agency ticket pr resume ID` with an admin token. |
-| PR polling failed | Fix GitHub connectivity/token access; polling retries with backoff and recovers automatically. |
-| Agent state unknown after restart | Allow one monitor poll; inspect Paseo connectivity if it persists. |
+| `401` | Check the token's presence and expiry, and that issuer and server share the signing key. |
+| `403` | Check scopes, ticket identity and the worker's current session assignment. |
+| Paseo authentication rejected | Set `AGENCY_SERVER_PASEO_PASSWORD`. |
+| Worker cannot reach Agency | Check the advertised URL from inside the worker's network. |
+| Unconfirmed dispatch | Wait for reconciliation, or archive the ticket. |
+| Failed handoff | Read the ticket error, then run `agency ticket transition ID` as admin; it retries delivery without repeating checks. |
+| Accepted gate, failed wake-up | Repeat acceptance of that gate or use **Retry wake-up**. |
+| Archived, cleanup unavailable | Restore Paseo connectivity and repeat archive. |
+| Lead token returns `401` | The session was stopped or replaced, or its configuration changed. |
+| Worker `awaiting_lead` | Inspect its question and the lead; answer or escalate through Agency. |
+| PR watch cannot start | Check server `gh`, token permissions, repository, branch and PR base. |
+| PR escalated | Investigate, then `agency ticket pr resume ID` with an admin token. |
+| PR polling failed | Fix GitHub connectivity or the token; polling retries with backoff. |
+| Agent state unknown after restart | Allow one monitor poll; check Paseo connectivity if it persists. |
 
-Handoffs and gate wake-ups survive Agency restarts. Agency delivers up to eight handoffs at once (one at a time per ticket, which keeps each ticket's deliveries in order) and picks up a new one within a fraction of a second. Handoff delivery has a bounded three-attempt retry policy; approval wake-ups retry with backoff. PR watches also survive restarts. Archiving ends a watch without changing the GitHub PR. Workspace cleanup on archive is best effort and must be retried manually when needed.
+Handoffs, gate wake-ups and PR watches survive restarts. Agency delivers up to eight handoffs at once (one at a time per ticket), retries a handoff delivery three times and approval wake-ups with backoff.

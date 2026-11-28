@@ -14,21 +14,21 @@ Set these on the `agency serve` process, including when it runs as a service or 
 | `AGENCY_SIGNING_KEY` | Required | Signing/verification secret of at least 32 bytes. Also used for offline admin token issuance. |
 | `AGENCY_SERVER_ADDR` | `127.0.0.1:8080` | Listen address in `host:port` form. Use `0.0.0.0:8080` for container/network access. |
 | `AGENCY_SERVER_DB_PATH` | `agency.db` | SQLite file path, relative to the process working directory unless absolute. The file is created on first start; its directory must exist. |
-| `AGENCY_SERVER_TRACE_DB_PATH` | `AGENCY_SERVER_DB_PATH` with `.db` replaced by `-trace.db` | SQLite file for [ticket traces](/guides/ticket-traces.md#storage). If it cannot be opened, tracing is disabled and tickets keep working. |
+| `AGENCY_SERVER_TRACE_DB_PATH` | `AGENCY_SERVER_DB_PATH` with `.db` replaced by `-trace.db` | SQLite file for [ticket traces](/features/ticket-traces.md#how-it-works). If it cannot be opened, tracing is disabled and tickets keep working. |
 | `AGENCY_SERVER_ADVERTISED_URL` | Derived from bound listener | HTTP(S) URL reachable by agents, used for leads, dispatch instructions, handoffs, approvals, and collaboration deliveries. No query or fragment. Wildcard listener addresses fall back to loopback when deriving a URL. |
 | `AGENCY_SERVER_PASEO_HOST` | `127.0.0.1:6767` | Paseo daemon endpoint the server connects to over WebSocket: a port, `host:port`, a `ws://` or `wss://` URL, or a Unix socket path (`unix:///path`). The server does not need the `paseo` CLI. |
 | `AGENCY_SERVER_PASEO_PASSWORD` | Unset | Password for the Paseo daemon, when required. |
 | `AGENCY_SERVER_GITHUB_TOKEN` | Unset | Read-only GitHub token used by the server to observe PRs. Required to start a PR watch. |
 | `AGENCY_SERVER_GITHUB_TOKEN_FILE` | Unset | Path to a GitHub token file, read for each `gh` command; takes precedence over `AGENCY_SERVER_GITHUB_TOKEN`. |
 | `AGENCY_SERVER_AGENT_STATE_INTERVAL` | `3s` | How often the server observes the Paseo agents of active tickets. Positive Go duration of at most `10m`. Each observation is one daemon connection with a request per agent. |
-| `AGENCY_SERVER_RETRO_NOTIFY_DELAY` | `1m` | How long a project lead's notice of new retros waits (only when the project sets `spec.retro.notifyLead: true`) before its first send, so that retros recorded close together share one notice. Positive Go duration of at most `10m`. See [Review retros](/guides/project-leads.md#review-retros). |
-| `AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT` | `15m` | How long after a retro request was created archiving its done ticket needs `--force` (API `force=true`) while the asked session has not answered. After it, a silent agent no longer blocks archiving. Positive Go duration of at most `24h`. See [Collect retros automatically](/guides/workflows.md#collect-retros-automatically). |
+| `AGENCY_SERVER_RETRO_NOTIFY_DELAY` | `1m` | How long a project lead's notice of new retros waits (only when the project sets `spec.retro.notifyLead: true`) before its first send, so that retros recorded close together share one notice. Positive Go duration of at most `10m`. See [Review retros](/features/retros.md). |
+| `AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT` | `15m` | How long after a retro request was created archiving its done ticket needs `--force` (API `force=true`) while the asked session has not answered. After it, a silent agent no longer blocks archiving. Positive Go duration of at most `24h`. See [Collect retros automatically](/features/retros.md). |
 | `AGENCY_SERVER_AGENT_IDLE_GRACE` | `10s` | How long a ticket's agent stays idle before the ticket shows `awaiting_input`. Agents are briefly idle between turns and while Agency delivers a message, so a short grace can flag a ticket that is about to continue. Positive Go duration of at most `10m`. |
 | `AGENCY_SERVER_GITHUB_POLL_INTERVAL` | `60s` | Time between PR polling passes. Positive Go duration of at most `15m`; invalid values prevent server startup. Every poll spends GitHub rate limit, so keep production intervals in the tens of seconds. |
 
 `AGENCY_SERVER` is a client setting; changing it does not change where the server listens. `AGENCY_SERVER_ADVERTISED_URL` does not change the listen address. Server operations use the Paseo API and do not read `PASEO_HOME`, `PASEO_HOST` or `PASEO_PASSWORD`.
 
-The server needs `gh` on PATH for PR stages; it invokes `gh` with its read-only token as `GH_TOKEN`, independently of the host's saved login. Configure the agent's GitHub bot credentials separately in its own runtime environment. See [Pull request stages](/guides/pull-requests.md) for permissions.
+The server needs `gh` on PATH for PR stages; it invokes `gh` with its read-only token as `GH_TOKEN`, independently of the host's saved login. Configure the agent's GitHub bot credentials separately in its own runtime environment. See [Pull request stages](/features/pull-requests.md) for permissions.
 
 ## Client and token issuance
 

@@ -3,7 +3,7 @@ title: Installation
 weight: 1
 ---
 
-Agency is one static executable, `agency`, that is both the server and the CLI. Install a release as an archive or run the Docker image. To build from source instead, see [Contributing](/contributing/_index.md).
+Agency is one static executable, `agency`, that is both the server and the CLI. Install a release as an archive or run the Docker image. To build from source instead, see [CONTRIBUTING.md](https://github.com/jakubdyszkiewicz/agency/blob/main/CONTRIBUTING.md): `mise run build` writes `bin/agency`.
 
 ## Release archives
 
@@ -31,7 +31,7 @@ It prints the version, the commit and the build date, for example `agency 0.1.0 
 
 ## Docker image
 
-Multi-arch images (linux/amd64 and linux/arm64) are published to the GitHub Container Registry as `ghcr.io/jakubdyszkiewicz/agency`, tagged `X.Y.Z`, `X.Y` and `latest`. The image runs `agency serve` and includes `gh` for [pull request stages](/guides/pull-requests.md). Pin a full version in production:
+Multi-arch images (linux/amd64 and linux/arm64) are published to the GitHub Container Registry as `ghcr.io/jakubdyszkiewicz/agency`, tagged `X.Y.Z`, `X.Y` and `latest`. The image runs `agency serve` and includes `gh` for [pull request babysitting](/features/pull-requests.md). Pin a full version in production:
 
 ```sh
 docker run -d --name agency \
@@ -47,6 +47,6 @@ docker run -d --name agency \
 - `AGENCY_SERVER_DB_PATH` defaults to `/tmp/agency.db` in the image, which disappears with the container. Point it into a volume as above.
 - `AGENCY_SERVER_PASEO_HOST` is the Paseo daemon endpoint. Set `AGENCY_SERVER_ADVERTISED_URL` to an address agents can reach.
 
-Issue an admin token with `docker exec agency agency token issue --name operator`, with the signing key in the container's environment. [Running Agency](/guides/operations.md) covers persistent installations and the other settings, and [configuration](/reference/environment.md) lists every variable.
+Issue an admin token with `docker exec agency agency token issue --name operator`, with the signing key in the container's environment. [Run Agency in production](/guides/operations.md) covers persistent installations and the other settings, and [configuration](/reference/environment.md) lists every variable.
 
-Next, follow [Getting started](/getting-started.md).
+Next, follow the [Quick start](/getting-started.md).

@@ -53,19 +53,25 @@ menu:
     - name: Get started
       pageRef: /getting-started
       weight: 1
+    - name: Concepts
+      pageRef: /concepts
+      weight: 2
+    - name: Features
+      pageRef: /features
+      weight: 3
     - name: Guides
       pageRef: /guides
-      weight: 2
+      weight: 4
     - name: Reference
       pageRef: /reference
-      weight: 3
+      weight: 5
     - name: Search
-      weight: 4
+      weight: 6
       params:
         type: search
     - name: GitHub
       url: https://github.com/jakubdyszkiewicz/agency
-      weight: 5
+      weight: 7
       params:
         icon: github
 

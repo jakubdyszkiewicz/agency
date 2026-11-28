@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agency">
-  <rect width="64" height="64" rx="15" fill="#047857"/>
-  <path d="M13 20 23 32 13 44" fill="none" stroke="#6ee7b7" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M27 20 37 32 27 44" fill="none" stroke="#a7f3d0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="47" cy="32" r="6" fill="#ecfdf5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Agency</title>
+  <rect width="64" height="64" rx="15" fill="#064c3b"/>
+  <g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 47 32 15 39 27 M45 38 50 47" stroke="#f2fff8"/>
+    <path d="m23 32 8 8 16-16" stroke="#79eab9"/>
+  </g>
 </svg>

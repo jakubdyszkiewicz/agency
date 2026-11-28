@@ -26,6 +26,8 @@ GOOS=linux GOARCH="$(docker info --format '{{.Architecture}}')" CGO_ENABLED=0 go
 
 - Only `integration/Dockerfile.integration` should change. The production
   `Dockerfile` must stay self-contained, since operators build it directly.
+- The binary embeds the documentation site, so the host must run the docs build
+  (`mise run docs:build`) first, as `mise run build` does.
 - Map Docker's architecture names (`x86_64`, `aarch64`) to `GOARCH` (`amd64`,
   `arm64`).
 - Expected gain: the cold first build on a machine, for example on a fresh CI

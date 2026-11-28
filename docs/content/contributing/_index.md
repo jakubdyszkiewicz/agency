@@ -41,8 +41,6 @@ The Go server owns SQLite and applies workflow and authorization rules. The CLI 
 ```sh
 mise run docs:check
 mise run docs:serve
-# Alternate listener:
-PORT=4322 HOST=127.0.0.1 mise run docs:serve
 ```
 
 `docs:serve` serves the site on port 1313 and renders it in memory. The `agency` binary does not embed or serve the site, and builds with Go alone. The site uses locally installed assets and makes no CDN requests. Search indexes the built documentation. `docs:check` validates local links and anchors in built pages.

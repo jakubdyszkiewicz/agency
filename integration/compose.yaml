@@ -5,7 +5,7 @@ services:
       context: ..
       dockerfile: integration/Dockerfile.integration
       args:
-        PASEO_VERSION: ${PASEO_VERSION:-0.15.4}
+        PASEO_VERSION: ${PASEO_VERSION:-0.18.1}
         AGENCY_BINARY: ${AGENCY_INTEGRATION_BINARY:?AGENCY_INTEGRATION_BINARY is required}
     environment:
       AGENCY_SERVER: http://agency:8080

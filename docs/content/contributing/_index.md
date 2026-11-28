@@ -28,7 +28,7 @@ Run long commands (`integration`, `ui:test:e2e`, `agency ticket transition`) as 
 
 ### Container integration tests
 
-`mise run integration` builds `agency` on the host, copies it into an Agency image and an integration Paseo image (Paseo 0.15.4 with its scripted mock provider), and starts a disposable, uniquely named Compose stack. Agency and Paseo run in separate containers. Each spec gets its own Agency project, Git repository and temporary files, and runs the real CLI inside the container. Specs leave their tickets and worktrees behind; the whole stack is removed after the run, even when tests fail. Specs that restart a service use their own pair of containers, so they cannot interrupt parallel specs. The suite is not part of `go test ./...`.
+`mise run integration` builds `agency` on the host, copies it into an Agency image and an integration Paseo image (Paseo 0.18.1 with its scripted mock provider), and starts a disposable, uniquely named Compose stack. Agency and Paseo run in separate containers. Each spec gets its own Agency project, Git repository and temporary files, and runs the real CLI inside the container. Specs leave their tickets and worktrees behind; the whole stack is removed after the run, even when tests fail. Specs that restart a service use their own pair of containers, so they cannot interrupt parallel specs. The suite is not part of `go test ./...`.
 
 ## Architecture
 

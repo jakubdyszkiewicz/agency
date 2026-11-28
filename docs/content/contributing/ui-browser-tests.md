@@ -27,7 +27,7 @@ Docker build layers are shared, not running containers or test data.
 
 No desktop app, host Paseo installation, LLM credentials or existing Agency server
 is needed. The test image runs the same Paseo version as the locally installed
-server package (0.15.3). Startup verifies
+server package (0.18.1). Startup verifies
 the actual daemon version, disabled relay and available mock provider.
 
 ## Coverage

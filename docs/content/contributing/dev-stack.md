@@ -107,8 +107,8 @@ The UI artifact is built under `.dev/ui`; its dependencies are installed
 on the host. The source checkout is not mounted into the services.
 
 The `docs` service previews the documentation with live reload at
-<http://127.0.0.1:11313/> (loopback only). It runs `hugo server` (extended 0.170.x)
-over the bind-mounted `docs/` (writable, for Hugo's git-ignored build lock), `openapi/` and `examples/`, so editing a page under
+<http://127.0.0.1:11313/> (loopback only). It runs the official `ghcr.io/gohugoio/hugo:v0.170.1` image (`hugo server`) as your host user
+over the bind-mounted `docs/`, `openapi/` and `examples/`, so editing a page under
 `docs/content/` on the host reloads it without a rebuild. The Hugo theme module is
 cached in the `docs-cache` volume. Neither Agency nor Paseo depends on it, and
 `mise run dev:up` only warns if it fails to start. The server itself does not

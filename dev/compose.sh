@@ -13,6 +13,9 @@ if [ -s .dev/auth/signing-key ] && [ -s .dev/auth/admin-token ]; then
   AGENCY_DEV_ADMIN_TOKEN=$(cat .dev/auth/admin-token)
   export AGENCY_DEV_SIGNING_KEY AGENCY_DEV_ADMIN_TOKEN
 fi
+AGENCY_DEV_UID=$(id -u)
+AGENCY_DEV_GID=$(id -g)
+export AGENCY_DEV_UID AGENCY_DEV_GID
 export AGENCY_DEV_WORKSPACE="${AGENCY_DEV_WORKSPACE:-$PWD/.dev/workspace}"
 export AGENCY_DEV_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export AGENCY_DEV_OPENCODE_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"

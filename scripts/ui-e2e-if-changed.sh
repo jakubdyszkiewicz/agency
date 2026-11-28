@@ -11,7 +11,7 @@ base="${AGENCY_BASE_BRANCH:-origin/main}"
 paths=(
   plugins/paseo-agency-ui
   openapi
-  cmd internal paseo-go-sdk
+  cmd internal
   go.mod go.sum
   docs examples
   integration

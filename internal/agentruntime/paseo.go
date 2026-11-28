@@ -160,7 +160,7 @@ func (Paseo) Notify(ctx context.Context, hostID, agentID, message string) error 
 		if agent == nil || agent.ArchivedAt != nil {
 			return errors.New("the assigned Paseo agent is unavailable or archived")
 		}
-		return c.SendAgentMessage(ctx, agentID, message, protocol.SendAgentMessageRequestActiveTurnBehaviorSteer)
+		return c.SendAgentMessage(ctx, agentID, message, protocol.AgentActiveTurnBehaviorSteer)
 	})
 }
 

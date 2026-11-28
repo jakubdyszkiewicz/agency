@@ -1,6 +1,7 @@
 {
   "name": "agency-ui",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.0.0",
   "files": [
     "paseo-plugin.json",

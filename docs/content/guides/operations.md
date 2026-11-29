@@ -37,6 +37,13 @@ Mount a rotating token's **directory**, not the token file, so atomic replacemen
 is visible inside the container. Start with `docker compose up -d --build agency`;
 inspect logs with `docker compose logs agency`. Paseo must also be running.
 
+The build context leaves out `.git`, so an image built this way reports
+`agency dev (commit unknown, built unknown)` from `agency version`. To record the
+commit, pass it as build arguments, for example
+`docker compose build --build-arg AGENCY_COMMIT="$(git rev-parse HEAD)" --build-arg AGENCY_DATE="$(git log -1 --format=%cI)" agency`
+(`AGENCY_VERSION` sets the version, `dev` by default), or set them under
+`build.args` in the Compose file.
+
 Issue an admin token using `AGENCY_SIGNING_KEY` and `agency token issue --name
 operator` in a trusted environment. Add `~/.local/bin` to PATH. The UI task
 stops if the existing plugin belongs to another directory; removing a Paseo

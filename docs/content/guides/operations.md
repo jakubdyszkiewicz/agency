@@ -29,7 +29,7 @@ services:
     restart: unless-stopped
 ```
 
-Start it with `docker compose up -d --build agency`; Paseo must be running too. Mount a rotating token's **directory**, not the file, so atomic replacement is visible in the container. The server does not serve this documentation.
+The build context leaves out `.git`, so an image built this way reports `agency dev (commit unknown, built unknown)` from `agency version`. To record them, pass `--build-arg AGENCY_COMMIT="$(git rev-parse HEAD)"` and `--build-arg AGENCY_DATE="$(git log -1 --format=%cI)"` to `docker compose build` (`AGENCY_VERSION` sets the version, `dev` by default), or set them under `build.args`. Start it with `docker compose up -d --build agency`; Paseo must be running too. Mount a rotating token's **directory**, not the file, so atomic replacement is visible in the container. The server does not serve this documentation.
 
 ## Credentials
 

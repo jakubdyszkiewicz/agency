@@ -115,10 +115,13 @@ func (h *leadHarness) leadTokenFor(project, session string) string {
 	return token
 }
 
-func (h *leadHarness) do(token, method, path, body string) (int, []byte) {
+func (h *leadHarness) do(token, method, path, body string, headers ...string) (int, []byte) {
 	h.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -274,7 +277,11 @@ func TestLeadAuthorizationTable(t *testing.T) {
 		if code != 201 || json.Unmarshal(body, &a) != nil {
 			t.Fatalf("upload: %d %s", code, body)
 		}
-		if code, body := h.do(h.leadToken, "DELETE", fmt.Sprintf("/api/v1/tickets/%d/attachments/%d", backlog, a.Id), ""); code != 204 {
+		path := fmt.Sprintf("/api/v1/tickets/%d/attachments/%d", backlog, a.Id)
+		if code, body := h.do(h.leadToken, "GET", path, "", "Range", "bytes=2-"); code != 206 || string(body) != "spec" {
+			t.Fatalf("range: %d %s", code, body)
+		}
+		if code, body := h.do(h.leadToken, "DELETE", path, ""); code != 204 {
 			t.Fatalf("delete: %d %s", code, body)
 		}
 	})

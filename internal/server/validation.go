@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -46,7 +47,8 @@ func requestValidation() api.MiddlewareFunc {
 				}
 				if int64(len(data)) > limit {
 					if upload {
-						writeError(w, 413, "attachment exceeds size limit")
+						media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+						writeError(w, 413, attachmentTooLarge{video: strings.HasPrefix(media, "video/")}.Error())
 					} else {
 						writeError(w, 400, "request body exceeds size limit")
 					}

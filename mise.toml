@@ -101,6 +101,11 @@ description = "Run UI browser tests"
 depends = ["ui:test:e2e:deps"]
 run = "cd plugins/paseo-agency-ui && npm run test:e2e --"
 
+[tasks.'ui:qa:record']
+description = "Record a QA video of the Agency UI with a script in e2e/qa (pass the script after --); prints the recorded webm paths"
+depends = ["ui:test:e2e:deps"]
+run = "./scripts/record-ui-qa.sh"
+
 [tasks.'ui:test:e2e:trace']
 description = "Open a Playwright trace"
 depends = ["ui:install"]

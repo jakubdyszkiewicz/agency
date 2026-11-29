@@ -379,6 +379,9 @@ const attachmentInput = z.object({ serverUrl: z.string().min(1).max(2048), ticke
 export const listAttachments = defineRpc({ name: "attachment.list", input: attachmentInput, output: z.array(attachmentSchema) });
 export const uploadAttachment = defineRpc({ name: "attachment.upload", input: attachmentInput.extend({ filename: z.string().min(1).max(255), mime: z.string().min(1).max(255), data: z.string().max(13981016) }), output: attachmentSchema });
 export const readAttachment = defineRpc({ name: "attachment.read", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ data: z.string().max(13981016) }) });
+/** The largest range `attachment.read-range` returns: 1 MiB, 1,398,104 characters of base64. */
+export const attachmentChunkSize = 1024 * 1024;
+export const readAttachmentRange = defineRpc({ name: "attachment.read-range", input: attachmentInput.extend({ attachmentId: z.number().int().positive(), size: z.number().int().nonnegative().max(10 * 1024 * 1024), offset: z.number().int().nonnegative().max(10 * 1024 * 1024), length: z.number().int().positive().max(attachmentChunkSize) }), output: z.object({ data: z.string().max(1398104) }) });
 export const deleteAttachment = defineRpc({ name: "attachment.delete", input: attachmentInput.extend({ attachmentId: z.number().int().positive() }), output: z.object({ deleted: z.boolean() }) });
 
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;

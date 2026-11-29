@@ -928,7 +928,7 @@ if (api.status !== 401) { console.error("api", api.status); process.exit(1); }`
 	}
 	agentEnv := func(id, name, binding string) string {
 		now := time.Now()
-		token, err := auth.Sign([]byte(os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition ticket:review", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-review-" + name})
+		token, err := auth.Sign([]byte(os.Getenv("AGENCY_INTEGRATION_SIGNING_KEY")), auth.Claims{Issuer: auth.Issuer, Audience: auth.Audience, Subject: auth.Subject("project", runtimeName, "ticket", id, "agent", name), Role: "project_agent", Scope: "ticket:read ticket:transition ticket:review attachments:read attachments:write", SessionID: binding, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), ID: "integration-review-" + name})
 		Expect(err).NotTo(HaveOccurred())
 		return "AGENCY_TOKEN=" + token
 	}
@@ -2283,6 +2283,115 @@ spec:
 		Expect(list).To(BeEmpty())
 		code, _ = run("ticket", "attachment", "download", id, aid, "--file", "/tmp/missing.txt")
 		Expect(code).NotTo(Equal(0))
+	})
+	It("stores a QA video with its type, serves it inline and answers range requests", func() {
+		apply("workflow")
+		id := create()
+		video, err := os.ReadFile("testdata/qa.webm")
+		Expect(err).NotTo(HaveOccurred())
+		// No /etc/mime.types is needed: the CLI knows .webm and .md itself.
+		Expect(copyData(video, "/tmp/qa-flow.webm", 0644)).To(Succeed())
+		var attachment, markdown api.Attachment
+		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/qa-flow.webm", "-o", "json")), &attachment)).To(Succeed())
+		Expect(attachment.Mime).To(Equal("video/webm"))
+		Expect(attachment.Size).To(Equal(int64(len(video))))
+		Expect(copyData([]byte("1. Open the board.\n"), "/tmp/qa-flow.md", 0644)).To(Succeed())
+		Expect(json.Unmarshal([]byte(command("ticket", "attachment", "upload", id, "/tmp/qa-flow.md", "-o", "json")), &markdown)).To(Succeed())
+		Expect(markdown.Mime).To(Equal("text/markdown"))
+		// A file that is not a WebM video is refused under the video type.
+		Expect(copyData([]byte("<html>"), "/tmp/fake.webm", 0644)).To(Succeed())
+		code, output := run("ticket", "attachment", "upload", id, "/tmp/fake.webm")
+		Expect(code).NotTo(Equal(0))
+		Expect(output).To(ContainSubstring("content is not a WebM video"))
+		script := `const base = process.env.AGENCY_SERVER + "/api/v1/tickets/" + process.argv[1] + "/attachments/" + process.argv[2];
+const headers = {authorization: "Bearer " + process.env.AGENCY_TOKEN};
+const show = async (extra) => { const r = await fetch(base, {headers: {...headers, ...extra}}); const body = Buffer.from(await r.arrayBuffer());
+  return {status: r.status, range: r.headers.get("content-range"), ranges: r.headers.get("accept-ranges"), disposition: r.headers.get("content-disposition"), csp: r.headers.get("content-security-policy"), nosniff: r.headers.get("x-content-type-options"), type: r.headers.get("content-type"), bytes: body.toString("hex")}; };
+console.log(JSON.stringify({whole: await show({}), part: await show({range: "bytes=0-3"}), tail: await show({range: "bytes=-4"}), past: await show({range: "bytes=99999999-"})}));`
+		var served map[string]struct {
+			Status      int     `json:"status"`
+			Range       *string `json:"range"`
+			Ranges      string  `json:"ranges"`
+			Disposition string  `json:"disposition"`
+			CSP         string  `json:"csp"`
+			Nosniff     string  `json:"nosniff"`
+			Type        string  `json:"type"`
+			Bytes       string  `json:"bytes"`
+		}
+		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id, strconv.FormatInt(attachment.Id, 10))), &served)).To(Succeed())
+		whole := served["whole"]
+		Expect(whole.Status).To(Equal(200))
+		Expect(whole.Bytes).To(Equal(hex.EncodeToString(video)))
+		Expect(whole.Type).To(Equal("video/webm"))
+		Expect(whole.Ranges).To(Equal("bytes"))
+		Expect(whole.Disposition).To(HavePrefix("inline;"))
+		Expect(whole.CSP).To(ContainSubstring("media-src 'self'"))
+		Expect(whole.Nosniff).To(Equal("nosniff"))
+		Expect(served["part"].Status).To(Equal(206))
+		Expect(served["part"].Bytes).To(Equal(hex.EncodeToString(video[:4])))
+		Expect(*served["part"].Range).To(Equal(fmt.Sprintf("bytes 0-3/%d", len(video))))
+		Expect(served["tail"].Bytes).To(Equal(hex.EncodeToString(video[len(video)-4:])))
+		Expect(served["past"].Status).To(Equal(416))
+		// Other attachments keep the download headers.
+		Expect(json.Unmarshal([]byte(runtimeCommand("node", "--input-type=module", "-e", script, id, strconv.FormatInt(markdown.Id, 10))), &served)).To(Succeed())
+		Expect(served["whole"].Disposition).To(HavePrefix("attachment;"))
+		Expect(served["whole"].CSP).To(Equal("default-src 'none'; sandbox"))
+	})
+	It("requires a QA video before a stage with an attachment check moves on", func() {
+		workflow := fmt.Sprintf(`apiVersion: agency/v1
+kind: Project
+metadata:
+  project: runtime
+spec:
+  repository: github.com/example/project
+  agentRuntime: {type: paseo, paseo: {projectKey: %s}}
+  agents:
+    - name: developer
+      provider: {kind: mock, mock: {model: e2e-fast-stream, mode: load-test}}
+      prompt: Developer standing instructions.
+  workflows:
+    feature:
+      stages:
+        - name: qa
+          agent: developer
+          prompt: Record the changed flow and attach it.
+          verification:
+            checks:
+              - name: qa-video
+                kind: attachment
+                attachment:
+                  types: [video/webm, video/mp4]
+            gates:
+              - name: human
+`, projectKey)
+		Expect(copyData([]byte(workflow), "/test/runtime.yaml", 0644)).To(Succeed())
+		command("apply", "-f", "/test/runtime.yaml")
+		var ticket api.Ticket
+		Expect(json.Unmarshal([]byte(command("ticket", "create", "--project", "runtime", "--workflow", "feature", "--title", "Record a QA video", "-o", "json")), &ticket)).To(Succeed())
+		id := strconv.FormatInt(ticket.Id, 10)
+		var receipt api.LaunchDispatchReceipt
+		Expect(json.Unmarshal([]byte(command("ticket", "dispatch", id, "-o", "json")), &receipt)).To(Succeed())
+		worker := agentEnv(id, "developer", receipt.DispatchId)
+		Expect(agentCommand(worker, "ticket", "show", id)).To(ContainSubstring("- qa-video: an attachment of type video/webm or video/mp4 uploaded in this stage"))
+
+		failure := requestTransition(worker, id)
+		Expect(failure.Verification.Status).To(Equal("failed"))
+		Expect(failure.Error).To(And(ContainSubstring("no attachment of type video/webm or video/mp4 was uploaded in stage qa"), ContainSubstring("agency ticket attachment upload "+id)))
+		Expect(*failure.Verification.Checks).To(HaveLen(1))
+		Expect((*failure.Verification.Checks)[0].Kind).To(Equal("attachment"))
+		Expect((*failure.Verification.Checks)[0].Status).To(Equal("failed"))
+		Expect(getTicket(id).Stage).To(HaveValue(Equal("qa")))
+
+		video, err := os.ReadFile("testdata/qa.webm")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(copyData(video, "/tmp/qa-flow.webm", 0644)).To(Succeed())
+		agentCommand(worker, "ticket", "attachment", "upload", id, sandboxPath("/tmp/qa-flow.webm"))
+		failure = requestTransition(worker, id)
+		Expect(failure.Verification.Status).To(Equal("waiting_for_human"), "the evidence passes, so the human gate is next")
+		checks := *failure.Verification.Checks
+		Expect(checks).To(HaveLen(1))
+		Expect(checks[0].Status).To(Equal("passed"))
+		Expect(checks[0].Stdout).To(ContainSubstring("qa-flow.webm video/webm"))
 	})
 	It("archives tickets in any stage and keeps their history across a server restart", Label("restart"), func() {
 		apply("workflow")

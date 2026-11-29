@@ -295,3 +295,20 @@ func leadToken(t *testing.T) string {
 	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"agency","aud":"agency-api","sub":"project/p/lead/lead","role":"project_lead","scope":"tickets:read","iat":1,"exp":9999999999,"jti":"s"}`))
 	return "e30." + payload + ".sig"
 }
+
+func TestStageVerificationListsAttachmentChecks(t *testing.T) {
+	tk := stageTicket()
+	tk.StageVerification.Checks = []workflow.Check{
+		{Name: "qa-video", Kind: "attachment", Attachment: &workflow.AttachmentCheck{Types: []string{"video/webm", "video/mp4"}}},
+		cmdCheck("test", "mise run test", "", ""),
+	}
+	out := show(t, "instructions", tk)
+	for _, want := range []string{"- qa-video: an attachment of type video/webm or video/mp4 uploaded in this stage\n", "- test: `mise run test` (timeout 10m)"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "- qa-video: ``") {
+		t.Fatalf("attachment check printed as an empty command:\n%s", out)
+	}
+}

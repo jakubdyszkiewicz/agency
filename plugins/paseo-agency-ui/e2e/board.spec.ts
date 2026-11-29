@@ -1,4 +1,4 @@
-import { test, expect, poll, isolatedEndpoint, connectionField, openProject, type Harness } from "./fixture";
+import { test, expect, recordWebm, poll, isolatedEndpoint, connectionField, openProject, type Harness } from "./fixture";
 import path from "node:path";
 
 test("create, dispatch, open thread, approve and archive a real Paseo workspace", async ({
@@ -273,6 +273,76 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   await page.mouse.click(10, 500);
   await expect(page.getByRole("button", { name: "Close ticket", exact: true })).toHaveCount(0);
   await expect(page).not.toHaveURL(/param\.ticket=/);
+});
+
+// The part of a <video> the test reads; the project's TypeScript has no DOM library.
+type PlayerElement = {
+  currentSrc: string; duration: number; currentTime: number; paused: boolean; controls: boolean; muted: boolean;
+  seekable: { length: number; end(index: number): number };
+  play(): Promise<void>; pause(): void;
+  addEventListener(type: "seeked", listener: () => void, options?: { once: boolean }): void;
+};
+
+test("plays a recorded QA video inline and seeks it", async ({ page, browser, harness }, testInfo) => {
+  const seeded = await harness.api("/api/v1/tickets", { project: "board-e2e", workflow: "feature", title: "Watch the QA video", description: "Watch the recording before accepting." });
+  expect(seeded.status).toBe(201);
+  const id = seeded.body.id;
+  const webm = await recordWebm(browser, harness.url, testInfo.outputPath("recording"));
+  expect(webm.subarray(0, 4).toString("hex")).toBe("1a45dfa3");
+  await harness.upload(id, { name: "qa-flow.webm", mimeType: "video/webm", buffer: webm }, "backlog");
+  await harness.upload(id, { name: "qa-flow.md", mimeType: "text/markdown", buffer: Buffer.from("1. Open the board.\n2. Look at the header.\n") }, "backlog");
+  // The EBML magic passes the server's check; the rest is not video.
+  await harness.upload(id, { name: "broken.webm", mimeType: "video/webm", buffer: Buffer.concat([Buffer.from("1a45dfa3", "hex"), Buffer.from("this is not a video")]) }, "backlog");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(harness.url);
+  await page.getByText("Agency UI", { exact: true }).first().click();
+  await openProject(page, "board-e2e");
+  await page.getByRole("button", { name: `Open ticket ${id}: Watch the QA video`, exact: true }).click();
+  await expect(page.getByRole("button", { name: "Preview qa-flow.webm" })).toBeVisible();
+  await page.getByRole("button", { name: "Preview qa-flow.webm" }).click();
+  const video = page.getByLabel("Video qa-flow.webm");
+  // The player is shown once the whole file has loaded and its duration is known.
+  await expect(video).toBeVisible();
+  await expect(page.getByText("How to test")).toBeVisible();
+  await expect(page.getByText("Look at the header.")).toBeVisible();
+  const state = () => video.evaluate((element: PlayerElement) => ({
+    src: element.currentSrc, duration: element.duration, currentTime: element.currentTime, paused: element.paused,
+    seekableEnd: element.seekable.length ? element.seekable.end(0) : -1, controls: element.controls,
+  }));
+  const loaded = await state();
+  expect(loaded.src).toMatch(/^blob:/);
+  expect(loaded.controls).toBe(true);
+  expect(Number.isFinite(loaded.duration)).toBe(true);
+  expect(loaded.duration).toBeGreaterThan(1);
+  expect(loaded.seekableEnd).toBeCloseTo(loaded.duration, 1);
+  await page.screenshot({ path: testInfo.outputPath("video-player-desktop.png") });
+  await video.evaluate((element: PlayerElement) => { element.muted = true; return element.play(); });
+  await expect.poll(async () => (await state()).currentTime, { timeout: 10_000 }).toBeGreaterThan(0.5);
+  await video.evaluate((element: PlayerElement) => element.pause());
+  // Seeking works from the loaded blob, with no request to the server.
+  const target = loaded.duration / 2;
+  const seeked = await video.evaluate((element: PlayerElement, time: number) => new Promise<number>(resolve => {
+    const started = performance.now();
+    element.addEventListener("seeked", () => resolve(performance.now() - started), { once: true });
+    element.currentTime = time;
+  }), target);
+  expect(seeked).toBeLessThan(500);
+  expect(Math.abs((await state()).currentTime - target)).toBeLessThan(0.5);
+  // The arrow keys seek inside the focused player instead of changing attachment.
+  await video.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByLabel("Video qa-flow.webm")).toBeVisible();
+  // At phone width the player fits the window.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(video).toBeVisible();
+  expect((await video.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("video-player-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // A file that is not playable says so and keeps the download action.
+  await page.getByRole("button", { name: "Close attachment preview" }).click();
+  await page.getByRole("button", { name: "Preview broken.webm" }).click();
+  await expect(page.getByText("This browser can't play this video.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download preview broken.webm" })).toBeVisible();
 });
 
 test("connection validation, search and saved dispatch settings", async ({

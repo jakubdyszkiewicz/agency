@@ -1008,9 +1008,19 @@ export class DefaultService {
     public getAttachment({
         id,
         attachment,
+        range,
+        ifRange,
     }: {
         id: string,
         attachment: string,
+        /**
+         * A single byte range, `bytes=FIRST-LAST`, `bytes=FIRST-` or `bytes=-N`. Other forms are ignored and the whole file is returned.
+         */
+        range?: string,
+        /**
+         * The ETag of the attachment. Any other value turns the range request into a plain 200.
+         */
+        ifRange?: string,
     }): CancelablePromise<Blob | Error> {
         return this.httpRequest.request({
             method: 'GET',
@@ -1019,11 +1029,16 @@ export class DefaultService {
                 'id': id,
                 'attachment': attachment,
             },
+            headers: {
+                'Range': range,
+                'If-Range': ifRange,
+            },
             errors: {
                 400: `Invalid request`,
                 401: `Missing, invalid, expired, or revoked access token.`,
                 403: `Authenticated principal is not authorized for this operation or resource.`,
                 404: `Resource not found`,
+                416: `Range not satisfiable`,
                 500: `Internal server error`,
             },
         });

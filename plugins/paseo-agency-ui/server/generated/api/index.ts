@@ -20,6 +20,7 @@ export { AgentState } from './models/AgentState.ts';
 export type { ApplyResult } from './models/ApplyResult.ts';
 export type { ArchiveResult } from './models/ArchiveResult.ts';
 export type { Attachment } from './models/Attachment.ts';
+export type { AttachmentCheck } from './models/AttachmentCheck.ts';
 export type { AttachmentList } from './models/AttachmentList.ts';
 export type { Board } from './models/Board.ts';
 export type { Check } from './models/Check.ts';

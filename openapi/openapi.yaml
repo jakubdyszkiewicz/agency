@@ -1655,7 +1655,7 @@ paths:
                 format: binary
           headers:
             Content-Disposition:
-              description: Attachment filename, encoded as an HTTP content disposition.
+              description: Attachment filename, encoded as an HTTP content disposition. `attachment` for every type except stored video/webm and video/mp4, which are `inline`.
               schema:
                 type: string
             X-Content-Type-Options:
@@ -1663,9 +1663,60 @@ paths:
               schema:
                 type: string
             Content-Security-Policy:
-              description: Restricts execution when viewing attachment content.
+              description: Restricts execution when viewing attachment content. Stored video/webm and video/mp4 allow media from the same origin.
               schema:
                 type: string
+            Accept-Ranges:
+              description: Always `bytes`.
+              schema:
+                type: string
+            ETag:
+              description: Strong validator, the attachment ID in quotes. Attachments never change.
+              schema:
+                type: string
+        '206':
+          description: Partial content, the single byte range requested.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Range:
+              description: The returned range and the total size, as `bytes FIRST-LAST/SIZE`.
+              schema:
+                type: string
+            Content-Disposition:
+              description: Attachment filename, encoded as an HTTP content disposition. `attachment` for every type except stored video/webm and video/mp4, which are `inline`.
+              schema:
+                type: string
+            X-Content-Type-Options:
+              description: Prevents content-type sniffing.
+              schema:
+                type: string
+            Content-Security-Policy:
+              description: Restricts execution when viewing attachment content. Stored video/webm and video/mp4 allow media from the same origin.
+              schema:
+                type: string
+            Accept-Ranges:
+              description: Always `bytes`.
+              schema:
+                type: string
+            ETag:
+              description: Strong validator, the attachment ID in quotes. Attachments never change.
+              schema:
+                type: string
+        '416':
+          description: Range not satisfiable
+          headers:
+            Content-Range:
+              description: '`bytes */SIZE`.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '400':
           description: Invalid request
           content:
@@ -1701,6 +1752,19 @@ paths:
         required: true
         schema:
           type: string
+      - name: Range
+        in: header
+        required: false
+        schema:
+          type: string
+        description: A single byte range, `bytes=FIRST-LAST`, `bytes=FIRST-` or `bytes=-N`. Other forms are ignored and the whole file is returned.
+        example: bytes=0-1048575
+      - name: If-Range
+        in: header
+        required: false
+        schema:
+          type: string
+        description: The ETag of the attachment. Any other value turns the range request into a plain 200.
     delete:
       operationId: deleteAttachment
       responses:
@@ -2773,6 +2837,8 @@ components:
       additionalProperties: false
     Check:
       properties:
+        attachment:
+          $ref: '#/components/schemas/AttachmentCheck'
         command:
           $ref: '#/components/schemas/Command'
         kind:
@@ -2782,6 +2848,20 @@ components:
       required:
       - name
       - kind
+      type: object
+      additionalProperties: false
+    AttachmentCheck:
+      description: Passes when the ticket has an attachment of one of the types that was uploaded in the stage being left.
+      properties:
+        types:
+          description: One to eight media types, `type/subtype` or `type/*`, compared without parameters and case-insensitively.
+          items:
+            type: string
+          type: array
+          minItems: 1
+          maxItems: 8
+      required:
+      - types
       type: object
       additionalProperties: false
     CheckResult:

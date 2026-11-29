@@ -37,7 +37,7 @@ A stage's verification applies when leaving that stage, including the final tran
 
 ![Verification: command checks, agent review, and human gates must pass before advancing. Failed checks require fixes, review findings loop with the reviewer, and human gates wait for acceptance.](/diagrams/verification.svg)
 
-Command checks execute in the assigned worker workspace through Paseo. Agency captures exit status and output in verification history. Checks are commands configured by project administrators; attachment uploads and agent claims do not count as test results.
+Command checks execute in the assigned worker workspace through Paseo. Agency captures exit status and output in verification history. Checks are commands configured by project administrators; agent claims and attachment uploads do not count as test results. An `attachment` check only verifies that a file of a required type was attached in the stage.
 
 Workers see what their stage will verify in `ticket show` (`stage_verification` in the API) and the results of past attempts with `agency ticket verification list`, without project-level read access; they do not need to repeat checks Agency already ran. When a stage with a review skips its checks because they passed on the approved commit, the attempt records which attempt ran them (`checks_from`).
 
@@ -113,7 +113,7 @@ Status is not stored: Agency derives it on every read, and `status_reason` expla
 
 The Agency UI combines tickets with applied workflows in a consistent snapshot. It links agent threads, displays verification and review details and the ticket's trace, accepts gates, and manages attachments. Archived tickets are hidden unless requested.
 
-Attachments store reports, screenshots, or logs in SQLite, up to 10 MiB per upload. Stage and optional commit metadata provide context; they are informational evidence.
+Attachments store reports, screenshots, logs, or [QA videos](/guides/qa-evidence.md) in SQLite, up to 10 MiB per upload; the Agency UI plays webm and mp4 videos inline. Stage and optional commit metadata provide context; they are informational evidence, unless a stage's `attachment` check requires a file of a given type to have been uploaded in that stage.
 
 Archiving preserves ticket history and attempts to archive the linked Paseo workspace, including its agents and terminals. Restore is not implemented. Because that workspace cleanup would lose retros that are still being written, archiving a done ticket is refused (`409`) while its retro requests are outstanding, meaning queued, being delivered or sent without a retro from the asked session, and created less than `AGENCY_SERVER_RETRO_ARCHIVE_TIMEOUT` (default `15m`) ago. `agency ticket archive ID --force` and the board's **Archive anyway** override it and discard the requests. The board shows **Collecting retros (N pending)** instead of Archive until the retros arrive, fail or time out. See [Collect retros automatically](/guides/workflows.md#collect-retros-automatically). Deletion permanently removes a ticket and its associated history, attachments, and retros.
 

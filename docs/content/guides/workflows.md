@@ -243,7 +243,7 @@ agency ticket attachment download 1 ATTACHMENT_ID --file report-copy.txt
 agency ticket attachment delete 1 ATTACHMENT_ID
 ```
 
-Each upload is limited to 10 MiB. Keep designs, code and tests in the repository; attachments are for evidence such as reports, screenshots and logs. Evidence does not run checks or satisfy them by itself, and its commit is informational: it does not decide which checks apply.
+Each upload is limited to 10 MiB. Keep designs, code and tests in the repository; attachments are for evidence such as reports, screenshots, logs and [QA videos](/guides/qa-evidence.md). The CLI sends `.webm` as `video/webm`, `.mp4` as `video/mp4` and `.md` as `text/markdown`. Agency refuses a `video/webm` or `video/mp4` upload whose content isn't that kind of video, and the Agency UI plays both inline; a video over 10 MiB needs a shorter flow or a smaller viewport. Evidence does not run command checks or satisfy them by itself, and its commit is informational: it does not decide which checks apply. A stage can require evidence with an [`attachment` check](/reference/project-yaml.md#attachment-checks), which passes when a file of the given type was uploaded in that stage.
 
 ## Questions and messages
 

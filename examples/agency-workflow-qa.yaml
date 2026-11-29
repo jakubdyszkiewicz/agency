@@ -1,0 +1,63 @@
+# The developer implements the change, then records a short video of the changed
+# flow and attaches it with how-to-test steps. Agency requires the video before
+# the admin is asked to accept the stage, and the admin watches it in the Agency
+# UI. Then the developer opens the pull request.
+#
+# A fix made in the qa stage is not covered by the implement stage's checks.
+# If you expect fixes there, add the same command checks to qa as well.
+apiVersion: agency/v1
+kind: Project
+metadata:
+  project: example-project
+spec:
+  repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex:
+          model: gpt-6.1
+          thinking: medium
+          mode: auto-review
+      prompt: |
+        Follow AGENTS.md. When Agency returns next_action: yield, end your turn.
+  workflows:
+    feature:
+      stages:
+        - name: implement
+          agent: developer
+          prompt: Implement the change and its tests, commit, then request a transition.
+          verification:
+            execution: worker-workspace
+            checks:
+              - name: unit-tests
+                kind: command
+                command:
+                  run: npm test
+        - name: qa
+          agent: developer
+          prompt: |
+            Show the change working. Start the app on a free port and record the
+            changed flow with Playwright's recordVideo at 1280x720, under a minute,
+            one flow per video. Save it as qa-flow.webm and write qa-flow.md with
+            what to look at and how to repeat the steps by hand. Attach both:
+              agency ticket attachment upload TICKET qa-flow.webm
+              agency ticket attachment upload TICKET qa-flow.md
+            If the flow is broken, fix it, commit, and record again.
+          verification:
+            checks:
+              - name: qa-video
+                kind: attachment
+                attachment:
+                  types: [video/webm, video/mp4]
+            gates:
+              - name: human
+        - name: pull-request
+          agent: developer
+          prompt: |
+            Open the PR with gh. Describe what changed, why, and how it was
+            tested, and mention the QA video on the ticket.
+          pullRequest:
+            maxRounds: 20

@@ -69,7 +69,7 @@ The main column shows the description and, for the selected stage:
 
 - **Review**: status, round, whose turn it is, the base and head commits and Git range, and every finding with its severity, location, status and thread. Earlier or canceled reviews are listed as history.
 - **Checks**: every transition attempt from that stage, newest first, each check with its status, duration and output. Failed checks open automatically.
-- **Gates**, **Files** and the **agent instructions**. Agents add files with `agency ticket attachment upload`; they appear under the stage they were recorded for. Open one for a full-window preview; the arrow keys move between attachments.
+- **Gates**, **Files** and the **agent instructions**. Agents add files with `agency ticket attachment upload`; they appear under the stage they were recorded for. Open one for a full-window preview; the arrow keys move between attachments. A video (`video/webm` or `video/mp4`) plays in the preview with play, pause and a seekable timeline, and the Markdown file with the same base name from the same stage is shown under it as "How to test". See [QA videos](/guides/qa-evidence.md#watch-it-in-the-agency-ui). The Paseo phone app can't play videos; its rows say to use the desktop app or a browser.
 - **Conversation**: every question with its answer and who answered, and every message with its sender and delivery status. Admins can message the ticket's current worker from here, optionally interrupting its running turn.
 
 Below the stage panel, **Retros** lists the ticket's retros and retro requests, and **Trace** shows everything Agency did for the ticket (see [Ticket traces](/guides/ticket-traces.md#on-the-board)).

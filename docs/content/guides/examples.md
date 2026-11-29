@@ -21,6 +21,7 @@ Provider availability and model settings depend on your Paseo configuration. Che
 | [Multiple agents](/examples/agency-workflow-agents.yaml) | Hand work from a developer to a tester. |
 | [Project lead](/examples/agency-workflow-lead.yaml) | Configure a dedicated lead alongside workflow workers. |
 | [Pull request stage](/examples/agency-workflow-pull-request.yaml) | Maintain a GitHub PR until human merge, with bounded wake-up rounds. |
+| [QA video](/examples/agency-workflow-qa.yaml) | A `qa` stage where the agent records and attaches a video of the changed flow, required by an attachment check, then a human gate. |
 | [Agent review](/examples/agency-workflow-review.yaml) | Review committed work with a separate reviewer, followed by human acceptance. |
 
 The [Project YAML reference](/reference/project-yaml.md) covers supported fields and limits. The [quickstart](/getting-started.md) includes a minimal manual workflow with no runtime dependencies.

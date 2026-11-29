@@ -383,7 +383,7 @@ function CheckRow({ c, check, first, focusSeq }: { c: Colors; check: NonNullable
       <Icon name={ok ? "CircleCheck" : bad ? "CircleX" : "CircleDashed"} size={16} color={ok ? c.statusSuccess : bad ? c.statusDanger : c.foregroundMuted} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{check.name}</Text>
-        <Text numberOfLines={1} style={[s.mono, { color: c.foregroundMuted }]}>{check.command}</Text>
+        <Text numberOfLines={1} style={[s.mono, { color: c.foregroundMuted }]}>{check.kind === "attachment" ? "Attachment uploaded in this stage" : check.command}</Text>
       </View>
       <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{check.exit_code !== undefined && !ok ? `exit ${check.exit_code} · ` : ""}{formatDuration(check.duration_ms)}</Text>
       <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} />

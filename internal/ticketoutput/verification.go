@@ -62,8 +62,9 @@ type checkEntry struct {
 	name    string
 	timeout time.Duration
 	// dir is the configured working directory; the result only has the resolved one.
-	dir    string
-	result *verification.CheckResult
+	dir        string
+	attachment *workflow.AttachmentCheck
+	result     *verification.CheckResult
 }
 
 func checkEntries(v tickets.VerificationResult) []checkEntry {
@@ -74,6 +75,7 @@ func checkEntries(v tickets.VerificationResult) []checkEntry {
 		if def.Command != nil {
 			e.dir = def.Command.WorkingDirectory
 		}
+		e.attachment = def.Attachment
 		for i := range v.Checks {
 			if !used[i] && v.Checks[i].Name == def.Name {
 				e.result, used[i] = &v.Checks[i], true
@@ -168,6 +170,10 @@ func writeStageVerification(text *strings.Builder, t tickets.Ticket, lead bool) 
 	if len(v.Checks) > 0 {
 		fmt.Fprintf(text, "%s, Agency runs these checks in %s, in order, and stops at the first failure:\n\n", run, workspace)
 		for _, c := range v.Checks {
+			if c.Attachment != nil {
+				fmt.Fprintf(text, "- %s: %s\n", c.Name, c.Attachment.Description())
+				continue
+			}
 			command := ""
 			where := ""
 			if c.Command != nil {
@@ -298,7 +304,11 @@ func writeAttempt(b *strings.Builder, n int, v tickets.VerificationResult, numbe
 			if r.ExitCode != nil {
 				fmt.Fprintf(b, " · exit %d", *r.ExitCode)
 			}
-			fmt.Fprintf(b, " · %s · `%s`", roundDuration(time.Duration(r.DurationMS)*time.Millisecond), r.Command)
+			if e.attachment != nil {
+				fmt.Fprintf(b, " · %s", e.attachment.Description())
+			} else {
+				fmt.Fprintf(b, " · %s · `%s`", roundDuration(time.Duration(r.DurationMS)*time.Millisecond), r.Command)
+			}
 			if e.dir != "" && e.dir != "." {
 				fmt.Fprintf(b, " in `%s`", e.dir)
 			}

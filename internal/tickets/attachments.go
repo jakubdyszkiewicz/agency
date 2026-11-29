@@ -167,3 +167,50 @@ func (s *Store) DeleteAttachmentLead(ctx context.Context, ticketID, id int64, ow
 	}
 	return nil
 }
+
+// AttachmentMeta returns an attachment's metadata without its bytes.
+func (s *Store) AttachmentMeta(ctx context.Context, ticketID, id int64) (Attachment, error) {
+	var a Attachment
+	err := s.db.QueryRowContext(ctx, `SELECT id, ticket_id, filename, mime, size, created_at, stage, commit_hash FROM ticket_attachments WHERE ticket_id = ? AND id = ?`, ticketID, id).Scan(&a.ID, &a.TicketID, &a.Filename, &a.MIME, &a.Size, &a.CreatedAt, &a.Stage, &a.Commit)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return a, err
+}
+
+// AttachmentRange returns length bytes of an attachment from offset, fewer if
+// the attachment ends first. Go allocates only the requested range.
+func (s *Store) AttachmentRange(ctx context.Context, ticketID, id, offset, length int64) ([]byte, error) {
+	if offset < 0 || length < 0 {
+		return nil, ErrInvalid
+	}
+	var data []byte
+	// substr on a blob is 1-based and counts bytes.
+	err := s.db.QueryRowContext(ctx, `SELECT substr(data, ?, ?) FROM ticket_attachments WHERE ticket_id = ? AND id = ?`, offset+1, length, ticketID, id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if data == nil {
+		data = []byte{}
+	}
+	return data, err
+}
+
+// StageAttachments lists the metadata of the attachments uploaded while the
+// ticket was in stage.
+func (s *Store) StageAttachments(ctx context.Context, ticketID int64, stage string) ([]Attachment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, ticket_id, filename, mime, size, created_at, stage, commit_hash FROM ticket_attachments WHERE ticket_id = ? AND stage = ? ORDER BY id`, ticketID, stage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Attachment{}
+	for rows.Next() {
+		var a Attachment
+		if err := rows.Scan(&a.ID, &a.TicketID, &a.Filename, &a.MIME, &a.Size, &a.CreatedAt, &a.Stage, &a.Commit); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}

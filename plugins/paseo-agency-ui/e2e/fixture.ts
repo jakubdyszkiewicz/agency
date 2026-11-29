@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Browser, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -245,3 +245,17 @@ export async function openProject(page: Page, project: string) {
   await page.getByRole("button", { name: "Select project", exact: true }).click();
   await page.getByRole("menuitem", { name: `Show project ${project}`, exact: true }).click();
 }
+
+// Records a short webm of the page in a throwaway browser context, as an agent would with recordVideo.
+export async function recordWebm(browser: Browser, url: string, dir: string, drive: (page: Page) => Promise<void> = page => page.waitForTimeout(3000), size = { width: 640, height: 360 }) {
+  const context = await browser.newContext({ viewport: size, recordVideo: { dir, size } });
+  const page = await context.newPage();
+  await page.goto(url);
+  await drive(page);
+  const video = page.video()!;
+  await context.close();
+  const file = path.join(dir, "qa-flow.webm");
+  await video.saveAs(file);
+  return readFile(file);
+}
+

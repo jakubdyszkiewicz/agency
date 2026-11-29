@@ -1,5 +1,5 @@
-import { list, upload, read, remove } from "./server/attachments";
-import { listAttachments, uploadAttachment, readAttachment, deleteAttachment } from "./shared/board";
+import { list, upload, read, readRange, remove } from "./server/attachments";
+import { listAttachments, uploadAttachment, readAttachment, readAttachmentRange, deleteAttachment } from "./shared/board";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { normalizeServerUrl, readBoard } from "./server/board";
 import { acceptBoardStage, answerBoardQuestion, readConversation, readProjectRetros, readRetroRequests, readRetros, requestBoardRetros, sendBoardMessage, startBoardLead, stopBoardLead, archiveBoardTicket, createBoardTicket, decideReviewFinding, deleteBoardTicket, dispatchBoardTicket, getTicketPullRequest, readTicketTrace, listTicketReviews, listTicketVerifications, moveOnBoardTicket, resumeTicketPullRequest } from "./server/tickets";
@@ -18,6 +18,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listAttachments, async input => list(input, (await connection(input.serverUrl)).token));
   server.handle(uploadAttachment, async input => upload(input, (await connection(input.serverUrl)).token));
   server.handle(readAttachment, async input => read(input, (await connection(input.serverUrl)).token));
+  server.handle(readAttachmentRange, async input => readRange(input, (await connection(input.serverUrl)).token));
   server.handle(deleteAttachment, async input => remove(input, (await connection(input.serverUrl)).token));
   server.handle(listVerifications, async input => listTicketVerifications(input, (await connection(input.serverUrl)).token));
   server.handle(getTicketTrace, async input => readTicketTrace(input, (await connection(input.serverUrl)).token));

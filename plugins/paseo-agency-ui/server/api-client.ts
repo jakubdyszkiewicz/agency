@@ -27,6 +27,7 @@ class AgencyHttpRequest extends BaseHttpRequest {
       try {
         const body = options.body instanceof Blob ? options.body : options.body === undefined ? undefined : JSON.stringify(options.body);
         const headers: Record<string, string> = { Accept: "application/json" };
+        for (const [key, value] of Object.entries(options.headers ?? {})) if (typeof value === "string" && value) headers[key] = value;
         if (typeof this.config.TOKEN === "string" && this.config.TOKEN) headers.Authorization = `Bearer ${this.config.TOKEN}`;
         if (body instanceof Blob) headers["Content-Type"] = body.type || "application/octet-stream";
         else if (body !== undefined) headers["Content-Type"] = "application/json";

@@ -18,6 +18,7 @@ Important tasks (run from the repository root):
 - `mise run ui:check` / `mise run ui:test` — run UI checks or unit tests separately.
 - `mise run ui:test:e2e:deps` — install Chromium and, only when it cannot start, its system libraries (needs root and apt). `ui:test:e2e` runs it automatically; call it directly only to prepare ahead.
 - `mise run ui:test:e2e` — run the UI browser integration tests. Pass Playwright arguments after `--`.
+- `mise run ui:qa:record -- e2e/qa/NAME.qa.ts` — record a QA video of the Agency UI against the disposable e2e stack (scripts in `plugins/paseo-agency-ui/e2e/qa/`) and print the recorded `video.webm` paths. Attach the video to the ticket with `agency ticket attachment upload`; see `docs/content/guides/qa-evidence.md`.
 - `mise run ui:test:e2e:if-changed` — run `ui:test:e2e` only when the branch changes something the UI or its e2e stack depends on (the UI, `openapi/`, server Go code, docs, compose and build files); otherwise print `skipped: no UI changes` and exit 0. It compares committed changes with the merge base of `origin/main` (override with `AGENCY_BASE_BRANCH`), never fetches, and runs the tests if no merge base exists. Intended as a stage verification check.
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.

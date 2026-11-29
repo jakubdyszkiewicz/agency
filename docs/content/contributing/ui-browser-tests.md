@@ -40,7 +40,8 @@ agent and the reviewer, then decides the findings in the browser. A project lead
 scenario starts the lead from the UI, acts as the lead and its worker through
 the CLI to dispatch a ticket, ask and escalate a question, then answers it and
 messages the worker in the browser, and stops the lead. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
-attachment review, connection recovery, settings, search, isolation guards,
+attachment review, a recorded webm that plays inline and seeks with its how-to-test
+steps (and a webm-labelled file the browser can't play), connection recovery, settings, search, isolation guards,
 navigation between named agents after a handoff, and a list row with several
 chips at UI widths just above and below the wide-layout breakpoint. A trace scenario drives a ticket through dispatch and a failing, then running and
 passing, transition check and asserts nesting, the error and its link to the
@@ -53,6 +54,14 @@ The mock provider emits scripted conversation events; it does not execute shell
 commands or follow workflow instructions. The test driver invokes the real Agency
 CLI through `docker exec` for stage transitions. No real-provider E2E tests or
 model calls are included.
+
+## Recording QA videos
+
+`mise run ui:qa:record -- e2e/qa/NAME.qa.ts` runs a QA script from
+`plugins/paseo-agency-ui/e2e/qa/` against the same disposable stack with
+`playwright.qa.config.ts` (1280×720, video on) and prints the path of each
+recorded `video.webm`; `qa-results/` is ignored by Git. The scripts use the
+`harness` fixture and never run in `ui:test:e2e`. See [QA videos](/guides/qa-evidence.md#this-repositorys-own-ui).
 
 ## Ports and filesystem isolation
 

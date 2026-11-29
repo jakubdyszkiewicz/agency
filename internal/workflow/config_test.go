@@ -470,3 +470,64 @@ func TestPullRequestRequireUpToDate(t *testing.T) {
 		t.Fatalf("the first stage has no previous stage: %+v", previous)
 	}
 }
+
+func TestAttachmentCheckSchema(t *testing.T) {
+	valid := `apiVersion: agency/v1
+kind: Project
+metadata: {project: checks}
+spec:
+  repository: github.com/example/project
+  workflows:
+    feature:
+      stages:
+        - name: qa
+          verification:
+            checks:
+              - name: qa-video
+                kind: attachment
+                attachment:
+                  types: [video/webm, "Image/*"]
+`
+	c, err := workflow.Parse(strings.NewReader(valid))
+	if err != nil {
+		t.Fatalf("an attachment-only stage needs no execution: %v", err)
+	}
+	v := c.Spec.Workflows["feature"].Stages[0].Verification
+	if v.Budget() != workflow.VerificationOverhead {
+		t.Fatalf("attachment checks must not add to the timeout budget: %s", v.Budget())
+	}
+	if a := v.Checks[0].Attachment; a == nil || !a.Matches("image/png") || a.Description() != "an attachment of type video/webm or Image/* uploaded in this stage" {
+		t.Fatalf("check: %+v", v.Checks[0])
+	}
+	many := "video/webm, video/mp4, a/b, a/c, a/d, a/e, a/f, a/g, a/h"
+	for name, input := range map[string]string{
+		"empty types":           strings.Replace(valid, "[video/webm, \"Image/*\"]", "[]", 1),
+		"too many types":        strings.Replace(valid, "video/webm, \"Image/*\"", many, 1),
+		"invalid media type":    strings.Replace(valid, "video/webm", "video", 1),
+		"wildcard subtype":      strings.Replace(valid, "video/webm", "*/webm", 1),
+		"missing block":         strings.Replace(valid, "                attachment:\n                  types: [video/webm, \"Image/*\"]\n", "", 1),
+		"command on attachment": strings.Replace(valid, "                attachment:", "                command: {run: 'true'}\n                attachment:", 1),
+		"attachment on command": strings.Replace(strings.Replace(valid, "kind: attachment", "kind: command\n                command: {run: 'true'}", 1), "          verification:", "          verification:\n            execution: worker-workspace", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := workflow.Parse(strings.NewReader(input)); err == nil {
+				t.Fatal("expected invalid attachment check")
+			}
+		})
+	}
+}
+
+func TestQAExampleIsValid(t *testing.T) {
+	data, err := os.ReadFile("../../examples/agency-workflow-qa.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := workflow.Parse(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	qa := config.Spec.Workflows["feature"].Stages[1]
+	if qa.Name != "qa" || len(qa.Verification.Checks) != 1 || qa.Verification.Checks[0].Kind != "attachment" || len(qa.Verification.Gates) != 1 {
+		t.Fatalf("qa stage: %+v", qa)
+	}
+}

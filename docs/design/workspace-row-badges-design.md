@@ -101,7 +101,7 @@ New files, so the change stays clear of tickets 47 and 51:
 
 | File | Change |
 | --- | --- |
-| `plugins/paseo-agency-ui/shared/workspace-badges.ts` | `workspaceTickets(snapshot)` index, `workspaceTicket(index, workspaceId)` and `ticketBadges(ticket, match)` |
+| `plugins/paseo-agency-ui/shared/workspace-badges.ts` | `workspaceTickets(snapshot)` index, `workspaceTicket(index, workspaceId)` and `ticketBadges(ticket)` |
 | `plugins/paseo-agency-ui/shared/workspace-badges.test.ts` | Unit tests for the mapping and badge text, tone and icons |
 | `plugins/paseo-agency-ui/client/workspace-badges.tsx` | `TicketBadges` component |
 | `plugins/paseo-agency-ui/client/queries.test.ts` | Unit test that many row observers make one request |
@@ -132,16 +132,21 @@ workspace for its whole life. A different workspace appears only when someone
 claims the ticket by hand with `agency ticket claim --workspace-id`.
 
 `workspaceTickets(snapshot)` builds, once per snapshot (memoized in a
-`WeakMap` keyed by the snapshot object, so N rows share it), two maps from
-workspace ID to tickets:
+`WeakMap` keyed by the snapshot object, so N rows share it), a map from
+workspace ID to the tickets whose current agent (`agent.workspace_id`) works
+there. `workspaceTicket(index, workspaceId)` returns one of them, or nothing.
 
-- **current:** tickets whose `agent.workspace_id` is the workspace;
-- **past:** tickets with a session in `agents` in the workspace, whose current
-  agent is in another workspace.
+The mapping uses only the current agent, not `agents`. `agents` is the newest
+session per agent name, not a history (`loadExecution` in
+`internal/tickets/handoffs.go`), and a claim releases the previous session of
+the same name before inserting the new one (`internal/tickets/agents.go`). So
+after a manual claim into another workspace the old workspace's session is
+usually gone from the snapshot. It survives only when an agent with another name
+last worked there, which is rare because stage handoffs keep the workspace.
+A "moved" state built on `agents` would show on some old workspaces and not
+others, so old workspaces show nothing.
 
-`workspaceTicket(index, workspaceId)` returns `{ ticket, current: true }` from
-the current map, else `{ ticket, current: false }` from the past map, else
-nothing. When several tickets share a workspace (hand-made claims, for example
+When several tickets share a workspace (hand-made claims, for example
 an agent in the main checkout claiming two tickets), it takes the one that is
 not done, then the most recently updated, then the highest ID. A ticket whose
 `workspace_id` is empty (dispatches recorded before Agency stored it) matches
@@ -157,7 +162,7 @@ mapping does not compare `host_id`.
 | Ticket | Its workspace shows |
 | --- | --- |
 | Active, current agent in this workspace | ticket, stage and state |
-| Moved to another workspace by a manual claim | `#51` and a muted `moved` state |
+| Moved to another workspace by a manual claim | nothing (see above) |
 | Done, not archived | `#51` and `done` |
 | Archived | nothing |
 | Deleted, or on another Agency server | nothing |
@@ -185,7 +190,6 @@ accessibility label carries the detail.
 
 | Ticket | Label | Tone | Icon | Accessibility label |
 | --- | --- | --- | --- | --- |
-| Past workspace (moved) | `moved` | muted | `SkipForward` | `Ticket 51 moved to another workspace` |
 | `done` | `done` | success | `CircleCheck` | `Done` |
 | `failed` | `failed` | danger | `TriangleAlert` | `attentionReason`, for example `Handoff failed` |
 | `awaiting_gate`, `awaiting_input` | `needs you` | warning | `CircleAlert` | `attentionReason`: `Waiting for your acceptance`, `Review needs your decision`, `Question needs your answer`, `Agent needs permission`, `Waiting for merge`, … |
@@ -229,9 +233,9 @@ function TicketBadges({ host, workspaceId }: PluginWorkspaceRowBadgeItemProps) {
     // Slow down while the server cannot be reached; the board shows that error.
     refetchInterval: query => query.state.status === "error" ? 30_000 : 5_000,
   });
-  const match = board.data && workspaceTicket(workspaceTickets(board.data), workspaceId);
-  if (!match) return null;
-  return <>{ticketBadges(match.ticket, match.current).map(b => <WorkspaceRowBadge key={b.key} {...b} />)}</>;
+  const ticket = board.data && workspaceTicket(workspaceTickets(board.data), workspaceId);
+  if (!ticket) return null;
+  return <>{ticketBadges(ticket).map(b => <WorkspaceRowBadge key={b.key} {...b} />)}</>;
 }
 ```
 
@@ -311,11 +315,10 @@ Mapping:
 
 - A ticket's current agent's workspace maps to it; another workspace maps to
   nothing; a ticket without `workspace_id` matches no workspace.
-- A ticket claimed into a second workspace maps the second as current and the
-  first, from `agents`, as past.
+- A ticket claimed into a second workspace maps the second; the first maps to
+  nothing, also when `agents` still lists a session of another name there.
 - Two tickets in one workspace: an active one wins over a done one; between two
   active ones, the most recently updated wins, then the higher ID.
-- A current match wins over a past match of another ticket in the same workspace.
 - The index is built once for the same snapshot object.
 
 Badges, one case per row of the state table, each asserting the label, tone,
@@ -328,7 +331,7 @@ icon and accessibility label of both badges:
   `warning`;
 - `failed` as `danger` with its reason;
 - `awaiting_lead`, `awaiting_external` with pending checks and without;
-- `done` (ticket badge without stage), `backlog`, and a past workspace (`moved`);
+- `done` (ticket badge without stage) and `backlog`;
 - a ticket without `status` from an older server falls back through
   `ticketStatus`.
 
@@ -338,6 +341,13 @@ icon and accessibility label of both badges:
 - Twenty `QueryObserver`s on one `QueryClient` with the badge options and fake
   timers: one fetch at mount and one per five seconds, including after an
   observer subscribes late; after a failure, the next fetch is 30 seconds later.
+- The same with the board in the mix, as the components compose in the app: one
+  observer with the board's options (`refetchInterval: 5000`, `staleTime: 2000`,
+  `placeholderData`) and twenty with the badge options on the same key. One
+  fetch per five seconds while reads succeed. After a failure the board's
+  observer keeps its five-second interval, so fetches continue every five
+  seconds, not once per observer, and fall back to every 30 seconds once the
+  board's observer unsubscribes.
 
 ### Browser spec: `e2e/workspace-badges.spec.ts`
 

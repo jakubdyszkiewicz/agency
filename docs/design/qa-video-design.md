@@ -91,6 +91,32 @@ The prototype measured recording sizes for the same kind of UI flow:
 A UI flow is mostly still frames, so VP8 compresses it well. Sixty seconds at
 1280×720 uses about a third of today's 10 MiB limit.
 
+### Duration of a webm
+
+Some webm files have no duration in their header, typically those written by
+the browser's `MediaRecorder`. For such a file, some browsers report
+`duration === Infinity` until playback has been seeked to the end, and the
+timeline has no known total length. The prototype spec carried a guard
+for this (if `duration` isn't finite, seek to `1e9`, wait for `seeked`, seek back
+to 0) before it read `duration`, so its 20.64 s alone doesn't show whether the
+guard was needed. A separate measurement, in the same Chromium (Playwright 1.64)
+from a `blob:` URL, read `duration` at `loadedmetadata`, before any seek:
+
+| File | `duration` at `loadedmetadata` | after seeking to the end |
+| --- | --- | --- |
+| Playwright `recordVideo`, 20 s (`qa-video-sample.webm`) | 20.64 | 20.64 |
+| Playwright `recordVideo`, the prototype session (`qa-video-prototype-session.webm`) | 12.4 | 12.4 |
+| Canvas `MediaRecorder`, 2 s, no duration element | 1.949 | 1.949 |
+
+Playwright's recordings carry their duration, so the admin's timeline shows the
+total length from the start, and the timeline click above (12.9 s to 17.4 s)
+describes the default experience. Chromium also worked out the
+`MediaRecorder` file's duration from the complete blob. Other browsers and older
+Chromium builds (an older Electron in the desktop app, Firefox, Safari) may still
+report `Infinity` for such files, and the design must not depend on the browser.
+How the player and the tests handle it is under [Duration guard](#duration-guard)
+below.
+
 ## Playback in the plugin
 
 ### Chosen approach: chunked RPC, `blob:` URL, DOM `<video>`
@@ -121,6 +147,15 @@ difference is that they travel in chunks:
   another attachment. The bytes are not kept in the react-query cache: one open
   video holds at most about 10 MiB, as a `Blob`, never as a string.
 - No autoplay. Playwright recordings have no audio track.
+- <a id="duration-guard"></a>**Duration guard.** On `loadedmetadata`, if
+  `duration` is not finite, the player sets `currentTime` to a large offset
+  (`1e9`), waits for `seeked` (with a 5-second timeout), then sets it back to 0,
+  and only then shows the element (it stays hidden behind the loading indicator
+  until then). The browser then knows the length, and the timeline is usable
+  before the first play. For Playwright recordings, and in current Chromium,
+  `duration` is already finite and the guard does nothing. If the guard times
+  out, the player is shown anyway: it still plays, but the timeline may not show
+  the total until playback reaches the end.
 - When the element fires `error` (a codec the browser lacks, for example H.264 in
   a Chromium without proprietary codecs, or a corrupt file), the player is replaced
   by "This browser can't play this video." and the download action.
@@ -492,6 +527,9 @@ optional, and the QA page shows both. The check is recommended because it turns
 # flow and attaches it with how-to-test steps. Agency requires the video before
 # the admin is asked to accept the stage, and the admin watches it in the Agency
 # UI. Then the developer opens the pull request.
+#
+# A fix made in the qa stage is not covered by the implement stage's checks.
+# If you expect fixes there, add the same command checks to qa as well.
 apiVersion: agency/v1
 kind: Project
 metadata:
@@ -568,6 +606,7 @@ example's comment says so.
 | `internal/cli/attachments.go` | Extension table; video advice in the size error. |
 | `plugins/paseo-agency-ui/shared/board.ts` | `readAttachmentRange` RPC. |
 | `plugins/paseo-agency-ui/server/attachments.ts`, `index.server.ts` | `readRange` through the generated client's `range` parameter, with the 200 fallback. |
+| `plugins/paseo-agency-ui/shared/video.ts` | `normalizeDuration` (the duration guard). |
 | `plugins/paseo-agency-ui/client/attachments.tsx` | Video rows, `VideoPlayer`, companion Markdown, key handling, native-app notice, blob download. |
 | `plugins/paseo-agency-ui/client/ticket-details.tsx` | Attachment check rows. |
 | `plugins/paseo-agency-ui/playwright.qa.config.ts`, `e2e/qa/attachment-video.qa.ts`, `.gitignore`, `mise.toml` | `ui:qa:record`. |
@@ -587,8 +626,17 @@ migration.
   Pull requests). Contents: what a QA video is for; the recording recipe and
   reference script; the Agency repository's `mise run ui:qa:record`; length,
   resolution and size guidance; the companion Markdown convention; CLI flows;
-  watching in the UI, including on mobile; the QA stage, the `attachment` check
+  watching in the UI, including on mobile; the timeline of webm files without a
+  duration (Playwright's always have one; `MediaRecorder` files may not, and the
+  player's guard handles them); the QA stage, the `attachment` check
   and the example project.
+- `docs/diagrams/verification.svg`: the steps become "1 · Attachment checks"
+  (evidence uploaded in this stage, checked by the server, always run), then
+  "2 · Command checks", "3 · Agent review", "4 · Human gates". The failure note
+  next to step 1 says to attach the evidence and retry. The `desc` text is updated
+  to match, and the SVG grows by one step. `docs/diagrams/workflow.svg` shows a
+  stage list in general terms. It stays as it is, because a QA stage is just
+  another stage; the QA page has the stage example.
 - `docs/content/reference/project-yaml.md`: the `attachment` check kind, its
   fields and limits, and that `execution` is needed only for command checks.
 - `docs/content/guides/workflows.md` "Attach evidence": playable video types,
@@ -625,7 +673,11 @@ Go unit tests (`internal/server/attachments_test.go`, `internal/tickets/attachme
   matching `If-Range` gives 206; any other gives 200.
 - `AttachmentRange` reads only the range, and gives `ErrNotFound` for a deleted
   attachment. Auth on Range reads matches plain reads (an agent token of another
-  ticket gets 404/403 as today, in `attachments_auth_test.go`).
+  ticket gets 404/403 as today). These cases go into the existing files:
+  `internal/server/attachments_test.go` (an admin and another ticket's agent token
+  reading a range), the lead attachment case in `internal/server/lead_auth_test.go`
+  (a lead reads a range of its backlog ticket's attachment) and, for the new store
+  read, `internal/tickets/attachments_auth_test.go`. No new auth test file.
 
 Go unit tests (`internal/workflow/config_test.go`, `internal/tickets/verification_test.go` or a new `attachment_check_test.go`):
 
@@ -656,6 +708,12 @@ UI unit tests (`plugins/paseo-agency-ui/server/attachments.test.ts`):
 
 - `readRange` sends the `Range` header, returns base64 of the 206 body, slices a
   200 from an old server, and rejects a body of the wrong length.
+- `normalizeDuration(video)` (`shared/video.ts`, written against a minimal
+  element interface so it runs under node; tested in `shared/video.test.ts`): with
+  a fake element whose `duration` is `Infinity` until `currentTime` is set past
+  the end, it seeks to `1e9`, waits for `seeked`, sets `currentTime` back to 0 and
+  resolves with the finite duration. With a finite duration it doesn't touch
+  `currentTime`. When `seeked` never comes, it resolves after its timeout.
 
 UI browser test (`plugins/paseo-agency-ui/e2e/board.spec.ts`, new test
 "plays a recorded QA video inline and seeks it"):
@@ -663,9 +721,17 @@ UI browser test (`plugins/paseo-agency-ui/e2e/board.spec.ts`, new test
 - Record a 3-second webm of the board at 640×360 inside the test with
   `recordVideo` (no binary in the repository). Upload it with `qa-flow.md` through
   `harness.upload`. Open the ticket, check the row, open **Preview qa-flow.webm**,
-  and see "How to test". Assert the `<video>` has a `blob:` source,
-  `duration > 0`, `currentTime` advances after `play()`, and a seek to half the
-  duration lands there.
+  and see "How to test". The test itself never seeks to normalize the duration:
+  it waits until the player is shown, then reads the element's state. Assert the
+  `<video>` has a `blob:` source, `Number.isFinite(duration)` and
+  `duration > 1` (so `Infinity` can't pass), `seekable.end(0)` equals
+  `duration`, `currentTime` advances by at least 0.5 s after `play()`, and setting
+  `currentTime` to `duration / 2` fires `seeked` within 0.5 s of that (finite)
+  target.
+- Duration guard: current Chromium reports a finite duration even for a
+  `MediaRecorder` file (see [Duration of a webm](#duration-of-a-webm)), so the
+  browser test can't produce a real `Infinity` case. The guard is therefore covered
+  by a UI unit test instead (below).
 - A webm-labelled file that has the EBML magic followed by garbage passes the
   server's check. The player shows "This browser can't play this video." and the
   download action.

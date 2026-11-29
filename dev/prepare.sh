@@ -42,9 +42,12 @@ else
 fi
 mv "$tmp" "$config"
 
-if [[ ! -e "$settings/connection.json" ]]; then
-  jq -n --ragencyile token "$auth_dir/admin-token" '{version:1, values:{serverUrl:"http://agency:8080",base:"main",token:($token | rtrimstr("\n"))}}' > "$settings/connection.json"
+# A connection file that is empty or not JSON (for example left by an
+# interrupted run) is replaced, like a missing one. Both paths write through
+# $tmp, so a failing jq never leaves a broken file behind.
+if [[ ! -s "$settings/connection.json" ]] || ! jq -e . "$settings/connection.json" >/dev/null 2>&1; then
+  jq -n --rawfile token "$auth_dir/admin-token" '{version:1, values:{serverUrl:"http://agency:8080",base:"main",token:($token | rtrimstr("\n"))}}' > "$tmp"
 else
-  jq --ragencyile token "$auth_dir/admin-token" 'if .values.serverUrl == "http://agency:8080" then .values.token = ($token | rtrimstr("\n")) else . end' "$settings/connection.json" > "$tmp"
-  mv "$tmp" "$settings/connection.json"
+  jq --rawfile token "$auth_dir/admin-token" 'if .values.serverUrl == "http://agency:8080" then .values.token = ($token | rtrimstr("\n")) else . end' "$settings/connection.json" > "$tmp"
 fi
+mv "$tmp" "$settings/connection.json"

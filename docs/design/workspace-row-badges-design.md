@@ -106,6 +106,7 @@ New files, so the change stays clear of tickets 47 and 51:
 | `plugins/paseo-agency-ui/client/workspace-badges.tsx` | `TicketBadges` component |
 | `plugins/paseo-agency-ui/client/queries.test.ts` | Unit test that many row observers make one request |
 | `plugins/paseo-agency-ui/e2e/workspace-badges.spec.ts` | Browser spec |
+| `plugins/paseo-agency-ui/e2e/qa/workspace-badges.qa.ts` | QA recording of the badges for the ticket's visual evidence |
 
 Small changes to existing files:
 
@@ -373,12 +374,35 @@ During implementation, check how `WorkspaceRowBadge` renders on web
 (`aria-label`, role) and assert through it, as the existing specs do with
 react-native-web.
 
+### Visual evidence (required)
+
+The implement stage records the badges on real Paseo sidebar rows and attaches
+the recording to the ticket with `agency ticket attachment upload 52 FILE` (PNG,
+WebM or MP4). The QA script `e2e/qa/workspace-badges.qa.ts`, run with
+`mise run ui:qa:record -- e2e/qa/workspace-badges.qa.ts`, uses the e2e stack
+with the real Paseo web app:
+
+1. Set up three tickets: one with a mock agent that streams for a minute
+   (`one-minute-stream`), so it stays `working`; one waiting for acceptance
+   (`needs you`); one `done`. Screenshot the sidebar with all three states and a
+   workspace without a ticket next to them.
+2. Transition the working ticket to implement and screenshot its row showing
+   `#N implement`, changed without a reload.
+3. Transition it again to the human gate and screenshot its row turning to
+   `needs you`.
+4. Record steps 1–3 as a WebM clip (under a minute, 1280×720), and write the
+   how-to-test steps in a Markdown file with the same base name.
+
+Attach the clip, its Markdown steps and the three screenshots. These were
+recorded and attached in the pull-request stage, because the request came after
+implement: `workspace-badges.webm`, `workspace-badges.md` and
+`badges-1-states.png`, `badges-2-implement.png`, `badges-3-needs-you.png`.
+
 ### Other checks
 
 `mise run check`, `mise run test`, `mise run docs:check` and
 `mise run ui:test:e2e`. The API does not change, so `mise run integration` is
-not needed. In the implement stage, a screenshot of the badges in the real
-Paseo sidebar is attached to ticket 52.
+not needed.
 
 ## Known gaps
 

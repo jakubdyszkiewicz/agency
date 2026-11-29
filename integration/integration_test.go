@@ -3852,7 +3852,8 @@ spec:
 		var itemEvent, merged bool
 		for _, poll := range spansNamed(trace, "pull_request.poll") {
 			Expect(traceAttr(poll, "agency.pull_request.outcome")).NotTo(Equal("unchanged"), "routine polls are not recorded")
-			Expect(parentOf(trace, poll).Name).To(Equal("ticket.wait"), "polls run while the ticket waits for the PR's human review")
+			// A poll is under the wait, or under the agent's turn when it lands while that turn is still open (slow CI).
+			Expect(parentOf(trace, poll).Name).To(BeElementOf("ticket.wait", "agent.turn"), "polls run while the ticket waits for the PR's human review or during the woken turn")
 			if poll.Events != nil {
 				for _, e := range *poll.Events {
 					if e.Name == "pull_request.item" {

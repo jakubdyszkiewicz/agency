@@ -776,6 +776,20 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 		}
 		fmt.Fprintf(&b, "Message from %s:\n%s\n\n", who, indent(round.Message, "  "))
 	}
+	var threads, comments, checks []PullRequestItem
+	for _, label := range round.Items {
+		if it := itemByLabel(items, label); it != nil {
+			switch it.Kind {
+			case "thread":
+				threads = append(threads, *it)
+			case "comment":
+				comments = append(comments, *it)
+			default:
+				checks = append(checks, *it)
+			}
+		}
+	}
+	writeReactionStep(&b, strings.TrimPrefix(w.Repository, "github.com/"), threads, comments)
 	if len(round.Conditions) > 0 {
 		b.WriteString("Conditions to fix first:\n")
 		for _, c := range round.Conditions {
@@ -789,19 +803,6 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 			commands = append(commands, fmt.Sprintf("%s (`%s`)", c.Name, c.Command.Run))
 		}
 		fmt.Fprintf(&b, "After you merge %s, Agency runs the %s stage's checks on your HEAD when you request the transition: %s. Run them before you push. If a check fails because of %s itself, not because of the merge, escalate with agency ticket pr escalate.\n\n", w.BaseBranch, updateStage, strings.Join(commands, ", "), w.BaseBranch)
-	}
-	var threads, comments, checks []PullRequestItem
-	for _, label := range round.Items {
-		if it := itemByLabel(items, label); it != nil {
-			switch it.Kind {
-			case "thread":
-				threads = append(threads, *it)
-			case "comment":
-				comments = append(comments, *it)
-			default:
-				checks = append(checks, *it)
-			}
-		}
 	}
 	if len(checks) > 0 {
 		b.WriteString("Failed checks (read them with gh run view RUN --log-failed):\n")
@@ -831,6 +832,33 @@ func pullRequestHandoffMessage(j HandoffJob, t Ticket, w *prRow, round *PullRequ
 	fmt.Fprintf(&b, "Read the threads and comments in full with gh before you answer. Fix and reply \"Fixed in COMMIT\", or explain why no change is made; disagree when a suggestion is wrong and say what would change your mind. Commit and push (merge the base, never rebase or force-push), then run agency ticket transition %d and end your turn. Agency checks the replies, the push and the worktree.\n", t.ID)
 	fmt.Fprintf(&b, "If you cannot make progress, run agency ticket pr escalate %d -m MESSAGE and end your turn. Never merge, close or re-target the PR; never poll GitHub; Agency wakes you.\n", t.ID)
 	return b.String()
+}
+
+// writeReactionStep tells the agent to react with eyes to every comment and
+// thread of the round before doing anything else. Checks and conditions get
+// no reaction.
+func writeReactionStep(b *strings.Builder, repo string, threads, comments []PullRequestItem) {
+	var lines []string
+	for _, it := range threads {
+		if it.ReplyTo == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("  %s: gh api -X POST repos/%s/pulls/comments/%s/reactions -f content=eyes", it.Label, repo, it.ReplyTo))
+	}
+	for _, it := range comments {
+		if it.externalID == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("  %s: gh api graphql -f query='mutation { addReaction(input: {subjectId: %q, content: EYES}) { reaction { content } } }'", it.Label, it.externalID))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	b.WriteString("First, before reading code or changing anything, react with 👀 to every comment and review thread below so the reviewer sees you picked them up. Run:\n")
+	for _, l := range lines {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("If a reaction fails (for example a permissions error), carry on with the round and mention it in your reply; it never blocks the round.\n\n")
 }
 
 // pullRequestHandoffCurrent reports whether a queued wake-up still makes sense.

@@ -41,6 +41,26 @@ The selected project and open ticket are part of the URL (`…/plugin/agency-ui/
 
 The UI refreshes every five seconds and has a manual refresh. Connection errors are shown explicitly; when refreshing the same server fails, the last snapshot is kept and marked stale.
 
+## Workspace badges
+
+Every dispatched ticket runs in its own Paseo workspace. The plugin adds two badges to that workspace's row in the Paseo sidebar: the ticket and its stage (`#51 design`) and its state (`working`, `needs you`, …). Other workspaces show nothing.
+
+![A Paseo sidebar row with the badges "#1 implement" and "needs you"](/images/ui-workspace-badges.png)
+
+| State badge | Tone | Means |
+| --- | --- | --- |
+| `needs you` | warning | A stage waits for your acceptance, an escalated review or pull request needs your decision, a ready pull request waits for merge, or an agent asks a question or needs permission |
+| `failed` | danger | A handoff, wake-up or agent session failed |
+| `working` | info | An agent works on the stage. `checks running`, `review 2/3` and `round 2/5` refine it |
+| `asked lead` | muted | A question waits for the project lead |
+| `CI 5/7`, `watching PR` | muted | Agency waits for the pull request's checks or reviewers |
+| `backlog` | muted | The ticket is claimed but not started |
+| `done` | success | The ticket is finished; the ticket badge shows only `#51` |
+
+The badges use the same status as the board and refresh with it, every five seconds while the Paseo app is focused, whether or not the board is open. All rows share one board read per refresh. When the Agency server cannot be reached or rejects the token, the badges disappear without an error, and the plugin retries every 30 seconds; open the board to see the connection error. Archived tickets show no badge, because archiving a ticket archives its workspace. A ticket moved to another workspace by `agency ticket claim --workspace-id` shows its badges only on the new one.
+
+Hide the badges with the sidebar's **Show** menu, item **Agency ticket**. Badges cannot be clicked: pressing the row opens the workspace, and the board opens the ticket. They need Paseo 0.16 or later.
+
 ## Ticket details
 
 Open a ticket to see its details; click outside them or press Escape to close them. The header shows the project, workflow, ticket number, a **Copy link** action and every workflow stage, with the current one marked. Select a stage to switch the details to it; they open on the current stage. While the current stage is shown, a banner explains anything that needs you.
@@ -84,4 +104,4 @@ Manual stage transitions remain CLI operations.
 
 ## Requirements
 
-The plugin requires Paseo 0.15 and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message. Its browser tests are described in [UI browser tests](/contributing/ui-browser-tests.md).
+The plugin requires Paseo 0.16 and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message. Its browser tests are described in [UI browser tests](/contributing/ui-browser-tests.md).

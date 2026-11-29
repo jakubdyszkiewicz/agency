@@ -1,6 +1,6 @@
 # Workspace row badges design
 
-Status: proposed (ticket 52). This document describes how the Agency UI
+Status: implemented (ticket 52). This document describes how the Agency UI
 plugin shows a ticket's ID, stage and state on its Paseo workspace's sidebar row,
 so the admin can see in the sidebar which ticket a workspace belongs to,
 where it is and whether it needs them, without opening the board.

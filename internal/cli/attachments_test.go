@@ -54,3 +54,11 @@ func TestAttachmentCLI(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAttachmentContentTypesDoNotDependOnTheMachine(t *testing.T) {
+	for name, want := range map[string]string{"qa.webm": "video/webm", "QA.MP4": "video/mp4", "notes.md": "text/markdown", "shot.png": "image/png", "blob": "application/octet-stream"} {
+		if got := attachmentContentType(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

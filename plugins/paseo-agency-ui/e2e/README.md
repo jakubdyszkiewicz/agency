@@ -37,7 +37,8 @@ agent and the reviewer, then decides the findings in the browser. A project lead
 scenario starts the lead from the UI, acts as the lead and its worker through
 the CLI to dispatch a ticket, ask and escalate a question, then answers it and
 messages the worker in the browser, and stops the lead. Other scenarios cover screenshot/report attachments and previews, desktop/mobile
-attachment review, connection recovery, settings, search, isolation guards,
+attachment review, a recorded webm that plays inline and seeks with its how-to-test
+steps (and a webm-labelled file the browser can't play), connection recovery, settings, search, isolation guards,
 navigation between named agents after a handoff, and a list row with several
 chips at UI widths just above and below the wide-layout breakpoint. A trace scenario drives a ticket through dispatch and a failing, then running and
 passing, transition check and asserts nesting, the error and its link to the
@@ -86,3 +87,14 @@ mise run ui:test:e2e:trace -- test-results/<failed-test>/trace.zip
 mise run ui:test:e2e -- --headed
 mise run ui:test:e2e -- --grep 'create, dispatch'
 ```
+
+## Recording QA videos
+
+`mise run ui:qa:record -- e2e/qa/NAME.qa.ts` runs a QA script from
+`plugins/paseo-agency-ui/e2e/qa/` against the same disposable stack with
+`playwright.qa.config.ts` (1280×720, video on) and prints the path of each
+recorded `video.webm`; `qa-results/` is ignored by Git. The scripts use the
+`harness` fixture and never run in `ui:test:e2e`. `qa/attachment-video.qa.ts` is
+the committed example: it records a flow, uploads it with a companion Markdown
+file, and plays it in the viewer. Attach the video and its steps to the ticket
+with `agency ticket attachment upload`.

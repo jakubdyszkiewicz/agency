@@ -2,6 +2,7 @@ package tickets_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"agency/internal/tickets"
@@ -43,5 +44,32 @@ func TestBoundAttachmentsEnforceCurrentAgentAndOwner(t *testing.T) {
 	}
 	if _, _, err := f.store.Attachment(ctx, f.ticket.ID, report.ID); err != nil {
 		t.Fatalf("developer attachment missing: %v", err)
+	}
+}
+
+func TestAttachmentRangeReadsOnlyTheRange(t *testing.T) {
+	ctx := context.Background()
+	f := newHandoffFixture(t, false)
+	a, err := f.store.AddAttachment(ctx, tickets.Attachment{TicketID: f.ticket.ID, Filename: "ten.bin", MIME: "application/octet-stream"}, []byte("0123456789"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		offset, length int64
+		want           string
+	}{{0, 3, "012"}, {4, 100, "456789"}, {9, 1, "9"}, {10, 5, ""}} {
+		got, err := f.store.AttachmentRange(ctx, f.ticket.ID, a.ID, c.offset, c.length)
+		if err != nil || string(got) != c.want {
+			t.Errorf("%d+%d: %q %v", c.offset, c.length, got, err)
+		}
+	}
+	if _, err := f.store.AttachmentRange(ctx, f.ticket.ID+1, a.ID, 0, 1); !errors.Is(err, tickets.ErrNotFound) {
+		t.Errorf("another ticket: %v", err)
+	}
+	if err := f.store.DeleteAttachment(ctx, f.ticket.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.AttachmentRange(ctx, f.ticket.ID, a.ID, 0, 1); !errors.Is(err, tickets.ErrNotFound) {
+		t.Errorf("deleted: %v", err)
 	}
 }

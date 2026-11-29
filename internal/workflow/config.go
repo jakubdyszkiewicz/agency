@@ -231,6 +231,34 @@ type Check struct {
 	Name    string   `json:"name" yaml:"name"`
 	Kind    string   `json:"kind" yaml:"kind"`
 	Command *Command `json:"command,omitempty" yaml:"command,omitempty"`
+	// Attachment is set for kind attachment: the check passes when an
+	// attachment of one of its types was uploaded in the stage being left.
+	Attachment *AttachmentCheck `json:"attachment,omitempty" yaml:"attachment,omitempty"`
+}
+
+// AttachmentCheck lists the media types that satisfy an attachment check.
+type AttachmentCheck struct {
+	Types []string `json:"types" yaml:"types"`
+}
+
+var mediaTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/([a-z0-9][a-z0-9!#$&^_.+-]*|\*)$`)
+
+// Matches reports whether a stored media type, ignoring parameters and case,
+// is one of the check's types.
+func (a AttachmentCheck) Matches(mediaType string) bool {
+	mediaType = strings.ToLower(strings.TrimSpace(strings.SplitN(mediaType, ";", 2)[0]))
+	for _, t := range a.Types {
+		t = strings.ToLower(t)
+		if t == mediaType || (strings.HasSuffix(t, "/*") && strings.HasPrefix(mediaType, strings.TrimSuffix(t, "*"))) {
+			return true
+		}
+	}
+	return false
+}
+
+// Description is the requirement as a sentence for workers and the UI.
+func (a AttachmentCheck) Description() string {
+	return "an attachment of type " + strings.Join(a.Types, " or ") + " uploaded in this stage"
 }
 
 type Command struct {
@@ -327,8 +355,28 @@ func (v Verification) Validate() error {
 			return fmt.Errorf("invalid or duplicate check name %q", c.Name)
 		}
 		names[c.Name] = true
+		if c.Kind == "attachment" {
+			if c.Command != nil {
+				return fmt.Errorf("check %q: command is not allowed on an attachment check", c.Name)
+			}
+			if c.Attachment == nil {
+				return fmt.Errorf("check %q: attachment.types is required", c.Name)
+			}
+			if n := len(c.Attachment.Types); n < 1 || n > 8 {
+				return fmt.Errorf("check %q: attachment.types needs between 1 and 8 media types", c.Name)
+			}
+			for _, t := range c.Attachment.Types {
+				if !mediaTypePattern.MatchString(strings.ToLower(t)) {
+					return fmt.Errorf("check %q: invalid media type %q; use type/subtype or type/*", c.Name, t)
+				}
+			}
+			continue
+		}
 		if c.Kind != "command" || c.Command == nil {
-			return fmt.Errorf("check %q: supported check kind is command", c.Name)
+			return fmt.Errorf("check %q: supported check kinds are command and attachment", c.Name)
+		}
+		if c.Attachment != nil {
+			return fmt.Errorf("check %q: attachment is not allowed on a command check", c.Name)
 		}
 		if v.Execution != "worker-workspace" {
 			return fmt.Errorf("check %q: commands require execution worker-workspace", c.Name)

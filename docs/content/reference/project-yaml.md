@@ -122,10 +122,10 @@ New tickets start in `backlog`, then advance through the list to `done`. Do not 
 
 | Field under `stages[].verification` | Required | Meaning |
 | --- | --- | --- |
-| `execution` | For checks and review | `worker-workspace`. Other modes are rejected. May be omitted for gates alone. |
+| `execution` | For command checks and review | `worker-workspace`. Other modes are rejected. May be omitted for gates and attachment checks alone. |
 | `checks` | No | Up to 16 checks; names must be unique in this list. |
 | `checks[].name` | Yes | Check identifier. |
-| `checks[].kind` | Yes | Exactly `command`. |
+| `checks[].kind` | Yes | `command` or `attachment` (see [Attachment checks](#attachment-checks)). |
 | `checks[].command.run` | Yes | Nonblank shell command executed in the worker workspace. It is typed into a Paseo terminal, so it is limited to about 2 KB (less with many single quotes); apply refuses a longer one. Put longer scripts in the repository and run them. |
 | `checks[].command.workingDirectory` | No | Relative directory inside the workspace; defaults to workspace root. Absolute paths and paths escaping through `..` are rejected. |
 | `checks[].command.timeout` | No | Positive Go duration, at most `30m`; default `10m`. Examples: `30s`, `5m`, `1m30s`. |
@@ -145,6 +145,26 @@ verification:
 
 Checks require an assigned worker workspace and run through Paseo, not in the Agency server checkout. Use commands appropriate for the target repository.
 
+## Attachment checks
+
+An attachment check requires evidence, such as a [QA video](/features/human-approval.md#attachments-and-qa-videos), before the stage can be left. It shares the `checks` list, its limit of 16 and the unique names with command checks.
+
+| Field under `checks[]` | Required | Meaning |
+| --- | --- | --- |
+| `kind` | Yes | `attachment`. |
+| `attachment.types` | Yes | One to eight media types, each `type/subtype` or `type/*`, compared case-insensitively and without parameters. `command` is not allowed on an attachment check, and `attachment` is not allowed on a command check. |
+
+```yaml
+verification:
+  checks:
+    - name: qa-video
+      kind: attachment
+      attachment:
+        types: [video/webm, video/mp4]
+```
+
+The check passes when the ticket has at least one attachment of one of the types that was uploaded while the ticket was in the stage being left; the uploader doesn't matter. It needs no `execution` and no workspace, adds nothing to the `2h` timeout total and always runs before the stage's command checks, even when they are skipped after an approved review. The first failing check stops the attempt.
+
 ## Agent review
 
 | Field under `verification.review` | Required | Meaning |
@@ -155,7 +175,7 @@ Checks require an assigned worker workspace and run through Paseo, not in the Ag
 | `reviewers[].agent` | Yes | Defined named agent, different from the stage's agent. |
 | `reviewers[].prompt` | No | Instructions for this review requirement. |
 
-Review requires `execution: worker-workspace` and a stage with an `agent`. Workers commit changes before requesting review. The reviewer inspects committed work and does not modify the repository. Review runs after commands and before human gates.
+Review requires `execution: worker-workspace` and a stage with an `agent`. Workers commit changes before requesting review. The reviewer inspects committed work and does not modify the repository. Review runs after attachment and command checks and before human gates.
 
 ## Human gates
 

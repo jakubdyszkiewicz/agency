@@ -363,11 +363,31 @@ func (s *Store) runVerification(ctx context.Context, ticket Ticket, target, acto
 			}
 		}
 	}
-	if err == nil && result.Status == "passed" && len(spec.Checks) > 0 && !skipChecks {
+	var commandChecks []workflow.Check
+	if err == nil && result.Status == "passed" {
+		// Attachment checks come first and always run: they are cheap, and the
+		// evidence could have been deleted since an earlier attempt.
+		var attachmentChecks []workflow.Check
+		for _, c := range spec.Checks {
+			if c.Kind == "attachment" {
+				attachmentChecks = append(attachmentChecks, c)
+			} else {
+				commandChecks = append(commandChecks, c)
+			}
+		}
+		var failed bool
+		result.Checks, failed, err = s.runAttachmentChecks(checkCtx, ticket, attachmentChecks)
+		if err == nil && failed {
+			err = errors.New(result.Checks[len(result.Checks)-1].Error)
+		}
+	}
+	if err == nil && result.Status == "passed" && len(commandChecks) > 0 && !skipChecks {
 		if ticket.Agent == nil || ticket.Agent.Runtime != "paseo" {
 			err = errors.New("command verification requires a claimed Paseo workspace")
 		} else {
-			result.Workspace, result.Checks, err = s.runChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, spec.Checks)
+			var commandResults []verification.CheckResult
+			result.Workspace, commandResults, err = s.runChecks(checkCtx, ticket.Agent.HostID, ticket.Agent.WorkspaceID, ticket.Agent.AgentID, commandChecks)
+			result.Checks = append(result.Checks, commandResults...)
 		}
 		haveSnap = false
 	}
@@ -554,4 +574,54 @@ func reusedChecksAttempt(ctx context.Context, db *sql.DB, ticketID int64, from, 
 		}
 	}
 	return "", rows.Err()
+}
+
+// runAttachmentChecks evaluates attachment checks in order and stops at the
+// first that fails, which is the last result returned.
+func (s *Store) runAttachmentChecks(ctx context.Context, ticket Ticket, checks []workflow.Check) ([]verification.CheckResult, bool, error) {
+	if len(checks) == 0 {
+		return nil, false, nil
+	}
+	found, err := s.StageAttachments(ctx, ticket.ID, ticket.Stage)
+	if err != nil {
+		return nil, false, err
+	}
+	var results []verification.CheckResult
+	for _, c := range checks {
+		start := time.Now()
+		r := verification.CheckResult{Name: c.Name, Kind: c.Kind, Status: "passed"}
+		var matched []string
+		if c.Attachment != nil {
+			for _, a := range found {
+				if c.Attachment.Matches(a.MIME) {
+					matched = append(matched, fmt.Sprintf("#%d %s %s %s", a.ID, a.Filename, a.MIME, humanSize(a.Size)))
+				}
+			}
+		}
+		switch {
+		case c.Attachment == nil:
+			r.Status, r.Error = "failed", "attachment check has no types"
+		case len(matched) == 0:
+			r.Status = "failed"
+			r.Error = fmt.Sprintf("no attachment of type %s was uploaded in stage %s; attach one with agency ticket attachment upload %d FILE", strings.Join(c.Attachment.Types, " or "), ticket.Stage, ticket.ID)
+		default:
+			r.Stdout = strings.Join(matched, "\n") + "\n"
+		}
+		r.DurationMS = time.Since(start).Milliseconds()
+		results = append(results, r)
+		if r.Status != "passed" {
+			return results, true, nil
+		}
+	}
+	return results, false, nil
+}
+
+func humanSize(n int) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
 }

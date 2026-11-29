@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"agency/internal/api"
@@ -57,14 +58,17 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() || info.Size() > 10<<20 {
+		contentType = attachmentContentType(info.Name())
+		if !info.Mode().IsRegular() {
+			return errors.New("file must be regular and at most 10 MiB")
+		}
+		if info.Size() > 10<<20 {
+			if strings.HasPrefix(contentType, "video/") {
+				return errors.New("file must be at most 10 MiB; record a shorter flow or a smaller viewport")
+			}
 			return errors.New("file must be regular and at most 10 MiB")
 		}
 		body = f
-		contentType = mime.TypeByExtension(filepath.Ext(info.Name()))
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
 		filename = info.Name()
 	case "list":
 		if fs.NArg() != 1 {
@@ -92,7 +96,7 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	case "list":
 		resp, err = client.ListAttachments(ctx, ticketID)
 	case "download":
-		resp, err = client.GetAttachment(ctx, ticketID, attachmentID)
+		resp, err = client.GetAttachment(ctx, ticketID, attachmentID, nil)
 	case "delete":
 		resp, err = client.DeleteAttachment(ctx, ticketID, attachmentID)
 	}
@@ -135,4 +139,23 @@ func attachmentCommand(ctx context.Context, args []string, out, stderr io.Writer
 	}
 	_, err = fmt.Fprintln(out, string(b))
 	return err
+}
+
+// attachmentTypes names the types that /etc/mime.types, and so
+// mime.TypeByExtension, may not know on the machine running the CLI.
+var attachmentTypes = map[string]string{
+	".webm": "video/webm",
+	".mp4":  "video/mp4",
+	".md":   "text/markdown",
+}
+
+func attachmentContentType(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if t, ok := attachmentTypes[ext]; ok {
+		return t
+	}
+	if t := mime.TypeByExtension(ext); t != "" {
+		return t
+	}
+	return "application/octet-stream"
 }

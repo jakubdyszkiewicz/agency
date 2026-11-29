@@ -24,7 +24,7 @@ The selected project and ticket are in the URL, so a link reopens them. Each row
 | --- | --- |
 | Review | Status, round, whose turn, commits and every finding with its thread; earlier reviews as history. |
 | Checks | Every attempt, each check's status, duration and output; failed checks open themselves. |
-| Gates, Files | Pending and accepted gates; attachments, with full-window preview. |
+| Gates, Files | Pending and accepted gates; attachments with full-window preview. Videos play inline with the steps under "How to test" ([QA videos](/features/human-approval.md#attachments-and-qa-videos)). |
 | Conversation | Questions with answers and messages with delivery status; admins can message the current worker, optionally interrupting. |
 | Retros, Trace | Retro requests and retros; everything Agency did for the ticket. |
 

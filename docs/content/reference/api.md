@@ -16,7 +16,7 @@ curl --fail-with-body "$AGENCY_SERVER/api/v1/board" \
   -H "Authorization: Bearer $AGENCY_TOKEN"
 ```
 
-Most requests and responses use JSON. Attachment upload/download operations use the content types declared in the contract. The YAML Project document accepted by `agency apply` is converted to JSON for `PUT /api/v1/projects`.
+Most requests and responses use JSON. Attachment upload/download operations use the content types declared in the contract. Attachment downloads answer a single `Range` header (`bytes=0-1023`, `bytes=1024-` or `bytes=-512`) with `206 Partial Content` and a `Content-Range`, `416` for a range past the end, and the whole file for any other form; every answer has `Accept-Ranges: bytes` and an `ETag`. Stored `video/webm` and `video/mp4` attachments are served `inline` with a media-only content security policy; every other attachment is served as a download in a sandbox. The YAML Project document accepted by `agency apply` is converted to JSON for `PUT /api/v1/projects`.
 
 ## Errors and concurrency
 

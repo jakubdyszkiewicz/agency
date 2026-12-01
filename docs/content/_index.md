@@ -62,45 +62,45 @@ agency ticket dispatch 12
     title="An agent per stage"
     icon="sparkles"
     subtitle="Codex, Claude Code and OpenCode work in their own Git worktree. When the next stage belongs to another agent, Agency hands the ticket over in the same workspace."
-    link="concepts#named-agents-and-isolated-work"
+    link="concepts#agent"
     style="background: radial-gradient(ellipse at 50% 80%,rgba(168,85,247,0.15),hsla(0,0%,100%,0));"
   >}}
   {{< hextra/feature-card
     title="Checks that can't be skipped"
     icon="badge-check"
     subtitle="Leaving a stage runs your commands in the worker's workspace. A failing test sends the agent back with the output, not a guess."
-    link="guides/workflows#check-failures"
+    link="features/stage-checks"
     style="background: radial-gradient(ellipse at 50% 80%,rgba(56,189,248,0.15),hsla(0,0%,100%,0));"
   >}}
   {{< hextra/feature-card
     title="Agents review agents"
     icon="chat-alt-2"
     subtitle="A reviewer agent reads the committed work and records findings. The author fixes or disputes them, and disagreements come to you."
-    link="guides/workflows#agent-review"
+    link="features/agent-review"
   >}}
   {{< hextra/feature-card
     title="Humans where it matters"
     icon="hand"
     subtitle="Gate any stage on your approval, answer agents' questions, or let a project lead agent groom the backlog and dispatch work for you."
-    link="guides/project-leads"
+    link="features/project-lead"
   >}}
   {{< hextra/feature-card
     title="All the way to merge"
     icon="code"
     subtitle="A pull request stage watches GitHub, wakes the agent for failing CI and new review comments, and finishes the ticket when a human merges."
-    link="guides/pull-requests"
+    link="features/pull-requests"
   >}}
   {{< hextra/feature-card
     title="See everything it did"
     icon="chart-bar"
     subtitle="Every ticket has a trace: stages, agent turns, checks, handoffs and GitHub calls, with timings and failures, in the CLI and the UI."
-    link="guides/ticket-traces"
+    link="features/ticket-traces"
   >}}
   {{< hextra/feature-card
     title="A live board in Paseo"
     icon="view-boards"
     subtitle="The Agency UI plugin shows tickets by stage, links agent threads, and lets you dispatch, accept and answer without leaving Paseo."
-    link="guides/ui"
+    link="features/agency-ui"
   >}}
   {{< hextra/feature-card
     title="One server, one database"

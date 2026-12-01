@@ -1,7 +1,7 @@
 ---
 title: Project examples
 linkTitle: Examples
-weight: 7
+weight: 3
 ---
 
 Download or copy an example, adapt its project name and `spec.repository` (and override the Paseo project key only if needed), then apply it:
@@ -24,4 +24,4 @@ Provider availability and model settings depend on your Paseo configuration. Che
 | [QA video](/examples/agency-workflow-qa.yaml) | A `qa` stage where the agent records and attaches a video of the changed flow, required by an attachment check, then a human gate. |
 | [Agent review](/examples/agency-workflow-review.yaml) | Review committed work with a separate reviewer, followed by human acceptance. |
 
-The [Project YAML reference](/reference/project-yaml.md) covers supported fields and limits. The [quickstart](/getting-started.md) includes a minimal manual workflow with no runtime dependencies.
+The [Project YAML reference](/reference/project-yaml.md) covers supported fields and limits. [Design a workflow](/guides/design-a-workflow.md) builds one step by step, and the [quick start](/getting-started.md) runs a single ticket.

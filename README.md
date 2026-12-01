@@ -18,13 +18,13 @@ Agency runs your team's process with coding agents. Describe a project's workflo
 
 ## Documentation
 
-The documentation is published at **<https://agency.dyszkiewicz.me/>**. It covers getting started, concepts, guides, and the Project YAML, CLI, environment and HTTP API references. To preview it with live reload while editing `docs/`:
+The documentation is published at **<https://agency.dyszkiewicz.me/>**. It covers the quick start, concepts, one page per feature, guides, and the Project YAML, CLI, environment and HTTP API references. To preview it with live reload while editing `docs/`:
 
 ```sh
 mise run docs:serve    # http://localhost:1313/
 ```
 
-The sources are in [`docs/content`](docs/content); start with [Getting started](https://agency.dyszkiewicz.me/getting-started/).
+The sources are in [`docs/content`](docs/content); start with the [Quick start](https://agency.dyszkiewicz.me/getting-started/).
 
 ## Quick start
 
@@ -39,12 +39,12 @@ agency serve &
 export AGENCY_TOKEN="$(agency token issue --name operator)"
 agency apply -f examples/agency-workflow.yaml
 agency ticket create --project example-project --workflow feature --title "Add dark mode"
-agency ticket dispatch 1   # needs a Paseo daemon; see Getting started
+agency ticket dispatch 1   # needs a Paseo daemon; see the Quick start
 ```
 
 To build from source, run `mise install && mise run ui:install && mise run build`; the executable is `bin/agency`.
 
-[Getting started](docs/content/getting-started.md) explains each step, and [Running Agency](docs/content/guides/operations.md) sets up a persistent server.
+The [Quick start](docs/content/getting-started.md) explains each step, and [Run Agency in production](docs/content/guides/operations.md) sets up a persistent server.
 
 ## Development
 
@@ -59,7 +59,7 @@ mise run ui:test:e2e    # UI browser tests
 mise run docs:check     # build the docs and check their links
 ```
 
-See [Contributing](docs/content/contributing/_index.md) for the architecture, the test suites and the [Compose development environment](docs/content/contributing/dev-stack.md). Design notes are kept in [`docs/design`](docs/design).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture, the test suites and releases, and the [Compose development environment](dev/README.md). Design notes are kept in [`docs/design`](docs/design).
 
 ## License
 

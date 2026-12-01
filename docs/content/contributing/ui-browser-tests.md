@@ -43,7 +43,7 @@ messages the worker in the browser, and stops the lead. Other scenarios cover sc
 attachment review, a recorded webm that plays inline and seeks with its how-to-test
 steps (and a webm-labelled file the browser can't play), connection recovery, settings, search, isolation guards,
 navigation between named agents after a handoff, and a list row with several
-chips at UI widths just above and below the wide-layout breakpoint. A trace scenario drives a ticket through dispatch and a failing, then running and
+chips at UI widths just above and below the wide-layout breakpoint. A workspace badge scenario checks the ticket and state badges on the sidebar row while a ticket moves through its stages and while the server is unreachable (set `AGENCY_DOCS_SCREENSHOT` to a path to regenerate the documentation screenshot). A trace scenario drives a ticket through dispatch and a failing, then running and
 passing, transition check and asserts nesting, the error and its link to the
 check output, Errors only and the refresh of a running span; another watches a
 fake GitHub pull request and asserts that the unchanged polls fold into one row

@@ -1,4 +1,5 @@
 import { Attachments, AttachmentViewer, type Attachment } from "./attachments";
+import { boardQuery } from "./queries";
 import { TicketDialog } from "./ticket-dialog";
 import { currentScreenLink, replaceScreenParams } from "./navigation";
 import { TicketDetails, TicketHeader } from "./ticket-details";
@@ -102,10 +103,10 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
   // Also load archived tickets while resolving a ticket link that is not among the active ones.
   const [lookupArchived, setLookupArchived] = useState(false);
   const includeArchived = (view.kind === "project" && !collapsed.has("Archived")) || lookupArchived;
-  const queryKey = ["agency-ui", host.id, serverUrl, settings.revision, includeArchived];
+  const boardOptions = boardQuery(readBoard, host.id, serverUrl, settings.revision, includeArchived);
+  const queryKey: unknown[] = [...boardOptions.queryKey];
   const board = useQuery({
-    queryKey, queryFn: () => readBoard({ serverUrl, includeArchived }),
-    refetchInterval: 5000, staleTime: 2000, retry: false,
+    ...boardOptions,
     // Keep showing the current snapshot while archived tickets are added or removed.
     placeholderData: previous => previous,
   });

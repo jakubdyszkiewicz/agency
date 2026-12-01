@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test server/*.test.ts shared/*.test.ts",
+    "test": "tsx --test server/*.test.ts shared/*.test.ts client/*.test.ts",
     "test:e2e": "playwright test",
     "api:generate": "openapi --input ../../openapi/openapi.yaml --output server/generated/api --client fetch --useOptions --exportCore true --exportServices true --exportModels true --name AgencyClient && node scripts/fix-generated-imports.cjs"
   },

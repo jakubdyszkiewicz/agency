@@ -53,6 +53,12 @@ Use New ticket to choose a workflow (and a project, from All projects) and
 enter a title and description. Tickets are created on the selected Agency server
 and start in backlog.
 
+Each dispatched ticket's workspace row in the Paseo sidebar shows two badges, the
+ticket with its stage (`#51 design`) and its state (`working`, `needs you`,
+`done`, …). They read the board's snapshot, so they refresh with it, and
+disappear while the server cannot be reached. Hide them with the sidebar's Show
+menu ("Agency ticket").
+
 Tickets claimed by a Paseo agent include an Open agent thread action. It opens
 the conversation on the recorded Paseo host, including for completed tickets.
 Offline or unconfigured hosts show an unavailable action. Dispatch records the
@@ -134,7 +140,7 @@ events, links and error; a check links to its output in Checks, and review,
 pull request and agent spans link to those panels. A server with tracing
 disabled shows a muted message. See the Ticket traces guide in the Agency docs.
 
-Requires Paseo 0.15.x or later, an Agency server with GET /api/v1/board support, and
+Requires Paseo 0.16 or later, an Agency server with GET /api/v1/board support, and
 an Agency server with server-side dispatch and access to the Paseo daemon. Manual
 stage transitions remain CLI operations.
 

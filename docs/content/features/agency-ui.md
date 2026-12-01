@@ -30,6 +30,21 @@ The selected project and ticket are in the URL, so a link reopens them. Each row
 
 The side panel shows the status, timestamps and every agent that worked on the ticket with its Paseo state, and links to their threads.
 
+**Workspace badges.** Every dispatched ticket runs in its own Paseo workspace, and the plugin adds two badges to that row in Paseo's sidebar: the ticket and stage (`#51 design`) and its state. Other workspaces show nothing.
+
+![A Paseo sidebar row with the badges "#1 implement" and "needs you"](/images/ui-workspace-badges.png)
+
+| State badge | Means |
+| --- | --- |
+| `needs you` | Waiting for your acceptance, an escalated review or PR, a PR ready to merge, or an agent's question or permission request. |
+| `failed` | A handoff, wake-up or agent session failed. |
+| `working` | An agent works; `checks running`, `review 2/3` and `round 2/5` refine it. |
+| `asked lead` | A question waits for the project lead. |
+| `CI 5/7`, `watching PR` | Waiting for the PR's checks or reviewers. |
+| `backlog`, `done` | Claimed but not started; finished (the ticket badge shows only `#51`). |
+
+The badges share the board's status and refresh with it every five seconds while Paseo is focused, whether or not the board is open. If the server is unreachable or rejects the token they disappear without an error. Archived tickets show none, because archiving removes the workspace. Hide them with the sidebar's **Show** menu, item **Agency ticket**. They cannot be clicked and need Paseo 0.16 or later.
+
 **Acting.**
 
 | Action | What happens |
@@ -71,7 +86,7 @@ The UI is the alternative to the commands used in the other features; each actio
 
 ## Limits
 
-- Requires Paseo 0.15 and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message.
+- Requires Paseo 0.16 and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message.
 - Manual stage transitions remain CLI operations.
 - Refresh is polling every five seconds; there are no push updates.
 - Browser tests of the plugin are described in [`plugins/paseo-agency-ui/e2e/README.md`](https://github.com/jakubdyszkiewicz/agency/blob/main/plugins/paseo-agency-ui/e2e/README.md).

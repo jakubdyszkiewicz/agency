@@ -381,12 +381,27 @@ func TestArchiveWorkspace(t *testing.T) {
 		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": r.Field("workspaceId"), "archivedAt": nil, "error": errText}}
 	})
 	for id, want := range map[string]string{"": "not_linked", "w1": "archived", "missing": "not_active", "gone": "not_active"} {
-		if got, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", id); err != nil || got != want {
+		if got, _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", id); err != nil || got != want {
 			t.Fatalf("%q: %s %v, want %s", id, got, err, want)
 		}
 	}
-	if _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "other-host", "w1"); err == nil {
+	if _, _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "other-host", "w1"); err == nil {
 		t.Fatal("archived a workspace on another host")
+	}
+}
+
+func TestArchiveWorkspaceReportsKeptDirectory(t *testing.T) {
+	s := fakeDaemon(t)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("w1", "/w", "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("archive_workspace_request", func(r paseotest.Request) paseotest.Response {
+		if r.Field("force") != nil {
+			t.Errorf("archive sent force: %v", r.Field("force"))
+		}
+		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": "w1", "archivedAt": nil, "error": nil, "directoryLeftBehind": map[string]any{"path": "/w", "reason": "uncommitted_changes"}}}
+	})
+	status, kept, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", "w1")
+	if err != nil || status != "archived" || kept == nil || kept.Path != "/w" || kept.Reason != "uncommitted_changes" {
+		t.Fatalf("%s %+v %v", status, kept, err)
 	}
 }
 

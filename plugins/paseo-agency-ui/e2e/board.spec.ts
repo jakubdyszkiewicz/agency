@@ -6,7 +6,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   harness,
 }, testInfo) => {
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await expect(await connectionField(page)).toHaveValue(harness.agencyUrl);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "New ticket", exact: true }).click();
@@ -114,7 +114,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
   expect(gated.stage).toBe("implement");
   const gate = gated.human_gates[0];
   expect(gate.status).toBe("pending");
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(
     page.getByText("Waiting for your acceptance", { exact: true }),
@@ -189,7 +189,7 @@ test("create, dispatch, open thread, approve and archive a real Paseo workspace"
     page.getByText(`Agency #${ticket.id}: ${ticket.title}`, { exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Archived", exact: true })
+    .getByTestId("plugin-surface-body").getByRole("button", { name: "Archived", exact: true })
     .click();
   await page
     .getByRole("button", {
@@ -213,7 +213,7 @@ test("attachment gallery and full-window previews stay usable on desktop and mob
   expect(seeded.status).toBe(201);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "board-e2e");
   const image = await page.screenshot();
   await page.getByRole("button", { name: `Open ticket ${seeded.body.id}: Review UI screenshots`, exact: true }).click();
@@ -295,7 +295,7 @@ test("plays a recorded QA video inline and seeks it", async ({ page, browser, ha
   await harness.upload(id, { name: "broken.webm", mimeType: "video/webm", buffer: Buffer.concat([Buffer.from("1a45dfa3", "hex"), Buffer.from("this is not a video")]) }, "backlog");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "board-e2e");
   await page.getByRole("button", { name: `Open ticket ${id}: Watch the QA video`, exact: true }).click();
   await expect(page.getByRole("button", { name: "Preview qa-flow.webm" })).toBeVisible();
@@ -350,7 +350,7 @@ test("connection validation, search and saved dispatch settings", async ({
   harness,
 }) => {
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await page
     .getByRole("button", { name: "Agency settings", exact: true })
     .click();
@@ -469,7 +469,7 @@ test("automatically creates a second agent and resumes both named sessions", asy
   expect(inspected.Cwd).toBe(source.Cwd);
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI",{exact:true}).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await page.getByText("Two named agents",{exact:true}).click();
   const dialog=page.getByRole("dialog",{name:`#${ticket.id} Two named agents`,exact:true});
   await expect(dialog.getByText("AGENTS",{exact:true})).toBeVisible();
@@ -546,7 +546,7 @@ test("shows a review, its findings and threads, and lets an admin decide escalat
   const second = await escalatedTicket(harness, "review-e2e", "Approved by dismissal", ["Too vague"]);
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   const card = page.getByRole("button", { name: `Open ticket ${first.id}: ${first.title}`, exact: true });
   await expect(card).toBeVisible();
   await expect(card.getByText("Review 1/1", { exact: true })).toBeVisible();
@@ -592,7 +592,7 @@ test("keeps a row's title readable and its chips clear of the other columns at a
   // An escalated review shows two chips beside the title: "Review 1/1" and "Review needs your decision".
   const ticket = await escalatedTicket(harness, "layout-e2e", "A ticket title long enough to need truncation beside its chips in the list", ["Unclear"]);
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   const card = page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true });
   const title = card.getByText(ticket.title, { exact: true });
   // A chip is the bordered box around its label.
@@ -676,7 +676,7 @@ test("shows the stage agent's decisions on the suggestions of an approved review
   await asAgent(harness, developer, "ticket", "review", "reply", id, "F2", "--applied", "-m", "Added the limit.");
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
   const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
   await expect(details.getByText("1 declined", { exact: true })).toBeVisible();
@@ -711,7 +711,7 @@ test("starts and stops a project lead, shows its conversation with a worker, and
   const asAgent = async (token: string, ...args: string[]) => (await harness.exec("env", `AGENCY_TOKEN=${token}`, "agency", ...args)).stdout;
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   // Configuring a lead does not start it; the admin does.
   await openProject(page, "lead-e2e");
   const bar = page.getByLabel("Project lead", { exact: true });
@@ -791,7 +791,7 @@ test("shows a ticket's retros oldest first with author and stage, and hides the 
   await harness.command("ticket", "retro", "submit", String(ticket.id), "-m", "Operator view: the stage was fine.");
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "retro-e2e");
   await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
   const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
@@ -841,7 +841,7 @@ test("shows the retro requests of a done ticket, warns about a failed one and as
   await harness.exec("env", `AGENCY_TOKEN=${worker}`, "agency", "ticket", "retro", "submit", String(created.id), "-m", "The design prompt hid where docs live.");
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "retro-ask-e2e");
   await page.getByRole("button", { name: `Open ticket ${created.id}: ${created.title}`, exact: true }).click();
   const details = page.getByRole("dialog", { name: `#${created.id} ${created.title}`, exact: true });
@@ -888,7 +888,7 @@ test("blocks archiving a done ticket while its retros are collected and archives
   expect(refused).toContain("--force");
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "retro-archive-e2e");
   await page.getByRole("button", { name: `Open ticket ${forced.created.id}: ${forced.created.title}`, exact: true }).click();
   const details = page.getByRole("dialog", { name: `#${forced.created.id} ${forced.created.title}`, exact: true });
@@ -906,7 +906,7 @@ test("blocks archiving a done ticket while its retros are collected and archives
   const worker = harness.agentToken(answered.created.id, "retro-archive-e2e", "developer", answered.receipt.dispatch_id);
   await harness.exec("env", `AGENCY_TOKEN=${worker}`, "agency", "ticket", "retro", "submit", String(answered.created.id), "-m", "The design prompt was fine.");
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "retro-archive-e2e");
   await page.getByRole("button", { name: `Open ticket ${answered.created.id}: ${answered.created.title}`, exact: true }).click();
   const second = page.getByRole("dialog", { name: `#${answered.created.id} ${answered.created.title}`, exact: true });
@@ -934,7 +934,7 @@ test("lists a project's retros newest first, including archived tickets, and ope
   await harness.command("ticket", "archive", String(old.id));
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "project-retro-e2e");
   const section = page.getByRole("button", { name: "Retros", exact: true });
   await expect(page.getByText("ADMIN-RETRO the operator view.")).toHaveCount(0);
@@ -976,7 +976,7 @@ async function applyTraceProject(harness: Harness, project: string, repository: 
 
 async function openTicketTrace(page: import("@playwright/test").Page, harness: Harness, ticket: { id: number; title: string }) {
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await page.getByRole("button", { name: `Open ticket ${ticket.id}: ${ticket.title}`, exact: true }).click();
   const details = page.getByRole("dialog", { name: `#${ticket.id} ${ticket.title}`, exact: true });
   await details.getByRole("button", { name: "Trace", exact: true }).click();

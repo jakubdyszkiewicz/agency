@@ -3,6 +3,11 @@
 /* tslint:disable */
 /* eslint-disable */
 export type WorkspaceArchiveResult = {
+    /**
+     * Directory Paseo kept when it archived the workspace, such as a worktree with uncommitted changes.
+     */
+    directory_left_behind?: string;
+    directory_left_behind_reason?: string;
     error?: string;
     status: string;
 };

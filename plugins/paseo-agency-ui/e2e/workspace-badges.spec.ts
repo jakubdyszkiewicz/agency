@@ -8,7 +8,7 @@ test("a ticket's workspace row shows its stage and state, and updates as the tic
 
   // Connect the plugin to this stack's Agency server; settings are stored on the daemon.
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   const connect = async (url: string) => {
     await (await connectionField(page)).fill(url);
     await page.getByLabel("Agency admin token").fill(harness.token);
@@ -53,14 +53,14 @@ test("a ticket's workspace row shows its stage and state, and updates as the tic
   await expect(state("Done")).toBeVisible();
 
   // A server that cannot serve the board removes the badges without an error in the sidebar.
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await connect(harness.agencyUrl + "/missing");
   await expect(page.getByRole("alert")).toContainText("This server has no board endpoint");
   await page.goto(harness.url);
   await expect(row).toBeVisible();
   await expect(page.getByLabel(/^Agency ticket \d+/)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await connect(harness.agencyUrl);
   await page.goto(harness.url);
   await expect(row.getByLabel(`Agency ticket ${ticket.id}`, { exact: true })).toBeVisible({ timeout: 15_000 });

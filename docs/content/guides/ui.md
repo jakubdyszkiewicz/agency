@@ -16,6 +16,8 @@ mise run local:ui:install    # build it into ~/.local/share/agency/ui and instal
 
 `local:ui:install` uses the `paseo` you run outside the repository (found with `mise -C "$HOME" which paseo`, then `PATH`), even if the repository pins another Node. Set `PASEO_BIN_DIR` to the directory containing `paseo` to override it. Run it again after updating Agency to reload the plugin.
 
+Paseo 0.19 and later asks once per host before it runs a plugin's code: the first time you open Agency UI it shows **Allow plugin in this app?** with the plugin and the host. Choose **Allow** to continue; the answer is stored in that browser or app. The approval is per Paseo app, so each browser, desktop app or device asks once. To skip the prompt for all plugins, turn it off in Paseo's **Settings > General** (it is a client setting, not a daemon one). Only allow plugins you trust: they run unsandboxed in Paseo and can reach your connected hosts.
+
 Open **Agency UI** in Paseo's sidebar, or use **Open Agency UI** in a workspace's Command Center to open it in a tab.
 
 ## Connect to a server
@@ -59,7 +61,7 @@ Every dispatched ticket runs in its own Paseo workspace. The plugin adds two bad
 
 The badges use the same status as the board and refresh with it, every five seconds while the Paseo app is focused, whether or not the board is open. All rows share one board read per refresh. When the Agency server cannot be reached or rejects the token, the badges disappear without an error, and the plugin retries every 30 seconds; open the board to see the connection error. Archived tickets show no badge, because archiving a ticket archives its workspace. A ticket moved to another workspace by `agency ticket claim --workspace-id` shows its badges only on the new one.
 
-Hide the badges with the sidebar's **Show** menu, item **Agency ticket**. Badges cannot be clicked: pressing the row opens the workspace, and the board opens the ticket. They need Paseo 0.16 or later.
+Hide the badges with the sidebar's **Show** menu, item **Agency ticket**. Badges cannot be clicked: pressing the row opens the workspace, and the board opens the ticket. They need Paseo 0.16 or later. The plugin is tested against Paseo 0.21.
 
 ## Ticket details
 
@@ -96,7 +98,7 @@ Creation and dispatch are never retried automatically. If a connection is lost, 
 
 ## Archive and delete
 
-Completed tickets have **Archive**. Any other ticket can be archived from its details after a confirmation. The server archives the ticket, then its Paseo workspace and sessions; a failed workspace cleanup is reported while the ticket stays archived, and `agency ticket archive ID` retries it. While a done ticket's retros are still being collected, Archive reads "Collecting retros (N pending)"; the details offer **Archive anyway**, which discards the outstanding requests.
+Completed tickets have **Archive**. Any other ticket can be archived from its details after a confirmation. The server archives the ticket, then its Paseo workspace and sessions; a failed workspace cleanup is reported, and so is a worktree that Paseo kept because it has uncommitted changes, while the ticket stays archived, and `agency ticket archive ID` retries it. While a done ticket's retros are still being collected, Archive reads "Collecting retros (N pending)"; the details offer **Archive anyway**, which discards the outstanding requests.
 
 Archived tickets stay readable with their history. An archived ticket's details offer **Delete ticket**, which permanently removes it with its history and files.
 

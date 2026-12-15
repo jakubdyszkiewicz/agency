@@ -212,10 +212,14 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 		if err != nil {
 			return err
 		}
+		paseoRef := base.FullRef
+		if paseoRef == "" {
+			paseoRef = base.Ref
+		}
 		created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
 			Title:      paseo.Ptr(fmt.Sprintf("Agency #%d: %s", in.TicketID, in.Title)),
 			Background: paseo.Ptr(false),
-			Source:     paseo.WorktreeSource(project.Path, project.ID, base.Ref, branch),
+			Source:     paseo.WorktreeSource(project.Path, project.ID, paseoRef, branch),
 		})
 		if err != nil {
 			return err

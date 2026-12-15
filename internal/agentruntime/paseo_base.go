@@ -20,6 +20,11 @@ import (
 // with the base uses.
 type ResolvedBase struct {
 	Ref, Commit string
+	// FullRef is Ref spelled in full (refs/heads/main, refs/remotes/origin/main,
+	// refs/tags/v1), or empty for a commit. Paseo 0.21 resolves a short branch
+	// name to the remote branch the local one tracks, so Agency hands it the
+	// full name to branch from the revision it resolved.
+	FullRef string
 	// Warning is set when the remote could not be fetched and the local ref
 	// was used instead.
 	Warning string
@@ -51,7 +56,7 @@ func resolveScript(base string, fetched bool) string {
 	if fetched {
 		b.WriteString(`if ! git rev-parse -q --verify "refs/tags/$ref" >/dev/null 2>&1 && git rev-parse -q --verify "refs/remotes/origin/$ref^{commit}" >/dev/null 2>&1; then ref="origin/$ref"; fi; `)
 	}
-	b.WriteString(`e r "$ref"; e c "$(git rev-parse --verify "$ref^{commit}" 2>&1)"; `)
+	b.WriteString(`e r "$ref"; e c "$(git rev-parse --verify "$ref^{commit}" 2>&1)"; e q "$(git rev-parse --symbolic-full-name "$ref" 2>/dev/null)"; `)
 	return b.String()
 }
 
@@ -125,6 +130,9 @@ func fetchAndResolve(ctx context.Context, c *paseo.Client, workspaceID, dir, bas
 		return out, err
 	}
 	if out.Commit, err = decode("c"); err != nil {
+		return out, err
+	}
+	if out.FullRef, err = decode("q"); err != nil {
 		return out, err
 	}
 	if !commitPattern.MatchString(out.Commit) {

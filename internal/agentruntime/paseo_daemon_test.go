@@ -190,7 +190,7 @@ func TestPrepareBranchesFromTheFetchedRemoteBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source["baseBranch"] != "origin/main" || w.Base.Ref != "origin/main" || w.Base.Commit != r.ahead || w.Base.Warning != "" {
+	if source["baseBranch"] != "refs/remotes/origin/main" || w.Base.Ref != "origin/main" || w.Base.Commit != r.ahead || w.Base.Warning != "" {
 		t.Fatalf("base: %+v source %v (want %s)", w.Base, source, r.ahead)
 	}
 	if after := r.state(t); after != before {
@@ -205,16 +205,16 @@ func TestPrepareResolvesOtherBases(t *testing.T) {
 	r := newBaseRepo(t)
 	release := gitIn(t, r.dir, "ls-remote", "origin", "refs/heads/release")
 	release = strings.Fields(release)[0]
-	for _, c := range []struct{ base, ref, commit string }{
-		{"origin/main", "origin/main", r.ahead},
-		{"origin/release", "origin/release", release},
-		{"release", "origin/release", release},
-		{"v1", "v1", r.stale},
-		{r.stale, r.stale, r.stale},
-		{"local-only", "local-only", r.stale},
+	for _, c := range []struct{ base, ref, sent, commit string }{
+		{"origin/main", "origin/main", "refs/remotes/origin/main", r.ahead},
+		{"origin/release", "origin/release", "refs/remotes/origin/release", release},
+		{"release", "origin/release", "refs/remotes/origin/release", release},
+		{"v1", "v1", "refs/tags/v1", r.stale},
+		{r.stale, r.stale, r.stale, r.stale},
+		{"local-only", "local-only", "refs/heads/local-only", r.stale},
 	} {
 		w, source, err := r.prepare(t, c.base)
-		if err != nil || w.Base.Ref != c.ref || w.Base.Commit != c.commit || source["baseBranch"] != c.ref || w.Base.Warning != "" {
+		if err != nil || w.Base.Ref != c.ref || w.Base.Commit != c.commit || source["baseBranch"] != c.sent || w.Base.Warning != "" {
 			t.Errorf("base %q: %+v %v source %v, want %s at %s", c.base, w.Base, err, source, c.ref, c.commit)
 		}
 	}
@@ -235,7 +235,7 @@ func TestPrepareFallsBackWhenTheFetchFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source["baseBranch"] != "main" || w.Base.Ref != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+	if source["baseBranch"] != "refs/heads/main" || w.Base.Ref != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
 		t.Fatalf("base after a failed fetch: %+v source %v", w.Base, source)
 	}
 	gitIn(t, r.dir, "remote", "remove", "origin")
@@ -256,7 +256,7 @@ func TestPrepareFallsBackWhenTheFetchHangs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a hanging fetch failed the dispatch: %v", err)
 	}
-	if source["baseBranch"] != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+	if source["baseBranch"] != "refs/heads/main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
 		t.Fatalf("base after a hanging fetch: %+v source %v", w.Base, source)
 	}
 }

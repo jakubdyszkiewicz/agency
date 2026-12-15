@@ -228,7 +228,7 @@ function ConnectedBoard({ theme, layout, host, navigation, params, settings }: B
       queryClient.setQueryData<Snapshot>(queryKey, snapshot => snapshot ? { ...snapshot, tickets: includeArchived ? snapshot.tickets.map(t => t.id === ticket.id ? receipt.ticket : t) : snapshot.tickets.filter(t => t.id !== ticket.id) } : snapshot);
       setSelectedId(null);
       const workspace = receipt.workspace_archive;
-      setNotice(`Ticket #${ticket.id} archived. ${workspace.status === "archived" ? "Its Paseo workspace was archived." : workspace.status === "not_active" ? "The workspace is already archived or was not found; the ticket is archived." : ""}`);
+      setNotice(`Ticket #${ticket.id} archived. ${workspace.status === "archived" ? "Its Paseo workspace was archived." : workspace.status === "not_active" ? "The workspace is already archived or was not found; the ticket is archived." : ""}${workspace.directory_left_behind ? ` Paseo kept the directory ${workspace.directory_left_behind}${workspace.directory_left_behind_reason ? ` (${workspace.directory_left_behind_reason})` : ""}; remove it yourself after committing or discarding its changes.` : ""}`);
       if (workspace.error) setArchiveError(workspace.error);
     } catch (error) { setArchiveError(`Could not confirm archive for ticket #${ticket.id}. ${errorMessage(error)}`); }
     finally { await board.refetch(); archiveGuard.current = false; }

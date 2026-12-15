@@ -3383,6 +3383,7 @@ components:
           description: Directory Paseo kept when it archived the workspace, such as a worktree with uncommitted changes.
         directory_left_behind_reason:
           type: string
+          description: Why Paseo kept the directory, such as uncommitted changes.
         error:
           type: string
         status:

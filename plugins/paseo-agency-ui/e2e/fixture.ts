@@ -1,4 +1,4 @@
-import { test as base, expect, type Browser, type Page } from "@playwright/test";
+import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -10,6 +10,17 @@ const execute = promisify(execFile);
 const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repo = path.resolve(plugin, "../..");
 const forbiddenPorts = new Set([6767, 6768, 8080]);
+
+/**
+ * Paseo 0.19 asks once per host before it runs a plugin ("Allow plugin in this
+ * app?"). Its General setting "Skip plugin approval prompts" is stored in the
+ * browser as this key, so tests set it before the app loads.
+ */
+export async function skipPluginApproval(context: BrowserContext) {
+  await context.addInitScript(() => {
+    try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch {}
+  });
+}
 
 export function isolatedEndpoint(url: string, allowedPorts: number[]) {
   const endpoint = new URL(url);
@@ -229,6 +240,7 @@ export const test = base.extend<{}, { harness: Harness }>({
       isolatedEndpoint(socket.url(), allowed);
       socket.connectToServer();
     });
+    await skipPluginApproval(context);
     await use(context);
   },
 });
@@ -249,6 +261,7 @@ export async function openProject(page: Page, project: string) {
 // Records a short webm of the page in a throwaway browser context, as an agent would with recordVideo.
 export async function recordWebm(browser: Browser, url: string, dir: string, drive: (page: Page) => Promise<void> = page => page.waitForTimeout(3000), size = { width: 640, height: 360 }) {
   const context = await browser.newContext({ viewport: size, recordVideo: { dir, size } });
+  await skipPluginApproval(context);
   const page = await context.newPage();
   await page.goto(url);
   await drive(page);

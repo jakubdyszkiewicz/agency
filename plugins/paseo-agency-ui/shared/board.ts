@@ -255,7 +255,7 @@ export const acceptStage = defineRpc({
 });
 export const archiveTicket = defineRpc({
   name: "ticket.archive", input: z.object({ serverUrl: z.string().min(1).max(2048), ticketId: z.number().int().positive(), force: z.boolean().optional() }),
-  output: z.object({ ticket: ticketSchema, changed: z.boolean(), workspace_archive: z.object({ status: z.string(), error: z.string().optional() }) }),
+  output: z.object({ ticket: ticketSchema, changed: z.boolean(), workspace_archive: z.object({ status: z.string(), error: z.string().optional(), directory_left_behind: z.string().optional(), directory_left_behind_reason: z.string().optional() }) }),
 });
 /** Permanently deletes an archived ticket and its history. */
 export const deleteTicket = defineRpc({

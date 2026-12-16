@@ -3,7 +3,7 @@
 This environment runs Agency and Paseo in separate containers. The Agency server uses
 the main image; agents use the host-built Agency binary mounted into Paseo. The
 UI is also built on the host and mounted into Paseo. It requires Linux
-Docker Engine with Compose, Git, OpenSSL, and mise. The Paseo image pins Paseo 0.18.1, Codex
+Docker Engine with Compose, Git, OpenSSL, and mise. The Paseo image pins Paseo 0.21.5, Codex
 0.167.0, OpenCode 1.19.5, Go 1.26, Node 24, and mise 2026.11.1.
 
 ```sh
@@ -15,7 +15,7 @@ The task builds both images, the host Agency binary, and the UI, then runs
 `mise run dev:prepare` before starting Compose. Preparation creates a development signing key and admin token in `.dev/auth` with owner-only permissions, and uses jq to update Paseo's local configuration. The UI is configured with the token. Keep this directory private: the signing key can issue any credential. Paseo loads the mounted
 UI and compiles its entry points. The task
 then creates a small `agency-demo` Git project and workflow. Open the Paseo UI at
-http://127.0.0.1:16767 and select **Agency UI**. The UI connects to
+http://127.0.0.1:16767 and select **Agency UI**. Paseo 0.19 and later first asks **Allow plugin in this app?**; choose **Allow** once per browser. The UI connects to
 `http://agency:8080` on the Compose network. Run commands from the host:
 
 ```sh

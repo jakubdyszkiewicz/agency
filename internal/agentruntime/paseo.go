@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/jakubdyszkiewicz/paseo-go-sdk/protocol"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Paseo runs agents on a Paseo daemon, which it reaches over the daemon's
@@ -113,11 +115,12 @@ func findWorkspace(workspaces []paseoWorkspace, id string) (paseoWorkspace, bool
 
 // ArchiveWorkspace targets the saved workspace ID even when its agent is already
 // archived or missing. The active list includes background workspaces.
-func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (string, error) {
+func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (string, *LeftBehind, error) {
 	if workspaceID == "" {
-		return "not_linked", nil
+		return "not_linked", nil, nil
 	}
 	status := ""
+	var kept *LeftBehind
 	err := withPaseoSpan(ctx, "paseo.workspace.archive", tracing.PaseoAgent(hostID, workspaceID, ""), func(ctx context.Context, c *paseo.Client) error {
 		if c.ServerID() != hostID {
 			return errors.New("the linked workspace is not on the local Paseo host")
@@ -130,7 +133,7 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 			status = "not_active"
 			return nil
 		}
-		if err := c.ArchiveWorkspace(ctx, workspaceID); err != nil {
+		if kept, err = archiveWorkspace(ctx, c, workspaceID); err != nil {
 			var rpc *paseo.RPCError
 			if errors.As(err, &rpc) && strings.HasPrefix(rpc.Message, "Workspace not found:") {
 				status = "not_active"
@@ -141,7 +144,33 @@ func (Paseo) ArchiveWorkspace(ctx context.Context, hostID, workspaceID string) (
 		status = "archived"
 		return nil
 	})
-	return status, err
+	return status, kept, err
+}
+
+// LeftBehind is a directory that Paseo kept when it archived a workspace, for
+// example a worktree with uncommitted changes.
+type LeftBehind struct {
+	Path   string
+	Reason string
+}
+
+// archiveWorkspace archives a workspace without Force, so Paseo keeps a
+// worktree with uncommitted changes, and reports the directory it kept. The
+// SDK's ArchiveWorkspace discards that part of the response.
+func archiveWorkspace(ctx context.Context, c *paseo.Client, workspaceID string) (*LeftBehind, error) {
+	req := protocol.ArchiveWorkspaceRequest{Type: protocol.ArchiveWorkspaceRequestTypeArchiveWorkspaceRequest, RequestId: "agency-" + rand.Text(), WorkspaceId: workspaceID}
+	var resp protocol.ArchiveWorkspaceResponseMessage
+	if err := c.Call(ctx, req.RequestId, req, string(protocol.ArchiveWorkspaceResponseMessageTypeArchiveWorkspaceResponse), &resp); err != nil {
+		return nil, err
+	}
+	if e := resp.Payload.Error; e != nil && *e != "" {
+		return nil, &paseo.RPCError{RequestType: string(req.Type), Message: *e}
+	}
+	if d := resp.Payload.DirectoryLeftBehind; d != nil {
+		trace.SpanFromContext(ctx).SetAttributes(attribute.String("agency.paseo.workspace.directory_left_behind", d.Path), attribute.String("agency.paseo.workspace.directory_left_behind.reason", d.Reason))
+		return &LeftBehind{Path: d.Path, Reason: d.Reason}, nil
+	}
+	return nil, nil
 }
 
 // Notify sends a message to an agent's session. Messages use plain agency
@@ -183,10 +212,14 @@ func (Paseo) Prepare(ctx context.Context, in Request) (Workspace, error) {
 		if err != nil {
 			return err
 		}
+		paseoRef := base.FullRef
+		if paseoRef == "" {
+			paseoRef = base.Ref
+		}
 		created, err := c.CreateWorkspace(ctx, protocol.WorkspaceCreateRequest{
 			Title:      paseo.Ptr(fmt.Sprintf("Agency #%d: %s", in.TicketID, in.Title)),
 			Background: paseo.Ptr(false),
-			Source:     paseo.WorktreeSource(project.Path, project.ID, base.Ref, branch),
+			Source:     paseo.WorktreeSource(project.Path, project.ID, paseoRef, branch),
 		})
 		if err != nil {
 			return err

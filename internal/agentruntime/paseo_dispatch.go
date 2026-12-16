@@ -124,7 +124,7 @@ func (Paseo) AbandonDispatch(ctx context.Context, d DispatchRef) (bool, error) {
 			return err
 		}
 		_, wspan := tracing.Start(ctx, "paseo.workspace.archive", trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(tracing.PaseoAgent(c.ServerID(), workspace, "")...))
-		werr := c.ArchiveWorkspace(ctx, workspace)
+		_, werr := archiveWorkspace(trace.ContextWithSpan(ctx, wspan), c, workspace)
 		tracing.End(wspan, werr)
 		if werr != nil {
 			var rpc *paseo.RPCError

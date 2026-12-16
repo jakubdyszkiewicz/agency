@@ -55,7 +55,7 @@ The badges share the board's status and refresh with it every five seconds while
 | **Dismiss / Uphold** | Decide escalated [review](/features/agent-review.md) findings, one or all. |
 | **Answer** | Answer [questions](/features/project-lead.md) escalated to you or asked with no lead running. |
 | **Ask again** | Retry a failed [retro](/features/retros.md) request. |
-| **Archive**, **Archive anyway**, **Delete ticket** | Archive keeps history and cleans up the workspace; **Archive anyway** discards outstanding retro requests; delete (archived tickets only) removes everything. |
+| **Archive**, **Archive anyway**, **Delete ticket** | Archive keeps history and cleans up the workspace (a worktree with uncommitted changes is kept and reported); **Archive anyway** discards outstanding retro requests; delete (archived tickets only) removes everything. |
 
 Creation and dispatch are never retried automatically: after a lost connection, refresh before trying again. The server's dispatch reservation prevents duplicate launches. Stage transitions stay CLI operations.
 
@@ -72,6 +72,8 @@ mise run local:ui:install    # build it and install it in Paseo
 
 `local:ui:install` uses the `paseo` you run outside the repository; set `PASEO_BIN_DIR` to the directory containing `paseo` to override it. Run it again after updating Agency. Then open **Agency UI** in Paseo's sidebar (or **Open Agency UI** in a workspace's Command Center).
 
+Paseo 0.19 and later asks once per app before it runs a plugin: the first time you open Agency UI it shows **Allow plugin in this app?**. Choose **Allow**; the answer is stored per browser, app or device (or turn the prompt off for all plugins in Paseo's **Settings > General**). Only allow plugins you trust.
+
 Open **Agency settings**, enter the server URL and an admin token (`agency token issue --name ui`, see [credentials](/guides/operations.md#credentials)) and press **Connect**.
 
 - The Paseo daemon makes the requests, so the URL must be reachable from the daemon's machine (default `http://127.0.0.1:8080`).
@@ -86,7 +88,7 @@ The UI is the alternative to the commands used in the other features; each actio
 
 ## Limits
 
-- Requires Paseo 0.16 and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message.
+- Requires Paseo 0.16 (tested against 0.21) and an Agency server of the same version; an older server without `GET /api/v1/board` shows an update message.
 - Manual stage transitions remain CLI operations.
 - Refresh is polling every five seconds; there are no push updates.
 - Browser tests of the plugin are described in [`plugins/paseo-agency-ui/e2e/README.md`](https://github.com/jakubdyszkiewicz/agency/blob/main/plugins/paseo-agency-ui/e2e/README.md).

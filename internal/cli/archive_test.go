@@ -54,7 +54,11 @@ func archiveFixture(t *testing.T, done bool) verificationFixture {
 			calls.Close()
 		}
 		_ = os.WriteFile(filepath.Join(f.directory, "archived"), nil, 0600)
-		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": r.Field("workspaceId"), "archivedAt": "now", "error": nil}}
+		payload := map[string]any{"workspaceId": r.Field("workspaceId"), "archivedAt": "now", "error": nil}
+		if os.Getenv("ARCHIVE_CASE") == "kept" {
+			payload["directoryLeftBehind"] = map[string]any{"path": "/work/tree", "reason": "uncommitted_changes"}
+		}
+		return paseotest.Response{Type: "archive_workspace_response", Payload: payload}
 	})
 	// The agent thread is gone while its workspace still exists.
 	f.paseo.local.Handle("fetch_agent_request", paseotest.Reply("fetch_agent_response", map[string]any{"agent": nil, "error": "Agent thread not found; workspace still exists"}))
@@ -71,6 +75,24 @@ func archiveCLI(f verificationFixture, flags ...string) (tickets.ArchiveResult, 
 		err = json.Unmarshal(out.Bytes(), &result)
 	}
 	return result, out.String(), err
+}
+
+func TestArchiveReportsADirectoryPaseoKept(t *testing.T) {
+	f := archiveFixture(t, true)
+	t.Setenv("ARCHIVE_CASE", "kept")
+	result, output, err := archiveCLI(f)
+	if err != nil || result.WorkspaceArchive.Status != "archived" || result.WorkspaceArchive.DirectoryLeftBehind != "/work/tree" || result.WorkspaceArchive.DirectoryLeftBehindReason != "uncommitted_changes" {
+		t.Fatalf("receipt: %s %v", output, err)
+	}
+}
+
+func TestArchiveMarkdownNamesADirectoryPaseoKept(t *testing.T) {
+	f := archiveFixture(t, true)
+	t.Setenv("ARCHIVE_CASE", "kept")
+	var text bytes.Buffer
+	if err := cli.Run(context.Background(), []string{"ticket", "archive", strconv.FormatInt(f.id, 10)}, &text, io.Discard); err != nil || !strings.Contains(text.String(), "Paseo kept the directory /work/tree (uncommitted_changes). It is not removed") {
+		t.Fatalf("markdown: %s %v", text.String(), err)
+	}
 }
 
 func TestArchiveCompletedTicketAndPaseoWorkspace(t *testing.T) {

@@ -8,7 +8,7 @@ test("the opt-in Compose environment serves the Agency UI", async ({ page }) => 
   test.skip(process.env.AGENCY_DEV_E2E !== "1", "Requires the explicitly started Agency development environment");
   const port = Number(process.env.AGENCY_DEV_PASEO_PORT || "16767");
   await page.goto(`http://127.0.0.1:${port}`);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await expect(await connectionField(page)).toHaveValue("http://agency:8080");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("button", { name: "New ticket", exact: true })).toBeVisible();

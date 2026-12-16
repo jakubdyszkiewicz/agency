@@ -73,7 +73,7 @@ params:
   # Default Open Graph and Twitter card image for pages without their own.
   images:
     - images/social-preview.png
-  description: Workflows for coding agents. Describe your process in YAML; Agency moves tickets through stages, verified checks, agent review and human approval.
+  description: Workflows for coding agents. Define stages in YAML and let Agency run checks, coordinate reviews and wait for approval.
   navbar:
     displayTitle: true
     displayLogo: true

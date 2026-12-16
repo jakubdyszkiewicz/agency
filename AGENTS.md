@@ -18,7 +18,7 @@ Important tasks (run from the repository root):
 - `mise run ui:check` / `mise run ui:test` — run UI checks or unit tests separately.
 - `mise run ui:test:e2e:deps` — install Chromium and, only when it cannot start, its system libraries (needs root and apt). `ui:test:e2e` runs it automatically; call it directly only to prepare ahead.
 - `mise run ui:test:e2e` — run the UI browser integration tests. Pass Playwright arguments after `--`.
-- `mise run ui:qa:record -- e2e/qa/NAME.qa.ts` — record a QA video of the Agency UI against the disposable e2e stack (scripts in `plugins/paseo-agency-ui/e2e/qa/`) and print the recorded `video.webm` paths. Attach the video to the ticket with `agency ticket attachment upload`; see `docs/content/guides/qa-evidence.md`.
+- `mise run ui:qa:record -- e2e/qa/NAME.qa.ts` — record a QA video of the Agency UI against the disposable e2e stack (scripts in `plugins/paseo-agency-ui/e2e/qa/`) and print the recorded `video.webm` paths. Attach the video to the ticket with `agency ticket attachment upload`; see `docs/content/features/human-approval.md`.
 - `mise run ui:test:e2e:if-changed` — run `ui:test:e2e` only when the branch changes something the UI or its e2e stack depends on (the UI, `openapi/`, server Go code, docs, compose and build files); otherwise print `skipped: no UI changes` and exit 0. It compares committed changes with the merge base of `origin/main` (override with `AGENCY_BASE_BRANCH`), never fetches, and runs the tests if no merge base exists. Intended as a stage verification check.
 
 Use these tasks instead of invoking Go, npm, or Playwright directly for project workflows. Choose checks and tests appropriate to the changes.
@@ -90,7 +90,17 @@ are told or how they drive Agency.
 
 ## Feature documentation
 
-Every implemented feature must include a documentation update in the same change. Before considering the feature complete, update the relevant guides and concepts under `docs/content/` (a Hugo site with the Hextra theme; see `docs/hugo.yaml`), along with affected Project YAML fields, environment variables, examples, and diagrams (`docs/diagrams/`). Pages are ordered by their front matter `weight`; new pages need `title` and `weight`. Link between pages with root-relative Markdown links such as `/guides/workflows.md#dispatch`. Keep `README.md` short: it points to the docs. Design notes go in `docs/design/` and are not published.
+Every implemented feature must include a documentation update in the same change. The site under `docs/content/` (a Hugo site with the Hextra theme; see `docs/hugo.yaml`) has Get started (`installation.md`, `getting-started.md`), one **Concepts** page (building blocks only, about 800 words, no feature detail), **Features** (one page per feature in `docs/content/features/`), **Guides** (task recipes: design a workflow, run in production, examples) and **Reference**. Update the feature's page; do not put feature detail in Concepts or Guides. A new feature gets a new page in `features/`, listed in `features/_index.md`.
+
+Every feature page follows this template, in order, at 600-1,000 words (never over 1,200), preferring tables and short lists to paragraphs:
+
+1. **What it does and when to use it**: 2-3 sentences.
+2. **How it works**: short prose, a state list or a diagram; no command transcripts.
+3. **Configure**: the minimal Project YAML that turns it on, linking the full field reference.
+4. **Use**: the few commands a person or agent runs, one line each. Flags and full output belong in the generated CLI reference; link to it, never repeat them. No pasted output over about 10 lines.
+5. **Limits**: what it does not do and known gaps.
+
+Also update affected Project YAML fields, environment variables, examples, and diagrams (`docs/diagrams/`). Pages are ordered by their front matter `weight`; new pages need `title` and `weight`. Link between pages with root-relative Markdown links such as `/features/stage-checks.md#configure`. Keep `README.md` short: it points to the docs. Contributor material (architecture, test suites, releases) lives in `CONTRIBUTING.md` and the READMEs next to the code (`dev/`, `e2e/`, `plugins/paseo-agency-ui/e2e/`), not on the site. Design notes go in `docs/design/` and are not published.
 
 Regenerate the CLI reference with `mise run docs:generate` for command or flag changes; do not edit `docs/content/reference/cli.md` by hand. API reference changes must follow the OpenAPI workflow below. Run `mise run docs:check` to build the documentation site and validate its links and assets. Verify that documented YAML examples can be applied and that diagrams reflect the implemented behavior.
 

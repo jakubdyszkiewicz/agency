@@ -84,7 +84,7 @@ Model, thinking, and mode values depend on the configured Paseo provider. Agency
 
 A lead requires `spec.agentRuntime.type: paseo`. It runs in the project's main directory, while dispatched workers use ticket worktrees. Start it explicitly with `agency project lead start PROJECT`; apply alone does not launch it.
 
-Removing `spec.lead` or changing `lead.agent` ends the current session and invalidates its credential on subsequent requests. Other prompt/provider changes take effect on the next session; use `agency project lead start PROJECT --replace` to pick them up. See [Project leads](/guides/project-leads.md) for a complete example and collaboration commands.
+Removing `spec.lead` or changing `lead.agent` ends the current session and invalidates its credential on subsequent requests. Other prompt/provider changes take effect on the next session; use `agency project lead start PROJECT --replace` to pick them up. See [Project leads](/features/project-lead.md) for a complete example and collaboration commands.
 
 ## Retros
 
@@ -103,7 +103,7 @@ spec:
 | `prompt` | empty | Extra instructions appended to Agency's built-in retro prompt under "Project instructions for this retro:". |
 | `notifyLead` | `false` | Send the project lead a notice in its thread when retros are recorded, batched by `AGENCY_SERVER_RETRO_NOTIFY_DELAY`. Requires `spec.lead`. With `false`, retros are still recorded and the lead reads them when the admin asks. |
 
-Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. `notifyLead` is independent of `enabled`: it covers every retro recorded in the project, including those submitted with `agency ticket retro submit` when `enabled` is false, so `notifyLead: true` without `enabled` is valid. It does need `spec.lead`; applying it without one is rejected. **Behavior change:** projects used to notify the lead of every retro; add `notifyLead: true` to keep that. Setting it to `false` or removing it cancels notices that are still queued; they are not delivered. See [Collect retros automatically](/guides/workflows.md#collect-retros-automatically) for what the agents are asked and how failures are handled.
+Without `spec.retro`, or with `enabled: false`, nothing changes: no agent is asked. `enabled: true` requires `spec.agentRuntime.type: paseo`, like `spec.lead`. `spec.retro` with `enabled: false` and a `prompt` is valid and does nothing. Turning it off later does not cancel requests that are already queued; archiving the ticket does. `notifyLead` is independent of `enabled`: it covers every retro recorded in the project, including those submitted with `agency ticket retro submit` when `enabled` is false, so `notifyLead: true` without `enabled` is valid. It does need `spec.lead`; applying it without one is rejected. **Behavior change:** projects used to notify the lead of every retro; add `notifyLead: true` to keep that. Setting it to `false` or removing it cancels notices that are still queued; they are not delivered. See [Collect retros automatically](/features/retros.md) for what the agents are asked and how failures are handled.
 
 ## Workflows and stages
 
@@ -147,7 +147,7 @@ Checks require an assigned worker workspace and run through Paseo, not in the Ag
 
 ## Attachment checks
 
-An attachment check requires evidence, such as a [QA video](/guides/qa-evidence.md), before the stage can be left. It shares the `checks` list, its limit of 16 and the unique names with command checks.
+An attachment check requires evidence, such as a [QA video](/features/human-approval.md#attachments-and-qa-videos), before the stage can be left. It shares the `checks` list, its limit of 16 and the unique names with command checks.
 
 | Field under `checks[]` | Required | Meaning |
 | --- | --- | --- |
@@ -194,7 +194,7 @@ A stage with only gates needs no command execution and no workspace. A pending g
 
 ## Pull request stages
 
-A `pullRequest` block makes the stage agent open and maintain a PR until a human merges it. It is a stage, separate from command checks and Agency agent review. See [the pull request guide](/guides/pull-requests.md).
+A `pullRequest` block makes the stage agent open and maintain a PR until a human merges it. It is a stage, separate from command checks and Agency agent review. See [the pull request guide](/features/pull-requests.md).
 
 | Field under `stages[].pullRequest` | Required | Meaning |
 | --- | --- | --- |
@@ -214,7 +214,7 @@ This is a stage-list fragment. The project must declare `spec.repository` on `gi
 
 Applying YAML does not contact GitHub. A missing server token or `gh` executable is reported when starting the watch. An empty `pullRequest: {}` enables the stage with defaults.
 
-`requireUpToDate` must be a boolean. It takes effect at the next poll of existing watches, like `maxRounds`: turning it off makes a PR that was only behind by Agency's measure ready again, and an update round that is already open stays open until the agent submits it. A previous stage without command checks is allowed; the update then only has to contain the base. See [Keep the branch up to date](/guides/pull-requests.md#keep-the-branch-up-to-date).
+`requireUpToDate` must be a boolean. It takes effect at the next poll of existing watches, like `maxRounds`: turning it off makes a PR that was only behind by Agency's measure ready again, and an update round that is already open stays open until the agent submits it. A previous stage without command checks is allowed; the update then only has to contain the base. See [Keep the branch up to date](/features/pull-requests.md).
 
 ## Migration from earlier documents
 

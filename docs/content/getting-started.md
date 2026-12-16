@@ -1,36 +1,33 @@
 ---
-title: Getting started
+title: Quick start
 weight: 2
+aliases:
+  - /getting-started/
 ---
 
-Start with a local server and a manual workflow. Add Paseo when you are ready to dispatch agents.
-
-## Install Agency
-
-[Install a release](/installation.md): download the archive for your platform and put `agency` on your PATH, or use the Docker image. Check it with `agency version`. To build from source, see [Contributing](/contributing/_index.md): `mise run build` writes `bin/agency`.
+This page takes one ticket from creation to `done` with one agent. You need [Agency installed](/installation.md), a Paseo daemon (0.15.0 or later) with your Git repository registered as a project and a provider configured, and `agency` on the PATH of the machine where Paseo runs the agents.
 
 ## Start the server
 
-Generate a signing key and run the server in one terminal:
+Generate a signing key and run the server in one terminal. Keep the key: it signs every token.
 
 ```sh
 export AGENCY_SIGNING_KEY="$(openssl rand -hex 32)"
 agency serve
 ```
 
-The default address is `http://127.0.0.1:8080`; the database is `agency.db` in the current directory. Save the signing key securely. In another terminal, load that same key from your secure storage, then issue a token:
+The server listens on `http://127.0.0.1:8080` and stores `agency.db` in the current directory. The Paseo daemon is found at `AGENCY_SERVER_PASEO_HOST`; the server does not need the `paseo` CLI. When agents run on another machine or in containers, set `AGENCY_SERVER_ADVERTISED_URL` to an address they can reach. See [environment variables](/reference/environment.md).
+
+In another terminal, with the same key, issue an admin token:
 
 ```sh
-# AGENCY_SIGNING_KEY must be the same value used by the running server.
 export AGENCY_TOKEN="$(agency token issue --name operator)"
 export AGENCY_SERVER=http://127.0.0.1:8080
 ```
 
-Admin tokens last one year. Anyone with the signing key can issue tokens. The server does not load a `.env` file automatically. See [configuration](/reference/environment.md) for the complete settings.
+## Describe a workflow
 
-## Apply a Project
-
-Save this as `project.yaml`:
+Save this as `project.yaml`, replacing `repository` with `HOST/OWNER/NAME` of your repository:
 
 ```yaml
 apiVersion: agency/v1
@@ -39,55 +36,56 @@ metadata:
   project: hello
 spec:
   repository: github.com/example/project
+  agentRuntime:
+    type: paseo
+  agents:
+    - name: developer
+      provider:
+        kind: codex
+        codex: {}
+      prompt: Follow AGENTS.md. When Agency returns next_action yield, end your turn.
   workflows:
     task:
       stages:
         - name: implement
-          prompt: Implement the task and record the result.
+          agent: developer
+          prompt: Implement the task and commit it.
 ```
 
-Replace the example repository with yours. It is required even for manual workflows. Apply it and create a ticket:
+Agency infers the Paseo project key as `remote:` plus the repository; set `spec.agentRuntime.paseo.projectKey` only if Paseo uses another key.
 
 ```sh
 agency apply -f project.yaml
-agency project show hello
-agency ticket create --project hello --workflow task --title "First task"
 ```
 
-Use the returned ticket ID in place of `1` below:
+## Run a ticket
+
+Create a ticket and dispatch it. Use the ID the first command prints.
 
 ```sh
-agency ticket transition 1  # backlog → implement
-agency ticket instructions 1
-# Do the work described in the stage prompt.
-agency ticket transition 1  # implement → done
-agency ticket show 1 -o json
+agency ticket create --project hello --workflow task --title "Add a README badge"
+agency ticket dispatch 1
 ```
 
-This workflow has no agents or checks, so an operator can advance it manually. Applying the same document again returns `changed: false` when nothing changed.
-
-## Dispatch an agent
-
-Run a Paseo daemon (0.15.0 or later) with a registered Git project and a configured provider. The Agency server connects to the daemon at `AGENCY_SERVER_PASEO_HOST` and does not need the `paseo` CLI; the Paseo host needs `agency` on its PATH. Set `spec.repository` to your repository in `HOST/OWNER/NAME` form, for example `github.com/example/project`. Agency infers the Paseo key as `remote:` followed by that value. If Paseo uses a different key, set `spec.agentRuntime.paseo.projectKey` explicitly. The repository you dispatch into does not need to contain Agency.
-
-Copy the [agent workflow example](/guides/examples.md), replace its `spec.repository` with your repository, and apply it:
+Dispatch creates a Git worktree, launches the developer in it and moves the ticket into `implement`. It returns without waiting. Follow the work with:
 
 ```sh
-agency apply -f examples/agency-workflow.yaml
-agency ticket create --project example-project --workflow feature --title "Build a feature"
-agency ticket dispatch 2 --base main
+agency ticket show 1
 ```
 
-Replace `2` with the new ticket ID. Dispatch creates a worktree and launches a worker; the worker enters the first stage. The command returns without waiting for completion. Use [the workflow guide](/guides/workflows.md) for checks, acceptance, and recovery.
+The status reads `working` while the agent works. When it finishes, the agent runs `agency ticket transition 1`, the ticket reaches `done` and `ticket show` says so. The agent's thread is in Paseo, and `agency ticket trace 1` lists everything Agency did.
 
-When agents run on another machine or in containers, set `AGENCY_SERVER_ADVERTISED_URL` to the Agency URL reachable from those agents.
+## Where next
 
-## Add a project lead
+Your workflow does nothing beyond running an agent. Add what you need, one feature at a time:
 
-An optional [project lead](/guides/project-leads.md) can groom work with you, create and dispatch tickets, and answer workers. Apply a configuration with `spec.lead`, then start it explicitly with `agency project lead start PROJECT`. The lead uses the main checkout; dispatched workers keep their isolated worktrees.
+| To… | Read |
+| --- | --- |
+| Run tests before a stage can end | [Stage checks](/features/stage-checks.md) |
+| Have a second agent review the work | [Agent review](/features/agent-review.md) |
+| Wait for your approval | [Human approval](/features/human-approval.md) |
+| Carry the work to a merged PR | [Pull request babysitting](/features/pull-requests.md) |
+| See the board in Paseo | [Agency UI](/features/agency-ui.md) |
+| Build all of this into one workflow | [Design a workflow](/guides/design-a-workflow.md) |
 
-## Open the Agency UI
-
-Use `mise run local:install` to install the host CLI and `mise run local:ui:install` for the Agency UI. Run the persistent server in Docker Compose. Enter the Agency URL and admin token in the Agency UI connection settings. See [Operations](/guides/operations.md).
-
-For an isolated Compose environment containing Agency, Paseo, and the Agency UI, follow [the development stack guide](/contributing/dev-stack.md).
+Without Paseo you can still try the mechanics: leave out `agentRuntime`, `agents` and the stage's `agent` (keep `repository`, which is always required), create a ticket and move it with `agency ticket transition 1` yourself.

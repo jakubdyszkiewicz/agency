@@ -78,14 +78,16 @@ test("archiving uses the selected Agency server and accepts a missing Paseo work
   const server = createServer((req, res) => {
     assert.equal(req.method, "POST"); paths.push(req.url!);
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ ticket, changed: true, workspace_archive: { status: "not_active" } }));
+    res.end(JSON.stringify({ ticket, changed: true, workspace_archive: { status: "archived", directory_left_behind: "/w", directory_left_behind_reason: "uncommitted_changes" } }));
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
   const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agency/`;
   const result = await archiveBoardTicket({ serverUrl, ticketId: 9 });
   assert.equal(result.ticket.archived_at, "now");
-  assert.equal(result.workspace_archive.status, "not_active");
+  assert.equal(result.workspace_archive.status, "archived");
+  assert.equal(result.workspace_archive.directory_left_behind, "/w");
+  assert.equal(result.workspace_archive.directory_left_behind_reason, "uncommitted_changes");
   await archiveBoardTicket({ serverUrl, ticketId: 9, force: true });
   assert.deepEqual(paths, ["/agency/api/v1/tickets/9/archive", "/agency/api/v1/tickets/9/archive?force=true"]);
 });

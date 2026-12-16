@@ -42,7 +42,7 @@ test("workspace rows show each ticket's stage and state as it moves", async ({ p
 
   // Connect the plugin to this stack's Agency server; the setting is saved on the daemon.
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await (await connectionField(page)).fill(harness.agencyUrl);
   await page.getByLabel("Agency admin token").fill(harness.token);
   await page.getByRole("button", { name: "Connect", exact: true }).click();

@@ -13,6 +13,10 @@ import (
 type WorkspaceArchiveResult struct {
 	Status string `json:"status" yaml:"status"`
 	Error  string `json:"error,omitempty" yaml:"error,omitempty"`
+	// DirectoryLeftBehind is a directory Paseo kept when it archived the
+	// workspace, such as a worktree with uncommitted changes.
+	DirectoryLeftBehind       string `json:"directory_left_behind,omitempty" yaml:"directory_left_behind,omitempty"`
+	DirectoryLeftBehindReason string `json:"directory_left_behind_reason,omitempty" yaml:"directory_left_behind_reason,omitempty"`
 }
 
 type ArchiveResult struct {
@@ -144,11 +148,14 @@ func (s *Store) archive(ctx context.Context, id int64, force bool) (ArchiveResul
 	// several seconds on a busy host. Give up only well before the HTTP deadline.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), WorkspaceArchiveTimeout)
 	defer cancel()
-	status, err := (agentruntime.Paseo{}).ArchiveWorkspace(cleanup, t.Agent.HostID, t.Agent.WorkspaceID)
+	status, kept, err := (agentruntime.Paseo{}).ArchiveWorkspace(cleanup, t.Agent.HostID, t.Agent.WorkspaceID)
 	if err != nil {
 		result.WorkspaceArchive = WorkspaceArchiveResult{Status: "unavailable", Error: fmt.Sprintf("Ticket archived; Paseo workspace archive could not be confirmed: %v. Retry ticket archive to try again.", err)}
 	} else {
 		result.WorkspaceArchive.Status = status
+		if kept != nil {
+			result.WorkspaceArchive.DirectoryLeftBehind, result.WorkspaceArchive.DirectoryLeftBehindReason = kept.Path, kept.Reason
+		}
 	}
 	return result, nil
 }

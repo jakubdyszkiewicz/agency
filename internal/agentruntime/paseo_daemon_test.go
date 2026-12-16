@@ -190,7 +190,7 @@ func TestPrepareBranchesFromTheFetchedRemoteBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source["baseBranch"] != "origin/main" || w.Base.Ref != "origin/main" || w.Base.Commit != r.ahead || w.Base.Warning != "" {
+	if source["baseBranch"] != "refs/remotes/origin/main" || w.Base.Ref != "origin/main" || w.Base.Commit != r.ahead || w.Base.Warning != "" {
 		t.Fatalf("base: %+v source %v (want %s)", w.Base, source, r.ahead)
 	}
 	if after := r.state(t); after != before {
@@ -205,16 +205,16 @@ func TestPrepareResolvesOtherBases(t *testing.T) {
 	r := newBaseRepo(t)
 	release := gitIn(t, r.dir, "ls-remote", "origin", "refs/heads/release")
 	release = strings.Fields(release)[0]
-	for _, c := range []struct{ base, ref, commit string }{
-		{"origin/main", "origin/main", r.ahead},
-		{"origin/release", "origin/release", release},
-		{"release", "origin/release", release},
-		{"v1", "v1", r.stale},
-		{r.stale, r.stale, r.stale},
-		{"local-only", "local-only", r.stale},
+	for _, c := range []struct{ base, ref, sent, commit string }{
+		{"origin/main", "origin/main", "refs/remotes/origin/main", r.ahead},
+		{"origin/release", "origin/release", "refs/remotes/origin/release", release},
+		{"release", "origin/release", "refs/remotes/origin/release", release},
+		{"v1", "v1", "refs/tags/v1", r.stale},
+		{r.stale, r.stale, r.stale, r.stale},
+		{"local-only", "local-only", "refs/heads/local-only", r.stale},
 	} {
 		w, source, err := r.prepare(t, c.base)
-		if err != nil || w.Base.Ref != c.ref || w.Base.Commit != c.commit || source["baseBranch"] != c.ref || w.Base.Warning != "" {
+		if err != nil || w.Base.Ref != c.ref || w.Base.Commit != c.commit || source["baseBranch"] != c.sent || w.Base.Warning != "" {
 			t.Errorf("base %q: %+v %v source %v, want %s at %s", c.base, w.Base, err, source, c.ref, c.commit)
 		}
 	}
@@ -235,7 +235,7 @@ func TestPrepareFallsBackWhenTheFetchFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source["baseBranch"] != "main" || w.Base.Ref != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+	if source["baseBranch"] != "refs/heads/main" || w.Base.Ref != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
 		t.Fatalf("base after a failed fetch: %+v source %v", w.Base, source)
 	}
 	gitIn(t, r.dir, "remote", "remove", "origin")
@@ -256,7 +256,7 @@ func TestPrepareFallsBackWhenTheFetchHangs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a hanging fetch failed the dispatch: %v", err)
 	}
-	if source["baseBranch"] != "main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
+	if source["baseBranch"] != "refs/heads/main" || w.Base.Commit != r.stale || !strings.Contains(w.Base.Warning, "could not fetch origin") {
 		t.Fatalf("base after a hanging fetch: %+v source %v", w.Base, source)
 	}
 }
@@ -381,12 +381,27 @@ func TestArchiveWorkspace(t *testing.T) {
 		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": r.Field("workspaceId"), "archivedAt": nil, "error": errText}}
 	})
 	for id, want := range map[string]string{"": "not_linked", "w1": "archived", "missing": "not_active", "gone": "not_active"} {
-		if got, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", id); err != nil || got != want {
+		if got, _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", id); err != nil || got != want {
 			t.Fatalf("%q: %s %v, want %s", id, got, err, want)
 		}
 	}
-	if _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "other-host", "w1"); err == nil {
+	if _, _, err := (Paseo{}).ArchiveWorkspace(testContext(t), "other-host", "w1"); err == nil {
 		t.Fatal("archived a workspace on another host")
+	}
+}
+
+func TestArchiveWorkspaceReportsKeptDirectory(t *testing.T) {
+	s := fakeDaemon(t)
+	s.Handle("fetch_workspaces_request", paseotest.Reply("fetch_workspaces_response", map[string]any{"entries": []any{workspacePayload("w1", "/w", "worktree")}, "pageInfo": map[string]any{"hasMore": false}}))
+	s.Handle("archive_workspace_request", func(r paseotest.Request) paseotest.Response {
+		if r.Field("force") != nil {
+			t.Errorf("archive sent force: %v", r.Field("force"))
+		}
+		return paseotest.Response{Type: "archive_workspace_response", Payload: map[string]any{"workspaceId": "w1", "archivedAt": nil, "error": nil, "directoryLeftBehind": map[string]any{"path": "/w", "reason": "uncommitted_changes"}}}
+	})
+	status, kept, err := (Paseo{}).ArchiveWorkspace(testContext(t), "host", "w1")
+	if err != nil || status != "archived" || kept == nil || kept.Path != "/w" || kept.Reason != "uncommitted_changes" {
+		t.Fatalf("%s %+v %v", status, kept, err)
 	}
 }
 

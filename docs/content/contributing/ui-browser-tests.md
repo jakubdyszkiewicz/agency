@@ -27,8 +27,14 @@ Docker build layers are shared, not running containers or test data.
 
 No desktop app, host Paseo installation, LLM credentials or existing Agency server
 is needed. The test image runs the same Paseo version as the locally installed
-server package (0.18.1). Startup verifies
+server package (0.21.5). Startup verifies
 the actual daemon version, disabled relay and available mock provider.
+
+Paseo 0.19 and later prompts to approve a plugin before it runs. The fixture
+sets Paseo's client-side bypass (`@paseo:plugin-execution-approval-bypass` in
+the browser's local storage) before the app loads, in every browser context it
+creates, so specs and QA scripts never see the dialog. The dev stack
+(`mise run dev:up`) shows it once in your own browser: choose **Allow**.
 
 ## Coverage
 

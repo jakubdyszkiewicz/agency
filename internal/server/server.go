@@ -196,7 +196,7 @@ func (s *handler) ArchiveTicket(ctx context.Context, r api.ArchiveTicketRequestO
 	if e != nil {
 		return nil, e
 	}
-	return api.ArchiveTicket200JSONResponse(api.ArchiveResult{Ticket: s.ticket(v.Ticket), Changed: v.Changed, WorkspaceArchive: api.WorkspaceArchiveResult{Status: v.WorkspaceArchive.Status, Error: apimapping.Opt(v.WorkspaceArchive.Error)}}), nil
+	return api.ArchiveTicket200JSONResponse(api.ArchiveResult{Ticket: s.ticket(v.Ticket), Changed: v.Changed, WorkspaceArchive: api.WorkspaceArchiveResult{Status: v.WorkspaceArchive.Status, Error: apimapping.Opt(v.WorkspaceArchive.Error), DirectoryLeftBehind: apimapping.Opt(v.WorkspaceArchive.DirectoryLeftBehind), DirectoryLeftBehindReason: apimapping.Opt(v.WorkspaceArchive.DirectoryLeftBehindReason)}}), nil
 }
 func (s *handler) ClaimTicket(ctx context.Context, r api.ClaimTicketRequestObject) (api.ClaimTicketResponseObject, error) {
 	id, e := ticketID(r.Id)

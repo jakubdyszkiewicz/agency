@@ -12,7 +12,7 @@ test("a QA video plays inline in the Agency UI", async ({ page, browser, harness
   const id = seeded.body.id;
   // The flow an agent would record: open the board and a ticket.
   const recording = await recordWebm(browser, harness.url, testInfo.outputPath("recording"), async inner => {
-    await inner.getByText("Agency UI", { exact: true }).first().click();
+    await inner.getByRole("button", { name: "Agency UI", exact: true }).click();
     await openProject(inner, "board-e2e");
     await inner.waitForTimeout(1000);
     await inner.getByRole("button", { name: `Open ticket ${id}: Check the QA video player`, exact: true }).click();
@@ -25,7 +25,7 @@ test("a QA video plays inline in the Agency UI", async ({ page, browser, harness
   }, "backlog");
 
   await page.goto(harness.url);
-  await page.getByText("Agency UI", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Agency UI", exact: true }).click();
   await openProject(page, "board-e2e");
   await page.waitForTimeout(1000);
   await page.getByRole("button", { name: `Open ticket ${id}: Check the QA video player`, exact: true }).click();

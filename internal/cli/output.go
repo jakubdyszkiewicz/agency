@@ -84,6 +84,9 @@ func printArchive(out io.Writer, format outputFormat, result tickets.ArchiveResu
 	case "unavailable":
 		message = result.WorkspaceArchive.Error
 	}
+	if dir := result.WorkspaceArchive.DirectoryLeftBehind; dir != "" {
+		message += fmt.Sprintf("\n\nPaseo kept the directory %s (%s). It is not removed; commit or discard its changes and remove it yourself.", dir, result.WorkspaceArchive.DirectoryLeftBehindReason)
+	}
 	return printMarkdown(out, map[string]any{"kind": "ticket", "action": "archive", "id": result.Ticket.ID, "stage": result.Ticket.Stage, "archived_at": result.Ticket.ArchivedAt, "changed": result.Changed, "workspace_archive": result.WorkspaceArchive}, fmt.Sprintf("# Ticket %d archived\n\nThe ticket is hidden from the default board; its history remains available.\n\n%s\n", result.Ticket.ID, message))
 }
 
